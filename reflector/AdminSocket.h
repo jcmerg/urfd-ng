@@ -101,6 +101,7 @@ private:
 	// Config
 	int m_ListenFd;
 	uint16_t m_Port;
+	std::string m_User;		// [Admin] User: empty, the password alone logs in
 	std::string m_Password;
 	std::string m_BindAddress;
 

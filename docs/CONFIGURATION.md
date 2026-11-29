@@ -774,11 +774,12 @@ Runtime management from the dashboard's admin page, which logs in over the [WebS
 [Admin]
 Enable = true
 Port = 10101
+User = admin                      # optional: without it the password alone logs in
 Password = yoursecretpassword
 # BindingAddress = 127.0.0.1      # default: loopback only
 ```
 
-The admin page (π in the dashboard's footer or `?show=admin`, shown with `[Admin] Enable = true` and `[Dashboard] Admin = true`; without the latter only the socket is open) logs in with the `[Admin] Password`. The login is a token for that browser tab, valid until an hour after its last command; a reload keeps it. A wrong password pauses logins from that address (2 s, doubling up to 5 min). The dashboard keeps no copy of the password.
+The admin page (π in the dashboard's footer or `?show=admin`, shown with `[Admin] Enable = true` and `[Dashboard] Admin = true`; without the latter only the socket is open) logs in with the `[Admin] User` and `Password` (without a `User`, the password alone). The login is a token for that browser tab, valid until an hour after its last command; a reload keeps it. A wrong user or password pauses logins from that address (2 s, doubling up to 5 min). The dashboard keeps no copy of the password.
 
 **What it does:**
 - **Talkgroups**: add and remove TGs at runtime with a timeout, also secondary (RX only) ones; with a BrandMeister API key they are registered as static on BrandMeister, without one a **kerchunk** activates them
@@ -792,7 +793,7 @@ The admin page (π in the dashboard's footer or `?show=admin`, shown with `[Admi
 
 **Socket protocol**: line-delimited JSON over TCP. Authenticate first, then send commands with the token returned:
 ```json
-{"cmd": "auth", "password": "..."}
+{"cmd": "auth", "user": "admin", "password": "..."}
 {"cmd": "tg_add", "token": "...", "protocol": "mmdvm", "tg": 26207, "module": "S", "ts": 1, "ttl": 900}
 {"cmd": "tg_remove", "token": "...", "protocol": "mmdvm", "tg": 26207}
 {"cmd": "tg_list", "token": "..."}

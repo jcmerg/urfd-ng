@@ -18,7 +18,7 @@ public:
 	CMonitorServer();
 	~CMonitorServer();
 
-	bool Start(const std::string &bind, uint16_t http_port, uint16_t stats_port, const std::string &password);
+	bool Start(const std::string &bind, uint16_t http_port, uint16_t stats_port, const std::string &user, const std::string &password);
 	void Stop();
 	bool IsRunning() const { return m_running.load(); }
 
@@ -56,7 +56,9 @@ private:
 
 	// MonitorPassword: sessions (cookie token -> last use) and failed logins per address,
 	// used by the service thread only (the stats thread keeps its own failures)
+	std::string m_User;		// MonitorUser: empty, the password alone logs in
 	std::string m_Password;
+	bool Credentials(const std::string &user, const std::string &password) const;
 	std::unordered_map<std::string, std::chrono::steady_clock::time_point> m_Tokens;
 	struct SFails { int count = 0; std::chrono::steady_clock::time_point until, last; };
 	std::unordered_map<std::string, SFails> m_Fails;

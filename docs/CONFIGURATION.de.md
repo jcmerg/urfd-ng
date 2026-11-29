@@ -774,11 +774,12 @@ Verwaltung im laufenden Betrieb über die Admin-Seite des Dashboards, die sich �
 [Admin]
 Enable = true
 Port = 10101
+User = admin                      # optional: without it the password alone logs in
 Password = yoursecretpassword
 # BindingAddress = 127.0.0.1      # default: loopback only
 ```
 
-Die Admin-Seite (π in der Fußzeile des Dashboards oder `?show=admin`, sichtbar mit `[Admin] Enable = true` und `[Dashboard] Admin = true`; ohne Letzteres ist nur der Socket offen) meldet sich mit dem `[Admin] Password` an. Die Anmeldung ist ein Token für diesen Browser-Tab, gültig bis eine Stunde nach seinem letzten Befehl; ein Neuladen behält ihn. Ein falsches Passwort pausiert Anmeldungen von dieser Adresse (2 s, verdoppelt bis 5 min). Das Dashboard bewahrt keine Kopie des Passworts auf.
+Die Admin-Seite (π in der Fußzeile des Dashboards oder `?show=admin`, sichtbar mit `[Admin] Enable = true` und `[Dashboard] Admin = true`; ohne Letzteres ist nur der Socket offen) meldet sich mit `[Admin] User` und `Password` an (ohne `User` mit dem Passwort allein). Die Anmeldung ist ein Token für diesen Browser-Tab, gültig bis eine Stunde nach seinem letzten Befehl; ein Neuladen behält ihn. Ein falscher Benutzer oder ein falsches Passwort pausiert Anmeldungen von dieser Adresse (2 s, verdoppelt bis 5 min). Das Dashboard bewahrt keine Kopie des Passworts auf.
 
 **Was sie kann:**
 - **Sprechgruppen**: TGs im laufenden Betrieb mit Timeout hinzufügen und entfernen, auch sekundäre (nur Empfang); mit BrandMeister-API-Schlüssel werden sie bei BrandMeister als statisch angemeldet, ohne aktiviert sie ein **Kerchunk**
@@ -792,7 +793,7 @@ Die Admin-Seite (π in der Fußzeile des Dashboards oder `?show=admin`, sichtbar
 
 **Socket-Protokoll**: zeilenweises JSON über TCP. Zuerst anmelden, dann Befehle mit dem zurückgegebenen Token schicken:
 ```json
-{"cmd": "auth", "password": "..."}
+{"cmd": "auth", "user": "admin", "password": "..."}
 {"cmd": "tg_add", "token": "...", "protocol": "mmdvm", "tg": 26207, "module": "S", "ts": 1, "ttl": 900}
 {"cmd": "tg_remove", "token": "...", "protocol": "mmdvm", "tg": 26207}
 {"cmd": "tg_list", "token": "..."}

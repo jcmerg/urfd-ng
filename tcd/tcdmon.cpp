@@ -407,18 +407,21 @@ int main(int argc, char *argv[])
 			break;
 		}
 	}
-	// tcd's MonitorPassword, asked by tcd from other hosts than 127.0.0.1
+	// tcd's MonitorPassword (and MonitorUser when it has one), asked by tcd from other hosts than 127.0.0.1
 	std::string password = getenv("TCD_MONITOR_PASSWORD") ? getenv("TCD_MONITOR_PASSWORD") : "";
+	std::string user = getenv("TCD_MONITOR_USER") ? getenv("TCD_MONITOR_USER") : "";
 
-	// tcdmon [-p password] [host [port]]
+	// tcdmon [-u user] [-p password] [host [port]]
 	int pos = 0;
 	for (int i = 1; i < argc; i++)
 	{
 		if (0 == strcmp(argv[i], "-p") && i + 1 < argc)
 			password = argv[++i];
+		else if (0 == strcmp(argv[i], "-u") && i + 1 < argc)
+			user = argv[++i];
 		else if (0 == strcmp(argv[i], "-h") || 0 == strcmp(argv[i], "--help"))
 		{
-			printf("usage: %s [-p password] [host [port]]   (default 127.0.0.1 and the MonitorStatsPort of $TCD_INI, /usr/local/etc/tcd/tcd.ini or /usr/local/etc/tcd.ini, else 8081; without -p the password from TCD_MONITOR_PASSWORD or a prompt, -p shows it in the process list)\n", argv[0]);
+			printf("usage: %s [-u user] [-p password] [host [port]]   (default 127.0.0.1 and the MonitorStatsPort of $TCD_INI, /usr/local/etc/tcd/tcd.ini or /usr/local/etc/tcd.ini, else 8081; -u: tcd's MonitorUser, else TCD_MONITOR_USER; without -p the password from TCD_MONITOR_PASSWORD or a prompt, -p shows it in the process list)\n", argv[0]);
 			return 0;
 		}
 		else if (pos == 0) { host = argv[i]; pos++; }
@@ -460,7 +463,8 @@ int main(int argc, char *argv[])
 			const char *p = getpass("tcd monitor password: ");
 			password = p ? p : "";
 		}
-		const std::string line = "AUTH " + password + "\n";
+		// with a MonitorUser "AUTH <user>:<password>"
+		const std::string line = "AUTH " + (user.empty() ? password : user + ":" + password) + "\n";
 		send(fd, line.c_str(), line.size(), 0);
 		std::string answer;
 		struct pollfd pfd = { fd, POLLIN, 0 };
@@ -469,7 +473,7 @@ int main(int argc, char *argv[])
 			answer += c;
 		if (answer != "OK")
 		{
-			fprintf(stderr, "tcd refused the password\n");
+			fputs(user.empty() ? "tcd refused the password (with a MonitorUser in tcd.ini give it with -u or TCD_MONITOR_USER)\n" : "tcd refused the user or password\n", stderr);
 			return 1;
 		}
 		first.clear();

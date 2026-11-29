@@ -117,14 +117,14 @@ function resume() {
 
 function doLogin() {
     var pw = val('admin-password');
-    URF.request('auth', { password: pw }).then(function (resp) {
+    URF.request('auth', { user: val('admin-user').trim(), password: pw }).then(function (resp) {
         if (resp.status === 'ok' && resp.token) {
             setToken(resp.token);
             setVal('admin-password', '');
             display('login-error', false);
             showAdmin();
         } else {
-            q('login-error').textContent = resp.message || 'The password was not accepted. Use the [Admin] Password from urfd.ini.';
+            q('login-error').textContent = resp.message || 'Not accepted. Use [Admin] User and Password from urfd.ini.';
             display('login-error', true);
         }
     });
@@ -905,9 +905,10 @@ function syncTimeslot() { display('ts-group', String(val('add-protocol')).indexO
 
 var MARKUP = '' +
 '<div id="admin-login" class="login" style="display:none;">' +
-'    <div><h1>Admin</h1><p class="lede">Sign in with the [Admin] Password from urfd.ini. The dashboard keeps no copy of it.</p></div>' +
+'    <div><h1>Admin</h1><p class="lede">Sign in with [Admin] User and Password from urfd.ini. The dashboard keeps no copy of them.</p></div>' +
 '    <div id="login-error" class="alert bad" style="display:none;"></div>' +
 '    <form class="form-row" id="login-form">' +
+'        <label style="flex:1 1 10rem">User <input type="text" class="field" id="admin-user" autocomplete="username" autocapitalize="off" spellcheck="false"></label>' +
 '        <label style="flex:1 1 12rem">Password <input type="password" class="field" id="admin-password" autocomplete="current-password" required></label>' +
 '        <button type="submit" class="btn primary">Sign in</button>' +
 '    </form>' +

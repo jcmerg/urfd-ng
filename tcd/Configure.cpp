@@ -67,6 +67,7 @@
 #define MONITORSTATS   "MonitorStatsPort"
 #define MONITORVIEW    "MonitorView"
 #define MONITORPASS    "MonitorPassword"
+#define MONITORUSER    "MonitorUser"
 #define STREAMLOG      "StreamLog"
 #define STATSLOG       "StatsLog"
 #define STATSLOGDIR    "StatsLogDir"
@@ -272,6 +273,13 @@ bool CConfigure::ReadData(const std::string &path)
 			monitor_http_port = (uint16_t)getUnsigned(key, value, 1, 65535, monitor_http_port);
 		else if (0 == key.compare(MONITORPASS))
 			monitor_password = value;
+		else if (0 == key.compare(MONITORUSER))
+		{
+			if (value.find(':') != std::string::npos)
+				std::cerr << "ERROR: MonitorUser '" << value << "' has a ':', which tcdmon puts between user and password: MonitorUser is not set" << std::endl;
+			else
+				monitor_user = value;
+		}
 		else if (0 == key.compare(MONITORVIEW))
 		{
 			if (value == "cards") monitor_view = 1;
@@ -383,7 +391,7 @@ bool CConfigure::ReadData(const std::string &path)
 		std::cout << "AGC = disabled" << std::endl;
 	if (monitor_enabled)
 	{
-		std::cout << "Monitor = " << monitor_bind << ", HTTP:" << monitor_http_port << " Stats:" << monitor_stats_port << ", password " << (monitor_password.empty() ? "none" : "set") << std::endl;
+		std::cout << "Monitor = " << monitor_bind << ", HTTP:" << monitor_http_port << " Stats:" << monitor_stats_port << ", password " << (monitor_password.empty() ? "none" : "set") << (monitor_user.empty() ? "" : ", user " + monitor_user) << std::endl;
 		if (monitor_password.empty() && 0 != monitor_bind.compare(0, 4, "127."))
 			std::cout << "WARNING: the monitor listens on " << monitor_bind << " without a MonitorPassword: anyone who reaches it can change the levels and save them" << std::endl;
 	}

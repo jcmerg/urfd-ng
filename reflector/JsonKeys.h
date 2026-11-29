@@ -112,8 +112,8 @@ struct SJsonKeys {
 	dplusclient { "dplusClientEnable", "dplusClientCallsign", "dplusClientBlockProtocols" };
 	struct PLUGINS { const std::string load; }
 	plugins { "pluginsLoad" };
-	struct ADMIN { const std::string enable, port, password, bindaddress; }
-	admin { "adminEnable", "adminPort", "adminPassword", "adminBindAddress" };
+	struct ADMIN { const std::string enable, port, user, password, bindaddress; }
+	admin { "adminEnable", "adminPort", "adminUser", "adminPassword", "adminBindAddress" };
 
 	struct CRED { const std::string backend, path, host, port, database, user, password, table, timeout, cachettl, negativettl, cachesize; }
 	cred { "credBackend", "credPath", "credHost", "credPort", "credDatabase", "credUser", "credPassword", "credTable", "credTimeout", "credCacheTTL", "credNegativeTTL", "credCacheSize" };
