@@ -66,6 +66,7 @@ function showLogin() {
 function stopRefresh() { if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; } }
 
 function showAdmin() {
+    logLines = []; logSeq = 0; logStart = 0;
     display('admin-login', false);
     display('admin-content', true);
     refreshStatus();
@@ -362,7 +363,6 @@ function refreshAccessLists() {
             if (resp.status !== 'ok') {
                 var fl = q(list + 'list-file');
                 if (fl) fl.textContent = '';
-                if (list === 'white') display('whitelist-warn', false);
                 append(body, '<tr class="empty"><td colspan="3">' + esc(resp.message || 'Not available') + '</td></tr>');
                 return;
             }
@@ -379,9 +379,9 @@ function refreshAccessLists() {
             var empty = !resp.entries || resp.entries.length === 0;
             if (resp.unreadable) append(body, '<tr class="empty"><td colspan="3">The file cannot be read: ' + (list === 'white' ? 'nobody is admitted' : 'nobody is blocked') + ' until it can</td></tr>');
             else if (empty) append(body, '<tr class="empty"><td colspan="3">' + (list === 'white' ? 'Empty: every callsign may link' : 'Empty: nobody is blocked') + '</td></tr>');
+            else if (list === 'white' && resp.admits_all) append(body, '<tr class="empty"><td colspan="3">An entry starting with * lets every callsign link</td></tr>');
             var f = q(list + 'list-file');
             if (f) f.textContent = resp.file || 'not configured';
-            if (list === 'white') display('whitelist-warn', !!resp.admits_all && !resp.unreadable);
         });
     });
 }
@@ -549,14 +549,60 @@ function doClearUsers() {
     adminPost('clear_users', {}, function (resp) { showAlert(resp); });
 }
 
+// the log: urfd keeps its last 2000 lines; after the first call only the new ones are fetched
+var LOG_KEEP = 2000;
+var logLines = [], logSeq = 0, logStart = 0;
+
 function refreshLog() {
-    adminPost('log', { lines: 50 }, function (resp) {
-        if (resp.status === 'ok' && resp.lines) {
-            var pre = q('log-output');
-            pre.textContent = resp.lines.join('\n');
-            pre.scrollTop = pre.scrollHeight;
-        }
+    var args = { lines: LOG_KEEP };
+    if (logSeq) args.since = logSeq;
+    adminPost('log', args, function (resp) {
+        if (resp.status !== 'ok' || !resp.lines) return;
+        var fresh = resp.seq - logSeq;    // lines written since the last answer
+        if (!logSeq || resp.start !== logStart || fresh > resp.lines.length) {
+            // the first answer, urfd started again, or more new lines than it keeps: what it has
+            logLines = resp.lines.slice();
+        } else if (fresh > 0) {
+            // only the ones not appended yet (two answers to the same since)
+            logLines = logLines.concat(resp.lines.slice(-fresh));
+        } else return;
+        if (logLines.length > LOG_KEEP) logLines = logLines.slice(-LOG_KEEP);
+        logSeq = resp.seq;
+        logStart = resp.start;
+        renderLog();
     });
+}
+
+var LOG_ERROR = /\b(ERROR|[Ee]rror|[Ff]ailed|[Cc]annot|[Rr]efused|[Dd]enied|unsuccessful)\b/;
+var LOG_WARN = /\b(WARNING|[Ww]arning|blocking|timeout)\b/;
+
+// the lines that have the search text, the time dimmed, errors red, warnings amber,
+// the text found marked; the view stays at the end while it is there
+function renderLog() {
+    var pre = q('log-output');
+    if (!pre) return;
+    var atEnd = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 24;
+    var term = val('log-search').trim().toLowerCase();
+    var html = [];
+    logLines.forEach(function (l) {
+        if (term && l.toLowerCase().indexOf(term) < 0) return;
+        var m = /^(\d\d:\d\d:\d\d )(.*)$/.exec(l);
+        var time = m ? m[1] : '', text = m ? m[2] : l;
+        // the text found marked: split on it before escaping, so no entity is cut
+        var body = '';
+        if (term) {
+            var low = text.toLowerCase(), at = 0, hit;
+            while ((hit = low.indexOf(term, at)) >= 0) {
+                body += esc(text.slice(at, hit)) + '<mark>' + esc(text.slice(hit, hit + term.length)) + '</mark>';
+                at = hit + term.length;
+            }
+            body += esc(text.slice(at));
+        } else body = esc(text);
+        var cls = LOG_ERROR.test(text) ? ' class="e"' : LOG_WARN.test(text) ? ' class="w"' : '';
+        html.push('<span' + cls + '><span class="t">' + esc(time) + '</span>' + body + '</span>');
+    });
+    pre.innerHTML = html.length ? html.join('\n') : '<span class="t">' + (term ? 'No line with that' : 'No lines yet') + '</span>';
+    if (atEnd) pre.scrollTop = pre.scrollHeight;
 }
 
 function refreshStatus() {
@@ -915,14 +961,13 @@ var MARKUP = '' +
 '            </section>' +
 '            <section class="admin-sec" id="sec-access">' +
 '                <header><h2>Access lists</h2><button class="btn small quiet" onclick="URFAdmin.refreshAccessLists()">Refresh</button></header>' +
-'                <p class="hint">Callsigns of clients, hotspots and repeaters, without suffix; a * at the end matches every callsign that starts with the part before it. A blacklisted callsign may neither link nor transmit. An empty whitelist admits everybody, its first entry admits only the listed callsigns. They count for the stations linked to this reflector and its D-Star and YSF links, and for the sender of every transmission over a URF or XLX interlink; MMDVMClient, OpenBridge and SvxReflector are not checked. A change counts at once for new links and every transmission; stations already linked stay linked, except on M17, which drops them at their next keepalive. Unlike the other lists on this page these two refresh only with their Refresh button, after a change made in the files.</p>' +
+'                <p class="hint">Callsigns without suffix, * at the end for a prefix.</p>' +
 '                <h3>Whitelist <span class="muted" style="font-weight:normal" id="whitelist-file"></span></h3>' +
 '                <form class="form-row" data-submit="addWhitelist">' +
 '                    <label>Callsign <input type="text" class="field w-s" id="whitelist-callsign" placeholder="N0CALL or DL*" required></label>' +
 '                    <label>Note, optional <input type="text" class="field w-l" id="whitelist-note" maxlength="80"></label>' +
 '                    <button type="submit" class="btn primary">Add to whitelist</button>' +
 '                </form>' +
-'                <p class="hint" id="whitelist-warn" style="display:none;">The whitelist lets everybody in (it is empty or has a *). An entry of its own shuts out every callsign that is not listed.</p>' +
 '                <div class="scroll"><table class="t narrow"><thead><tr><th>Callsign</th><th>Note</th><th></th></tr></thead>' +
 '                    <tbody id="whitelist-table-body"><tr class="empty"><td colspan="3">Loading</td></tr></tbody></table></div>' +
 '                <h3>Blacklist <span class="muted" style="font-weight:normal" id="blacklist-file"></span></h3>' +
@@ -972,7 +1017,7 @@ var MARKUP = '' +
 '                <div><button class="btn danger" onclick="URFAdmin.doClearUsers()">Clear last heard list</button></div>' +
 '            </section>' +
 '            <section class="admin-sec" id="sec-log">' +
-'                <header><h2>Log</h2><button class="btn small quiet" onclick="URFAdmin.refreshLog()">Refresh</button></header>' +
+'                <header><h2>Log</h2><input type="search" class="field w-m" id="log-search" placeholder="Search" aria-label="Search the log"><button class="btn small quiet" onclick="URFAdmin.refreshLog()">Refresh</button></header>' +
 '                <pre id="log-output" class="log-out"></pre>' +
 '            </section>' +
 '        </div>' +
@@ -1031,6 +1076,7 @@ URF.pages.admin = {
                 });
             }
         });
+        el.addEventListener('input', function (e) { if (e.target.id === 'log-search') renderLog(); });
         el.addEventListener('change', function (e) {
             if (e.target.id === 'add-protocol') syncTimeslot();
             if (e.target.id === 'dcs-proto') setVal('dcs-port', portDefaults[e.target.value] || 30051);

@@ -116,7 +116,17 @@ InterlinkPath = /usr/local/etc/urfd/urfd.interlink
 G3TerminalPath = /usr/local/etc/urfd/urfd.terminal
 ```
 
-Where urfd keeps its PID and finds its lists. White-, blacklist and interlink are read again on SIGHUP and within 30 s after the file changes (a deleted file keeps its list until a restart; one that is there but cannot be read at the start is logged as an error: as a whitelist it admits nobody, as a blacklist it blocks nobody until it can be read), the G3 terminal file when it changes; the admin page edits white- and blacklist (urfd needs write access to their directory: a file mounted on its own cannot be changed there). A new path of these three counts on SIGHUP once its file is there, the PID and G3 terminal paths need a restart.
+Where urfd keeps its PID and finds its lists. White-, blacklist and interlink are read again on SIGHUP and within 30 s after the file changes, the G3 terminal file when it changes. A deleted file keeps its list until a restart. A new path of these three counts on SIGHUP once its file is there, the PID and G3 terminal paths need a restart.
+
+### White- and blacklist
+
+- One callsign per line, without suffix (`N0CALL`, not `N0CALL-1`); a `*` at the end matches every callsign that starts with the part before it (`DL*`). Text after the callsign is a note.
+- **Blacklist**: a listed callsign may neither link nor transmit.
+- **Whitelist**: empty, everybody is admitted; with entries, only the listed callsigns (an entry starting with `*` admits everybody).
+- Checked for the stations linked to this reflector and over its D-Star and YSF links, and for the sender of every transmission over a URF or XLX interlink. MMDVMClient, OpenBridge and SvxReflector are not checked.
+- A change counts at once for new links and every transmission. Stations already linked stay linked; M17 drops them at their next keepalive.
+- The admin page lists and changes both (**Access lists**); urfd needs write access to their directory, a file mounted on its own cannot be changed there. The page shows a change made in a file after its Refresh.
+- A list that is there but cannot be read at the start is logged as an error: a whitelist then admits nobody, a blacklist blocks nobody, until it can be read.
 
 ### Module access by protocol
 
@@ -773,12 +783,12 @@ The admin page (π in the dashboard's footer or `?show=admin`, shown with `[Admi
 **What it does:**
 - **Talkgroups**: add and remove TGs at runtime with a timeout, also secondary (RX only) ones; with a BrandMeister API key they are registered as static on BrandMeister, without one a **kerchunk** activates them
 - **Protocol blocking**: block and unblock protocol pairs at runtime (reset on restart)
-- **Access lists**: add callsigns (a `*` at the end for a prefix, `*` alone only by editing the file) with an optional note to the whitelist and blacklist, or remove them; written to the files of `[Files]` (comments stay), in force at once for new links and every transmission (the stations linked here and over the D-Star and YSF links, and the sender of every transmission over a URF or XLX interlink; MMDVMClient, OpenBridge and SvxReflector are not checked), stations already linked stay linked (M17 drops them at their next keepalive)
+- **Access lists**: add callsigns with an optional note to the whitelist and blacklist, or remove them (`*` alone only by editing the file); see [White- and blacklist](#white--and-blacklist)
 - **D-Star and YSF links**: add and remove DCS, DExtra, DPlus and YSF reflector connections
 - **MMDVM server and SVXServer**: users, TG mappings and connected nodes (DMR ID, frequencies, location, software)
 - **Reconnect** MMDVMClient, SvxReflector and the client connectors
 - **Transcoder**: connection, codec, packet counts and round-trip time per module
-- **Log**: the last 50 lines, refreshed every 10 s (the socket gives up to 200); **clear last heard**
+- **Log**: the last 2000 lines, the new ones fetched every 10 s, with a search that shows only the lines with its text; errors red, warnings amber; **clear last heard**
 
 **Socket protocol**: line-delimited JSON over TCP. Authenticate first, then send commands with the token returned:
 ```json
@@ -789,7 +799,7 @@ The admin page (π in the dashboard's footer or `?show=admin`, shown with `[Admi
 {"cmd": "kerchunk", "token": "...", "tg": 26207}
 {"cmd": "tc_stats", "token": "..."}
 {"cmd": "reconnect", "token": "...", "protocol": "mmdvm"}
-{"cmd": "log", "token": "...", "lines": 50}
+{"cmd": "log", "token": "...", "lines": 50, "since": 1234}   # answer: lines, seq, start (when urfd started); since (optional): the seq of an earlier answer, only the lines after it
 {"cmd": "status", "token": "..."}
 {"cmd": "block", "token": "...", "a": "SVX", "b": "MMDVM"}
 {"cmd": "unblock", "token": "...", "a": "SVX", "b": "MMDVM"}

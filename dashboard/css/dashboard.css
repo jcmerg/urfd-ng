@@ -327,8 +327,14 @@ details.nodes li span { color: var(--graphite); font-size: var(--fs-xs); margin-
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1.5rem; margin: 0; font-size: var(--fs-s); }
 .kv dt { color: var(--graphite); }
 .kv dd { margin: 0; }
-.log-out { margin: 0; max-height: 22rem; overflow: auto; background: var(--bezel); color: #D8DCDA; border-radius: 4px;
+.log-out { margin: 0; height: 60vh; min-height: 12rem; resize: vertical; overflow: auto; background: var(--bezel); color: #D8DCDA; border-radius: 4px;
            padding: 0.75rem; font-size: 0.75rem; line-height: 1.5; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* the log is dark in both themes: its colors are its own */
+.log-out .t { color: #7F8A8E; }
+.log-out .e { color: #F07A70; }
+.log-out .w { color: #E8B65A; }
+.log-out mark { background: #E3A23F; color: #2A1905; border-radius: 2px; }
+#sec-log header .field { margin-left: auto; margin-right: 0.5rem; }
 .blocks { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .login { max-width: 24rem; margin: 3rem auto; display: grid; gap: 0.9rem; }
 .login .field { width: 100%; }
