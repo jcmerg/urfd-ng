@@ -18,6 +18,8 @@
 
 #pragma once
 
+#include "ListFile.h"
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -53,13 +55,33 @@
 
 
 ////////////////////////////////////////////////////////////////////////////////////////
+// the options of the terminal file ([Files] G3TerminalPath): read again by the G3 Task
+// thread when the file changed, read by its ConfigTask thread as well
+
+class CG3Options : public CListFile
+{
+public:
+	bool ModuleAllowed(char) const;		// by the modules option
+	bool IsAlias(const CCallsign &) const;
+	uint32_t GwAddress(void) const;		// the address option, 0 for none
+
+protected:
+	bool Load(const std::string &filename) override;
+
+	mutable std::mutex     m_Mutex;
+	uint32_t               m_GwAddress = 0u;
+	std::string            m_Modules = "*";
+	std::vector<CCallsign> m_Aliases;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////
 // class
 
 class CG3Protocol : public CSEProtocol
 {
 public:
 	// constructor
-	CG3Protocol() : m_GwAddress(0u), m_Modules("*"), m_LastModTime(0) {}
+	CG3Protocol() {}
 
 	// initialization
 	bool Initialize(const char *type, const EProtocol ptype, const uint16_t port, const bool has_ipv4, const bool has_ipv6);
@@ -81,11 +103,7 @@ protected:
 	void ConfigTask(void);
 	void IcmpTask(void);
 
-	// config
-	void ReadOptions(void);
-
 	// helper
-	char *TrimWhiteSpaces(char *);
 	void NeedReload(void);
 	bool MatchesReflectorOrAlias(const CCallsign &) const;
 
@@ -117,11 +135,7 @@ protected:
 	CUdpMsgSocket       m_ConfigSocket;
 	CRawSocket          m_IcmpRawSocket;
 
-	// optional params
-	uint32_t              m_GwAddress;
+	// optional params of the terminal file
+	CG3Options          m_Options;
 	uint32_t GatewayAddress(const CIp &client);	// the address a terminal is told
-	std::string         m_Modules;
-	std::vector<CCallsign> m_Aliases;
-	time_t              m_LastModTime;
-	std::string         m_TerminalPath;
 };

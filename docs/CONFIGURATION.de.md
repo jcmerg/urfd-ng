@@ -5,7 +5,7 @@
 Jede Funktion von urfd-ng mit ihren Einstellungen in der `urfd.ini`. Die kommentierte Vorlage [config/urfd.ini](../config/urfd.ini) führt jeden Schlüssel auf; `inicheck` prüft eine Datei (siehe [README](../README.de.md#inicheck)). Die `tcd.ini` des Transcoders beschreibt [tcd/README.de.md](../tcd/README.de.md).
 
 - [Grundlagen](#grundlagen)
-- [XLX-Verzeichnis (CallingHome)](#xlx-verzeichnis-callinghome)
+- [XLX-Verzeichnis (CallingHome)](#xlx-verzeichnis-callinghome), [Ham-DHT](#ham-dht)
 - DMR: [MMDVM-Server](#mmdvm-server), [MMDVMClient](#mmdvmclient), [OpenBridge](#openbridge), [DMR+](#dmr), [dynamische Sprechgruppen](#dynamische-sprechgruppen)
 - D-Star: [Client-Anbindungen](#d-star-client-anbindungen-dcs-dextra-dplus), [Slow Data](#d-star-slow-data-für-transcodierte-streams), [G3](#g3)
 - [YSF](#ysf), [M17](#m17), [NXDN](#nxdn), [P25](#p25)
@@ -25,7 +25,7 @@ SysopEmail = me@example.com    # shown in the dashboard's footer
 Country = DE
 Sponsor = My Club
 DashboardUrl = https://my-reflector.example.com   # required
-Bootstrap = xrf757.openquad.net  # required with DHT: a nearby reflector to join the DHT
+Bootstrap = xrf757.openquad.net  # required with the DHT on: a nearby reflector to join it
 
 [Modules]
 Modules = ADFRSZ               # up to 26 modules, A-Z
@@ -116,7 +116,7 @@ InterlinkPath = /usr/local/etc/urfd/urfd.interlink
 G3TerminalPath = /usr/local/etc/urfd/urfd.terminal
 ```
 
-Wo urfd seine PID ablegt und seine Listen findet. White-, Blacklist und Interlink werden per SIGHUP neu gelesen, die G3-Terminaldatei, wenn sie sich ändert; die Pfade selbst brauchen einen Neustart.
+Wo urfd seine PID ablegt und seine Listen findet. White-, Blacklist und Interlink werden per SIGHUP und spätestens 30 s nach einer Änderung der Datei neu gelesen (eine gelöschte Datei behält ihre Liste bis zum Neustart; eine, die beim Start da, aber nicht lesbar ist, wird als Fehler gemeldet: als Whitelist lässt sie niemanden zu, als Blacklist sperrt sie niemanden, bis sie lesbar ist), die G3-Terminaldatei, wenn sie sich ändert; White- und Blacklist bearbeitet auch die Admin-Seite (urfd braucht dafür Schreibrecht auf ihr Verzeichnis: eine einzeln gemountete Datei lässt sich dort nicht ändern). Ein neuer Pfad dieser drei gilt per SIGHUP, sobald seine Datei da ist, die Pfade für PID und G3-Terminaldatei brauchen einen Neustart.
 
 ### Modulzugang je Protokoll
 
@@ -157,7 +157,7 @@ Comment = My URF Reflector     # max 100 characters
 
 Gesendet werden der Name `XLXnnn`, Laufzeit, `DashboardUrl` aus `[Names]`, Land, Kommentar, Version und Interlinks. Ohne `Enable = true` wird nichts gesendet. Die Einstellungen werden beim Start gelesen.
 
-Der Hash weist den Reflektor im Verzeichnis aus, und das Verzeichnis bindet `XLXnnn` an den ersten Hash, den es sieht. Das Verzeichnis vergibt keine Hashes: Mit leerem `Hash` erzeugt der Reflektor beim ersten Start einen und speichert ihn als `Hash = ...` in `[CallingHome]` seiner `urfd.ini`, die einzige Zeile, die er dort je schreibt. Kann er die `urfd.ini` nicht schreiben (etwa schreibgeschützt eingebunden), trägt er sich nicht ein und sagt das im Log. Den Hash ab dann behalten.
+Der Hash weist den Reflektor im Verzeichnis aus, und das Verzeichnis bindet `XLXnnn` an den ersten Hash, den es sieht. Das Verzeichnis vergibt keine Hashes: Mit leerem `Hash` erzeugt der Reflektor beim ersten Start einen und speichert ihn als `Hash = ...` in `[CallingHome]` seiner `urfd.ini`, die einzige Zeile, die er dort von sich aus schreibt (auf der Admin-Seite angelegte Benutzer landen ebenfalls dort). Kann er die `urfd.ini` nicht schreiben (etwa schreibgeschützt eingebunden), trägt er sich nicht ein und sagt das im Log. Den Hash ab dann behalten.
 
 ### Einen schon eingetragenen Reflektor umziehen
 
@@ -182,6 +182,27 @@ Ein Reflektor, der schon eingetragen war, durch ein XLX-Dashboard oder einen and
    Hash = Ab3dE4fG5hIj6K7L
    ```
    `docker logs urfd | grep CallingHome` zeigt dann `registered as XLXnnn`.
+
+## Ham-DHT
+
+Der Reflektor legt sein eigenes Dokument (Rufzeichen, Adresse, Module, Ports, Version) in der Ham-DHT ab, wo URF-Reflektoren, mrefds und QuadNet Live es finden, und holt die Dokumente der Interlink-Partner, die dort ohne Adresse eingetragen sind. Sie ist standardmäßig an; ein Reflektor, der dort nicht auftauchen soll, schaltet sie ab:
+
+```ini
+[DHT]
+Enable = false                 # default true; a change needs a restart
+```
+
+Aus betreibt urfd keinen DHT-Knoten (kein Port 17171/udp), und `Bootstrap` in `[Names]` wird nicht gebraucht. Die beiden Verzeichnisse sind getrennte Schalter:
+
+| | läuft über | mit `[DHT] Enable = false` |
+|---|---|---|
+| XLX-Verzeichnis (Pi-Star, WPSD und andere Hotspot-Listen) | `[CallingHome]`, HTTP | nicht betroffen, `[CallingHome] Enable` schaltet es |
+| QuadNet Live | DHT | der Reflektor wird nicht gelistet |
+| Interlinks mit Adresse in der `urfd.interlink` | direkt | gehen wie bisher |
+| Interlinks nur mit Modulen (`URF123 ABC`, `M17-QQQ A`) | DHT | werden mit einem Hinweis im Log übersprungen; die Adresse eintragen, um sie zu behalten (ändert die Gegenseite ihre Adresse, muss die Zeile dann angepasst werden) |
+| Das Dashboard dieses Reflektors | sein WebSocket | nicht betroffen |
+
+`inicheck` warnt bei abgeschalteter DHT vor jeder Interlink-Zeile ohne Adresse. Ein urfd ohne DHT gebaut (`DHT = false` in `urfd.mk`) hat sie aus, egal was `Enable` sagt.
 
 ## MMDVM-Server
 
@@ -678,7 +699,7 @@ M17-QQQ AB                                 # mrefd, address from the Ham-DHT
 | M17-Partner (mrefd) | `M17-` | 17000 | M17-Interlink | `[M17] Callsign = M17-XXX` |
 | M17-Partner (altes mrefd < 1.0) | `M17-…L` | 17000 | M17-Interlink | `[M17] Callsign = M17-XXX` |
 
-Das Protokollfeld gibt es nur für DCS-Einträge. Mit OpenDHT lassen sich URF-Partner auch über die DHT finden (ohne Adresse).
+Das Protokollfeld gibt es nur für DCS-Einträge. Mit eingeschalteter [Ham-DHT](#ham-dht) lassen sich URF-Partner auch über sie finden (ohne Adresse).
 
 ```ini
 # urfd.ini
@@ -752,6 +773,7 @@ Die Admin-Seite (π in der Fußzeile des Dashboards oder `?show=admin`, sichtbar
 **Was sie kann:**
 - **Sprechgruppen**: TGs im laufenden Betrieb mit Timeout hinzufügen und entfernen, auch sekundäre (nur Empfang); mit BrandMeister-API-Schlüssel werden sie bei BrandMeister als statisch angemeldet, ohne aktiviert sie ein **Kerchunk**
 - **Protokollsperren**: Protokollpaare im laufenden Betrieb sperren und entsperren (beim Neustart zurückgesetzt)
+- **Zugangslisten**: Rufzeichen (mit `*` am Ende für einen Präfix, `*` allein nur in der Datei) mit optionaler Notiz in White- und Blacklist eintragen oder entfernen; geschrieben in die Dateien aus `[Files]` (Kommentare bleiben), gilt sofort für neue Verbindungen und jede Aussendung (die hier und über die D-Star- und YSF-Verbindungen verbundenen Stationen und der Absender jeder Aussendung über einen URF- oder XLX-Interlink; MMDVMClient, OpenBridge und SvxReflector werden nicht geprüft), schon verbundene Stationen bleiben verbunden (M17 trennt sie beim nächsten Keepalive)
 - **D-Star- und YSF-Verbindungen**: DCS-, DExtra-, DPlus- und YSF-Reflektorverbindungen hinzufügen und entfernen
 - **MMDVM-Server und SVXServer**: Benutzer, TG-Zuordnungen und verbundene Knoten (DMR-ID, Frequenzen, Standort, Software)
 - **Neu verbinden**: MMDVMClient, SvxReflector und die Client-Anbindungen
@@ -773,6 +795,12 @@ Die Admin-Seite (π in der Fußzeile des Dashboards oder `?show=admin`, sichtbar
 {"cmd": "unblock", "token": "...", "a": "SVX", "b": "MMDVM"}
 {"cmd": "block_reset", "token": "..."}
 {"cmd": "clear_users", "token": "..."}
+{"cmd": "whitelist_list", "token": "..."}
+{"cmd": "whitelist_add", "token": "...", "callsign": "DL*", "note": "optional"}
+{"cmd": "whitelist_remove", "token": "...", "callsign": "DL*"}
+{"cmd": "blacklist_list", "token": "..."}
+{"cmd": "blacklist_add", "token": "...", "callsign": "N0CALL", "note": "optional"}
+{"cmd": "blacklist_remove", "token": "...", "callsign": "N0CALL"}
 ```
 
 Die Befehle der D-Star- und YSF-Anbindungen, des MMDVM-Servers und des SVXServers stehen in ihren Abschnitten oben; die Zugangsdatenbank hat `credentials_status` und `credentials_flush`.

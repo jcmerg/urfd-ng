@@ -24,6 +24,7 @@
 #include <fstream>
 #include <sstream>
 
+#include "ListFile.h"
 #include "Global.h"
 #include "YSFDefines.h"
 #include "RejectLog.h"
@@ -646,10 +647,10 @@ void CDmrmmdvmProtocol::HandleQueue(void)
 				break;
 			case 3:
 			{
-				CBuffer buffer;
-				EncodeMMDVMPacket(m_StreamsCache[cacheKey].m_dvHeader, m_StreamsCache[cacheKey].m_dvFrame0, m_StreamsCache[cacheKey].m_dvFrame1, (const CDvFramePacket &)*packet.get(), m_StreamsCache[cacheKey].m_uiSeqId, &buffer);
+				CBuffer out;
+				EncodeMMDVMPacket(m_StreamsCache[cacheKey].m_dvHeader, m_StreamsCache[cacheKey].m_dvFrame0, m_StreamsCache[cacheKey].m_dvFrame1, (const CDvFramePacket &)*packet.get(), m_StreamsCache[cacheKey].m_uiSeqId, &out);
 				TakeSourceTalkerAlias(m_StreamsCache[cacheKey]);
-				AddTalkerAlias(m_StreamsCache[cacheKey], m_StreamsCache[cacheKey].m_dvFrame0.GetDmrPacketId(), buffer);
+				AddTalkerAlias(m_StreamsCache[cacheKey], m_StreamsCache[cacheKey].m_dvFrame0.GetDmrPacketId(), out);
 				m_StreamsCache[cacheKey].m_uiSeqId = (m_StreamsCache[cacheKey].m_uiSeqId + 1) & 0xFF;
 
 				// send voice to all linked clients, patching DstId and rptrId per-client
@@ -662,16 +663,16 @@ void CDmrmmdvmProtocol::HandleQueue(void)
 					if ( const uint8_t clientSlot = TakeSlotFor(mmdvm, mod) )
 					{
 						uint32_t clientTG = GetClientTGForModule(mmdvm, mod, clientSlot);
-						buffer.data()[15] = (buffer.data()[15] & 0x7F) | ((clientSlot == DMR_SLOT2) ? 0x80 : 0x00);
-						buffer.data()[8]  = (uint8_t)(clientTG >> 16);
-						buffer.data()[9]  = (uint8_t)(clientTG >> 8);
-						buffer.data()[10] = (uint8_t)(clientTG);
+						out.data()[15] = (out.data()[15] & 0x7F) | ((clientSlot == DMR_SLOT2) ? 0x80 : 0x00);
+						out.data()[8]  = (uint8_t)(clientTG >> 16);
+						out.data()[9]  = (uint8_t)(clientTG >> 8);
+						out.data()[10] = (uint8_t)(clientTG);
 						uint32_t rptrId = mmdvm->GetRawDmrId();
-						buffer.data()[11] = (uint8_t)(rptrId >> 24);
-						buffer.data()[12] = (uint8_t)(rptrId >> 16);
-						buffer.data()[13] = (uint8_t)(rptrId >> 8);
-						buffer.data()[14] = (uint8_t)(rptrId);
-						Send(buffer, client->GetIp());
+						out.data()[11] = (uint8_t)(rptrId >> 24);
+						out.data()[12] = (uint8_t)(rptrId >> 16);
+						out.data()[13] = (uint8_t)(rptrId >> 8);
+						out.data()[14] = (uint8_t)(rptrId);
+						Send(out, client->GetIp());
 					}
 				}
 				g_Reflector.ReleaseClients();
@@ -702,24 +703,24 @@ void CDmrmmdvmProtocol::HandleQueue(void)
 
 					// save and override Rpt2 module's DstId via TG map isn't enough —
 					// we need to pass the actual TG to the encoder
-					CBuffer buffer;
+					CBuffer out;
 					if ( isHeader )
 					{
-						EncodeMMDVMHeaderPacket(hdr, m_StreamsCache[cacheKey].m_uiSeqId, &buffer, clientTG);
+						EncodeMMDVMHeaderPacket(hdr, m_StreamsCache[cacheKey].m_uiSeqId, &out, clientTG);
 					}
 					else
 					{
-						EncodeLastMMDVMPacket(hdr, m_StreamsCache[cacheKey].m_uiSeqId, &buffer, clientTG);
+						EncodeLastMMDVMPacket(hdr, m_StreamsCache[cacheKey].m_uiSeqId, &out, clientTG);
 					}
 
 					// patch timeslot and rptrId
-					buffer.data()[15] = (buffer.data()[15] & 0x7F) | ((clientSlot == DMR_SLOT2) ? 0x80 : 0x00);
+					out.data()[15] = (out.data()[15] & 0x7F) | ((clientSlot == DMR_SLOT2) ? 0x80 : 0x00);
 					uint32_t rptrId = mmdvm->GetRawDmrId();
-					buffer.data()[11] = (uint8_t)(rptrId >> 24);
-					buffer.data()[12] = (uint8_t)(rptrId >> 16);
-					buffer.data()[13] = (uint8_t)(rptrId >> 8);
-					buffer.data()[14] = (uint8_t)(rptrId);
-					Send(buffer, client->GetIp());
+					out.data()[11] = (uint8_t)(rptrId >> 24);
+					out.data()[12] = (uint8_t)(rptrId >> 16);
+					out.data()[13] = (uint8_t)(rptrId >> 8);
+					out.data()[14] = (uint8_t)(rptrId);
+					Send(out, client->GetIp());
 				}
 			}
 			g_Reflector.ReleaseClients();
@@ -1096,7 +1097,6 @@ bool CDmrmmdvmProtocol::IsValidDvHeaderPacket(const CBuffer &Buffer, std::unique
 				// resolve extended DMR IDs to base for callsign lookup
 				uint32_t mySrcId = (uiSrcId > 9999999) ? uiSrcId / 100 : uiSrcId;
 				uint32_t myRptrId = (uiRptrId > 9999999) ? uiRptrId / 100 : uiRptrId;
-				CCallsign csMY = CCallsign("", mySrcId);
 				CCallsign rpt1 = CCallsign("", myRptrId);
 	
 				CCallsign rpt2 = m_ReflectorCallsign;
@@ -1168,7 +1168,6 @@ bool CDmrmmdvmProtocol::IsValidDvFramePacket(const CIp &Ip, const CBuffer &Buffe
 				// build DVHeader — resolve extended DMR IDs to base
 				uint32_t mySrcId = (uiSrcId > 9999999) ? uiSrcId / 100 : uiSrcId;
 				uint32_t myRptrId = (uiRptrId > 9999999) ? uiRptrId / 100 : uiRptrId;
-				CCallsign csMY = CCallsign("", mySrcId);
 				CCallsign rpt1 = CCallsign("", myRptrId);
 	
 				CCallsign rpt2 = m_ReflectorCallsign;
@@ -2085,7 +2084,7 @@ void CDmrmmdvmProtocol::CleanupPendingAuth()
 // user management
 
 // a user in urfd.ini stays there, a new one goes to the credential database if there is one
-bool CDmrmmdvmProtocol::AddUser(uint32_t baseId, const std::string &password)
+bool CDmrmmdvmProtocol::AddUser(uint32_t baseId, const std::string &password, bool *saved)
 {
 	bool inIni;
 	{
@@ -2099,16 +2098,19 @@ bool CDmrmmdvmProtocol::AddUser(uint32_t baseId, const std::string &password)
 		std::cout << "MMDVM: added user DMR ID " << baseId << " to the credential database" << std::endl;
 		return true;
 	}
+	// in urfd.ini as well; one it does not take (read-only, changed meanwhile) holds until a restart
+	const bool ini = IniAddUser(baseId, password);
+	if (saved)
+		*saved = ini;
 	{
 		std::lock_guard<std::mutex> lock(m_PasswordMutex);
 		m_Passwords[baseId] = password;
 	}
-	IniAddUser(baseId, password);
 	std::cout << "MMDVM: added user DMR ID " << baseId << std::endl;
 	return true;
 }
 
-bool CDmrmmdvmProtocol::AddUserByCallsign(const std::string &callsign, const std::string &password)
+bool CDmrmmdvmProtocol::AddUserByCallsign(const std::string &callsign, const std::string &password, bool *saved)
 {
 	// Build CCallsign outside lock — its constructor also acquires g_LDid
 	UCallsign key = CCallsign(callsign).GetKey();
@@ -2117,20 +2119,27 @@ bool CDmrmmdvmProtocol::AddUserByCallsign(const std::string &callsign, const std
 	g_LDid.Unlock();
 	if (dmrid == 0)
 		return false;
-	return AddUser(dmrid, password);
+	return AddUser(dmrid, password, saved);
 }
 
 // removes the user from urfd.ini and from the credential database
-int CDmrmmdvmProtocol::RemoveUser(uint32_t baseId)
+int CDmrmmdvmProtocol::RemoveUser(uint32_t baseId, bool *saved)
 {
 	bool inIni;
 	{
 		std::lock_guard<std::mutex> lock(m_PasswordMutex);
-		inIni = (m_Passwords.erase(baseId) > 0);
+		inIni = m_Passwords.count(baseId) > 0;
 	}
 	if (inIni)
 	{
-		IniRemoveUser(baseId);
+		// from urfd.ini as well; one still in it (read-only, changed meanwhile) is back after a restart
+		const bool ini = IniRemoveUser(baseId);
+		if (saved)
+			*saved = ini;
+		{
+			std::lock_guard<std::mutex> lock(m_PasswordMutex);
+			m_Passwords.erase(baseId);
+		}
 		std::cout << "MMDVM: removed user DMR ID " << baseId << std::endl;
 	}
 	const int inDb = g_Credentials.Remove(ECredService::mmdvm, std::to_string(baseId));
@@ -2141,7 +2150,7 @@ int CDmrmmdvmProtocol::RemoveUser(uint32_t baseId)
 	return (inIni || inDb > 0) ? 1 : 0;
 }
 
-int CDmrmmdvmProtocol::RemoveUserByCallsign(const std::string &callsign)
+int CDmrmmdvmProtocol::RemoveUserByCallsign(const std::string &callsign, bool *saved)
 {
 	UCallsign key = CCallsign(callsign).GetKey();
 	g_LDid.Lock();
@@ -2149,7 +2158,7 @@ int CDmrmmdvmProtocol::RemoveUserByCallsign(const std::string &callsign)
 	g_LDid.Unlock();
 	if (dmrid == 0)
 		return 0;
-	return RemoveUser(dmrid);
+	return RemoveUser(dmrid, saved);
 }
 
 std::vector<CDmrmmdvmProtocol::SUserEntry> CDmrmmdvmProtocol::GetUsers() const
@@ -2188,144 +2197,26 @@ std::vector<CDmrmmdvmProtocol::SUserEntry> CDmrmmdvmProtocol::GetUsers() const
 ////////////////////////////////////////////////////////////////////////////////////////
 // INI persistence
 
+// a user may be in urfd.ini by callsign as well (resolved to its DMR ID when it is read)
+static std::string IniCallsign(uint32_t baseId)
+{
+	std::string cs;
+	g_LDid.Lock();
+	if ( const UCallsign *u = g_LDid.FindCallsign(baseId) )
+		cs.assign(u->c, sizeof(u->c));
+	g_LDid.Unlock();
+	cs.erase(cs.find_last_not_of(' ') + 1);
+	return cs;
+}
+
 bool CDmrmmdvmProtocol::IniAddUser(uint32_t baseId, const std::string &password)
 {
-	const std::string &path = g_Reflector.GetConfigPath();
-	if (path.empty()) return false;
-
-	std::lock_guard<std::mutex> lock(m_IniMutex);
-
-	std::string key = std::to_string(baseId);
-
-	// Read INI file
-	std::ifstream in(path);
-	if (!in.is_open()) return false;
-	std::vector<std::string> lines;
-	std::string line;
-	while (std::getline(in, line))
-		lines.push_back(line);
-	in.close();
-
-	// Find [MMDVM] section and insert/update user line
-	bool inSection = false;
-	int insertPos = -1;
-	int sectionPos = -1;
-	int lastKvPos = -1;
-	for (size_t i = 0; i < lines.size(); i++)
-	{
-		std::string trimmed = lines[i];
-		// trim leading whitespace
-		size_t start = trimmed.find_first_not_of(" \t");
-		if (start != std::string::npos) trimmed = trimmed.substr(start);
-
-		if (!trimmed.empty() && trimmed[0] == '[')
-		{
-			if (inSection) break; // next section
-			if (trimmed.find("[MMDVM]") == 0)
-			{
-				inSection = true;
-				sectionPos = (int)i;
-			}
-			continue;
-		}
-		// comments may contain '=' too ("# RequireAuth = false")
-		if (!inSection || trimmed.empty() || trimmed[0] == '#' || trimmed[0] == ';') continue;
-
-		// Check if this key already exists (key = value)
-		auto eq = trimmed.find('=');
-		if (eq != std::string::npos)
-		{
-			std::string k = trimmed.substr(0, eq);
-			// trim trailing whitespace from key
-			size_t end = k.find_last_not_of(" \t");
-			if (end != std::string::npos) k = k.substr(0, end + 1);
-			if (k == key)
-			{
-				// Update existing line
-				lines[i] = key + " = " + password;
-				// Write back
-				std::ofstream out(path);
-				if (!out.is_open()) return false;
-				for (const auto &l : lines) out << l << "\n";
-				return true;
-			}
-			lastKvPos = (int)i;
-		}
-	}
-
-	// Insert after the last key=value line of the section, else right below its header
-	if (sectionPos < 0)
-	{
-		lines.push_back("");
-		lines.push_back("[MMDVM]");
-		sectionPos = (int)lines.size() - 1;
-	}
-	insertPos = (lastKvPos >= 0) ? lastKvPos + 1 : sectionPos + 1;
-	lines.insert(lines.begin() + insertPos, key + " = " + password);
-
-	std::ofstream out(path);
-	if (!out.is_open()) return false;
-	for (const auto &l : lines) out << l << "\n";
-	return true;
+	return SetIniKey(g_Reflector.GetConfigPath(), "MMDVM", std::to_string(baseId), &password, IniCallsign(baseId));
 }
 
 bool CDmrmmdvmProtocol::IniRemoveUser(uint32_t baseId)
 {
-	const std::string &path = g_Reflector.GetConfigPath();
-	if (path.empty()) return false;
-
-	std::lock_guard<std::mutex> lock(m_IniMutex);
-
-	std::string key = std::to_string(baseId);
-
-	std::ifstream in(path);
-	if (!in.is_open()) return false;
-	std::vector<std::string> lines;
-	std::string line;
-	while (std::getline(in, line))
-		lines.push_back(line);
-	in.close();
-
-	bool inSection = false;
-	bool found = false;
-	for (auto it = lines.begin(); it != lines.end(); )
-	{
-		std::string trimmed = *it;
-		size_t start = trimmed.find_first_not_of(" \t");
-		if (start != std::string::npos) trimmed = trimmed.substr(start);
-
-		if (!trimmed.empty() && trimmed[0] == '[')
-		{
-			if (inSection) break; // left section
-			if (trimmed.find("[MMDVM]") == 0) inSection = true;
-			++it;
-			continue;
-		}
-		if (inSection && !trimmed.empty() && trimmed[0] != '#')
-		{
-			auto eq = trimmed.find('=');
-			if (eq != std::string::npos)
-			{
-				std::string k = trimmed.substr(0, eq);
-				size_t end = k.find_last_not_of(" \t");
-				if (end != std::string::npos) k = k.substr(0, end + 1);
-				if (k == key)
-				{
-					it = lines.erase(it);
-					found = true;
-					continue;
-				}
-			}
-		}
-		++it;
-	}
-
-	if (!found) return false;
-
-	std::ofstream out(path);
-	if (!out.is_open()) return false;
-	for (const auto &l : lines) out << l << "\n";
-	return true;
+	return SetIniKey(g_Reflector.GetConfigPath(), "MMDVM", std::to_string(baseId), nullptr, IniCallsign(baseId));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////

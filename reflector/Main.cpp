@@ -88,7 +88,10 @@ int main(int argc, char *argv[])
 #ifdef NO_DHT
 	std::cout << "DHT: not built in (DHT = false in urfd.mk), interlinks need an IP in the interlink file" << std::endl;
 #else
-	std::cout << "DHT: built in, bootstrap " << g_Configure.GetString(g_Keys.names.bootstrap) << std::endl;
+	if (g_Configure.GetBoolean(g_Keys.dht.enable))
+		std::cout << "DHT: built in, bootstrap " << g_Configure.GetString(g_Keys.names.bootstrap) << std::endl;
+	else
+		std::cout << "DHT: built in, off ([DHT] Enable = false), interlinks need an IP in the interlink file" << std::endl;
 #endif
 
 	// and let it run

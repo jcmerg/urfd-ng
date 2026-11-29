@@ -295,7 +295,7 @@ void CDextraProtocol::HandleKeepalives(void)
 			// no, disconnect all clients
 			CBuffer disconnect;
 			EncodeDisconnectPacket(&disconnect, peer->GetReflectorModules()[0]);
-			CClients *clients = g_Reflector.GetClients();
+			g_Reflector.GetClients();	// locked while the peer's clients are told
 			for ( auto cit=peer->cbegin(); cit!=peer->cend(); cit++ )
 			{
 				Send(disconnect, (*cit)->GetIp());

@@ -32,7 +32,7 @@
 
 enum class ErrorLevel { fatal, mild };
 enum class ERefreshType { file, http, both };
-enum class ESection { none, names, ip, modules, urf, dplus, dextra, dcs, g3, dmrplus, mmdvm, nxdn, bm, ysf, p25, m17, usrp, dmrid, nxdnid, ysffreq, files, tc, mmdvmclient, echo, svx, svxserver, plugins, extra, admin, dcsclient, ysfclient, dextraclient, dplusclient, callinghome, websocket, dashboard, credentials, openbridge };
+enum class ESection { none, names, ip, modules, urf, dplus, dextra, dcs, g3, dmrplus, mmdvm, nxdn, bm, ysf, p25, m17, usrp, dmrid, nxdnid, ysffreq, files, tc, mmdvmclient, echo, svx, svxserver, plugins, extra, admin, dcsclient, ysfclient, dextraclient, dplusclient, callinghome, websocket, dashboard, credentials, openbridge, dht };
 
 // the lines of an ini section in the order of the file: key, value
 using CIniSection = std::vector<std::pair<std::string, std::string>>;
@@ -91,6 +91,9 @@ private:
 	void badParam(const std::string &param) const;
 	bool checkModules(std::string &m) const;
 	void checkFile(const std::string &section, const std::string &key, const std::string &filepath) const;
+#ifdef INICHECK
+	void checkInterlinkWithoutDht(const std::string &filepath) const;
+#endif
 	void setAutolink(const std::string &section, const std::string &key, const std::string &value);
 	bool isDefined(ErrorLevel level, const std::string &section, const std::string &pname, const std::string &key, bool &rval);
 	void checkAutoLink(const std::string &section, const std::string &pname, const std::string &key, bool &rval) const;

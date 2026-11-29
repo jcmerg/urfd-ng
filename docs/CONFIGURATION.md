@@ -5,7 +5,7 @@
 Each feature of urfd-ng with its settings in `urfd.ini`. The commented template [config/urfd.ini](../config/urfd.ini) lists every key; `inicheck` checks a file (see the [README](../README.md#inicheck)). The transcoder's `tcd.ini` is described in [tcd/README.md](../tcd/README.md).
 
 - [Basics](#basics)
-- [XLX directory registration (CallingHome)](#xlx-directory-registration-callinghome)
+- [XLX directory registration (CallingHome)](#xlx-directory-registration-callinghome), [Ham-DHT](#ham-dht)
 - DMR: [MMDVM server](#mmdvm-server), [MMDVMClient](#mmdvmclient), [OpenBridge](#openbridge), [DMR+](#dmr), [dynamic talkgroups](#dynamic-talkgroups)
 - D-Star: [client connectors](#d-star-client-connectors-dcs-dextra-dplus), [slow data](#d-star-slow-data-for-transcoded-streams), [G3](#g3)
 - [YSF](#ysf), [M17](#m17), [NXDN](#nxdn), [P25](#p25)
@@ -25,7 +25,7 @@ SysopEmail = me@example.com    # shown in the dashboard's footer
 Country = DE
 Sponsor = My Club
 DashboardUrl = https://my-reflector.example.com   # required
-Bootstrap = xrf757.openquad.net  # required with DHT: a nearby reflector to join the DHT
+Bootstrap = xrf757.openquad.net  # required with the DHT on: a nearby reflector to join it
 
 [Modules]
 Modules = ADFRSZ               # up to 26 modules, A-Z
@@ -116,7 +116,7 @@ InterlinkPath = /usr/local/etc/urfd/urfd.interlink
 G3TerminalPath = /usr/local/etc/urfd/urfd.terminal
 ```
 
-Where urfd keeps its PID and finds its lists. White-, blacklist and interlink are read again on SIGHUP, the G3 terminal file when it changes; the paths themselves need a restart.
+Where urfd keeps its PID and finds its lists. White-, blacklist and interlink are read again on SIGHUP and within 30 s after the file changes (a deleted file keeps its list until a restart; one that is there but cannot be read at the start is logged as an error: as a whitelist it admits nobody, as a blacklist it blocks nobody until it can be read), the G3 terminal file when it changes; the admin page edits white- and blacklist (urfd needs write access to their directory: a file mounted on its own cannot be changed there). A new path of these three counts on SIGHUP once its file is there, the PID and G3 terminal paths need a restart.
 
 ### Module access by protocol
 
@@ -157,7 +157,7 @@ Comment = My URF Reflector     # max 100 characters
 
 It sends the name `XLXnnn`, uptime, `DashboardUrl` from `[Names]`, country, comment, version and interlinks. Nothing is sent unless `Enable = true`. The settings are read at startup.
 
-The hash identifies the reflector in the directory, and the directory ties `XLXnnn` to the first hash it sees. The directory hands out no hashes: with `Hash` blank, the reflector makes one at its first start and saves it as `Hash = ...` in `[CallingHome]` of its `urfd.ini`, the only line it ever writes there. If it cannot write `urfd.ini` (mounted read-only, say), it does not register and says so in the log. Keep the hash from then on.
+The hash identifies the reflector in the directory, and the directory ties `XLXnnn` to the first hash it sees. The directory hands out no hashes: with `Hash` blank, the reflector makes one at its first start and saves it as `Hash = ...` in `[CallingHome]` of its `urfd.ini`, the only line it writes there by itself (users added on the admin page are written there as well). If it cannot write `urfd.ini` (mounted read-only, say), it does not register and says so in the log. Keep the hash from then on.
 
 ### Moving a reflector that is listed already
 
@@ -182,6 +182,27 @@ A reflector that was registered before, by an XLX dashboard or another urfd, has
    Hash = Ab3dE4fG5hIj6K7L
    ```
    `docker logs urfd | grep CallingHome` then shows `registered as XLXnnn`.
+
+## Ham-DHT
+
+The reflector puts its own document (callsign, address, modules, ports, version) into the Ham-DHT, where URF reflectors, mrefds and QuadNet Live find it, and fetches the documents of interlinked reflectors named there without an address. It is on by default; a reflector that should not show up there switches it off:
+
+```ini
+[DHT]
+Enable = false                 # default true; a change needs a restart
+```
+
+Off, urfd runs no DHT node (no port 17171/udp) and `Bootstrap` in `[Names]` is not needed. The two directories are separate switches:
+
+| | goes over | with `[DHT] Enable = false` |
+|---|---|---|
+| XLX directory (Pi-Star, WPSD and other hotspot lists) | `[CallingHome]`, HTTP | not affected, `[CallingHome] Enable` switches it |
+| QuadNet Live | DHT | the reflector is not listed |
+| Interlinks with an address in `urfd.interlink` | directly | work as before |
+| Interlinks with only the modules (`URF123 ABC`, `M17-QQQ A`) | DHT | skipped with a note in the log; add the address to keep them (a change of the other side's address then needs an edit of the line) |
+| This reflector's dashboard | its WebSocket | not affected |
+
+`inicheck` warns of every interlink line without an address while the DHT is off. A urfd built without the DHT (`DHT = false` in `urfd.mk`) has it off whatever `Enable` says.
 
 ## MMDVM server
 
@@ -678,7 +699,7 @@ M17-QQQ AB                                 # mrefd, address from the Ham-DHT
 | M17 peer (mrefd) | `M17-` | 17000 | M17 interlink | `[M17] Callsign = M17-XXX` |
 | M17 peer (legacy mrefd < 1.0) | `M17-…L` | 17000 | M17 interlink | `[M17] Callsign = M17-XXX` |
 
-The protocol field is only for DCS entries. With OpenDHT, URF peers can also be found through the DHT (no address needed).
+The protocol field is only for DCS entries. With the [Ham-DHT](#ham-dht) on, URF peers can also be found through it (no address needed).
 
 ```ini
 # urfd.ini
@@ -752,6 +773,7 @@ The admin page (π in the dashboard's footer or `?show=admin`, shown with `[Admi
 **What it does:**
 - **Talkgroups**: add and remove TGs at runtime with a timeout, also secondary (RX only) ones; with a BrandMeister API key they are registered as static on BrandMeister, without one a **kerchunk** activates them
 - **Protocol blocking**: block and unblock protocol pairs at runtime (reset on restart)
+- **Access lists**: add callsigns (a `*` at the end for a prefix, `*` alone only by editing the file) with an optional note to the whitelist and blacklist, or remove them; written to the files of `[Files]` (comments stay), in force at once for new links and every transmission (the stations linked here and over the D-Star and YSF links, and the sender of every transmission over a URF or XLX interlink; MMDVMClient, OpenBridge and SvxReflector are not checked), stations already linked stay linked (M17 drops them at their next keepalive)
 - **D-Star and YSF links**: add and remove DCS, DExtra, DPlus and YSF reflector connections
 - **MMDVM server and SVXServer**: users, TG mappings and connected nodes (DMR ID, frequencies, location, software)
 - **Reconnect** MMDVMClient, SvxReflector and the client connectors
@@ -773,6 +795,12 @@ The admin page (π in the dashboard's footer or `?show=admin`, shown with `[Admi
 {"cmd": "unblock", "token": "...", "a": "SVX", "b": "MMDVM"}
 {"cmd": "block_reset", "token": "..."}
 {"cmd": "clear_users", "token": "..."}
+{"cmd": "whitelist_list", "token": "..."}
+{"cmd": "whitelist_add", "token": "...", "callsign": "DL*", "note": "optional"}
+{"cmd": "whitelist_remove", "token": "...", "callsign": "DL*"}
+{"cmd": "blacklist_list", "token": "..."}
+{"cmd": "blacklist_add", "token": "...", "callsign": "N0CALL", "note": "optional"}
+{"cmd": "blacklist_remove", "token": "...", "callsign": "N0CALL"}
 ```
 
 The commands of the D-Star and YSF connectors, the MMDVM server and SVXServer are in their sections above; the credential database has `credentials_status` and `credentials_flush`.

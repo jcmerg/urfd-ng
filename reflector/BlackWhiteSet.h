@@ -20,42 +20,51 @@
 
 #pragma once
 
-#include <set>
+#include <map>
 #include <string>
+#include <vector>
+#include <utility>
 #include <mutex>
+
+#include "ListFile.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////
 // class
 
-class CBlackWhiteSet
+class CBlackWhiteSet : public CListFile
 {
 public:
-	// constructor
-	CBlackWhiteSet() : m_LastModTime(0) {}
+	explicit CBlackWhiteSet(bool whitelist) : m_IsWhitelist(whitelist) {}
 
-	// locks
-	void Lock(void)   const { m_Mutex.lock(); }
-	void Unlock(void) const { m_Mutex.unlock(); }
+	// the gatekeeper's checks, they lock themselves: as a whitelist (empty: everybody),
+	// as a blacklist
+	bool Admits(const std::string &callsign) const;
+	bool Blocks(const std::string &callsign) const;
 
-	// file io
-	bool LoadFromFile(const std::string &filename);
-	bool ReloadFromFile(void);
-	bool NeedReload(void);
-
-	// pass-through
-	bool empty() const { return m_Callsigns.empty(); }
-
-	// compare
-	bool IsMatched(const std::string &) const;
+	// the admin page: the entries with their notes, and changes written to the file
+	// (other lines and comments stay); an empty string means done, else the error
+	std::vector<std::pair<std::string, std::string>> GetEntries(void) const;
+	bool AdmitsAll(void) const;	// as a whitelist: empty, or a * that matches everybody
+	bool IsUnreadable(void) const;	// there but never read: as a whitelist it admits nobody, as a blacklist it blocks nobody
+	// wasOpen, isOpen: AdmitsAll before and after the change
+	std::string Add(const std::string &callsign, const std::string &note, bool *wasOpen = nullptr, bool *isOpen = nullptr);
+	std::string Remove(const std::string &callsign, bool *wasOpen = nullptr, bool *isOpen = nullptr);
 
 protected:
-	bool GetLastModTime(time_t *);
-	char *TrimWhiteSpaces(char *);
-	char *ToUpper(char *str);
+	bool IsMatched(const std::string &) const;	// under m_Mutex
+	// the callsign (upper case) and its note of a line, false for an empty line or a comment;
+	// loading and changing the file read the lines the same way
+	static bool ParseLine(const std::string &line, std::string &callsign, std::string &note);
+	bool Load(const std::string &filename) override;
+	void Take(const std::string &content, const std::string &filename, const SFileStamp &stamp);
+	// the one rule for that: an entry that starts with * matches every callsign
+	static bool MatchesEverybody(const std::string &entry) { return ! entry.empty() && entry[0] == '*'; }
+	std::string Rewrite(const std::string &callsign, const std::string *addNote, bool *wasOpen, bool *isOpen);
 
 	// data
-	mutable std::mutex  m_Mutex;
-	std::string m_Filename;
-	time_t m_LastModTime;
-	std::set<std::string> m_Callsigns;
+	mutable std::mutex  m_Mutex;		// the list
+	std::map<std::string, std::string> m_Notes;	// every entry -> its note (the rest of its line); the ones without a * are looked up here
+	std::vector<std::string> m_Wildcards;		// the entries with a *, compared one by one
+	const bool m_IsWhitelist;
+	bool m_Unreadable = false;					// there but never read (see IsUnreadable)
 };

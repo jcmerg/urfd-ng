@@ -4,7 +4,7 @@
 
 Basiert auf [urfd](https://github.com/n7tae/urfd) von Thomas Early N7TAE, mit erweiterten Funktionen, dem hybriden Transcoder [tcd](tcd/) und einem Setup-Script, das beides installiert.
 
-**urfd 4.42.3** | tcd 0.23.6 | Dashboard v3.2.1
+**urfd 4.43.0** | tcd 0.23.6 | Dashboard v3.3.0
 
 **Neu hier? Mit dem Setup-Script installieren, siehe [docs/INSTALL.de.md](docs/INSTALL.de.md):**
 
@@ -89,7 +89,7 @@ Die Konfiguration des Reflektors liegt in `/opt/urfd/config/` (Docker, in den Co
 |-------|-------|
 | `urfd.ini` | Der Reflektor, seine Protokolle und das Dashboard (`[Dashboard]`); das meiste lässt sich per SIGHUP neu laden |
 | `urfd.interlink` | Partner-Reflektoren (URF, XLX, DCS, M17) |
-| `urfd.blacklist` / `urfd.whitelist` | Zugangskontrolle (per SIGHUP neu geladen) |
+| `urfd.blacklist` / `urfd.whitelist` | Zugangskontrolle (bei Änderung oder per SIGHUP neu geladen, auf der Admin-Seite bearbeitbar) |
 | `urfd.terminal` | G3 (Icom Terminal- / Access-Point-Modus), neu geladen, wenn sich die Datei ändert |
 | `tcd.ini` | Der Transcoder, in `/opt/urfd/tcd/` (Docker) oder `/usr/local/etc/` (nativ), siehe [tcd/README.de.md](tcd/README.de.md) |
 
@@ -139,7 +139,7 @@ Exit-Code 0 = OK, 1 = Fehler gefunden. Warnungen (fehlende optionale Felder) fü
 
 ### Admin-Seite
 
-Die Admin-Seite des Dashboards (π in der Fußzeile, mit `[Admin] Enable = true` und `[Dashboard] Admin = true`) verwaltet im laufenden Betrieb Sprechgruppen, D-Star- und YSF-Verbindungen, MMDVM- und SVX-Benutzer, Protokollsperren und Neuverbindungen und zeigt den Transcoder und das Log. Scripte schicken dieselben Befehle als JSON über einen TCP-Socket. Siehe [Admin-Schnittstelle](docs/CONFIGURATION.de.md#admin-schnittstelle).
+Die Admin-Seite des Dashboards (π in der Fußzeile, mit `[Admin] Enable = true` und `[Dashboard] Admin = true`) verwaltet im laufenden Betrieb Sprechgruppen, D-Star- und YSF-Verbindungen, MMDVM- und SVX-Benutzer, White- und Blacklist, Protokollsperren und Neuverbindungen und zeigt den Transcoder und das Log. Scripte schicken dieselben Befehle als JSON über einen TCP-Socket. Siehe [Admin-Schnittstelle](docs/CONFIGURATION.de.md#admin-schnittstelle).
 
 <img src="docs/images/dashboard-admin.png" alt="Admin-Seite mit Sprechgruppen und D-Star-Verbindungen">
 
@@ -180,7 +180,7 @@ Offene Ports finden Internet-Scanner binnen Stunden. urfd weist sie ab und proto
 | 10100 | TCP | Transcoder | tcd, nur wenn er auf einem anderen Rechner läuft | `[Transcoder] Port` |
 | 12345, 12346 | UDP | G3 | Icom Terminal- und Access-Point-Modus | fest |
 | 17000 | UDP | M17 | M17-Clients und mrefd-Kopplung | `[M17] Port` |
-| 17171 | UDP | DHT | der Eintrag des Reflektors in der DHT, darüber gefundene URF-Interlinks | fest |
+| 17171 | UDP | DHT | der Eintrag des Reflektors in der DHT, darüber gefundene URF-Interlinks (nicht mit `[DHT] Enable = false`) | fest |
 | 20001 | UDP | DPlus | D-Star DPlus | `[DPlus] Port` |
 | 30001 | UDP | DExtra | D-Star DExtra | `[DExtra] Port` |
 | 30051 | UDP | DCS | D-Star DCS | `[DCS] Port` |

@@ -24,6 +24,7 @@
 // ----------------------------------------------------------------------------
 
 #include <fstream>
+#include <sstream>
 #include <string.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -31,37 +32,33 @@
 #include "Global.h"
 #include "InterlinkMap.h"
 
-CInterlinkMap::CInterlinkMap()
-{
-	m_Filename.clear();
-	::memset(&m_LastModTime, 0, sizeof(time_t));
-}
-
-bool CInterlinkMap::LoadFromFile(const std::string &filename)
+// read into a map of its own without the lock, under m_FileMutex (ListFile.h), swapped in
+// when the whole file was read
+bool CInterlinkMap::Load(const std::string &filename)
 {
 	bool ok = false;
-	char line[256];
+	std::string sline;
+	std::map<std::string, CInterlinkMapItem> map;
 
 	// and load
-	std::ifstream file(filename);
-	if ( file.is_open() )
+	const SFileStamp stamp = SFileStamp::Of(filename);
+	std::string content;
+	if ( ReadWholeFile(filename, content) )
 	{
-		Lock();
-
-		// empty list
-		m_InterlinkMap.clear();
-		// fill with file content
-		while ( file.getline(line, sizeof(line)) )	// also the last line without a newline (eof but no fail)
+		// fill with file content, lines of any length
+		std::istringstream file(content);
+		while ( std::getline(file, sline) )
 		{
+			TrimUpper(sline);
 			char *token[5];
-			// remove leading & trailing spaces
-			token[0] = ToUpper(TrimWhiteSpaces(line));
+			token[0] = &sline[0];	// writable and NUL terminated (C++11)
 			// crack it
 			if ( (strlen(token[0]) > 0) && (token[0][0] != '#') )
 			{
 				const char *delim = " \t\r";
 				// 1st token is callsign
-				if ( (token[0] = strtok(token[0], delim)) != nullptr )
+				char *save = nullptr;
+				if ( (token[0] = strtok_r(token[0], delim, &save)) != nullptr )
 				{
 					// mrefd marks a legacy (< 1.0) M17 reflector with a trailing L: M17-QQQL
 					bool m17legacy = false;
@@ -90,14 +87,14 @@ bool CInterlinkMap::LoadFromFile(const std::string &filename)
 							default_port = 10002;
 							default_proto = "XLX";
 						}
-						if (m_InterlinkMap.end() == m_InterlinkMap.find(token[0]))
+						if (map.end() == map.find(token[0]))
 						{
 							// read remaining tokens
 							// 1=IP 2=Modules 3=Port 4=Protocol (Port and Protocol optional)
 							// OR... 1=Modules and the dht will be used
 							for (int i=1; i<5; i++)
 							{
-								token[i] = strtok(nullptr, delim);
+								token[i] = strtok_r(nullptr, delim, &save);
 							}
 
 							if (token[2])
@@ -125,13 +122,17 @@ bool CInterlinkMap::LoadFromFile(const std::string &filename)
 										proto = token[3];
 									}
 								}
-								auto &item = m_InterlinkMap[token[0]] = CInterlinkMapItem(token[1], token[2], (uint16_t)port);
+								auto &item = map[token[0]] = CInterlinkMapItem(token[1], token[2], (uint16_t)port);
 								item.SetProtocol(proto);
 							}
 #ifndef NO_DHT
+							else if (token[1] && !g_Reflector.IsDhtOn())
+							{
+								std::cout << token[0] << " needs an IP address, the DHT is off ([DHT] Enable = false)" << std::endl;
+							}
 							else if (token[1])
 							{
-								auto &item = m_InterlinkMap[token[0]] = CInterlinkMapItem(token[1]);
+								auto &item = map[token[0]] = CInterlinkMapItem(token[1]);
 								if (0 == memcmp(token[0], "M17-", 4))
 									item.SetProtocol(default_proto);
 							}
@@ -158,54 +159,46 @@ bool CInterlinkMap::LoadFromFile(const std::string &filename)
 				}
 			}
 		}
-		// close file
-		file.close();
-
-		// keep file path
-		m_Filename.assign(filename);
-
-		// update time
-		GetLastModTime(&m_LastModTime);
-
-		// and done
+		const size_t n = map.size();
+#ifndef NO_DHT
+		std::vector<std::string> askDht;	// the reflectors the DHT is asked about again
+#endif
+		Lock();
+		m_InterlinkMap.swap(map);
+#ifndef NO_DHT
+		// what the DHT told of a reflector stays (also what came while the file was read,
+		// into the old map), so a reload does not cut its link; each is asked again at once
+		// below, so a changed address comes in
+		for ( auto &it : m_InterlinkMap )
+		{
+			const auto old = map.find(it.first);
+			if ( it.second.UsesDHT() && old != map.end() && old->second.UsesDHT()
+				 && ! (old->second.GetIPv4().empty() && old->second.GetIPv6().empty()) )
+			{
+				it.second.UpdateItem(old->second.GetCMods(), old->second.GetIPv4(), old->second.GetIPv6(), old->second.GetPort(), old->second.GetTCMods());
+				it.second.UpdateIP(g_Reflector.GetExternalIPv6().empty());
+				askDht.push_back(it.first);
+			}
+		}
+#endif
 		Unlock();
+		Loaded(filename, stamp);	// the file as it was before it was read
+#ifndef NO_DHT
+		for ( const auto &cs : askDht )
+			g_Reflector.GetDHTConfig(cs);
+#endif
 		ok = true;
-		std::cout << "Gatekeeper loaded " << m_InterlinkMap.size() << " lines from " << filename <<  std::endl;
+		std::cout << "Gatekeeper loaded " << n << " lines from " << filename <<  std::endl;
 	}
 	else
 	{
-		std::cout << "Gatekeeper cannot find " << filename <<  std::endl;
+		// read again when it is there or changes; the interlinks stay as they were
+		const int err = errno;
+		std::cout << "Gatekeeper cannot read " << filename << ": " << strerror(err) << std::endl;
+		Missing(filename);
 	}
 
 	return ok;
-}
-
-bool CInterlinkMap::ReloadFromFile(void)
-{
-	bool ok = false;
-
-	Lock();
-	const std::string filename(m_Filename);	// LoadFromFile locks again and sets m_Filename
-	Unlock();
-	if ( ! filename.empty() )
-	{
-		ok = LoadFromFile(filename);
-	}
-	return ok;
-}
-
-bool CInterlinkMap::NeedReload(void)
-{
-	bool needReload = false;
-
-	// ReloadLists (SIGHUP) loads on another thread than the gatekeeper's
-	std::lock_guard<std::mutex> lock(m_Mutex);
-	time_t time;
-	if ( GetLastModTime(&time) )
-	{
-		needReload = time != m_LastModTime;
-	}
-	return needReload;
 }
 
 bool CInterlinkMap::IsCallsignListed(const std::string &callsign, char module) const
@@ -246,65 +239,19 @@ CInterlinkMapItem *CInterlinkMap::FindMapItem(const std::string &cs)
 	return &it->second;
 }
 
-char *CInterlinkMap::TrimWhiteSpaces(char *str)
-{
-	char *end;
-
-	// Trim leading space & tabs
-	while((*str == ' ') || (*str == '\t')) str++;
-
-	// All spaces?
-	if(*str == 0)
-		return str;
-
-	// Trim trailing space, tab or lf
-	end = str + ::strlen(str) - 1;
-	while((end > str) && ((*end == ' ') || (*end == '\t') || (*end == '\r'))) end--;
-
-	// Write new null terminator
-	*(end+1) = 0;
-
-	return str;
-}
-
-bool CInterlinkMap::GetLastModTime(time_t *time)
-{
-	bool ok = false;
-
-	if ( ! m_Filename.empty() )
-	{
-		struct stat fileStat;
-		if( ::stat(m_Filename.c_str(), &fileStat) != -1 )
-		{
-			*time = fileStat.st_mtime;
-			ok = true;
-		}
-	}
-	return ok;
-}
-
-char *CInterlinkMap::ToUpper(char *str)
-{
-	constexpr auto diff = 'a' - 'A';
-	for (char *p=str; *p; p++)
-	{
-		if (*p >= 'a' && *p <= 'z')
-			*p -= diff;
-	}
-	return str;
-}
-
 #ifndef NO_DHT
-void CInterlinkMap::Update(const std::string &cs, const std::string &cmods, const std::string &ipv4, const std::string &ipv6, uint16_t port, const std::string &emods)
+void CInterlinkMap::Update(const std::string &cs, const std::string &cmods, const std::string &ipv4, const std::string &ipv6, uint16_t port, const std::string &emods, const std::string &protocol)
 {
 	auto it = m_InterlinkMap.find(cs);
 	if (m_InterlinkMap.end() == it)
 	{
-		std::cerr << "Can't Update CInterlinkMap item '" << cs << "' because it doesn't exist!";
+		std::cerr << "Can't Update CInterlinkMap item '" << cs << "' because it doesn't exist!" << std::endl;
 	}
 	else
 	{
 		it->second.UpdateItem(cmods, ipv4, ipv6, port, emods);
+		if (!protocol.empty())
+			it->second.SetProtocol(protocol);
 	}
 }
 #endif

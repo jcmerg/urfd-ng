@@ -74,6 +74,7 @@ function showAdmin() {
     refreshYsfMapList();
     refreshSvxsUserList();
     refreshMmdvmUserList();
+    refreshAccessLists();
     refreshTCStats();
     refreshCredentials();
     refreshLog();
@@ -338,15 +339,82 @@ function addSvxsUser() {
         if (resp.status === 'ok') {
             setVal('svxs-callsign', '');
             setVal('svxs-password', '');
-            refreshSvxsUserList();
         }
+        refreshSvxsUserList();	// also a change urfd.ini did not take, which still holds until a restart
     });
 }
 
 function removeSvxsUser(callsign) {
     adminPost('svxs_user_remove', { callsign: callsign }, function (resp) {
         showAlert(resp);
-        if (resp.status === 'ok') refreshSvxsUserList();
+        refreshSvxsUserList();
+    });
+}
+
+// white- and blacklist: the files of [Files] in urfd.ini, changed in place
+var shownWhite = null;  // the whitelist as shown, for the questions before a change
+function refreshAccessLists() {
+    ['white', 'black'].forEach(function (list) {
+        adminPost(list + 'list_list', {}, function (resp) {
+            var body = tbody(list + 'list-table-body');
+            // the questions before a change only for a whitelist that was read (an unreadable one admits nobody)
+            if (list === 'white') shownWhite = resp.status === 'ok' && !resp.unreadable ? (resp.entries || []).map(function (e) { return e.callsign; }) : null;
+            if (resp.status !== 'ok') {
+                var fl = q(list + 'list-file');
+                if (fl) fl.textContent = '';
+                if (list === 'white') display('whitelist-warn', false);
+                append(body, '<tr class="empty"><td colspan="3">' + esc(resp.message || 'Not available') + '</td></tr>');
+                return;
+            }
+            (resp.entries || []).forEach(function (e) {
+                append(body,
+                    '<tr>' +
+                    '<td class="cs">' + esc(e.callsign) + '</td>' +
+                    '<td>' + (e.note ? esc(e.note) : '<span class="muted">-</span>') + '</td>' +
+                    '<td><button class="btn small danger" onclick="URFAdmin.removeAccess(' + jsArg(list) + ', ' + jsArg(e.callsign) + ')">Remove</button></td>' +
+                    '</tr>'
+                );
+            });
+            // as the gatekeeper has it, not as the entries suggest (an unreadable whitelist admits nobody)
+            var empty = !resp.entries || resp.entries.length === 0;
+            if (resp.unreadable) append(body, '<tr class="empty"><td colspan="3">The file cannot be read: ' + (list === 'white' ? 'nobody is admitted' : 'nobody is blocked') + ' until it can</td></tr>');
+            else if (empty) append(body, '<tr class="empty"><td colspan="3">' + (list === 'white' ? 'Empty: every callsign may link' : 'Empty: nobody is blocked') + '</td></tr>');
+            var f = q(list + 'list-file');
+            if (f) f.textContent = resp.file || 'not configured';
+            if (list === 'white') display('whitelist-warn', !!resp.admits_all && !resp.unreadable);
+        });
+    });
+}
+
+// a whitelist lets everybody in while it is empty or has an entry that starts with *
+function admitsAll(cs) { return cs.length === 0 || cs.some(function (c) { return c.charAt(0) === '*'; }); }
+
+function addAccess(list) {
+    var cs = val(list + 'list-callsign').trim().toUpperCase();
+    // the entry that closes the whitelist: from then on only listed callsigns may link and transmit
+    if (list === 'white' && shownWhite && admitsAll(shownWhite) && !admitsAll(shownWhite.concat([cs])) &&
+        !window.confirm('The whitelist lets everybody in now. With ' + cs + ' every callsign not listed is refused, also as the sender over a URF or XLX interlink. Add it?')) return;
+    adminPost(list + 'list_add', { callsign: cs, note: val(list + 'list-note') }, function (resp) {
+        showAlert(resp);
+        if (resp.status === 'ok') {
+            setVal(list + 'list-callsign', '');
+            setVal(list + 'list-note', '');
+        }
+        refreshAccessLists();
+    });
+}
+
+function removeAccess(list, callsign) {
+    if (list === 'white' && shownWhite) {
+        var after = shownWhite.filter(function (c) { return c !== callsign; });
+        if (!admitsAll(shownWhite) && admitsAll(after) &&
+            !window.confirm('Remove ' + callsign + '? Then every callsign may link and transmit again.')) return;
+        if (admitsAll(shownWhite) && !admitsAll(after) &&
+            !window.confirm('Remove ' + callsign + '? Then only ' + after.join(', ') + ' may link and transmit.')) return;
+    }
+    adminPost(list + 'list_remove', { callsign: callsign }, function (resp) {
+        showAlert(resp);
+        refreshAccessLists();
     });
 }
 
@@ -380,15 +448,15 @@ function addMmdvmUser() {
         if (resp.status === 'ok') {
             setVal('mmdvm-user-id', '');
             setVal('mmdvm-user-pw', '');
-            refreshMmdvmUserList();
         }
+        refreshMmdvmUserList();	// also a change urfd.ini did not take, which still holds until a restart
     });
 }
 
 function removeMmdvmUser(dmrid) {
     adminPost('mmdvm_user_remove', { dmrid: dmrid }, function (resp) {
         showAlert(resp, 'mmdvm-user-alerts');
-        if (resp.status === 'ok') refreshMmdvmUserList();
+        refreshMmdvmUserList();
     });
 }
 
@@ -768,6 +836,7 @@ var MARKUP = '' +
 '            <span id="plugin-nav" style="display:contents"></span>' +
 '            <a href="#mmdvm-user-section">MMDVM users</a>' +
 '            <a href="#mmdvm-peers-section">MMDVM nodes</a>' +
+'            <a href="#sec-access">Access lists</a>' +
 '            <a href="#sec-cred">Credentials</a>' +
 '            <a href="#sec-tc">Transcoder</a>' +
 '            <a href="#sec-ctl">Protocol controls</a>' +
@@ -844,6 +913,27 @@ var MARKUP = '' +
 '                <div class="scroll"><table class="t"><thead><tr><th>Callsign</th><th>DMR ID</th><th>RX / TX in MHz</th><th>Location</th><th>Modem and software</th><th>Modules</th><th>Connected since</th></tr></thead>' +
 '                    <tbody id="mmdvm-peers-table-body"><tr class="empty"><td colspan="7">Loading</td></tr></tbody></table></div>' +
 '            </section>' +
+'            <section class="admin-sec" id="sec-access">' +
+'                <header><h2>Access lists</h2><button class="btn small quiet" onclick="URFAdmin.refreshAccessLists()">Refresh</button></header>' +
+'                <p class="hint">Callsigns of clients, hotspots and repeaters, without suffix; a * at the end matches every callsign that starts with the part before it. A blacklisted callsign may neither link nor transmit. An empty whitelist admits everybody, its first entry admits only the listed callsigns. They count for the stations linked to this reflector and its D-Star and YSF links, and for the sender of every transmission over a URF or XLX interlink; MMDVMClient, OpenBridge and SvxReflector are not checked. A change counts at once for new links and every transmission; stations already linked stay linked, except on M17, which drops them at their next keepalive. Unlike the other lists on this page these two refresh only with their Refresh button, after a change made in the files.</p>' +
+'                <h3>Whitelist <span class="muted" style="font-weight:normal" id="whitelist-file"></span></h3>' +
+'                <form class="form-row" data-submit="addWhitelist">' +
+'                    <label>Callsign <input type="text" class="field w-s" id="whitelist-callsign" placeholder="N0CALL or DL*" required></label>' +
+'                    <label>Note, optional <input type="text" class="field w-l" id="whitelist-note" maxlength="80"></label>' +
+'                    <button type="submit" class="btn primary">Add to whitelist</button>' +
+'                </form>' +
+'                <p class="hint" id="whitelist-warn" style="display:none;">The whitelist lets everybody in (it is empty or has a *). An entry of its own shuts out every callsign that is not listed.</p>' +
+'                <div class="scroll"><table class="t narrow"><thead><tr><th>Callsign</th><th>Note</th><th></th></tr></thead>' +
+'                    <tbody id="whitelist-table-body"><tr class="empty"><td colspan="3">Loading</td></tr></tbody></table></div>' +
+'                <h3>Blacklist <span class="muted" style="font-weight:normal" id="blacklist-file"></span></h3>' +
+'                <form class="form-row" data-submit="addBlacklist">' +
+'                    <label>Callsign <input type="text" class="field w-s" id="blacklist-callsign" placeholder="N0CALL or LX*" required></label>' +
+'                    <label>Note, optional <input type="text" class="field w-l" id="blacklist-note" maxlength="80"></label>' +
+'                    <button type="submit" class="btn danger">Add to blacklist</button>' +
+'                </form>' +
+'                <div class="scroll"><table class="t narrow"><thead><tr><th>Callsign</th><th>Note</th><th></th></tr></thead>' +
+'                    <tbody id="blacklist-table-body"><tr class="empty"><td colspan="3">Loading</td></tr></tbody></table></div>' +
+'            </section>' +
 '            <section class="admin-sec" id="sec-cred">' +
 '                <header><h2>Credential database</h2><button class="btn small quiet" onclick="URFAdmin.refreshCredentials()">Refresh</button></header>' +
 '                <div id="cred-alerts"></div>' +
@@ -897,9 +987,10 @@ window.URFAdmin = {
     doCredentialsFlush: doCredentialsFlush, refreshTGList: refreshTGList, refreshDcsMapList: refreshDcsMapList,
     refreshYsfMapList: refreshYsfMapList, refreshSvxsUserList: refreshSvxsUserList, refreshSvxsPeerList: refreshSvxsPeerList,
     refreshMmdvmUserList: refreshMmdvmUserList, refreshMmdvmPeerList: refreshMmdvmPeerList, refreshCredentials: refreshCredentials,
-    refreshTCStats: refreshTCStats, refreshLog: refreshLog
+    refreshTCStats: refreshTCStats, refreshLog: refreshLog, refreshAccessLists: refreshAccessLists, removeAccess: removeAccess
 };
-var forms = { addTG: addTG, addDcsMap: addDcsMap, addYsfMap: addYsfMap, addSvxsUser: addSvxsUser, addMmdvmUser: addMmdvmUser };
+var forms = { addTG: addTG, addDcsMap: addDcsMap, addYsfMap: addYsfMap, addSvxsUser: addSvxsUser, addMmdvmUser: addMmdvmUser,
+    addWhitelist: function () { addAccess('white'); }, addBlacklist: function () { addAccess('black'); } };
 
 URF.pages.admin = {
     refresh: false,

@@ -12,7 +12,9 @@
 #include <random>
 #include <iomanip>
 #include <algorithm>
+#include <cctype>
 
+#include "ListFile.h"
 #include "Global.h"
 #include "ProtocolNames.h"
 #include "AdminSocket.h"
@@ -276,7 +278,8 @@ void CAdminSocket::ClientThread(int clientFd, const std::string &clientAddr)
 			{
 				auto cmd = nlohmann::json::parse(line);
 				auto response = HandleCommand(cmd, clientAddr);
-				std::string respStr = response.dump() + "\n";
+				// replace: a note or log line that is no UTF-8 must not make the answer fail
+				std::string respStr = response.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) + "\n";
 				send(clientFd, respStr.c_str(), respStr.size(), MSG_NOSIGNAL);
 			}
 			catch (const nlohmann::json::exception &)
@@ -338,6 +341,10 @@ nlohmann::json CAdminSocket::HandleCommand(const nlohmann::json &cmd, const std:
 		return CmdUnblock(cmd);
 	else if (command == "block_reset")
 		return CmdBlockReset();
+	else if (command == "whitelist_list" || command == "whitelist_add" || command == "whitelist_remove")
+		return CmdAccessList(cmd, true, command.substr(10));
+	else if (command == "blacklist_list" || command == "blacklist_add" || command == "blacklist_remove")
+		return CmdAccessList(cmd, false, command.substr(10));
 	else if (command == "dcs_map_add")
 		return CmdDcsMapAdd(cmd);
 	else if (command == "dcs_map_remove")
@@ -489,8 +496,7 @@ nlohmann::json CAdminSocket::CmdAuth(const nlohmann::json &cmd, const std::strin
 		m_AuthFailures.erase(clientAddr);
 		m_Tokens[token] = std::chrono::steady_clock::now() + std::chrono::seconds(ADMIN_TOKEN_TTL_SECONDS);
 
-		// Purge expired tokens
-		auto now = std::chrono::steady_clock::now();
+		// Purge expired tokens (now: of this login, above)
 		for (auto it = m_Tokens.begin(); it != m_Tokens.end(); )
 		{
 			if (now >= it->second)
@@ -855,6 +861,25 @@ nlohmann::json CAdminSocket::CmdTGList(const nlohmann::json &cmd)
 ////////////////////////////////////////////////////////////////////////////////////////
 // SVX Server User Management
 
+// a user's callsign and password go into a line of urfd.ini: no line breaks or the like
+static bool HasControlChar(const std::string &s)
+{
+	for (unsigned char c : s)
+		if (c < 0x20 || c == 0x7f)
+			return true;
+	return false;
+}
+
+// a user added or removed; one urfd.ini did not take (read-only, changed meanwhile) holds
+// in urfd until a restart only: said as an error, so it is seen
+static nlohmann::json UserReply(const std::string &who, bool added, bool saved)
+{
+	if (saved)
+		return {{"status", "ok"}, {"message", who + (added ? " added" : " removed")}};
+	return {{"status", "error"}, {"message", who + (added ? " added, but urfd.ini could not be changed (see the log): it is gone after a restart"
+		: " removed, but urfd.ini could not be changed (see the log): it is back after a restart")}};
+}
+
 nlohmann::json CAdminSocket::CmdSvxsUserAdd(const nlohmann::json &cmd)
 {
 	if (!cmd.contains("callsign") || !cmd.contains("password"))
@@ -862,6 +887,8 @@ nlohmann::json CAdminSocket::CmdSvxsUserAdd(const nlohmann::json &cmd)
 
 	std::string callsign = cmd["callsign"];
 	std::string password = cmd["password"];
+	if (HasControlChar(callsign) || HasControlChar(password))
+		return {{"status", "error"}, {"message", "no control characters in callsign and password"}};
 
 	auto &protocols = g_Reflector.GetProtocols();
 	protocols.Lock();
@@ -873,10 +900,11 @@ nlohmann::json CAdminSocket::CmdSvxsUserAdd(const nlohmann::json &cmd)
 	}
 	auto *svxs = static_cast<CSvxProtocol *>(proto);
 	protocols.Unlock();
-	if (!svxs->AddUser(callsign, password))
+	bool saved = true;
+	if (!svxs->AddUser(callsign, password, &saved))
 		return {{"status", "error"}, {"message", "failed to add user (credential database)"}};
 
-	return {{"status", "ok"}, {"message", "user " + callsign + " added"}};
+	return UserReply("user " + callsign, true, saved);
 }
 
 nlohmann::json CAdminSocket::CmdSvxsUserRemove(const nlohmann::json &cmd)
@@ -896,13 +924,14 @@ nlohmann::json CAdminSocket::CmdSvxsUserRemove(const nlohmann::json &cmd)
 	}
 	auto *svxs = static_cast<CSvxProtocol *>(proto);
 	protocols.Unlock();
-	const int r = svxs->RemoveUser(callsign);
+	bool saved = true;
+	const int r = svxs->RemoveUser(callsign, &saved);
 
 	if (r < 0)
 		return {{"status", "error"}, {"message", "credential database unavailable, the user may still be there"}};
 	if (0 == r)
 		return {{"status", "error"}, {"message", "user not found"}};
-	return {{"status", "ok"}, {"message", "user " + callsign + " removed"}};
+	return UserReply("user " + callsign, false, saved);
 }
 
 nlohmann::json CAdminSocket::CmdSvxsUserList(void)
@@ -1357,6 +1386,97 @@ nlohmann::json CAdminSocket::CmdBlockReset(void)
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////
+// white- and blacklist: the files of [Files], changed in place and loaded at once
+
+nlohmann::json CAdminSocket::CmdAccessList(const nlohmann::json &cmd, bool white, const std::string &op)
+{
+	auto &set = white ? g_GateKeeper.GetWhiteSet() : g_GateKeeper.GetBlackSet();
+	const std::string name(white ? "whitelist" : "blacklist");
+
+	if (op == "list")
+	{
+		nlohmann::json entries = nlohmann::json::array();
+		for (const auto &e : set.GetEntries())
+			entries.push_back({{"callsign", e.first}, {"note", e.second}});
+		// what the gatekeeper does with it: a whitelist that lets everybody in, or that cannot be read
+		return {{"status", "ok"}, {"file", set.GetFilename()}, {"entries", entries},
+			{"admits_all", white && set.AdmitsAll()}, {"unreadable", set.IsUnreadable()}};
+	}
+
+	if (!cmd.contains("callsign") || !cmd["callsign"].is_string())
+		return {{"status", "error"}, {"message", "missing required field: callsign"}};
+
+	std::string cs = cmd["callsign"].get<std::string>();
+	CListFile::TrimUpper(cs);
+	// remove takes any entry the file has (one written by hand may look different), as one token
+	bool token = !cs.empty();
+	for (unsigned char c : cs)
+		token = token && c > 0x20 && c != 0x7f && c != ',';
+	if (!token)
+		return {{"status", "error"}, {"message", "not a callsign"}};
+
+	std::string err;
+	bool wasOpen = false, isOpen = false;	// a whitelist that lets everybody in, before and after
+	if (op == "add")
+	{
+		// a base callsign as the gatekeeper compares it (letters and digits, at most 7: CCallsign
+		// keeps the 8th for the module), a * only at the end; * alone would match everybody,
+		// that one is left to an edit of the file
+		bool valid = cs.size() >= 2 && cs.size() <= 8;
+		for (size_t i = 0; valid && i < cs.size(); i++)
+			valid = std::isalnum(static_cast<unsigned char>(cs[i])) || (cs[i] == '*' && i + 1 == cs.size());
+		if (!valid || (cs.back() != '*' && cs.size() > 7))
+			return {{"status", "error"}, {"message", "not a callsign: letters and digits, up to 7, a * only at the end after at least one"}};
+		// and as the gatekeeper sees it: the callsign, or the part before the *, is a base a
+		// station can have (CCallsign cuts a suffix of more than 3 letters after the last digit)
+		const std::string part(cs.back() == '*' ? cs.substr(0, cs.size() - 1) : cs);
+		CCallsign base;
+		base.SetCallsign(part, false);
+		if (base.GetBase() != part)
+			return {{"status", "error"}, {"message", part + " is no base callsign as the gatekeeper compares them (that would be " + base.GetBase() + "), so " + cs + " would never match"}};
+
+		// the note stays on its line: no control characters, at most 80 characters,
+		// cut between two UTF-8 sequences (a cut one would be no UTF-8)
+		std::string note;
+		if (cmd.contains("note") && cmd["note"].is_string())
+		{
+			for (unsigned char c : cmd["note"].get<std::string>())
+				if (c >= 0x20 && c != 0x7f)
+					note += c;
+			note = CutUtf8(note, 80);
+		}
+		note.erase(0, note.find_first_not_of(" ,\t"));	// as the file is read back
+		note.erase(note.find_last_not_of(' ') + 1);
+
+		err = set.Add(cs, note, &wasOpen, &isOpen);
+		if (err.empty())
+		{
+			std::cout << "Admin: " << cs << " added to the " << name << std::endl;
+			std::string msg = cs + " added to the " + name;
+			if (white && wasOpen && !isOpen)
+				msg += ", only listed callsigns may link and transmit now";
+			return {{"status", "ok"}, {"message", msg}};
+		}
+	}
+	else if (op == "remove")
+	{
+		err = set.Remove(cs, &wasOpen, &isOpen);
+		if (err.empty())
+		{
+			std::cout << "Admin: " << cs << " removed from the " << name << std::endl;
+			std::string msg = cs + " removed from the " + name;
+			if (white && !wasOpen && isOpen)
+				msg += ", everybody may link and transmit again";
+			return {{"status", "ok"}, {"message", msg}};
+		}
+	}
+	else
+		return {{"status", "error"}, {"message", "unknown command"}};
+
+	return {{"status", "error"}, {"message", name + ": " + err}};
+}
+
+////////////////////////////////////////////////////////////////////////////////////////
 // DCSClient mapping management
 
 nlohmann::json CAdminSocket::CmdDcsMapAdd(const nlohmann::json &cmd)
@@ -1746,6 +1866,8 @@ nlohmann::json CAdminSocket::CmdMmdvmUserAdd(const nlohmann::json &cmd)
 	std::string password;
 	if (cmd.contains("password"))
 		password = cmd["password"];
+	if (HasControlChar(password) || (cmd.contains("callsign") && cmd["callsign"].is_string() && HasControlChar(cmd["callsign"].get<std::string>())))
+		return {{"status", "error"}, {"message", "no control characters in callsign and password"}};
 
 	auto &protocols = g_Reflector.GetProtocols();
 	protocols.Lock();
@@ -1758,16 +1880,18 @@ nlohmann::json CAdminSocket::CmdMmdvmUserAdd(const nlohmann::json &cmd)
 	if (cmd.contains("callsign"))
 	{
 		std::string callsign = cmd["callsign"];
-		if (!mmdvm->AddUserByCallsign(callsign, password))
+		bool saved = true;
+		if (!mmdvm->AddUserByCallsign(callsign, password, &saved))
 			return {{"status", "error"}, {"message", "failed to add user by callsign (not found in DMR ID database)"}};
-		return {{"status", "ok"}, {"message", "user " + callsign + " added"}};
+		return UserReply("user " + callsign, true, saved);
 	}
 	else if (cmd.contains("dmrid"))
 	{
 		uint32_t dmrid = cmd["dmrid"];
-		if (!mmdvm->AddUser(dmrid, password))
-			return {{"status", "error"}, {"message", "failed to add user"}};
-		return {{"status", "ok"}, {"message", "user " + std::to_string(dmrid) + " added"}};
+		bool saved = true;
+		if (!mmdvm->AddUser(dmrid, password, &saved))
+			return {{"status", "error"}, {"message", "failed to add user (credential database)"}};
+		return UserReply("user " + std::to_string(dmrid), true, saved);
 	}
 
 	return {{"status", "error"}, {"message", "missing required field: dmrid or callsign"}};
@@ -1786,22 +1910,24 @@ nlohmann::json CAdminSocket::CmdMmdvmUserRemove(const nlohmann::json &cmd)
 	if (cmd.contains("callsign"))
 	{
 		std::string callsign = cmd["callsign"];
-		const int r = mmdvm->RemoveUserByCallsign(callsign);
+		bool saved = true;
+		const int r = mmdvm->RemoveUserByCallsign(callsign, &saved);
 		if (r < 0)
 			return {{"status", "error"}, {"message", "credential database unavailable, the user may still be there"}};
 		if (0 == r)
 			return {{"status", "error"}, {"message", "user not found"}};
-		return {{"status", "ok"}, {"message", "user " + callsign + " removed"}};
+		return UserReply("user " + callsign, false, saved);
 	}
 	else if (cmd.contains("dmrid"))
 	{
 		uint32_t dmrid = cmd["dmrid"];
-		const int r = mmdvm->RemoveUser(dmrid);
+		bool saved = true;
+		const int r = mmdvm->RemoveUser(dmrid, &saved);
 		if (r < 0)
 			return {{"status", "error"}, {"message", "credential database unavailable, the user may still be there"}};
 		if (0 == r)
 			return {{"status", "error"}, {"message", "user not found"}};
-		return {{"status", "ok"}, {"message", "user " + std::to_string(dmrid) + " removed"}};
+		return UserReply("user " + std::to_string(dmrid), false, saved);
 	}
 
 	return {{"status", "error"}, {"message", "missing required field: dmrid or callsign"}};

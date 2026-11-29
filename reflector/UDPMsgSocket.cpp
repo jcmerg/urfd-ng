@@ -41,7 +41,6 @@ int CUdpMsgSocket::Receive(CBuffer *Buffer, CIp *Ip, int timeout)
 {
 	struct sockaddr_in Sin;
 	fd_set FdSet;
-	unsigned int uiFromLen = sizeof(struct sockaddr_in);
 	int iRecvLen = -1;
 	struct timeval tv;
 

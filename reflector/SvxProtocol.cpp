@@ -24,6 +24,7 @@
 #include <openssl/crypto.h>
 #include <nlohmann/json.hpp>
 
+#include "ListFile.h"
 #include "SvxProtocol.h"
 #include "RejectLog.h"
 #include "SvxClient.h"
@@ -921,6 +922,15 @@ void CSvxProtocol::OnPeerUdpAudio(uint32_t clientId, const CBuffer &buffer)
 
 	if (talker == m_TgTalker.end())
 	{
+		// white- and blacklist per transmission, as for the other nodes: one changed on the
+		// admin page counts for a node logged in before. Asked at every packet of a refused
+		// talker, logged once until its FLUSH
+		CCallsign cs;
+		cs.SetCallsign(SvxExtractCallsign(peer.callsign), false);
+		const bool logged = peer.gateRefused;
+		peer.gateRefused = !g_GateKeeper.MayTransmit(cs, peer.tcpAddr, EProtocol::svx, ' ', !logged);
+		if (peer.gateRefused)
+			return;
 		m_TgTalker[tg] = clientId;
 		peer.inStream = SSvxPeer::SInStream();
 		peer.inStream.tg = tg;
@@ -964,7 +974,10 @@ void CSvxProtocol::OnPeerUdpFlush(uint32_t clientId)
 	// Send ALL_FLUSHED back to the peer
 	auto it = m_Peers.find(clientId);
 	if (it != m_Peers.end())
+	{
+		it->second.gateRefused = false;	// the transmission ended: the next one is asked at once
 		SendUdpToPeer(it->second, SVX_UDP_MSG_ALL_FLUSHED);
+	}
 }
 
 // opens the urfd stream on the first frame of the talker, and again when urfd closed
@@ -1661,7 +1674,7 @@ std::vector<CTGModuleMap::STGInfo> CSvxProtocol::GetTGMappings(void) const
 // user management (called from admin socket thread)
 
 // a user in urfd.ini stays there, a new one goes to the credential database if there is one
-bool CSvxProtocol::AddUser(const std::string &callsign, const std::string &password)
+bool CSvxProtocol::AddUser(const std::string &callsign, const std::string &password, bool *saved)
 {
 	bool inIni;
 	{
@@ -1675,26 +1688,36 @@ bool CSvxProtocol::AddUser(const std::string &callsign, const std::string &passw
 		std::cout << "SVXServer: user '" << callsign << "' added to the credential database" << std::endl;
 		return true;
 	}
+	// in urfd.ini as well; one it does not take (read-only, changed meanwhile) holds until a restart
+	const bool ini = IniAddUser(callsign, password);
+	if (saved)
+		*saved = ini;
 	{
 		std::lock_guard<std::mutex> lock(m_PasswordMutex);
 		m_Passwords[callsign] = password;
 	}
-	IniAddUser(callsign, password);
 	std::cout << "SVXServer: user '" << callsign << "' added" << std::endl;
 	return true;
 }
 
 // removes the user from urfd.ini and from the credential database
-int CSvxProtocol::RemoveUser(const std::string &callsign)
+int CSvxProtocol::RemoveUser(const std::string &callsign, bool *saved)
 {
 	bool inIni;
 	{
 		std::lock_guard<std::mutex> lock(m_PasswordMutex);
-		inIni = (m_Passwords.erase(callsign) > 0);
+		inIni = m_Passwords.count(callsign) > 0;
 	}
 	if (inIni)
 	{
-		IniRemoveUser(callsign);
+		// from urfd.ini as well; one still in it (read-only, changed meanwhile) is back after a restart
+		const bool ini = IniRemoveUser(callsign);
+		if (saved)
+			*saved = ini;
+		{
+			std::lock_guard<std::mutex> lock(m_PasswordMutex);
+			m_Passwords.erase(callsign);
+		}
 		std::cout << "SVXServer: user '" << callsign << "' removed" << std::endl;
 	}
 	const int inDb = g_Credentials.Remove(ECredService::svx, callsign);
@@ -1710,134 +1733,12 @@ int CSvxProtocol::RemoveUser(const std::string &callsign)
 
 bool CSvxProtocol::IniAddUser(const std::string &callsign, const std::string &password)
 {
-	const std::string &path = g_Reflector.GetConfigPath();
-	if (path.empty()) return false;
-
-	// Read INI file
-	std::ifstream in(path);
-	if (!in.is_open()) return false;
-	std::vector<std::string> lines;
-	std::string line;
-	while (std::getline(in, line))
-		lines.push_back(line);
-	in.close();
-
-	// Find [SVXServer] section and insert/update user line
-	bool inSection = false;
-	int insertPos = -1;
-	int sectionPos = -1;
-	for (size_t i = 0; i < lines.size(); i++)
-	{
-		std::string trimmed = lines[i];
-		// trim leading whitespace
-		size_t start = trimmed.find_first_not_of(" \t");
-		if (start != std::string::npos) trimmed = trimmed.substr(start);
-
-		if (!trimmed.empty() && trimmed[0] == '[')
-		{
-			if (inSection) break; // next section
-			if (trimmed.find("[SVXServer]") == 0)
-			{
-				inSection = true;
-				sectionPos = (int)i;
-			}
-			continue;
-		}
-		// comments may contain '=' too
-		if (!inSection || trimmed.empty() || trimmed[0] == '#' || trimmed[0] == ';') continue;
-
-		// Check if this callsign already exists (key = value)
-		auto eq = trimmed.find('=');
-		if (eq != std::string::npos)
-		{
-			std::string key = trimmed.substr(0, eq);
-			// trim trailing whitespace from key
-			size_t end = key.find_last_not_of(" \t");
-			if (end != std::string::npos) key = key.substr(0, end + 1);
-			if (key == callsign)
-			{
-				// Update existing line
-				lines[i] = callsign + " = " + password;
-				// Write back
-				std::ofstream out(path);
-				if (!out.is_open()) return false;
-				for (const auto &l : lines) out << l << "\n";
-				return true;
-			}
-		}
-		if (eq != std::string::npos)
-			insertPos = (int)i + 1; // track last key=value line in section
-	}
-
-	// Not found — insert after the last key=value line of the section, else right below its header
-	if (sectionPos < 0)
-	{
-		lines.push_back("");
-		lines.push_back("[SVXServer]");
-		sectionPos = (int)lines.size() - 1;
-	}
-	if (insertPos < 0) insertPos = sectionPos + 1;
-	lines.insert(lines.begin() + insertPos, callsign + " = " + password);
-
-	std::ofstream out(path);
-	if (!out.is_open()) return false;
-	for (const auto &l : lines) out << l << "\n";
-	return true;
+	return SetIniKey(g_Reflector.GetConfigPath(), "SVXServer", callsign, &password);
 }
 
 bool CSvxProtocol::IniRemoveUser(const std::string &callsign)
 {
-	const std::string &path = g_Reflector.GetConfigPath();
-	if (path.empty()) return false;
-
-	std::ifstream in(path);
-	if (!in.is_open()) return false;
-	std::vector<std::string> lines;
-	std::string line;
-	while (std::getline(in, line))
-		lines.push_back(line);
-	in.close();
-
-	bool inSection = false;
-	bool found = false;
-	for (auto it = lines.begin(); it != lines.end(); )
-	{
-		std::string trimmed = *it;
-		size_t start = trimmed.find_first_not_of(" \t");
-		if (start != std::string::npos) trimmed = trimmed.substr(start);
-
-		if (!trimmed.empty() && trimmed[0] == '[')
-		{
-			if (inSection) break; // left section
-			if (trimmed.find("[SVXServer]") == 0) inSection = true;
-			++it;
-			continue;
-		}
-		if (inSection && !trimmed.empty() && trimmed[0] != '#')
-		{
-			auto eq = trimmed.find('=');
-			if (eq != std::string::npos)
-			{
-				std::string key = trimmed.substr(0, eq);
-				size_t end = key.find_last_not_of(" \t");
-				if (end != std::string::npos) key = key.substr(0, end + 1);
-				if (key == callsign)
-				{
-					it = lines.erase(it);
-					found = true;
-					continue;
-				}
-			}
-		}
-		++it;
-	}
-
-	if (!found) return false;
-
-	std::ofstream out(path);
-	if (!out.is_open()) return false;
-	for (const auto &l : lines) out << l << "\n";
-	return true;
+	return SetIniKey(g_Reflector.GetConfigPath(), "SVXServer", callsign, nullptr);
 }
 
 // callsign and where it comes from, "ini" or "db"; urfd.ini wins at the login

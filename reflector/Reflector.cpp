@@ -86,25 +86,29 @@ bool CReflector::Start(void)
 	m_ExternalIPv6 = g_Configure.GetString(g_Keys.ip.ipv6address);
 
 #ifndef NO_DHT
-	// start the dht instance
-	refhash = dht::InfoHash::get(cs);
+	// start the dht instance, unless [DHT] Enable = false
+	m_DhtOn = g_Configure.GetBoolean(g_Keys.dht.enable);
+	if (m_DhtOn)	// off: Main.cpp says so
 	{
-		dht::DhtRunner::Config config;
-		config.dht_config.node_config.network = 59973;
-		config.dht_config.id = dht::crypto::generateIdentity(cs);
-		config.threaded = true;
-		// on IPv6 the external address when it is fixed: the DHT socket is
-		// OpenDHT's own, the answers from the called address (CUdpSocket) do
-		// not reach it, and on :: its packets would leave from the kernel's
-		// pick, often a SLAAC or privacy address the other nodes then keep
-		const bool v6fixed = g_Configure.GetBoolean(g_Keys.ip.ipv6fixed) && !g_Configure.GetString(g_Keys.ip.ipv6bind).empty()
-			&& !g_Configure.GetString(g_Keys.ip.ipv6address).empty();
-		const std::string bind6 = v6fixed ? g_Configure.GetString(g_Keys.ip.ipv6address) : std::string("::");
-		node.run("0.0.0.0", bind6.c_str(), "17171", config);
-		if (v6fixed)
-			std::cout << "DHT on IPv6 at [" << bind6 << "]:17171" << std::endl;
+		refhash = dht::InfoHash::get(cs);
+		{
+			dht::DhtRunner::Config config;
+			config.dht_config.node_config.network = 59973;
+			config.dht_config.id = dht::crypto::generateIdentity(cs);
+			config.threaded = true;
+			// on IPv6 the external address when it is fixed: the DHT socket is
+			// OpenDHT's own, the answers from the called address (CUdpSocket) do
+			// not reach it, and on :: its packets would leave from the kernel's
+			// pick, often a SLAAC or privacy address the other nodes then keep
+			const bool v6fixed = g_Configure.GetBoolean(g_Keys.ip.ipv6fixed) && !g_Configure.GetString(g_Keys.ip.ipv6bind).empty()
+				&& !g_Configure.GetString(g_Keys.ip.ipv6address).empty();
+			const std::string bind6 = v6fixed ? g_Configure.GetString(g_Keys.ip.ipv6address) : std::string("::");
+			node.run("0.0.0.0", bind6.c_str(), "17171", config);
+			if (v6fixed)
+				std::cout << "DHT on IPv6 at [" << bind6 << "]:17171" << std::endl;
+		}
+		node.bootstrap(g_Configure.GetString(g_Keys.names.bootstrap), "17171");
 	}
-	node.bootstrap(g_Configure.GetString(g_Keys.names.bootstrap), "17171");
 #endif
 
 	// let's go!
@@ -423,14 +427,17 @@ void CReflector::Stop(void)
 
 #ifndef NO_DHT
 	// kill the DHT
-	node.cancelPut(refhash, toUType(EUrfdValueID::Config));
-	node.cancelPut(refhash, toUType(EUrfdValueID::Peers));
-	node.cancelPut(refhash, toUType(EUrfdValueID::Clients));
-	node.cancelPut(refhash, toUType(EUrfdValueID::Users));
-	if (g_Configure.Contains(g_Keys.m17.callsign))
-		node.cancelPut(m17hash, toUType(EMrefdValueID::Config));
-	node.shutdown({}, true);
-	node.join();
+	if (m_DhtOn)
+	{
+		node.cancelPut(refhash, toUType(EUrfdValueID::Config));
+		node.cancelPut(refhash, toUType(EUrfdValueID::Peers));
+		node.cancelPut(refhash, toUType(EUrfdValueID::Clients));
+		node.cancelPut(refhash, toUType(EUrfdValueID::Users));
+		if (g_Configure.Contains(g_Keys.m17.callsign))
+			node.cancelPut(m17hash, toUType(EMrefdValueID::Config));
+		node.shutdown({}, true);
+		node.join();
+	}
 #endif
 }
 
@@ -1384,6 +1391,8 @@ void CReflector::ExternalIpThread(void)
 // DHT put() and get()
 void CReflector::PutDHTConfig()
 {
+	if (!m_DhtOn)
+		return;
 	std::lock_guard<std::mutex> dhtlock(m_DhtMutex);
 	const std::string cs(g_Configure.GetString(g_Keys.names.callsign));
 	SUrfdConfig1 cfg;
@@ -1476,8 +1485,9 @@ void CReflector::PutDHTConfig()
 // an mrefd publishes its M17-XXX document with the mrefd-config-1 layout
 void CReflector::GetDHTMrefdConfig(const std::string &cs)
 {
-	static SMrefdConfig1 cfg;
-	cfg.timestamp = 0;	// every time this is called, zero the timestamp
+	// the newest value of this one get: each get its own (several run at once)
+	auto cfg = std::make_shared<SMrefdConfig1>();
+	cfg->timestamp = 0;
 
 	std::cout << "Getting " << cs << " connection info..." << std::endl;
 
@@ -1486,12 +1496,12 @@ void CReflector::GetDHTMrefdConfig(const std::string &cs)
 
 	node.get(
 		dht::InfoHash::get(cs),
-		[](const std::shared_ptr<dht::Value> &v) {
+		[cfg](const std::shared_ptr<dht::Value> &v) {
 			if (0 == v->user_type.compare(MREFD_CONFIG_1))
 			{
 				auto rdat = dht::Value::unpack<SMrefdConfig1>(*v);
-				if (rdat.timestamp > cfg.timestamp)
-					cfg = rdat;
+				if (rdat.timestamp > cfg->timestamp)
+					*cfg = rdat;
 			}
 			else
 			{
@@ -1499,17 +1509,15 @@ void CReflector::GetDHTMrefdConfig(const std::string &cs)
 			}
 			return true;	// check all the values returned
 		},
-		[](bool success) {
+		[cfg](bool success) {
 			if (success)
 			{
-				if (cfg.timestamp)
+				if (cfg->timestamp)
 				{
 					auto ilmap = g_GateKeeper.GetInterlinkMap();
-					ilmap->Update(cfg.callsign, cfg.modules, cfg.ipv4addr, cfg.ipv6addr, cfg.port, "");
 					// like mrefd, a version 0.x is a legacy mrefd
-					auto item = ilmap->FindMapItem(cfg.callsign);
-					if (item)
-						item->SetProtocol((cfg.version.size() && '0' == cfg.version[0]) ? "M17L" : "M17");
+					ilmap->Update(cfg->callsign, cfg->modules, cfg->ipv4addr, cfg->ipv6addr, cfg->port, "",
+						(cfg->version.size() && '0' == cfg->version[0]) ? "M17L" : "M17");
 					g_GateKeeper.ReleaseInterlinkMap();
 				}
 				else
@@ -1529,14 +1537,17 @@ void CReflector::GetDHTMrefdConfig(const std::string &cs)
 
 void CReflector::GetDHTConfig(const std::string &cs)
 {
+	if (!m_DhtOn)
+		return;
 	if (0 == cs.compare(0, 4, "M17-"))
 	{
 		GetDHTMrefdConfig(cs);
 		return;
 	}
 
-	static SUrfdConfig1 cfg;
-	cfg.timestamp = 0;	// every time this is called, zero the timestamp
+	// the newest value of this one get: each get its own (several run at once)
+	auto cfg = std::make_shared<SUrfdConfig1>();
+	cfg->timestamp = 0;
 
 	std::cout << "Getting " << cs << " connection info..." << std::endl;
 
@@ -1546,15 +1557,12 @@ void CReflector::GetDHTConfig(const std::string &cs)
 
 	node.get(
 		dht::InfoHash::get(cs),
-		[](const std::shared_ptr<dht::Value> &v) {
+		[cfg](const std::shared_ptr<dht::Value> &v) {
 			if (0 == v->user_type.compare(URFD_CONFIG_1))
 			{
 				auto rdat = dht::Value::unpack<SUrfdConfig1>(*v);
-				if (rdat.timestamp > cfg.timestamp)
-				{
-					// the time stamp is the newest so far, so put it in the static cfg struct
-					cfg = dht::Value::unpack<SUrfdConfig1>(*v);
-				}
+				if (rdat.timestamp > cfg->timestamp)
+					*cfg = rdat;	// the newest so far
 			}
 			else
 			{
@@ -1562,13 +1570,13 @@ void CReflector::GetDHTConfig(const std::string &cs)
 			}
 			return true;	// check all the values returned
 		},
-		[](bool success) {
+		[cfg](bool success) {
 			if (success)
 			{
-				if (cfg.timestamp)
+				if (cfg->timestamp)
 				{
 					// if the get() call was successful and there is a nonzero timestamp, then do the update
-					g_GateKeeper.GetInterlinkMap()->Update(cfg.callsign, cfg.modules, cfg.ipv4addr, cfg.ipv6addr, cfg.port[toUType(EUrfdPorts::urf)], cfg.transcodedmods);
+					g_GateKeeper.GetInterlinkMap()->Update(cfg->callsign, cfg->modules, cfg->ipv4addr, cfg->ipv6addr, cfg->port[toUType(EUrfdPorts::urf)], cfg->transcodedmods);
 					g_GateKeeper.ReleaseInterlinkMap();
 				}
 				else

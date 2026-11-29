@@ -55,6 +55,7 @@ private:
 	nlohmann::json CmdBlock(const nlohmann::json &cmd);
 	nlohmann::json CmdUnblock(const nlohmann::json &cmd);
 	nlohmann::json CmdBlockReset(void);
+	nlohmann::json CmdAccessList(const nlohmann::json &cmd, bool white, const std::string &op);
 
 	// DCSClient mapping commands
 	nlohmann::json CmdDcsMapAdd(const nlohmann::json &cmd);
