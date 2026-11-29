@@ -329,10 +329,21 @@ details.nodes li span { color: var(--graphite); font-size: var(--fs-xs); margin-
 .kv dd { margin: 0; }
 .log-out { margin: 0; height: 60vh; min-height: 12rem; resize: vertical; overflow: auto; background: var(--bezel); color: #D8DCDA; border-radius: 4px;
            padding: 0.75rem; font-size: 0.75rem; line-height: 1.5; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
-/* the log is dark in both themes: its colors are its own */
+/* the log is dark in both themes: its colors are its own, the legend's chips the same */
 .log-out .t { color: #7F8A8E; }
-.log-out .e { color: #F07A70; }
-.log-out .w { color: #E8B65A; }
+.log-out .k-err, .lg-err { color: #F07A70; }
+.log-out .k-deny, .lg-deny { color: #F29A57; }
+.log-out .k-warn, .lg-warn { color: #E8C65A; }
+.log-out .k-join, .lg-join { color: #7FD49A; }
+.log-out .k-leave, .lg-leave { color: #9AA4A8; }
+.log-out .k-stream, .lg-stream { color: #7EC3F0; }
+.log-out .k-admin, .lg-admin { color: #C9A2F0; }
+.log-out b { font-weight: 700; }
+.log-legend { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.5rem; }
+.log-legend .lg { background: var(--bezel); border: 1px solid transparent; border-radius: 3px; padding: 0.15rem 0.5rem;
+                  font: inherit; font-size: var(--fs-xs); cursor: pointer; }
+.log-legend .lg span { color: #7F8A8E; }
+.log-legend .lg.on { border-color: currentColor; }
 .log-out mark { background: #E3A23F; color: #2A1905; border-radius: 2px; }
 #sec-log header .field { margin-left: auto; margin-right: 0.5rem; }
 .blocks { display: flex; flex-wrap: wrap; gap: 0.4rem; }

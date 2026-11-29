@@ -788,7 +788,7 @@ Die Admin-Seite (π in der Fußzeile des Dashboards oder `?show=admin`, sichtbar
 - **MMDVM-Server und SVXServer**: Benutzer, TG-Zuordnungen und verbundene Knoten (DMR-ID, Frequenzen, Standort, Software)
 - **Neu verbinden**: MMDVMClient, SvxReflector und die Client-Anbindungen
 - **Transcoder**: Verbindung, Codec, Paketzähler und Laufzeit je Modul
-- **Log**: die letzten 2000 Zeilen, die neuen alle 10 s geholt, mit einer Suche, die nur die Zeilen mit ihrem Text zeigt; Fehler rot, Warnungen gelb; **Last heard leeren**
+- **Log**: die letzten 2000 Zeilen, die neuen alle 10 s geholt, mit einer Suche, die nur die Zeilen mit ihrem Text zeigt; Zeilen nach Art eingefärbt (Fehler, abgewiesen, Warnungen, Anmeldungen, Abmeldungen, Aussendungen, Admin), die Legende zeigt die Anzahl und filtert nach einer Art; **Last heard leeren**
 
 **Socket-Protokoll**: zeilenweises JSON über TCP. Zuerst anmelden, dann Befehle mit dem zurückgegebenen Token schicken:
 ```json
