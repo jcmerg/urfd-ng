@@ -788,7 +788,7 @@ The admin page (π in the dashboard's footer or `?show=admin`, shown with `[Admi
 - **MMDVM server and SVXServer**: users, TG mappings and connected nodes (DMR ID, frequencies, location, software)
 - **Reconnect** MMDVMClient, SvxReflector and the client connectors
 - **Transcoder**: connection, codec, packet counts and round-trip time per module
-- **Log**: the last 2000 lines, the new ones fetched every 10 s, with a search that shows only the lines with its text; errors red, warnings amber; **clear last heard**
+- **Log**: the last 2000 lines, the new ones fetched every 10 s, with a search that shows only the lines with its text; lines colored by kind (errors, refused, warnings, logins, logouts, transmissions, admin), the legend shows how many and filters by a kind; **clear last heard**
 
 **Socket protocol**: line-delimited JSON over TCP. Authenticate first, then send commands with the token returned:
 ```json

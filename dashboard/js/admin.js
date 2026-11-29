@@ -66,7 +66,7 @@ function showLogin() {
 function stopRefresh() { if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; } }
 
 function showAdmin() {
-    logLines = []; logSeq = 0; logStart = 0;
+    logLines = []; logSeq = 0; logStart = 0; logFilter = '';
     display('admin-login', false);
     display('admin-content', true);
     refreshStatus();
@@ -561,10 +561,10 @@ function refreshLog() {
         var fresh = resp.seq - logSeq;    // lines written since the last answer
         if (!logSeq || resp.start !== logStart || fresh > resp.lines.length) {
             // the first answer, urfd started again, or more new lines than it keeps: what it has
-            logLines = resp.lines.slice();
+            logLines = resp.lines.map(logEntry);
         } else if (fresh > 0) {
             // only the ones not appended yet (two answers to the same since)
-            logLines = logLines.concat(resp.lines.slice(-fresh));
+            logLines = logLines.concat(resp.lines.slice(-fresh).map(logEntry));
         } else return;
         if (logLines.length > LOG_KEEP) logLines = logLines.slice(-LOG_KEEP);
         logSeq = resp.seq;
@@ -573,35 +573,81 @@ function refreshLog() {
     });
 }
 
-var LOG_ERROR = /\b(ERROR|[Ee]rror|[Ff]ailed|[Cc]annot|[Rr]efused|[Dd]enied|unsuccessful)\b/;
-var LOG_WARN = /\b(WARNING|[Ww]arning|blocking|timeout)\b/;
+// the kinds of lines, the first that fits: from the words of urfd's messages (a line whose
+// message changes falls back to none)
+var LOG_KINDS = [
+    { k: 'deny',   label: 'Refused',   re: /(Gatekeeper blocking|[Dd]enied|[Rr]ejected|[Rr]efusing|authentication failed|wrong password|not allowed|invalid callsign|illegal argument)/ },
+    { k: 'err',    label: 'Errors',    re: /\b(ERROR|[Ee]rror|[Ff]ailed|[Cc]annot|[Cc]an't|unsuccessful|[Rr]efused)\b/ },
+    { k: 'warn',   label: 'Warnings',  re: /\b(WARNING|[Ww]arning|timeout)\b/ },
+    { k: 'join',   label: 'Logins',    re: /(New client|added with protocol|: login |logged in|Client: connected to|SvxReflector: TCP connected|interlink from|\blinked to\b|to link on module)/ },
+    { k: 'leave',  label: 'Logouts',   re: /(removed with protocol|[Dd]isconnect|\bunlinked\b|logged out|\blogout\b)/ },
+    { k: 'stream', label: 'Transmissions', re: /(Opening stream|Closing stream|stream opened|talker (start|stop)\b|: talker [A-Z0-9])/ },
+    { k: 'admin',  label: 'Admin',     re: /\bAdmin:/ }
+];
+var logFilter = '';    // a kind to show alone, '' for all
 
-// the lines that have the search text, the time dimmed, errors red, warnings amber,
-// the text found marked; the view stays at the end while it is there
+// a callsign as stations have them: a prefix with a digit, letters after it
+var LOG_CALLSIGN = /\b([A-Z0-9]{1,3}[0-9][A-Z]{1,4})\b/g;
+
+function logEntry(l) {
+    var m = /^(\d\d:\d\d:\d\d )(.*)$/.exec(l);
+    var e = { time: m ? m[1] : '', text: m ? m[2] : l, kind: '' };
+    for (var i = 0; i < LOG_KINDS.length; i++)
+        if (LOG_KINDS[i].re.test(e.text)) { e.kind = LOG_KINDS[i].k; break; }
+    return e;
+}
+
+function setLogFilter(kind) {
+    logFilter = logFilter === kind ? '' : kind;
+    renderLog();
+}
+
+// the legend: a kind's color, how many of the lines searched it has, a click shows it alone;
+// built once, then only its numbers and state change (a focused chip stays)
+function renderLogLegend(counts) {
+    var box = q('log-legend');
+    if (!box) return;
+    if (!box.children.length)
+        box.innerHTML = LOG_KINDS.map(function (d) {
+            return '<button type="button" class="lg lg-' + d.k + '" data-kind="' + d.k + '" onclick="URFAdmin.setLogFilter(' + jsArg(d.k) + ')">' +
+                esc(d.label) + ' <span></span></button>';
+        }).join('');
+    Array.prototype.forEach.call(box.children, function (b) {
+        var k = b.dataset.kind;
+        b.classList.toggle('on', logFilter === k);
+        b.setAttribute('aria-pressed', logFilter === k);
+        b.lastChild.textContent = counts[k] || 0;
+    });
+}
+
+// the lines of the kind chosen with the search text, colored by kind, the text found marked;
+// the view stays at the end while it is there
 function renderLog() {
     var pre = q('log-output');
     if (!pre) return;
     var atEnd = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 24;
     var term = val('log-search').trim().toLowerCase();
-    var html = [];
-    logLines.forEach(function (l) {
-        if (term && l.toLowerCase().indexOf(term) < 0) return;
-        var m = /^(\d\d:\d\d:\d\d )(.*)$/.exec(l);
-        var time = m ? m[1] : '', text = m ? m[2] : l;
+    var html = [], counts = {};
+    logLines.forEach(function (e) {
+        if (term && e.text.toLowerCase().indexOf(term) < 0) return;
+        if (e.kind) counts[e.kind] = (counts[e.kind] || 0) + 1;
+        if (logFilter && e.kind !== logFilter) return;
         // the text found marked: split on it before escaping, so no entity is cut
         var body = '';
         if (term) {
-            var low = text.toLowerCase(), at = 0, hit;
+            var low = e.text.toLowerCase(), at = 0, hit;
             while ((hit = low.indexOf(term, at)) >= 0) {
-                body += esc(text.slice(at, hit)) + '<mark>' + esc(text.slice(hit, hit + term.length)) + '</mark>';
+                body += esc(e.text.slice(at, hit)) + '<mark>' + esc(e.text.slice(hit, hit + term.length)) + '</mark>';
                 at = hit + term.length;
             }
-            body += esc(text.slice(at));
-        } else body = esc(text);
-        var cls = LOG_ERROR.test(text) ? ' class="e"' : LOG_WARN.test(text) ? ' class="w"' : '';
-        html.push('<span' + cls + '><span class="t">' + esc(time) + '</span>' + body + '</span>');
+            body += esc(e.text.slice(at));
+        } else body = esc(e.text);
+        // callsigns of logins and transmissions bold, not while searching (the text found is marked)
+        if (!term && (e.kind === 'join' || e.kind === 'stream')) body = body.replace(LOG_CALLSIGN, '<b>$1</b>');
+        html.push('<span' + (e.kind ? ' class="k-' + e.kind + '"' : '') + '><span class="t">' + esc(e.time) + '</span>' + body + '</span>');
     });
-    pre.innerHTML = html.length ? html.join('\n') : '<span class="t">' + (term ? 'No line with that' : 'No lines yet') + '</span>';
+    renderLogLegend(counts);
+    pre.innerHTML = html.length ? html.join('\n') : '<span class="t">' + (term || logFilter ? 'No line with that' : 'No lines yet') + '</span>';
     if (atEnd) pre.scrollTop = pre.scrollHeight;
 }
 
@@ -1018,6 +1064,7 @@ var MARKUP = '' +
 '            </section>' +
 '            <section class="admin-sec" id="sec-log">' +
 '                <header><h2>Log</h2><input type="search" class="field w-m" id="log-search" placeholder="Search" aria-label="Search the log"><button class="btn small quiet" onclick="URFAdmin.refreshLog()">Refresh</button></header>' +
+'                <div class="log-legend" id="log-legend"></div>' +
 '                <pre id="log-output" class="log-out"></pre>' +
 '            </section>' +
 '        </div>' +
@@ -1032,7 +1079,7 @@ window.URFAdmin = {
     doCredentialsFlush: doCredentialsFlush, refreshTGList: refreshTGList, refreshDcsMapList: refreshDcsMapList,
     refreshYsfMapList: refreshYsfMapList, refreshSvxsUserList: refreshSvxsUserList, refreshSvxsPeerList: refreshSvxsPeerList,
     refreshMmdvmUserList: refreshMmdvmUserList, refreshMmdvmPeerList: refreshMmdvmPeerList, refreshCredentials: refreshCredentials,
-    refreshTCStats: refreshTCStats, refreshLog: refreshLog, refreshAccessLists: refreshAccessLists, removeAccess: removeAccess
+    refreshTCStats: refreshTCStats, refreshLog: refreshLog, setLogFilter: setLogFilter, refreshAccessLists: refreshAccessLists, removeAccess: removeAccess
 };
 var forms = { addTG: addTG, addDcsMap: addDcsMap, addYsfMap: addYsfMap, addSvxsUser: addSvxsUser, addMmdvmUser: addMmdvmUser,
     addWhitelist: function () { addAccess('white'); }, addBlacklist: function () { addAccess('black'); } };
