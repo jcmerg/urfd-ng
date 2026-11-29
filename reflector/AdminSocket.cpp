@@ -157,6 +157,7 @@ bool CAdminSocket::Start(void)
 	}
 
 	m_Port = (uint16_t)g_Configure.GetUnsigned(g_Keys.admin.port);
+	m_User = g_Configure.Contains(g_Keys.admin.user) ? g_Configure.GetString(g_Keys.admin.user) : std::string();
 	m_Password = g_Configure.GetString(g_Keys.admin.password);
 	// the dashboard's WebSocket logs in here as well, even when the TCP socket fails
 	m_Enabled = true;
@@ -475,15 +476,16 @@ nlohmann::json CAdminSocket::CmdAuth(const nlohmann::json &cmd, const std::strin
 		}
 	}
 
-	// compare in constant time
-	bool match = !m_Password.empty() && (pw.size() == m_Password.size());
-	if (match)
-	{
-		unsigned char diff = 0;
-		for (size_t i = 0; i < pw.size(); i++)
-			diff |= (unsigned char)pw[i] ^ (unsigned char)m_Password[i];
-		match = (0 == diff);
-	}
+	// compare in constant time; with an [Admin] User the user as well
+	auto same = [](const std::string &given, const std::string &secret) {
+		size_t diff = given.size() ^ secret.size();	// no early return: the time tells no length
+		for (size_t i = 0; i < given.size(); i++)
+			diff |= (unsigned char)given[i] ^ (unsigned char)(i < secret.size() ? secret[i] : 0);
+		return 0 == diff;
+	};
+	const std::string user = cmd.contains("user") && cmd["user"].is_string() ? cmd["user"].get<std::string>() : std::string();
+	const bool userOk = same(user, m_User) || m_User.empty();
+	const bool match = !m_Password.empty() && same(pw, m_Password) && userOk;
 	if (!match)
 	{
 		std::lock_guard<std::mutex> lock(m_TokenMutex);
@@ -502,7 +504,7 @@ nlohmann::json CAdminSocket::CmdAuth(const nlohmann::json &cmd, const std::strin
 		f.count++;
 		f.last = now;
 		std::cerr << "Admin: authentication failed from " << clientAddr << std::endl;
-		return {{"status", "error"}, {"message", "invalid password"}};
+		return {{"status", "error"}, {"message", m_User.empty() ? "invalid password" : "invalid user or password"}};
 	}
 
 	std::string token = GenerateToken();

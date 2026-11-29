@@ -283,7 +283,8 @@ table.measure tr.grp { display: none; }
 <div class="login" id="login" hidden>
   <form class="login-box" id="login-form">
     <h2>TCD monitor</h2>
-    <p>This monitor is protected by MonitorPassword in tcd.ini.</p>
+    <p>This monitor is protected by MonitorPassword in tcd.ini, and by MonitorUser when it is set.</p>
+    <input type="text" id="login-user" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="User">
     <input type="password" id="login-pw" autocomplete="current-password" placeholder="Password" required>
     <button class="btn" type="submit">Log in</button>
     <p class="login-msg" id="login-msg" aria-live="polite"></p>
@@ -776,7 +777,7 @@ function showLogin(msg) {
   $('login').hidden = false;
   $('login-msg').textContent = msg || '';
   $('login-pw').value = '';
-  $('login-pw').focus();
+  ($('login-user').value ? $('login-pw') : $('login-user')).focus();
 }
 function checkAuth() {
   return fetch('api/auth').then(function (r) { return r.json(); }).then(function (j) {
@@ -789,7 +790,7 @@ function checkAuth() {
 }
 $('login-form').addEventListener('submit', function (e) {
   e.preventDefault();
-  fetch('api/login', { method: 'POST', body: JSON.stringify({ password: $('login-pw').value }) })
+  fetch('api/login', { method: 'POST', body: JSON.stringify({ user: $('login-user').value.trim(), password: $('login-pw').value }) })
     .then(function (r) { return r.json().then(function (j) { return { status: r.status, j: j }; }); })
     .then(function (x) {
       if (x.status === 200) { $('login').hidden = true; if (!ws || ws.readyState > 1) connect(); }

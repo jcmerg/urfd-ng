@@ -62,8 +62,9 @@ CMonitorServer::~CMonitorServer()
 	Stop();
 }
 
-bool CMonitorServer::Start(const std::string &bind, uint16_t http_port, uint16_t stats_port, const std::string &password)
+bool CMonitorServer::Start(const std::string &bind, uint16_t http_port, uint16_t stats_port, const std::string &user, const std::string &password)
 {
+	m_User = user;
 	m_Password = password;
 	struct in_addr test;
 	if (1 != inet_pton(AF_INET, bind.c_str(), &test))
@@ -647,6 +648,13 @@ static std::string CookieAttributes(struct lws *wsi)
 	return attr;
 }
 
+// the MonitorPassword given, and with a MonitorUser the user too (both compared in constant time)
+bool CMonitorServer::Credentials(const std::string &user, const std::string &password) const
+{
+	const bool userOk = SameSecret(user, m_User);
+	return ! m_Password.empty() && SameSecret(password, m_Password) && (m_User.empty() || userOk);
+}
+
 // a valid session cookie, or no MonitorPassword
 bool CMonitorServer::Authorized(struct lws *wsi)
 {
@@ -682,7 +690,7 @@ int CMonitorServer::Login(struct lws *wsi, SSession &s)
 		s.out = "{\"status\":\"error\",\"message\":\"too many failed logins, wait a minute\"}";
 		return 429;
 	}
-	if (m_Password.empty() || !SameSecret(JsonString(s.body, "password"), m_Password))
+	if (!Credentials(JsonString(s.body, "user"), JsonString(s.body, "password")))
 	{
 		f.last = now;
 		if (++f.count >= LOGIN_TRIES)
@@ -691,7 +699,7 @@ int CMonitorServer::Login(struct lws *wsi, SSession &s)
 			f.until = now + std::chrono::seconds(LOGIN_PAUSE_S);
 			std::cerr << "Monitor: " << LOGIN_TRIES << " failed logins from " << peer << ", pausing logins from there for " << LOGIN_PAUSE_S << " s" << std::endl;
 		}
-		s.out = "{\"status\":\"error\",\"message\":\"wrong password\"}";
+		s.out = m_User.empty() ? "{\"status\":\"error\",\"message\":\"wrong password\"}" : "{\"status\":\"error\",\"message\":\"wrong user or password\"}";
 		return 401;
 	}
 	m_Fails.erase(peer);
@@ -1003,7 +1011,19 @@ void CMonitorServer::StatsThread()
 			std::string given = nl == std::string::npos ? std::string() : w->line.substr(0, nl);
 			if (!given.empty() && given.back() == '\r')
 				given.pop_back();
-			if (given.compare(0, 5, "AUTH ") == 0 && SameSecret(given.substr(5), m_Password))
+			// "AUTH <password>", with a user "AUTH <user>:<password>" (a MonitorUser has no ':');
+			// without a MonitorUser the whole, or the part after a user tcdmon was given, is the password
+			bool ok = false;
+			if (given.compare(0, 5, "AUTH ") == 0)
+			{
+				const std::string secret = given.substr(5);
+				const auto colon = secret.find(':');
+				const std::string user = colon == std::string::npos ? std::string() : secret.substr(0, colon);
+				const std::string after = colon == std::string::npos ? std::string() : secret.substr(colon + 1);
+				ok = m_User.empty() ? (Credentials("", secret) || (colon != std::string::npos && Credentials("", after)))
+				                    : Credentials(user, after);
+			}
+			if (ok)
 			{
 				send(w->fd, "OK\n", 3, MSG_NOSIGNAL);
 				clients.push_back(w->fd);

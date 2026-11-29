@@ -110,6 +110,8 @@ public:
 	bool     GetMonitorEnabled(void) const   { return monitor_enabled; }
 	// the monitor's password: the web page always asks for it, tcdmon from other hosts than 127.0.0.1; empty = none
 	const std::string &GetMonitorPassword(void) const { return monitor_password; }
+	// with it the login takes the user as well; empty = the password alone
+	const std::string &GetMonitorUser(void) const { return monitor_user; }
 	const std::string &GetIniPath(void) const { return ini_path; }
 	// the part of OutputGainDMR (dB) that non-DMR sources get through b2 in the AMBE2+ frame after the encoder
 	int GetOutputGainDMRBitstream(void) const { return outgain_dmr_bitstream; }
@@ -165,6 +167,7 @@ private:
 	int      monitor_view       = 0;
 	std::string monitor_bind    = "127.0.0.1";
 	std::string monitor_password;
+	std::string monitor_user;
 	uint16_t monitor_http_port  = 8080;
 	uint16_t monitor_stats_port = 8081;
 	bool        streamlog        = true;

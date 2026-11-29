@@ -377,6 +377,7 @@ write_urfd_config() {
 
     if [ -n "$ADMIN_PASSWORD" ]; then
         set_ini "$ini" Admin Enable true
+        set_ini "$ini" Admin User admin
         set_ini "$ini" Admin Password "$ADMIN_PASSWORD"
         set_ini "$ini" Dashboard Admin true
     fi
@@ -434,6 +435,8 @@ for l in lines:
         l = 'Modules = ' + modules
     elif password and re.match(r'^\s*#?\s*Password\s*=', l):
         l = 'Password = ' + password
+    elif re.match(r'^\s*#?\s*MonitorUser\s*=', l):
+        l = 'MonitorUser = admin'
     elif re.match(r'^\s*#?\s*MonitorPassword\s*=', l):
         l = 'MonitorPassword = ' + monpass
     elif re.match(r'^\s*#?\s*DeviceSerial\s*=', l):
@@ -547,7 +550,7 @@ summary() {
    After changes:  docker restart urfd
    Logs:           docker logs -f urfd
 EOF
-        [ -n "$ADMIN_PASSWORD" ] && echo "   Admin page:     π symbol in the dashboard footer, password: $ADMIN_PASSWORD"
+        [ -n "$ADMIN_PASSWORD" ] && echo "   Admin page:     π symbol in the dashboard footer, user admin, password: $ADMIN_PASSWORD"
         if [ -n "$ADMIN_PASSWORD" ] && [[ "$DASHURL" == http://* ]]; then
             echo "   WARNING:        over plain http the admin password and its login token cross the"
             echo "                   network unencrypted: put a TLS proxy (Caddy, nginx) in front of port 8363"
@@ -577,7 +580,7 @@ EOF
    Monitor:        'docker exec -it tcd tcdmon' in a terminal, or http://localhost:8080 on this machine
 EOF
         [ "$WITH_URFD" = true ] && echo "                   and ${DASHURL%/}/tcd/ (a TLS proxy in front passes /tcd/ like /ws)"
-        echo "   Monitor password: ${TCD_MONITOR_PASSWORD:-see MonitorPassword in $TCD_INI}"
+        echo "   Monitor login:  user admin, password ${TCD_MONITOR_PASSWORD:-see MonitorPassword in $TCD_INI}"
     elif [ "$WITH_TCD" = true ]; then
         cat <<EOF
 
@@ -587,7 +590,7 @@ EOF
    Logs:           journalctl -u tcd -f
    Monitor:        'tcdmon' in a terminal, or http://localhost:8080 on this machine
                    (MonitorBindAddress in tcd.ini opens it to the network)
-   Monitor password: ${TCD_MONITOR_PASSWORD:-see MonitorPassword in $TCD_INI}
+   Monitor login:  user admin, password ${TCD_MONITOR_PASSWORD:-see MonitorPassword in $TCD_INI}
 EOF
     fi
     cat <<EOF

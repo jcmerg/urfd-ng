@@ -1001,6 +1001,8 @@ bool CConfigure::ReadData(const std::string &path)
 					data[g_Keys.admin.enable] = IS_TRUE(value[0]);
 				else if (0 == key.compare(JPORT))
 					data[g_Keys.admin.port] = getUnsigned(value, "Admin Port", 1024, 65535, 10101);
+				else if (0 == key.compare("User"))
+					data[g_Keys.admin.user] = value;
 				else if (0 == key.compare("Password"))
 					data[g_Keys.admin.password] = value;
 				else if (0 == key.compare(JBINDINGADDRESS))

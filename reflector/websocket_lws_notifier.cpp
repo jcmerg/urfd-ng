@@ -691,7 +691,10 @@ nlohmann::json CWebsocketLwsNotifier::RunAdmin(const SJob &job)
 		}
 		if (!req.contains("password") || !req["password"].is_string())
 			return {{"status", "error"}, {"message", "missing password"}};
-		auto result = g_AdminSocket.Execute({{"cmd", "auth"}, {"password", req["password"]}}, addr);
+		nlohmann::json auth = {{"cmd", "auth"}, {"password", req["password"]}};
+		if (req.contains("user") && req["user"].is_string())
+			auth["user"] = req["user"];
+		auto result = g_AdminSocket.Execute(auth, addr);
 		if (result.value("status", "") == "ok" && result.contains("token") && result["token"].is_string())
 		{
 			if (!token.empty())
