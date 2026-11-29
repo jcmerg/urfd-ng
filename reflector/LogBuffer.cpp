@@ -110,13 +110,17 @@ void CLogBuffer::WriteLine(int fd, const std::string &line)
 	m_Head = (m_Head + 1) % LOG_BUFFER_SIZE;
 	if (m_Count < LOG_BUFFER_SIZE)
 		m_Count++;
+	m_Seq++;
 }
 
-std::vector<std::string> CLogBuffer::GetLines(int count) const
+std::vector<std::string> CLogBuffer::GetLines(int count, uint64_t since, uint64_t &seq) const
 {
 	std::lock_guard<std::mutex> lock(m_Mutex);
+	seq = m_Seq;
 	if (count > m_Count)
 		count = m_Count;
+	if (since && since <= m_Seq && m_Seq - since < uint64_t(count))
+		count = int(m_Seq - since);	// only the lines after since
 
 	std::vector<std::string> result;
 	result.reserve(count);

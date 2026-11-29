@@ -12,8 +12,10 @@
 #include <mutex>
 #include <sstream>
 #include <iostream>
+#include <cstdint>
+#include <ctime>
 
-#define LOG_BUFFER_SIZE 200
+#define LOG_BUFFER_SIZE 2000	// lines kept for the admin page
 
 class CLogBuffer
 {
@@ -25,8 +27,12 @@ public:
 	void Install(void);
 	void Uninstall(void);
 
-	// Get last N lines
-	std::vector<std::string> GetLines(int count) const;
+	// the last count lines, of them only the ones after since (a number of an earlier
+	// call; 0: all); seq: the number of the last line written, for the next call
+	std::vector<std::string> GetLines(int count, uint64_t since, uint64_t &seq) const;
+
+	// when this urfd started: a client that sees another one starts its log anew
+	time_t GetStart(void) const { return m_Start; }
 
 	// a whole line, '\n' included: to the file descriptor and into the buffer
 	void WriteLine(int fd, const std::string &line);
@@ -50,6 +56,8 @@ private:
 	std::vector<std::string> m_Lines;
 	int m_Head;          // next write position
 	int m_Count;         // number of valid lines
+	uint64_t m_Seq = 0;  // lines written since the start
+	time_t m_Start = time(nullptr);
 
 	CLineBuf m_OutBuf, m_ErrBuf;
 	std::streambuf *m_OrigOut;  // original cout buffer

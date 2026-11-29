@@ -116,7 +116,17 @@ InterlinkPath = /usr/local/etc/urfd/urfd.interlink
 G3TerminalPath = /usr/local/etc/urfd/urfd.terminal
 ```
 
-Wo urfd seine PID ablegt und seine Listen findet. White-, Blacklist und Interlink werden per SIGHUP und spätestens 30 s nach einer Änderung der Datei neu gelesen (eine gelöschte Datei behält ihre Liste bis zum Neustart; eine, die beim Start da, aber nicht lesbar ist, wird als Fehler gemeldet: als Whitelist lässt sie niemanden zu, als Blacklist sperrt sie niemanden, bis sie lesbar ist), die G3-Terminaldatei, wenn sie sich ändert; White- und Blacklist bearbeitet auch die Admin-Seite (urfd braucht dafür Schreibrecht auf ihr Verzeichnis: eine einzeln gemountete Datei lässt sich dort nicht ändern). Ein neuer Pfad dieser drei gilt per SIGHUP, sobald seine Datei da ist, die Pfade für PID und G3-Terminaldatei brauchen einen Neustart.
+Wo urfd seine PID ablegt und seine Listen findet. White-, Blacklist und Interlink werden per SIGHUP und spätestens 30 s nach einer Änderung der Datei neu gelesen, die G3-Terminaldatei, wenn sie sich ändert. Eine gelöschte Datei behält ihre Liste bis zum Neustart. Ein neuer Pfad dieser drei gilt per SIGHUP, sobald seine Datei da ist, die Pfade für PID und G3-Terminaldatei brauchen einen Neustart.
+
+### White- und Blacklist
+
+- Ein Rufzeichen pro Zeile, ohne Suffix (`N0CALL`, nicht `N0CALL-1`); ein `*` am Ende passt auf jedes Rufzeichen, das mit dem Teil davor beginnt (`DL*`). Text nach dem Rufzeichen ist eine Notiz.
+- **Blacklist**: ein gelistetes Rufzeichen darf weder verbinden noch senden.
+- **Whitelist**: leer, sind alle zugelassen; mit Einträgen nur die gelisteten Rufzeichen (ein Eintrag, der mit `*` beginnt, lässt alle zu).
+- Geprüft werden die mit diesem Reflektor und über seine D-Star- und YSF-Verbindungen verbundenen Stationen und der Absender jeder Aussendung über einen URF- oder XLX-Interlink. MMDVMClient, OpenBridge und SvxReflector werden nicht geprüft.
+- Eine Änderung gilt sofort für neue Verbindungen und jede Aussendung. Schon verbundene Stationen bleiben verbunden; M17 trennt sie beim nächsten Keepalive.
+- Die Admin-Seite zeigt und ändert beide (**Zugangslisten**); urfd braucht Schreibrecht auf ihr Verzeichnis, eine einzeln gemountete Datei lässt sich dort nicht ändern. Eine Änderung in einer Datei zeigt die Seite nach ihrem Refresh.
+- Eine Liste, die beim Start da, aber nicht lesbar ist, wird als Fehler gemeldet: eine Whitelist lässt dann niemanden zu, eine Blacklist sperrt niemanden, bis sie lesbar ist.
 
 ### Modulzugang je Protokoll
 
@@ -773,12 +783,12 @@ Die Admin-Seite (π in der Fußzeile des Dashboards oder `?show=admin`, sichtbar
 **Was sie kann:**
 - **Sprechgruppen**: TGs im laufenden Betrieb mit Timeout hinzufügen und entfernen, auch sekundäre (nur Empfang); mit BrandMeister-API-Schlüssel werden sie bei BrandMeister als statisch angemeldet, ohne aktiviert sie ein **Kerchunk**
 - **Protokollsperren**: Protokollpaare im laufenden Betrieb sperren und entsperren (beim Neustart zurückgesetzt)
-- **Zugangslisten**: Rufzeichen (mit `*` am Ende für einen Präfix, `*` allein nur in der Datei) mit optionaler Notiz in White- und Blacklist eintragen oder entfernen; geschrieben in die Dateien aus `[Files]` (Kommentare bleiben), gilt sofort für neue Verbindungen und jede Aussendung (die hier und über die D-Star- und YSF-Verbindungen verbundenen Stationen und der Absender jeder Aussendung über einen URF- oder XLX-Interlink; MMDVMClient, OpenBridge und SvxReflector werden nicht geprüft), schon verbundene Stationen bleiben verbunden (M17 trennt sie beim nächsten Keepalive)
+- **Zugangslisten**: Rufzeichen mit optionaler Notiz in White- und Blacklist eintragen oder entfernen (`*` allein nur in der Datei); siehe [White- und Blacklist](#white--und-blacklist)
 - **D-Star- und YSF-Verbindungen**: DCS-, DExtra-, DPlus- und YSF-Reflektorverbindungen hinzufügen und entfernen
 - **MMDVM-Server und SVXServer**: Benutzer, TG-Zuordnungen und verbundene Knoten (DMR-ID, Frequenzen, Standort, Software)
 - **Neu verbinden**: MMDVMClient, SvxReflector und die Client-Anbindungen
 - **Transcoder**: Verbindung, Codec, Paketzähler und Laufzeit je Modul
-- **Log**: die letzten 50 Zeilen, alle 10 s aktualisiert (der Socket gibt bis zu 200); **Last heard leeren**
+- **Log**: die letzten 2000 Zeilen, die neuen alle 10 s geholt, mit einer Suche, die nur die Zeilen mit ihrem Text zeigt; Fehler rot, Warnungen gelb; **Last heard leeren**
 
 **Socket-Protokoll**: zeilenweises JSON über TCP. Zuerst anmelden, dann Befehle mit dem zurückgegebenen Token schicken:
 ```json
@@ -789,7 +799,7 @@ Die Admin-Seite (π in der Fußzeile des Dashboards oder `?show=admin`, sichtbar
 {"cmd": "kerchunk", "token": "...", "tg": 26207}
 {"cmd": "tc_stats", "token": "..."}
 {"cmd": "reconnect", "token": "...", "protocol": "mmdvm"}
-{"cmd": "log", "token": "...", "lines": 50}
+{"cmd": "log", "token": "...", "lines": 50, "since": 1234}   # answer: lines, seq, start (when urfd started); since (optional): the seq of an earlier answer, only the lines after it
 {"cmd": "status", "token": "..."}
 {"cmd": "block", "token": "...", "a": "SVX", "b": "MMDVM"}
 {"cmd": "unblock", "token": "...", "a": "SVX", "b": "MMDVM"}

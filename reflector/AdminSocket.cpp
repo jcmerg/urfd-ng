@@ -246,6 +246,21 @@ void CAdminSocket::ListenThread(void)
 	}
 }
 
+// an answer whole (a log answer is large): send() may take only a part of it
+static void SendAll(int fd, const std::string &s)
+{
+	size_t done = 0;
+	while (done < s.size())
+	{
+		const ssize_t n = send(fd, s.data() + done, s.size() - done, MSG_NOSIGNAL);
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n <= 0)
+			return;	// gone or not reading (SO_SNDTIMEO): dropped by the read loop
+		done += size_t(n);
+	}
+}
+
 void CAdminSocket::ClientThread(int clientFd, const std::string &clientAddr)
 {
 	SetThreadName("urfd-admin-cl");
@@ -253,6 +268,7 @@ void CAdminSocket::ClientThread(int clientFd, const std::string &clientAddr)
 	tv.tv_sec = 5;
 	tv.tv_usec = 0;
 	setsockopt(clientFd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+	setsockopt(clientFd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));	// a client that does not read is dropped
 
 	// a command may arrive split over several segments, so collect up to the newline
 	std::string pending;
@@ -280,20 +296,20 @@ void CAdminSocket::ClientThread(int clientFd, const std::string &clientAddr)
 				auto response = HandleCommand(cmd, clientAddr);
 				// replace: a note or log line that is no UTF-8 must not make the answer fail
 				std::string respStr = response.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) + "\n";
-				send(clientFd, respStr.c_str(), respStr.size(), MSG_NOSIGNAL);
+				SendAll(clientFd, respStr);
 			}
 			catch (const nlohmann::json::exception &)
 			{
 				nlohmann::json err = {{"status", "error"}, {"message", "invalid JSON"}};
 				std::string respStr = err.dump() + "\n";
-				send(clientFd, respStr.c_str(), respStr.size(), MSG_NOSIGNAL);
+				SendAll(clientFd, respStr);
 			}
 			catch (const std::exception &e)
 			{
 				// this thread is detached, an exception leaving it would end urfd
 				nlohmann::json err = {{"status", "error"}, {"message", std::string("command failed: ") + e.what()}};
 				std::string respStr = err.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace) + "\n";
-				send(clientFd, respStr.c_str(), respStr.size(), MSG_NOSIGNAL);
+				SendAll(clientFd, respStr);
 			}
 		}
 		// no command is that long, a client that never sends a newline is dropped
@@ -1218,12 +1234,18 @@ nlohmann::json CAdminSocket::CmdLog(const nlohmann::json &cmd)
 	if (cmd.contains("lines"))
 		count = cmd["lines"];
 	if (count < 1) count = 1;
-	if (count > 200) count = 200;
+	if (count > LOG_BUFFER_SIZE) count = LOG_BUFFER_SIZE;
+	// since: the seq of an earlier answer, only the lines after it
+	uint64_t since = 0, seq = 0;
+	if (cmd.contains("since") && cmd["since"].is_number_unsigned())
+		since = cmd["since"].get<uint64_t>();
 
-	auto lines = g_LogBuffer.GetLines(count);
+	auto lines = g_LogBuffer.GetLines(count, since, seq);
 
 	nlohmann::json result;
 	result["status"] = "ok";
+	result["seq"] = seq;
+	result["start"] = int64_t(g_LogBuffer.GetStart());
 	result["lines"] = nlohmann::json::array();
 	for (const auto &line : lines)
 		result["lines"].push_back(line);
