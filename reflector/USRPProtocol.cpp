@@ -125,14 +125,15 @@ bool CUSRPProtocol::Initialize(const char *type, const EProtocol ptype, const ui
 		{
 			*ptr2 = 0;
 			char *ip;
-			char *port;
+			char *portstr;
 			char *clientcs;
 
-			if ( ((ip = ::strtok(ptr1, ";")) != nullptr) &&
-				((port = ::strtok(nullptr, ";")) != nullptr) &&
-				((clientcs = ::strtok(nullptr, ";")) != nullptr) )
+			char *save = nullptr;
+			if ( ((ip = ::strtok_r(ptr1, ";", &save)) != nullptr) &&
+				((portstr = ::strtok_r(nullptr, ";", &save)) != nullptr) &&
+				((clientcs = ::strtok_r(nullptr, ";", &save)) != nullptr) )
 			{
-				uint16_t ui = atoi(port);
+				uint16_t ui = atoi(portstr);
 				CIp Ip(::strchr(ip, ':') ? AF_INET6 : AF_INET, ui, ip);
 				CCallsign cs;
 				cs.SetCallsign(clientcs, false);

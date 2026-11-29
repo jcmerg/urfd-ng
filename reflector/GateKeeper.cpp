@@ -25,7 +25,7 @@
 ////////////////////////////////////////////////////////////////////////////////////////
 // constructor
 
-CGateKeeper::CGateKeeper()
+CGateKeeper::CGateKeeper() : m_WhiteSet(true), m_BlackSet(false)
 {
 	keep_running = true;
 }
@@ -59,6 +59,7 @@ bool CGateKeeper::Init(void)
 	return true;
 }
 
+// SIGHUP: the files again, at the paths urfd.ini has now
 void CGateKeeper::ReloadLists(void)
 {
 	m_WhiteSet.LoadFromFile(g_Configure.GetString(g_Keys.files.white));
@@ -135,7 +136,7 @@ bool CGateKeeper::MayLink(const CCallsign &callsign, const CIp &ip, EProtocol pr
 	return ok;
 }
 
-bool CGateKeeper::MayTransmit(const CCallsign &callsign, const CIp &ip, const EProtocol protocol, char module) const
+bool CGateKeeper::MayTransmit(const CCallsign &callsign, const CIp &ip, const EProtocol protocol, char module, bool report) const
 {
 	bool ok;
 
@@ -184,7 +185,7 @@ bool CGateKeeper::MayTransmit(const CCallsign &callsign, const CIp &ip, const EP
 	}
 
 	// report
-	if ( !ok )
+	if ( !ok && report )
 	{
 		std::cout << "Gatekeeper blocking transmitting of " << callsign << " @ " << ip << " using protocol " << ProtocolName(protocol) << std::endl;
 	}
@@ -206,18 +207,10 @@ void CGateKeeper::Thread()
 			std::this_thread::sleep_for(std::chrono::milliseconds(2000));
 
 		// have lists files changed ?
-		if ( m_WhiteSet.NeedReload() )
-		{
-			m_WhiteSet.ReloadFromFile();
-		}
-		if ( m_BlackSet.NeedReload() )
-		{
-			m_BlackSet.ReloadFromFile();
-		}
-		if ( m_InterlinkMap.NeedReload() )
-		{
-			m_InterlinkMap.ReloadFromFile();
-		}
+		// each loads its file again when it changed
+		m_WhiteSet.ReloadFromFile();
+		m_BlackSet.ReloadFromFile();
+		m_InterlinkMap.ReloadFromFile();
 	}
 }
 
@@ -226,32 +219,8 @@ void CGateKeeper::Thread()
 
 bool CGateKeeper::IsNodeListedOk(const std::string &callsign) const
 {
-	bool ok = true;
-
-	// next, check callsign
-	if ( ok )
-	{
-		// first check if callsign is in white list
-		// note if white list is empty, everybody is authorized
-		m_WhiteSet.Lock();
-		if ( ! m_WhiteSet.empty() )
-		{
-			ok = m_WhiteSet.IsMatched(callsign);
-		}
-		m_WhiteSet.Unlock();
-
-		// then check if not blacklisted
-		if (ok)
-		{
-			m_BlackSet.Lock();
-			ok = ! m_BlackSet.IsMatched(callsign);
-			m_BlackSet.Unlock();
-		}
-	}
-
-	// done
-	return ok;
-
+	// in the whitelist (an empty one admits everybody) and not in the blacklist
+	return m_WhiteSet.Admits(callsign) && ! m_BlackSet.Blocks(callsign);
 }
 
 // only reflectors in the interlink file may peer, an empty file means none

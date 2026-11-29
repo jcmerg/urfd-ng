@@ -16,6 +16,7 @@
  *   Foundation, Inc., 675 Mass Ave, Cambridge, MA 02139, USA.
  */
 
+#include <sstream>
 #include <arpa/inet.h>
 #include <sys/stat.h>
 #include <stdlib.h>
@@ -34,6 +35,7 @@
 #include <cerrno>
 #include <cmath>
 
+#include "ListFile.h"
 #include "Global.h"
 #include "CurlGet.h"
 #include "ExternalIp.h"
@@ -102,6 +104,7 @@
 #define JUSRP                    "USRP"
 #define JWEBSOCKET               "WebSocket"
 #define JDASHBOARD               "Dashboard"
+#define JDHT                     "DHT"
 #define JWHITELISTPATH           "WhitelistPath"
 #define JXMLPATH                 "XmlPath"
 #define JYSF                     "YSF"
@@ -324,6 +327,8 @@ bool CConfigure::ReadData(const std::string &path)
 				section = ESection::websocket;
 			else if (0 == hname.compare(JDASHBOARD))
 				section = ESection::dashboard;
+			else if (0 == hname.compare(JDHT))
+				section = ESection::dht;
 			else if (0 == hname.compare(JDCSCLIENT))
 				section = ESection::dcsclient;
 			else if (0 == hname.compare(JOPENBRIDGE))
@@ -433,11 +438,8 @@ bool CConfigure::ReadData(const std::string &path)
 					data[g_Keys.callinghome.country] = value;
 				else if (0 == key.compare("Comment"))
 				{
-					// the directory takes 100 characters; cut between UTF-8 sequences
-					size_t pos = 0;
-					for (int chars = 0; pos < value.size() && chars < 100; chars++)
-						do pos++; while (pos < value.size() && 0x80 == (0xC0 & (unsigned char)value[pos]));
-					data[g_Keys.callinghome.comment] = value.substr(0, pos);
+					// the directory takes 100 characters
+					data[g_Keys.callinghome.comment] = CutUtf8(value, 100);
 				}
 				else if (0 == key.compare("Hash"))
 				{
@@ -1079,6 +1081,12 @@ bool CConfigure::ReadData(const std::string &path)
 				else
 					badParam(key);
 				break;
+			case ESection::dht:
+				if (0 == key.compare(JENABLE))
+					data[g_Keys.dht.enable] = IS_TRUE(value[0]);
+				else
+					badParam(key);
+				break;
 			case ESection::dashboard:
 				if (0 == key.compare("Motd"))
 					data[g_Keys.dashboard.motd] = value;
@@ -1129,8 +1137,16 @@ bool CConfigure::ReadData(const std::string &path)
 		}
 	}
 
-#ifndef NO_DHT
-	isDefined(ErrorLevel::fatal, JNAMES, JBOOTSTRAP, g_Keys.names.bootstrap, rval);
+	// the DHT: on unless switched off, and never in a build without it
+#ifdef NO_DHT
+	if (data.contains(g_Keys.dht.enable) && GetBoolean(g_Keys.dht.enable))
+		std::cout << "WARNING: [" << JDHT << ']' << JENABLE << " = true, but this urfd is built without the DHT" << std::endl;
+	data[g_Keys.dht.enable] = false;
+#else
+	if (!data.contains(g_Keys.dht.enable))
+		data[g_Keys.dht.enable] = true;
+	if (GetBoolean(g_Keys.dht.enable))
+		isDefined(ErrorLevel::fatal, JNAMES, JBOOTSTRAP, g_Keys.names.bootstrap, rval);
 #endif
 	isDefined(ErrorLevel::fatal, JNAMES, JDASHBOARDURL, g_Keys.names.url, rval);
 	isDefined(ErrorLevel::mild, JNAMES, JSYSOPEMAIL, g_Keys.names.email, rval);
@@ -1293,7 +1309,7 @@ bool CConfigure::ReadData(const std::string &path)
 		// <listKey> = <modules> of a section: each module's talkgroup as a TG line
 		// "<prefix>TG<number> = <module><suffix>" unless the section maps the
 		// module or the number already
-		auto resolveModules = [&](const std::string &listKey, const char *section, const std::string &name, const std::string &prefix, const std::string &suffix) {
+		auto resolveModules = [&](const std::string &listKey, const char *sectionName, const std::string &name, const std::string &prefix, const std::string &suffix) {
 			if (!data.contains(listKey))
 				return;
 			const std::string list = data[listKey].get<std::string>();
@@ -1305,7 +1321,7 @@ bool CConfigure::ReadData(const std::string &path)
 				m = char(std::toupper((unsigned char)m));
 				if (!data.contains(ModuleTGKey(m)))
 				{
-					std::cerr << "ERROR: [" << section << "] " << name << " = " << list << ": module " << m << " has no talkgroup, give it TG" << m << " = <number> in [" << JMODULES << "]" << std::endl;
+					std::cerr << "ERROR: [" << sectionName << "] " << name << " = " << list << ": module " << m << " has no talkgroup, give it TG" << m << " = <number> in [" << JMODULES << "]" << std::endl;
 					rval = true;
 				}
 				else if (!mapsModule(prefix + "TG", m) && !data.contains(prefix + "TG" + std::to_string(data[ModuleTGKey(m)].get<unsigned>())))
@@ -1317,7 +1333,7 @@ bool CConfigure::ReadData(const std::string &path)
 		// [OpenBridge] Modules = <modules>: as TS1 = above without a timeslot
 		resolveModules("obpModules", JOPENBRIDGE, "Modules", "obp", "");
 		const std::pair<const char *, const char *> autoSections[] = { { "mmdvm", JMMDVM }, { "svxs", JSVXSERVER }, { "obp", JOPENBRIDGE } };
-		for (const auto &[prefix, section] : autoSections)
+		for (const auto &[prefix, sectionName] : autoSections)
 		{
 			const std::string key = std::string(prefix) + "AutoTGs";
 			if (!data.contains(key))
@@ -1332,7 +1348,7 @@ bool CConfigure::ReadData(const std::string &path)
 				ts = "TS1";
 			else if (value != "auto" && !(mmdvm && value == "auto,ts2"))
 			{
-				std::cerr << "ERROR: [" << section << "] TGs = " << value << ": only auto" << (mmdvm ? ", auto,TS1 or auto,TS2" : "") << " is known" << std::endl;
+				std::cerr << "ERROR: [" << sectionName << "] TGs = " << value << ": only auto" << (mmdvm ? ", auto,TS1 or auto,TS2" : "") << " is known" << std::endl;
 				rval = true;
 				continue;
 			}
@@ -2072,7 +2088,14 @@ bool CConfigure::ReadData(const std::string &path)
 	if (isDefined(ErrorLevel::fatal, JFILES, JBLACKLISTPATH, g_Keys.files.black, rval))
 		checkFile(JFILES, JBLACKLISTPATH, data[g_Keys.files.black]);
 	if (isDefined(ErrorLevel::fatal, JFILES, JINTERLINKPATH, g_Keys.files.interlink, rval))
+	{
 		checkFile(JFILES, JINTERLINKPATH, data[g_Keys.files.interlink]);
+#ifdef INICHECK
+		// urfd itself says so when it loads the file
+		if (!GetBoolean(g_Keys.dht.enable))
+			checkInterlinkWithoutDht(data[g_Keys.files.interlink]);
+#endif
+	}
 	if (data.contains(g_Keys.g3.enable) && GetBoolean(g_Keys.g3.enable))
 	{
 		if (isDefined(ErrorLevel::fatal, JFILES, JG3TERMINALPATH, g_Keys.files.terminal, rval))
@@ -2258,7 +2281,6 @@ void CConfigure::badParam(const std::string &key) const
 
 bool CConfigure::checkModules(std::string &m) const
 {
-	bool rval = false; // return true on error
 	for (unsigned i=0; i<m.size(); i++)
 		if (islower(m[i]))
 			m[i] = toupper(m[i]);
@@ -2290,6 +2312,32 @@ void CConfigure::checkFile(const std::string &section, const std::string &key, c
 		std::cout << "WARNING: [" << section << ']' << key << " \"" << filepath << "\": " << strerror(errno) << std::endl;
 	}
 }
+
+#ifdef INICHECK
+// without the DHT a reflector line with only modules has no address to link to
+void CConfigure::checkInterlinkWithoutDht(const std::string &filepath) const
+{
+	// as CInterlinkMap reads it: callsign, then address and modules, or the modules alone;
+	// its own callsigns (the reflector's, the [M17] one) it skips as self links
+	const std::string own(GetString(g_Keys.names.callsign));
+	const std::string ownM17(Contains(g_Keys.m17.callsign) ? GetString(g_Keys.m17.callsign) : std::string());
+	std::ifstream file(filepath);
+	std::string line;
+	while (std::getline(file, line))
+	{
+		std::istringstream tokens(line);
+		std::string cs, second, third;
+		if (!(tokens >> cs) || '#' == cs[0] || !(tokens >> second) || (tokens >> third))
+			continue;
+		std::transform(cs.begin(), cs.end(), cs.begin(), ::toupper);
+		if (8 == cs.size() && 0 == cs.compare(0, 4, "M17-") && 'L' == cs[7])
+			cs.resize(7);	// mrefd's mark of a legacy reflector
+		if (cs == own || (!ownM17.empty() && cs == ownM17))
+			continue;
+		std::cout << "WARNING: [" << JFILES << ']' << JINTERLINKPATH << ": " << cs << " has no address and needs the DHT, which is off: the line is skipped" << std::endl;
+	}
+}
+#endif
 
 void CConfigure::Dump(bool justpublic) const
 {

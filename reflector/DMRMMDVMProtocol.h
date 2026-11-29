@@ -90,11 +90,12 @@ public:
 	void Task(void);
 
 	// user management (thread-safe, called from admin socket)
-	bool AddUser(uint32_t baseId, const std::string &password);
-	bool AddUserByCallsign(const std::string &callsign, const std::string &password);
+	// saved: false when urfd.ini could not be changed (the change holds until a restart)
+	bool AddUser(uint32_t baseId, const std::string &password, bool *saved = nullptr);
+	bool AddUserByCallsign(const std::string &callsign, const std::string &password, bool *saved = nullptr);
 	// 1 = removed, 0 = not found, -1 = the credential database failed
-	int RemoveUser(uint32_t baseId);
-	int RemoveUserByCallsign(const std::string &callsign);
+	int RemoveUser(uint32_t baseId, bool *saved = nullptr);
+	int RemoveUserByCallsign(const std::string &callsign, bool *saved = nullptr);
 	struct SUserEntry { uint32_t dmrid; std::string callsign; std::string source; };	// source: "ini" or "db"
 	std::vector<SUserEntry> GetUsers() const;
 
@@ -261,9 +262,6 @@ protected:
 
 	// TG mapping
 	CTGModuleMap m_TGMap;
-
-	// INI file access
-	std::mutex m_IniMutex;
 
 	// peer info — keyed by IP address string
 	mutable std::mutex m_PeerInfoMutex;

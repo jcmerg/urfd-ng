@@ -26,15 +26,16 @@
 #include <map>
 
 #include "InterlinkMapItem.h"
+#include "ListFile.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////
 // class
 
-class CInterlinkMap
+class CInterlinkMap : public CListFile
 {
 public:
 	// constructor
-	CInterlinkMap();
+	CInterlinkMap() = default;
 
 	// destructor
 	virtual ~CInterlinkMap() {}
@@ -43,13 +44,9 @@ public:
 	void Lock(void)   const { m_Mutex.lock(); }
 	void Unlock(void) const { m_Mutex.unlock(); }
 
-	// file io
-	virtual bool LoadFromFile(const std::string &filename);
-	bool ReloadFromFile(void);
-	bool NeedReload(void);
-
 #ifndef NO_DHT
-	void Update(const std::string &cs, const std::string &mods, const std::string &ipv4, const std::string &ipv6, uint16_t port, const std::string &tcmods);
+	// protocol: an M17 reflector's M17 or M17L, empty to keep it
+	void Update(const std::string &cs, const std::string &mods, const std::string &ipv4, const std::string &ipv6, uint16_t port, const std::string &tcmods, const std::string &protocol = "");
 #endif
 
 	// compare
@@ -67,13 +64,9 @@ public:
 	CInterlinkMapItem *FindMapItem(const std::string &);
 
 protected:
-	bool GetLastModTime(time_t *);
-	char *TrimWhiteSpaces(char *);
-	char *ToUpper(char *str);
+	bool Load(const std::string &filename) override;
 
 	// data
 	mutable std::mutex m_Mutex;
-	std::string m_Filename;
-	time_t m_LastModTime;
 	std::map<std::string, CInterlinkMapItem> m_InterlinkMap;
 };

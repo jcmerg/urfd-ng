@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 #include <vector>
 
+#include "ListFile.h"
 #include "CallingHome.h"
 #include "CurlGet.h"
 #include "Global.h"
@@ -100,20 +101,13 @@ bool CCallingHome::CreateHash(void)
 // file bind mount can't be renamed over, that one is rewritten in place.
 bool CCallingHome::SaveHash(const std::string &ini, const std::string &hash)
 {
+	// urfd.ini, read and written back whole (ListFile.h)
+	std::lock_guard<std::mutex> lock(IniFileMutex());
 	std::vector<std::string> lines;
-	{
-		std::ifstream in(ini);
-		if (!in)
-			return true;
-		std::string line;
-		while (std::getline(in, line))
-			lines.push_back(line);
-	}
+	if (!ReadIniLines(ini, lines))
+		return true;
 
-	auto trimmed = [](const std::string &s) {
-		const auto b = s.find_first_not_of(" \t\r");
-		return (std::string::npos == b) ? std::string() : s.substr(b, s.find_last_not_of(" \t\r") - b + 1);
-	};
+	auto trimmed = [](std::string s) { CListFile::Trim(s); return s; };
 	const std::regex active("^\\s*Hash\\s*=.*"), commented("^\\s*#\\s*Hash\\s*=.*");
 	size_t start = lines.size();
 	for (size_t i = 0; i < lines.size(); i++)
@@ -142,32 +136,7 @@ bool CCallingHome::SaveHash(const std::string &ini, const std::string &hash)
 	else
 		lines[hit] = entry;
 
-	std::stringstream content;
-	for (const auto &line : lines)
-		content << line << '\n';
-
-	struct stat st;
-	const mode_t mode = (0 == stat(ini.c_str(), &st)) ? (st.st_mode & 07777) : 0600;
-	const std::string tmp = ini + ".tmp";
-	{
-		std::ofstream out(tmp, std::ios::trunc);
-		out << content.str();
-		out.flush();
-		if (!out)
-		{
-			std::remove(tmp.c_str());
-			return true;
-		}
-	}
-	chmod(tmp.c_str(), mode);
-	if (0 == std::rename(tmp.c_str(), ini.c_str()))
-		return false;
-	std::remove(tmp.c_str());
-
-	std::ofstream out(ini, std::ios::trunc);
-	out << content.str();
-	out.flush();
-	return !out;
+	return !WriteIniLines(ini, lines);
 }
 
 std::string CCallingHome::BuildXml(void) const

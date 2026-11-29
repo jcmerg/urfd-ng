@@ -47,7 +47,6 @@ CRawSocket::~CRawSocket()
 bool CRawSocket::Open(uint16_t uiProto)
 {
 	bool open = false;
-	int on = 1;
 
 	// create socket
 	m_Socket = socket(AF_INET, SOCK_RAW, uiProto);

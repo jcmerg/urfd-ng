@@ -16,6 +16,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+#include <sstream>
 #include <arpa/inet.h>
 #include <netinet/ip.h>
 #include <netinet/ip_icmp.h>
@@ -43,10 +44,9 @@ bool CG3Protocol::Initialize(const char */*type*/, const EProtocol ptype, const 
 	m_ProtocolType = ptype;
 
 	//config data
-	m_TerminalPath.assign(g_Configure.GetString(g_Keys.files.terminal));
 	const std::string ipv4address(g_Configure.GetString(g_Keys.ip.ipv4bind));
 
-	ReadOptions();
+	m_Options.LoadFromFile(g_Configure.GetString(g_Keys.files.terminal));
 
 	// init reflector apparent callsign
 	m_ReflectorCallsign = g_Reflector.GetCallsign();
@@ -288,7 +288,7 @@ void CG3Protocol::ConfigTask(void)
 
 			char module = Call.GetCSModule();
 
-			if (!strchr(m_Modules.c_str(), module) && !strchr(m_Modules.c_str(), '*'))
+			if (!m_Options.ModuleAllowed(module))
 			{
 				// restricted
 				std::cout << "Module " << Call << " restricted by configuration" << std::endl;
@@ -392,8 +392,6 @@ void CG3Protocol::Task(void)
 	CBuffer   Buffer;
 	CIp       Ip;
 	CCallsign Callsign;
-	char      ToLinkModule;
-	int       ProtRev;
 	std::unique_ptr<CDvHeaderPacket>    Header;
 	std::unique_ptr<CDvFramePacket>     Frame;
 
@@ -570,7 +568,7 @@ void CG3Protocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header, c
 				if (client->GetReflectorModule() != rpt2.GetCSModule())
 				{
 					auto new_module = rpt2.GetCSModule();
-					if (strchr(m_Modules.c_str(), '*') || strchr(m_Modules.c_str(), new_module))
+					if (m_Options.ModuleAllowed(new_module))
 					{
 						client->SetReflectorModule(new_module);
 					}
@@ -679,24 +677,37 @@ bool CG3Protocol::EncodeDvFramePacket(const CDvFramePacket &Packet, CBuffer &Buf
 ////////////////////////////////////////////////////////////////////////////////////////
 // option helpers
 
-char *CG3Protocol::TrimWhiteSpaces(char *str)
-{
-	char *end;
-	while ((*str == ' ') || (*str == '\t')) str++;
-	if (*str == 0)
-		return str;
-	end = str + strlen(str) - 1;
-	while ((end > str) && ((*end == ' ') || (*end == '\t') || (*end == '\r')))
-		end--;
-	*(end + 1) = 0;
-	return str;
-}
-
-
 bool CG3Protocol::MatchesReflectorOrAlias(const CCallsign &cs) const
 {
-	if (m_ReflectorCallsign.HasSameCallsign(cs))
-		return true;
+	return m_ReflectorCallsign.HasSameCallsign(cs) || m_Options.IsAlias(cs);
+}
+
+void CG3Protocol::NeedReload(void)
+{
+	if (m_Options.ReloadFromFile())	// only when the file changed
+	{
+		// we have new options - iterate on clients for potential removal
+		CClients *clients = g_Reflector.GetClients();
+		auto it = clients->begin();
+		std::shared_ptr<CClient>client = nullptr;
+		while ( (client = clients->FindNextClient(EProtocol::g3, it)) != nullptr )
+		{
+			if (!m_Options.ModuleAllowed(client->GetReflectorModule()))
+				clients->RemoveClient(client);
+		}
+		g_Reflector.ReleaseClients();
+	}
+}
+
+bool CG3Options::ModuleAllowed(char module) const
+{
+	std::lock_guard<std::mutex> lock(m_Mutex);
+	return strchr(m_Modules.c_str(), '*') || (module && strchr(m_Modules.c_str(), module));
+}
+
+bool CG3Options::IsAlias(const CCallsign &cs) const
+{
+	std::lock_guard<std::mutex> lock(m_Mutex);
 	for (const auto &alias : m_Aliases)
 	{
 		if (alias.HasSameCallsign(cs))
@@ -705,99 +716,87 @@ bool CG3Protocol::MatchesReflectorOrAlias(const CCallsign &cs) const
 	return false;
 }
 
-void CG3Protocol::NeedReload(void)
+uint32_t CG3Options::GwAddress(void) const
 {
-	struct stat fileStat;
-
-	if (::stat(m_TerminalPath.c_str(), &fileStat) != -1)
-	{
-		if (m_LastModTime != fileStat.st_mtime)
-		{
-			ReadOptions();
-
-			// we have new options - iterate on clients for potential removal
-			CClients *clients = g_Reflector.GetClients();
-			auto it = clients->begin();
-			std::shared_ptr<CClient>client = nullptr;
-			while ( (client = clients->FindNextClient(EProtocol::g3, it)) != nullptr )
-			{
-				char module = client->GetReflectorModule();
-				if (!strchr(m_Modules.c_str(), module) && !strchr(m_Modules.c_str(), '*'))
-				{
-					clients->RemoveClient(client);
-				}
-			}
-			g_Reflector.ReleaseClients();
-		}
-	}
+	std::lock_guard<std::mutex> lock(m_Mutex);
+	return m_GwAddress;
 }
 
-void CG3Protocol::ReadOptions(void)
+// under m_FileMutex (ListFile.h)
+bool CG3Options::Load(const std::string &filename)
 {
-	char sz[256];
+	std::string line;
 	int opts = 0;
 
-
-	std::ifstream file(m_TerminalPath.c_str());
-	if (file.is_open())
+	const SFileStamp stamp = SFileStamp::Of(filename);	// before it is read: a change meanwhile reads it again
+	std::string content;
+	if (! ReadWholeFile(filename, content))
 	{
-		m_GwAddress = 0u;
-		m_Modules = "*";
-		m_Aliases.clear();
+		// the options stay, read again when the file is there or changes
+		const int err = errno;
+		if (stamp.valid)
+			std::cerr << "G3 handler cannot read " << filename << ": " << strerror(err) << std::endl;
+		Missing(filename);
+		return false;
+	}
+	std::istringstream file(content);
 
-		while (file.getline(sz, sizeof(sz)))	// also the last line without a newline (eof but no fail)
+	// read into these, taken over at once at the end
+	uint32_t gwAddress = 0u;
+	std::string modules("*");
+	std::vector<CCallsign> aliases;
+
+	while (std::getline(file, line))	// lines of any length
+	{
+		Trim(line);
+		char *szt = &line[0];
+		char *szval;
+
+		if ((::strlen(szt) > 0) && szt[0] != '#')
 		{
-			char *szt = TrimWhiteSpaces(sz);
-			char *szval;
-
-			if ((::strlen(szt) > 0) && szt[0] != '#')
+			char *save = nullptr;
+			if ((szt = ::strtok_r(szt, " ,\t", &save)) != nullptr)
 			{
-				if ((szt = ::strtok(szt, " ,\t")) != nullptr)
+				if ((szval = ::strtok_r(nullptr, " ,\t", &save)) != nullptr)
 				{
-					if ((szval = ::strtok(nullptr, " ,\t")) != nullptr)
+					if (::strncmp(szt, "address", 7) == 0)
 					{
-						if (::strncmp(szt, "address", 7) == 0)
+						in_addr addr = { .s_addr = inet_addr(szval) };
+						if (addr.s_addr)
 						{
-							in_addr addr = { .s_addr = inet_addr(szval) };
-							if (addr.s_addr)
-							{
-								std::cout << "G3 handler address set to " << inet_ntoa(addr) << std::endl;
-								m_GwAddress = addr.s_addr;
-								opts++;
-							}
-						}
-						else if (strncmp(szt, "modules", 7) == 0)
-						{
-							std::cout << "G3 handler module list set to " << szval << std::endl;
-							m_Modules = szval;
+							std::cout << "G3 handler address set to " << inet_ntoa(addr) << std::endl;
+							gwAddress = addr.s_addr;
 							opts++;
-						}
-						else if (strncmp(szt, "alias", 5) == 0)
-						{
-							CCallsign alias;
-							alias.SetCallsign(std::string(szval), false);
-							m_Aliases.push_back(alias);
-							std::cout << "G3 handler alias callsign added: " << alias << std::endl;
-							opts++;
-						}
-						else
-						{
-							// unknown option - ignore
 						}
 					}
+					else if (strncmp(szt, "modules", 7) == 0)
+					{
+						std::cout << "G3 handler module list set to " << szval << std::endl;
+						modules = szval;
+						opts++;
+					}
+					else if (strncmp(szt, "alias", 5) == 0)
+					{
+						CCallsign alias;
+						alias.SetCallsign(std::string(szval), false);
+						aliases.push_back(alias);
+						std::cout << "G3 handler alias callsign added: " << alias << std::endl;
+						opts++;
+					}
+					// unknown options are ignored
 				}
 			}
 		}
-		std::cout << "G3 handler loaded " << opts << " options from file " << m_TerminalPath << std::endl;
-		file.close();
-
-		struct stat fileStat;
-
-		if (::stat(m_TerminalPath.c_str(), &fileStat) != -1)
-		{
-			m_LastModTime = fileStat.st_mtime;
-		}
 	}
+	std::cout << "G3 handler loaded " << opts << " options from file " << filename << std::endl;
+	{
+		std::lock_guard<std::mutex> lock(m_Mutex);
+		m_GwAddress = gwAddress;
+		m_Modules.swap(modules);
+		m_Aliases.swap(aliases);
+	}
+	Loaded(filename, stamp);
+	return true;
 }
 
 // a private address (RFC 1918, shared address space, loopback), in network order
@@ -814,8 +813,8 @@ static bool IsPrivateIPv4(uint32_t be)
 // follows a change of the uplink
 uint32_t CG3Protocol::GatewayAddress(const CIp &client)
 {
-	if (m_GwAddress)
-		return m_GwAddress;
+	if (const uint32_t gw = m_Options.GwAddress())
+		return gw;
 	const uint32_t local = *(uint32_t *)m_ConfigSocket.GetLocalAddr();
 	in_addr ext;
 	if (AF_INET == client.GetFamily() && !IsPrivateIPv4(client.GetAddr()) && (INADDR_ANY == local || IsPrivateIPv4(local))

@@ -427,7 +427,6 @@ bool CDmrplusProtocol::IsValidDvHeaderPacket(const CIp &Ip, const CBuffer &Buffe
 			uiSrcId &= 0x00FFFFFF;
 
 			// build DVHeader
-			CCallsign csMY =  CCallsign("", uiSrcId);
 			CCallsign rpt1 = CCallsign("", uiSrcId);
 			rpt1.SetCSModule(DMRPLUS_MODULE_ID);
 			CCallsign rpt2 = m_ReflectorCallsign;

@@ -39,9 +39,9 @@
 // constructor
 
 CCodecStream::CCodecStream(CPacketStream *PacketStream, char module) : m_CSModule(module), m_IsOpen(false),
-	m_eCodecIn(ECodecType::none),
+	m_eCodecIn(ECodecType::none), m_uiSuperframeCount(0),
 	m_RTMin(-1), m_RTMax(-1), m_RTSum(0), m_RTCount(0),
-	m_uiTotalPackets(0), m_uiMismatchCount(0), m_uiSkipCount(0), m_uiSuperframeCount(0)
+	m_uiTotalPackets(0), m_uiMismatchCount(0), m_uiSkipCount(0)
 {
 	m_PacketStream = PacketStream;
 }

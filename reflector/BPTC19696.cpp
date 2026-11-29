@@ -148,11 +148,11 @@ void CBPTC19696::decodeErrorCheck()
 
 			if (CHamming::decode1393(col))
 			{
-				unsigned int pos = c + 1U;
+				unsigned int back = c + 1U;	// the corrected column back where it came from
 				for (unsigned int a = 0U; a < 13U; a++)
 				{
-					m_deInterData[pos] = col[a];
-					pos = pos + 15U;
+					m_deInterData[back] = col[a];
+					back = back + 15U;
 				}
 
 				fixing = true;

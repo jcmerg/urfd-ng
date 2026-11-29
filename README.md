@@ -4,7 +4,7 @@
 
 Based on [urfd](https://github.com/n7tae/urfd) by Thomas Early N7TAE, with extended features, the hybrid transcoder [tcd](tcd/) and a setup script that installs both.
 
-**urfd 4.42.3** | tcd 0.23.6 | Dashboard v3.2.1
+**urfd 4.43.0** | tcd 0.23.6 | Dashboard v3.3.0
 
 **New to this? Install with the setup script, see [docs/INSTALL.md](docs/INSTALL.md):**
 
@@ -89,7 +89,7 @@ The reflector's configuration is in `/opt/urfd/config/` (Docker, mounted into th
 |------|---------|
 | `urfd.ini` | The reflector, its protocols and the dashboard (`[Dashboard]`); most of it reloads on SIGHUP |
 | `urfd.interlink` | Peer reflectors (URF, XLX, DCS, M17) |
-| `urfd.blacklist` / `urfd.whitelist` | Access control (reloaded on SIGHUP) |
+| `urfd.blacklist` / `urfd.whitelist` | Access control (reloaded on change or SIGHUP, editable on the admin page) |
 | `urfd.terminal` | G3 (Icom Terminal / Access Point mode), reloaded when the file changes |
 | `tcd.ini` | The transcoder, in `/opt/urfd/tcd/` (Docker) or `/usr/local/etc/` (native), see [tcd/README.md](tcd/README.md) |
 
@@ -139,7 +139,7 @@ Exit code 0 = OK, 1 = errors found. Warnings (missing optional fields) don't cau
 
 ### Admin page
 
-The dashboard's admin page (π in the footer, with `[Admin] Enable = true` and `[Dashboard] Admin = true`) manages talkgroups, D-Star and YSF links, MMDVM and SVX users, protocol blocks and reconnects at runtime, and shows the transcoder and the log. Scripts send the same commands as JSON over a TCP socket. See [Admin interface](docs/CONFIGURATION.md#admin-interface).
+The dashboard's admin page (π in the footer, with `[Admin] Enable = true` and `[Dashboard] Admin = true`) manages talkgroups, D-Star and YSF links, MMDVM and SVX users, white- and blacklist, protocol blocks and reconnects at runtime, and shows the transcoder and the log. Scripts send the same commands as JSON over a TCP socket. See [Admin interface](docs/CONFIGURATION.md#admin-interface).
 
 <img src="docs/images/dashboard-admin.png" alt="Admin page with talkgroups and D-Star links">
 
@@ -180,7 +180,7 @@ Open ports are found by internet scanners within hours. urfd turns them away and
 | 10100 | TCP | Transcoder | tcd, only if it runs on another host | `[Transcoder] Port` |
 | 12345, 12346 | UDP | G3 | Icom Terminal and Access Point mode | fixed |
 | 17000 | UDP | M17 | M17 clients and mrefd interlinking | `[M17] Port` |
-| 17171 | UDP | DHT | the reflector's entry in the DHT, URF interlinks found through it | fixed |
+| 17171 | UDP | DHT | the reflector's entry in the DHT, URF interlinks found through it (not with `[DHT] Enable = false`) | fixed |
 | 20001 | UDP | DPlus | D-Star DPlus | `[DPlus] Port` |
 | 30001 | UDP | DExtra | D-Star DExtra | `[DExtra] Port` |
 | 30051 | UDP | DCS | D-Star DCS | `[DCS] Port` |

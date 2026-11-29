@@ -125,6 +125,8 @@ public:
 
 	// notifications
 
+	// [DHT] Enable as urfd started (a change needs a restart); false in a build without it
+	bool IsDhtOn(void) const                        { return m_DhtOn; }
 #ifndef NO_DHT
 	void GetDHTConfig(const std::string &cs);
 #endif
@@ -193,6 +195,7 @@ protected:
 	void ExternalIpThread(void);
 	std::mutex m_DhtMutex;	// PutDHTConfig: the maintenance thread and ExternalIpThread
 
+	bool m_DhtOn = false;
 #ifndef NO_DHT
 	// Distributed Hash Table
 	dht::DhtRunner node;

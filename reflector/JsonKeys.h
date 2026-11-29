@@ -124,4 +124,8 @@ struct SJsonKeys {
 	// what the dashboard shows, sent to it over the WebSocket
 	struct DASHBOARD { const std::string motd, lastheard, filter, links, peers, linksip, peersip, ipmask, admin; }
 	dashboard { "dashMotd", "dashLastHeard", "dashFilter", "dashLinks", "dashPeers", "dashLinksIP", "dashPeersIP", "dashIPMask", "dashAdmin" };
+
+	// the Ham-DHT (URF/mrefd interlinks by name, QuadNet Live): on unless [DHT] Enable = false
+	struct DHT { const std::string enable; }
+	dht { "dhtEnable" };
 };

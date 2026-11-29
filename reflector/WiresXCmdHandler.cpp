@@ -181,8 +181,8 @@ void CWiresxCmdHandler::Task(void)
 				// acknowledge
 				ReplyToWiresxConnReqPacket(Cmd.GetIp(), Info, cModule);
 				// change client's module
-				CClients *clients = g_Reflector.GetClients();
-				std::shared_ptr<CClient>client = clients->FindClient(Cmd.GetCallsign(), Cmd.GetIp(), EProtocol::ysf);
+				clients = g_Reflector.GetClients();
+				client = clients->FindClient(Cmd.GetCallsign(), Cmd.GetIp(), EProtocol::ysf);
 				if ( client )
 				{
 					client->SetReflectorModule(cModule);
@@ -200,8 +200,8 @@ void CWiresxCmdHandler::Task(void)
 			ReplyToWiresxDiscReqPacket(Cmd.GetIp(), Info);
 			// change client's module
 			{
-				CClients *clients = g_Reflector.GetClients();
-				std::shared_ptr<CClient>client = clients->FindClient(Cmd.GetCallsign(), Cmd.GetIp(), EProtocol::ysf);
+				clients = g_Reflector.GetClients();
+				client = clients->FindClient(Cmd.GetCallsign(), Cmd.GetIp(), EProtocol::ysf);
 				if ( client != nullptr )
 				{
 					client->SetReflectorModule(' ');

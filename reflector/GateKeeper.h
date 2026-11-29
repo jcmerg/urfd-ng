@@ -45,9 +45,13 @@ public:
 	CInterlinkMap *GetInterlinkMap(void) { m_InterlinkMap.Lock(); return &m_InterlinkMap; }
 	void ReleaseInterlinkMap(void) { m_InterlinkMap.Unlock(); }
 
+	// the admin page edits these (they lock themselves)
+	CBlackWhiteSet &GetWhiteSet(void) { return m_WhiteSet; }
+	CBlackWhiteSet &GetBlackSet(void) { return m_BlackSet; }
+
 	// authorizations
 	bool MayLink(const CCallsign &, const CIp &, const EProtocol, char * = nullptr) const;
-	bool MayTransmit(const CCallsign &, const CIp &, EProtocol = EProtocol::any, char = ' ') const;
+	bool MayTransmit(const CCallsign &, const CIp &, EProtocol = EProtocol::any, char = ' ', bool report = true) const;
 	const std::string ProtocolName(EProtocol) const;
 
 protected:

@@ -63,8 +63,9 @@ public:
 	void ReloadStaticTGMap(void);
 
 	// user management (called from admin socket thread)
-	bool AddUser(const std::string &callsign, const std::string &password);
-	int RemoveUser(const std::string &callsign);	// 1 = removed, 0 = not found, -1 = the credential database failed
+	// saved: false when urfd.ini could not be changed (the change holds until a restart)
+	bool AddUser(const std::string &callsign, const std::string &password, bool *saved = nullptr);
+	int RemoveUser(const std::string &callsign, bool *saved = nullptr);	// 1 = removed, 0 = not found, -1 = the credential database failed
 	std::vector<std::pair<std::string, std::string>> GetUsers(void) const;	// callsign, "ini" or "db"
 
 	// connected peer info (called from admin socket thread)
@@ -121,6 +122,10 @@ protected:
 		CTimer tcpHeartbeatTimer;
 		CTimer udpLastRecvTimer;
 		CTimer udpLastSendTimer;  // SvxLink drops the link after 60 s without UDP from us
+
+		// refused by the gatekeeper as a talker (listed after login): its audio is dropped,
+		// the refusal logged once until its FLUSH
+		bool gateRefused = false;
 
 		// TCP receive buffer (partial frame accumulation)
 		std::vector<uint8_t> tcpRecvBuf;
