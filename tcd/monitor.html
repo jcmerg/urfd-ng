@@ -202,12 +202,13 @@ table:not(.narrow) td.slot.first { padding-left: 1.4rem; }
               border-radius: 3px; padding: 0.2rem 0.4rem; grid-column: 2 / 4; }
 .row .lbl { color: var(--graphite); }
 /* the modules that have the fixed AMBE channels, in their order, and under them the ones on a codec plugin */
-.codec-rows .wide { grid-column: 1 / -1; }
-.row.wide { align-items: start; }
-.row.wide .lbl { padding-top: 0.45rem; }
+/* the AMBE rows start on the left; the order and its notes stay in the left column and wrap there */
+#pool_row, #devmods_row, #devmods_msg, #ambe_note { grid-column: 1; }
+#devmods_row { align-items: start; }
+#devmods_row .lbl { padding-top: 0.45rem; }
 .order { grid-column: 2 / 4; display: grid; gap: 0.35rem; min-width: 0; padding: 0.2rem 0; }
-.order-line { display: grid; grid-template-columns: 3.4rem minmax(0, 1fr); align-items: center; gap: 0.5rem; }
-.order-name { font-size: var(--fs-xs); color: var(--graphite); text-transform: uppercase; letter-spacing: 0.04em; }
+.order-line { display: grid; grid-template-columns: 3.4rem minmax(0, 1fr); align-items: start; gap: 0.5rem; }
+.order-name { padding-top: 0.55rem; font-size: var(--fs-xs); color: var(--graphite); text-transform: uppercase; letter-spacing: 0.04em; }
 .order-tiles { display: flex; flex-wrap: wrap; gap: 0.3rem; min-height: 1.9rem; align-items: center; }
 .order .hint { margin: 0; }
 /* the AMBE rows while no mode is on the DVSI hardware: they change nothing then */
@@ -218,11 +219,15 @@ table:not(.narrow) td.slot.first { padding-left: 1.4rem; }
 .hint:empty { display: none; }
 .tile { display: inline-flex; align-items: stretch; border: 1px solid var(--rule); border-radius: 3px; background: var(--panel-raised); cursor: grab; }
 .tile.hw { border-color: var(--ink); }
-.tile b { display: flex; align-items: center; justify-content: center; min-width: 1.3rem; padding: 0 0.1rem; font-stretch: 75%; }
-.tile:not(.hw) b { padding-left: 0.45rem; color: var(--graphite); font-weight: 500; }
-.tile button { font: inherit; font-size: 1.25em; font-weight: 600; line-height: 1; min-width: 1.6rem; min-height: 1.7rem; padding: 0 0 0.1em; border: 0; background: none; color: var(--ink); opacity: 0.8; cursor: pointer; }
+/* an AMBE tile: the module with its channel number between the arrows; a plugin tile: the module alone, a click takes it in */
+.tile b { display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; min-width: 1.4rem; padding: 0.2rem 0.1rem; font-stretch: 75%; }
+.tile b small { font-size: 0.7em; font-weight: 500; color: var(--graphite); margin-top: 0.1rem; }
+.tile button { font: inherit; font-size: 1.25em; font-weight: 600; line-height: 1; min-width: 1.6rem; min-height: 2.2rem; padding: 0 0 0.1em; border: 0; background: none; color: var(--ink); opacity: 0.8; cursor: pointer; }
 .tile button:hover:not(:disabled), .tile button:focus-visible { opacity: 1; background: var(--rule); }
-.tile button:disabled { opacity: 0.18; cursor: default; }
+.tile button:disabled { visibility: hidden; }
+.tile:not(.hw):hover { border-color: var(--graphite); }
+.tile button.take { font-size: inherit; font-weight: 500; color: var(--graphite); opacity: 1; min-width: 2.6rem; padding: 0; }
+.tile button.take:hover, .tile button.take:focus-visible { color: var(--ink); }
 .row input[type=checkbox] { accent-color: var(--ink); width: 1.05rem; height: 1.05rem; justify-self: start; }
 .save { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--rule); }
 .btn { font: inherit; font-size: var(--fs-s); font-weight: 600; color: var(--panel); background: var(--ink); border: 1px solid var(--ink);
@@ -362,12 +367,12 @@ table.measure tr.grp { display: none; }
             <div class="row" id="codec_dmr_row"><label for="codec_dmr">DMR/YSF DN</label><select id="codec_dmr"></select></div>
             <div class="row" id="codec_p25_row"><label for="codec_p25">P25/YSF VW</label><select id="codec_p25"></select></div>
             <div class="row" id="codec_m17_row"><label for="codec_m17">M17</label><select id="codec_m17"></select></div>
+            <div class="row" id="transcode_row" hidden><label for="transcode_direct" title="Between D-Star, DMR/YSF DN and P25/YSF VW, with a codec plugin that can">Direct transcoding</label><select id="transcode_direct"><option value="direct">Transcode from the frames</option><option value="audio">Transcode from the audio</option></select></div>
             <div class="row" id="pool_row" hidden><label for="device_pool">AMBE channels</label><select id="device_pool"><option value="0">Fixed: one per module, in the order below</option><option value="1">Pool: any module, first come</option></select></div>
             <div class="row" id="compand_row" hidden><label for="device_compand">AMBE speech</label><select id="device_compand"><option value="0">Linear, 16 bits</option><option value="1">µ-law, 8 bits</option><option value="3">A-law, 8 bits</option></select></div>
-            <div class="row wide" id="devmods_row" hidden><span class="lbl" id="devmods_lbl">Channels go to</span><div class="order" id="device_modules" role="group" aria-labelledby="devmods_lbl"></div></div>
-            <p class="hint state-bad wide" id="devmods_msg" aria-live="polite"></p>
-            <p class="hint wide" id="ambe_note" hidden>The AMBE channels and their order count only when D-Star or DMR/YSF DN is set to DVSI hardware</p>
-            <div class="row" id="transcode_row" hidden><label for="transcode_direct" title="Between D-Star, DMR/YSF DN and P25/YSF VW, with a codec plugin that can">Direct transcoding</label><select id="transcode_direct"><option value="direct">Transcode from the frames</option><option value="audio">Transcode from the audio</option></select></div>
+            <div class="row" id="devmods_row" hidden><span class="lbl" id="devmods_lbl">Channels go to</span><div class="order" id="device_modules" role="group" aria-labelledby="devmods_lbl"></div></div>
+            <p class="hint state-bad" id="devmods_msg" aria-live="polite"></p>
+            <p class="hint" id="ambe_note" hidden>The AMBE channels and their order count only when D-Star or DMR/YSF DN is set to DVSI hardware</p>
           </div>
         </div>
         <div class="group">
@@ -889,16 +894,16 @@ function devmodsRender(order, n, own) {
   var tile = function (m, i) {
     var hw = i < n, e = esc(m);
     return '<span class="tile' + (hw ? ' hw' : '') + '" draggable="true" data-m="' + e + '" title="' + (hw ? 'Module ' + e + ': AMBE channel ' + (i + 1) : 'Module ' + e + ': codec plugin') + '">' +
-      (hw ? '<button type="button" data-m="' + e + '" data-d="-1"' + (i ? '' : ' disabled') + ' aria-label="Module ' + e + ' earlier">‹</button>' : '') +
-      '<b>' + e + '</b>' +
-      (hw ? '<button type="button" data-m="' + e + '" data-d="1"' + (i < n - 1 ? '' : ' disabled') + ' aria-label="Module ' + e + ' later">›</button>'
-          : '<button type="button" data-m="' + e + '" data-d="-1" aria-label="An AMBE channel for module ' + e + '" title="Give module ' + e + ' the last AMBE channel">+</button>') + '</span>';
+      (hw ? '<button type="button" data-m="' + e + '" data-d="-1"' + (i ? '' : ' disabled') + ' aria-label="Module ' + e + ' earlier">‹</button>' +
+            '<b>' + e + '<small>' + (i + 1) + '</small></b>' +
+            '<button type="button" data-m="' + e + '" data-d="1"' + (i < n - 1 ? '' : ' disabled') + ' aria-label="Module ' + e + ' later">›</button>'
+          : '<button type="button" class="take" data-m="' + e + '" data-d="-1" aria-label="AMBE channel ' + n + ' for module ' + e + '" title="Module ' + e + ' takes AMBE channel ' + n + ' (' + esc(order.charAt(n - 1)) + ' goes to the plugin)">' + e + '</button>') + '</span>';
   };
   var all = order.split('');
   $('device_modules').innerHTML =
     '<div class="order-line"><span class="order-name">AMBE</span><span class="order-tiles">' + all.slice(0, n).map(function (m, i) { return tile(m, i); }).join('') + '</span></div>' +
     (all.length > n ? '<div class="order-line"><span class="order-name">Plugin</span><span class="order-tiles">' + all.slice(n).map(function (m, i) { return tile(m, n + i); }).join('') + '</span></div>' +
-      '<p class="hint">Drag a module to its place, or use the arrows and +</p>' : '');
+      '<p class="hint">Drag a module to its place, use the arrows, or click a plugin module: it takes the last AMBE channel</p>' : '');
   // the arrow that was used keeps the focus (the other one of its tile at the end of the row)
   if (devmodsFocus) {
     var bs = $('device_modules').querySelectorAll('button[data-m="' + devmodsFocus.m + '"]');
