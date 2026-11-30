@@ -16,6 +16,7 @@
 #include "YSFFich.h"
 #include "YSFPayload.h"
 #include "YSFUtils.h"
+#include "AmbeGain.h"
 #include "YSFGps.h"
 #include "PerStream.h"
 
@@ -107,6 +108,8 @@ private:
 
 	// outbound stream cache per local module
 	std::unordered_map<char, SYsfClientStreamCache> m_StreamsCache;
+	// the DN frames' level to YSF (YsfGain.h)
+	CAmbeGain m_DnGain;
 
 	// the positions in the data channel, by stream id (one per transmission)
 	CPerStream<CYsfGps> m_Gps { [this](uint16_t id) { return StreamIdLive(id); } };

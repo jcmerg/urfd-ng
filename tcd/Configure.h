@@ -118,6 +118,10 @@ public:
 	const std::string &GetIniPath(void) const { return ini_path; }
 	// the part of OutputGainDMR (dB) that non-DMR sources get through b2 in the AMBE2+ frame after the encoder
 	int GetOutputGainDMRBitstream(void) const { return outgain_dmr_bitstream; }
+	// the output gain of the DN frames to YSF, as OutputGainDMR is DMR's and NXDN's;
+	// OutputGainDMR without the key. They are one frame: the reflector moves the
+	// ones to YSF by the difference (STCSettings)
+	int GetOutputGainYSF(void) const { return outgain_ysf_set ? outgain_ysf : outgain_dmr; }
 	// the part of OutputGainDStar (dB) that non-D-Star sources get through b2 in the D-Star frame after the encoder
 	int GetOutputGainDStarBitstream(void) const { return outgain_dstar_bitstream; }
 
@@ -150,6 +154,8 @@ private:
 	int dstar_in = 0, dstar_out = 0, dmr_in = 0, dmr_out = 0;
 	int outgain_dstar = 0, outgain_dmr = 0, outgain_usrp = 0, outgain_imbe = 0, outgain_m17 = 0;
 	int outgain_dmr_bitstream = -6;  // clean at -4 and -6 since 0.7.1, more crackles
+	int outgain_ysf = 0;
+	bool outgain_ysf_set = false;
 	int outgain_dstar_bitstream = 0;  // D-Star's b2 steps are fine (0.7-1.8 dB), but 0 keeps the encoder's path as before
 	bool same_mode[kSameModes] = { true, true, true, true, true };
 	bool transcode_direct = true;

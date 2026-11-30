@@ -196,7 +196,6 @@ table:not(.narrow) td.slot.first { padding-left: 1.4rem; }
 .row { display: grid; grid-template-columns: 10.5rem minmax(0, 1fr) 3.6rem; align-items: center; gap: 0.75rem;
        font-size: var(--fs-s); min-height: 2rem; }
 .row label { color: var(--graphite); }
-.row.sub label { padding-left: 0.9rem; }
 .row output { text-align: right; font-weight: 600; }
 .row input[type=range] { width: 100%; accent-color: var(--ink); }
 .row select { font: inherit; font-size: var(--fs-s); color: var(--ink); background: var(--panel-raised); border: 1px solid var(--rule);
@@ -350,14 +349,19 @@ table.measure tr.grp { display: none; }
         </div>
         <div class="group">
           <h3>Output gain</h3>
-          <p>After the AGC, per target, in dB; of it in b2: the part set in the frame (b2) for the sources of other modes</p>
+          <p>The level at the radio after the AGC, in dB. DMR and NXDN get the same frame; YSF DN is that frame moved to its own level by the reflector</p>
           <div class="row"><label for="og_dstar">D-Star</label><input type="range" min="-24" max="10" id="og_dstar"><output id="v_og_dstar" for="og_dstar">0</output></div>
-          <div class="row sub"><label for="og_dstar_bs">Of it in b2</label><input type="range" min="-24" max="0" id="og_dstar_bs"><output id="v_og_dstar_bs" for="og_dstar_bs">0</output></div>
-          <div class="row"><label for="og_m17">M17</label><input type="range" min="-24" max="10" id="og_m17"><output id="v_og_m17" for="og_m17">0</output></div>
-          <div class="row"><label for="og_dmr">DMR/YSF DN</label><input type="range" min="-24" max="10" id="og_dmr"><output id="v_og_dmr" for="og_dmr">0</output></div>
-          <div class="row sub"><label for="og_dmr_bs">Of it in b2</label><input type="range" min="-24" max="0" id="og_dmr_bs"><output id="v_og_dmr_bs" for="og_dmr_bs">-6</output></div>
+          <div class="row"><label for="og_dmr">DMR</label><input type="range" min="-24" max="10" id="og_dmr"><output id="v_og_dmr" for="og_dmr">0</output></div>
+          <div class="row"><label for="og_ysf">YSF DN</label><input type="range" min="-24" max="10" id="og_ysf"><output id="v_og_ysf" for="og_ysf">0</output></div>
           <div class="row"><label for="og_imbe">P25/YSF VW</label><input type="range" min="-24" max="10" id="og_imbe"><output id="v_og_imbe" for="og_imbe">0</output></div>
+          <div class="row"><label for="og_m17">M17</label><input type="range" min="-24" max="10" id="og_m17"><output id="v_og_m17" for="og_m17">0</output></div>
           <div class="row"><label for="og_usrp">USRP and SVX</label><input type="range" min="-24" max="10" id="og_usrp"><output id="v_og_usrp" for="og_usrp">0</output></div>
+        </div>
+        <div class="group">
+          <h3>Encoder</h3>
+          <p>For experts: how much of the output gain is set in the frame (b2) after the encoder instead of in the audio before it, for the sources of other modes. It does not change the level</p>
+          <div class="row"><label for="og_dstar_bs">D-Star</label><input type="range" min="-24" max="0" id="og_dstar_bs"><output id="v_og_dstar_bs" for="og_dstar_bs">0</output></div>
+          <div class="row"><label for="og_dmr_bs">DMR/YSF DN</label><input type="range" min="-24" max="0" id="og_dmr_bs"><output id="v_og_dmr_bs" for="og_dmr_bs">-6</output></div>
         </div>
         <div class="group">
           <h3>DVSI hardware gain</h3>
@@ -760,7 +764,7 @@ function fitTable() {
 if (window.ResizeObserver) new ResizeObserver(function () { if (data) fitTable(); }).observe(document.querySelector('.tbl'));
 var sameKeys = ['same_dmr', 'same_dstar', 'same_p25', 'same_m17', 'same_usrp'];
 var gainKeys = ['dstar_in', 'dstar_out', 'dmr_in', 'dmr_out'];
-var outgainKeys = ['outgain_dstar', 'outgain_m17', 'outgain_dmr', 'outgain_imbe', 'outgain_usrp'];
+var outgainKeys = ['outgain_dstar', 'outgain_m17', 'outgain_dmr', 'outgain_ysf', 'outgain_imbe', 'outgain_usrp'];
 var agcKeys = ['agc_target', 'agc_attack', 'agc_release', 'agc_maxgain_down',
   'agc_digital_noisegate', 'agc_digital_maxgain_up', 'agc_digital_gatefloor',
   'agc_analog_noisegate', 'agc_analog_maxgain_up', 'agc_analog_gatefloor', 'agc_analog_noisesuppress'];

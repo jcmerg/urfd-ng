@@ -2,7 +2,7 @@
 
 **English** | [Deutsch](README.de.md)
 
-**Version 0.23.9** — the transcoder of [urfd-ng](../README.md), in the `tcd/` folder of the same repository. Based on [n7tae/tcd](https://github.com/n7tae/tcd). What changed from version to version is in the [release notes](https://github.com/jcmerg/urfd-ng/releases).
+**Version 0.23.10** — the transcoder of [urfd-ng](../README.md), in the `tcd/` folder of the same repository. Based on [n7tae/tcd](https://github.com/n7tae/tcd). What changed from version to version is in the [release notes](https://github.com/jcmerg/urfd-ng/releases).
 
 tcd converts voice between the digital modes on a URF reflector, so a D-Star user hears a DMR user and the other way round. The reflector hands the audio of its transcoded modules to tcd over TCP and gets every other mode back.
 
@@ -303,6 +303,7 @@ All gains are in dB, -40 to +40 (the web dashboard's sliders: output gains -24 t
 | `OutputGainDStarBitstream` | `0` | -24 to 0: how much of `OutputGainDStar` is applied inside the D-Star frame (b2) after the encoder instead of as PCM before it, for DMR, M17, P25, USRP and SVX sources; as `OutputGainDMRBitstream`. Not used on the direct path |
 | `OutputGainDMR` | `-14` | DMR/YSF output, after the AGC; every path to DMR/YSF, including DMR → DMR/YSF |
 | `OutputGainDMRBitstream` | `-6` | -24 to 0: how much of `OutputGainDMR` is applied inside the AMBE2+ frame (b2) after the encoder instead of as PCM before it, for D-Star, M17, P25, USRP and SVX sources; see below. Not used on the direct path |
+| `OutputGainYSF` | — (default: `OutputGainDMR`) | the output gain of YSF DN, as `OutputGainDMR` is DMR's and NXDN's (-20 in the template). The reflector applies what it differs, -24 to +12 dB, see below |
 | `OutputGainM17` | `0` | M17/Codec2 output, after the AGC |
 | `OutputGainIMBE` | `0` | P25 output, after the AGC |
 | `OutputGainUSRP` | `0` | USRP and SVX output, after the AGC (both get the same PCM from tcd), USRP/SVX → USRP/SVX included |
@@ -312,6 +313,8 @@ All gains are in dB, -40 to +40 (the web dashboard's sliders: output gains -24 t
 SVX and USRP gains per connection are set in the reflector's `urfd.ini` (`RxGain`/`TxGain` in `[SvxReflector]`, `[SVXServer]` and `[USRP]`).
 
 DMR radios expect a lower level than the AGC target (-16 dBFS): `OutputGainDMR = -14` brings every path to DMR/YSF down to about -30 dBFS, the level of speech on BrandMeister. With all of that as PCM gain, the AMBE2+ encoder would get the other codecs' audio far below the level it is made for. `OutputGainDMRBitstream` moves part of it behind the encoder into the frame's gain parameter. Keep it small: b2 moves quiet frames only in coarse steps, so large values bring artifacts on quiet syllables; -4 to -6 sound clean, -6 is the default ([measurements](docs/MEASUREMENTS.md#outputgaindmrbitstream)).
+
+DMR, YSF DN and NXDN get the same AMBE2+ frame, but YSF radios take it louder than DMR radios do. `OutputGainYSF = -20` is the output gain of YSF DN alone, and `OutputGainDMR` stays DMR's and NXDN's ("YSF DN" under Output gain in the [web dashboard](#web-dashboard), at once and for every source); without the key YSF DN follows `OutputGainDMR`. The encoder runs once, so tcd sends what the two differ to the reflector with its pings, per module, and urfd puts it into b2 of the frames it sends to YSF; a module that loses its tcd gets them unchanged. It needs tcd 0.23.10 and the urfd of the same release: an older urfd ignores the value, an older tcd sends none.
 
 ### Same mode (`DmrGainMode` … `USRPGainMode`)
 
@@ -394,7 +397,7 @@ direct (Transcode = direct, D-Star, DMR/YSF, P25 to another of the three on one 
 
 `OutputGainDMRBitstream` and `OutputGainDStarBitstream` move that part of a negative output gain from the PCM into b2 after the encoder, for sources of other modes; the direct path puts the whole output gain into the parameters.
 
-**With the AGC**, the static gains can usually all stay at 0, except `OutputGainDMR = -14` for the level DMR radios expect: it evens out different microphones, radios and codecs per transmission. Without it, every route needs its own static gain. The same mode follows the [*GainMode keys](#same-mode-dmrgainmode--usrpgainmode); USRP/SVX → USRP/SVX gets the processed audio like every other target.
+**With the AGC**, the static gains can usually all stay at 0, except `OutputGainDMR = -14` for the level DMR radios expect (and `OutputGainYSF = -20` for YSF radios): it evens out different microphones, radios and codecs per transmission. Without it, every route needs its own static gain. The same mode follows the [*GainMode keys](#same-mode-dmrgainmode--usrpgainmode); USRP/SVX → USRP/SVX gets the processed audio like every other target.
 
 How the AGC follows the speech per stream (high-pass, envelope, gate, noise floor, limiter): [Levels in depth](docs/LEVELS.md#how-the-agc-works).
 

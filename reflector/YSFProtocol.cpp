@@ -26,6 +26,7 @@
 #include "YSFGps.h"
 #include "YSFProtocol.h"
 #include "Global.h"
+#include "YsfGain.h"
 
 #define REG_NAME_SIZE 16
 #define REG_DESC_SIZE 14
@@ -391,6 +392,7 @@ void CYsfProtocol::HandleDNFrame(CYsfStreamCacheItem &cache, CPacket &packet, st
 		if (sid <= 4)
 		{
 			cache.m_dvFrames[sid] = CDvFramePacket((CDvFramePacket &)packet);
+			YsfDnGain(m_DnGain, cache.m_dvFrames[sid]);
 			cache.m_uiPending = sid + 1;
 			if ( sid == 4 )
 			{
