@@ -220,7 +220,7 @@ table:not(.narrow) td.slot.first { padding-left: 1.4rem; }
 .tile { display: inline-flex; align-items: stretch; border: 1px solid var(--rule); border-radius: 3px; background: var(--panel-raised); cursor: grab; }
 .tile.hw { border-color: var(--ink); }
 /* an AMBE tile: the module with its channel number between the arrows; a plugin tile: the module alone, a click takes it in */
-.tile b { display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; min-width: 1.4rem; padding: 0.2rem 0.1rem; font-stretch: 75%; }
+.tile b { display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; min-width: 1.4rem; padding: 0.2rem 0.1rem; font-weight: 600; }
 .tile b small { font-size: 0.7em; font-weight: 500; color: var(--graphite); margin-top: 0.1rem; }
 .tile button { font: inherit; font-size: 1.25em; font-weight: 600; line-height: 1; min-width: 1.6rem; min-height: 2.2rem; padding: 0 0 0.1em; border: 0; background: none; color: var(--ink); opacity: 0.8; cursor: pointer; }
 .tile button:hover:not(:disabled), .tile button:focus-visible { opacity: 1; background: var(--rule); }
@@ -530,6 +530,8 @@ var CODECS = { dstar: 'D-Star', dmr: 'DMR/YSF DN', p25: 'P25/YSF VW', m17: 'M17'
 function codecName(k) { return CODECS[k] || k; }
 // a stream's codec as the stats name it, by the same names
 function sourceName(c) { return c === 'DMR/YSF' ? 'DMR/YSF DN' : c.indexOf('P25') >= 0 ? 'P25/YSF VW' : c; }
+// the stats' list of directly coded targets (tcd's names) in the monitor's names
+function directNames(d) { return d.split(', ').map(function (n) { return n === 'DMR/YSF/NXDN' ? 'DMR/YSF DN' : n === 'P25' ? 'P25/YSF VW' : n; }).join(', '); }
 function pos(v) { return Math.max(0, Math.min(100, (v + 60) / 60 * 100)); }
 
 // what a module turns its input into
@@ -540,7 +542,7 @@ function targets(codec, direct) {
   var d = (direct || '').split(', ').filter(Boolean);
   var mark = function (name, shown) { return (shown || name) + (d.indexOf(name) >= 0 ? ' (direct)' : ''); };
   if (c.indexOf('star') < 0) out.push(mark('D-Star'));
-  if (c.indexOf('dmr') < 0) out.push(mark('DMR/YSF/NXDN'));
+  if (c.indexOf('dmr') < 0) out.push(mark('DMR/YSF/NXDN', 'DMR/YSF DN'));
   if (c.indexOf('codec2') < 0) out.push('M17');
   if (c.indexOf('p25') < 0) out.push(mark('P25', 'P25/YSF VW'));
   if (c !== 'usrp') out.push('USRP');
@@ -641,7 +643,7 @@ function render() {
       p.to.textContent = 'to ' + targets(m.codec_in, m.direct).join(', ');
     } else {
       p.ann.hidden = true;
-      p.state.textContent = m.last_codec === 'none' ? 'No stream since tcd started' : 'Last stream ' + m.last_codec + ', ' + ago(m.idle);
+      p.state.textContent = m.last_codec === 'none' ? 'No stream since tcd started' : 'Last stream ' + sourceName(m.last_codec) + ', ' + ago(m.idle);
       p.codec.textContent = waiting ? 'Standby' : 'Idle';
       p.to.textContent = waiting ? 'Another transcoder has this module' : m.standby ? 'Standby, taken over: waiting for a stream' : 'Waiting for a stream';
     }
@@ -664,7 +666,7 @@ function render() {
         '<span class="arr">→</span>' + (cfg.agc_enabled ? (m.agc_gate ? 'gate' : 'AGC ' + signed(m.agc_gain) + ' dB') : 'no AGC') +
         '<span class="arr">→</span>PCM ' + db(m.rms_out) +
         (m.direct ? ' <span class="arr">|</span> <b>' + esc(sourceName(m.codec_in)) + '</b><span class="arr">→</span>frames ' +
-          (cfg.agc_enabled ? 'AGC ' + signed(m.agc_gain) + ' dB' : 'no AGC') + ' + output gains<span class="arr">→</span>' + esc(m.direct) : '')
+          (cfg.agc_enabled ? 'AGC ' + signed(m.agc_gain) + ' dB' : 'no AGC') + ' + output gains<span class="arr">→</span>' + esc(directNames(m.direct)) : '')
       : '<span>No signal path while idle</span>';
     p.flow.innerHTML = flow + '<span class="pkts">' + thousands(m.pkts_in) + ' in, ' + thousands(m.pkts_out) + ' out</span>';
   });
