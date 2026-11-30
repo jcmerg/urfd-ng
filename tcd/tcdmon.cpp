@@ -27,6 +27,12 @@
 #include <clocale>
 
 // Minimal JSON value extraction (no library dependency)
+// a vocoder's codec by tcd's key, named by the modes that use it (as the web page does)
+static std::string codec_name(const std::string &k)
+{
+	return k == "dstar" ? "D-Star" : k == "dmr" ? "DMR/YSF DN" : k == "p25" ? "P25/YSF VW" : k == "m17" ? "M17" : k == "mixed" ? "D-Star + DMR/YSF DN" : k;
+}
+
 static std::string json_str(const std::string &json, const std::string &key)
 {
 	std::string search = "\"" + key + "\":\"";
@@ -360,11 +366,11 @@ static void draw_flow(int y, int x, int /*width*/, const ModuleData &m, const st
 	attron(COLOR_PAIR(3) | A_BOLD);
 	std::string targets;
 	// a target coded from the stream's frames directly gets a '*'
-	auto mark = [&](const char *name) { return std::string(name) + (m.direct.find(name) != std::string::npos ? "* " : " "); };
+	auto mark = [&](const char *name, const char *shown = nullptr) { return std::string(shown ? shown : name) + (m.direct.find(name) != std::string::npos ? "* " : " "); };
 	if (m.codec_in.find("Star") == std::string::npos) targets += mark("D-Star");
 	if (m.codec_in.find("DMR") == std::string::npos) targets += mark("DMR/YSF/NXDN");
 	if (m.codec_in.find("Codec2") == std::string::npos) targets += "M17 ";
-	if (m.codec_in.find("P25") == std::string::npos) targets += mark("P25");
+	if (m.codec_in.find("P25") == std::string::npos) targets += mark("P25", "P25/YSF VW");
 	if (m.codec_in != "USRP") targets += "USRP ";
 	if (m.codec_in != "SVX") targets += "SVX";
 	mvprintw(y, col, "%s", targets.c_str());
@@ -595,6 +601,9 @@ int main(int argc, char *argv[])
 		{
 			ModuleData m;
 			m.codec_in = json_str(mj, "codec_in");
+			// by the names of the vocoder table (the targets look for "DMR" and "P25" in it)
+			if (m.codec_in == "DMR/YSF") m.codec_in = "DMR/YSF DN";
+			else if (m.codec_in.find("P25") != std::string::npos) m.codec_in = "P25/YSF VW";
 			m.direct = json_str(mj, "direct");
 			m.rms_in = json_num(mj, "rms_in");
 			m.peak_in = json_num(mj, "peak_in");
@@ -669,7 +678,7 @@ int main(int argc, char *argv[])
 			mvprintw(row, 0, "Hardware");
 			attroff(COLOR_PAIR(7) | A_BOLD);
 			if (!dev_items.empty())
-				printw("  AMBE channels: D-Star %d of %d in use, DMR %d of %d in use, %s",
+				printw("  AMBE channels: D-Star %d of %d in use, DMR/YSF DN %d of %d in use, %s",
 					json_int(ds, "busy"), json_int(ds, "total"), json_int(dm, "busy"), json_int(dm, "total"),
 					json_int(cfg_json, "device_pool") ? "pool (any module)" : "fixed (one per module)");
 			else
@@ -683,7 +692,7 @@ int main(int argc, char *argv[])
 				break;
 			std::string serial = json_str(dj, "serial");
 			std::string type = json_str(dj, "type");
-			std::string role = json_str(dj, "role");
+			std::string role = codec_name(json_str(dj, "role"));
 			bool online = json_bool(dj, "online");
 			int bufd = json_int(dj, "buf_depth");
 			int errs = json_int(dj, "errors");
@@ -748,7 +757,7 @@ int main(int argc, char *argv[])
 			if (row >= rows - 1)
 				break;
 			std::string name = json_str(sw_json, "name");
-			std::string codec = json_str(sw_json, "codec");
+			std::string codec = codec_name(json_str(sw_json, "codec"));
 			std::string active_mod = json_str(sw_json, "active_module");
 			bool active = !active_mod.empty();
 			bool builtin = json_bool(sw_json, "builtin");
@@ -836,8 +845,8 @@ int main(int argc, char *argv[])
 			if (row < rows - 1 && !codecs.empty() && (ds != "dvsi" || dm != "dvsi" || p25 || m17))
 			{
 				attron(COLOR_PAIR(5));
-				mvprintw(row++, 2, "Vocoder for new streams: D-Star %s, DMR %s%s%s%s%s", ds.empty() ? "-" : ds.c_str(), dm.empty() ? "-" : dm.c_str(),
-				         p25 ? ", IMBE (P25, YSF VW) " : "", p25 ? p2.c_str() : "", m17 ? ", Codec2 (M17) " : "", m17 ? m7.c_str() : "");
+				mvprintw(row++, 2, "Vocoder for new streams: D-Star %s, DMR/YSF DN %s%s%s%s%s", ds.empty() ? "-" : ds.c_str(), dm.empty() ? "-" : dm.c_str(),
+				         p25 ? ", P25/YSF VW " : "", p25 ? p2.c_str() : "", m17 ? ", M17 " : "", m17 ? m7.c_str() : "");
 				attroff(COLOR_PAIR(5));
 			}
 		}

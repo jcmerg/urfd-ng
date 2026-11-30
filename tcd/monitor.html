@@ -196,6 +196,7 @@ table:not(.narrow) td.slot.first { padding-left: 1.4rem; }
 .row { display: grid; grid-template-columns: 10.5rem minmax(0, 1fr) 3.6rem; align-items: center; gap: 0.75rem;
        font-size: var(--fs-s); min-height: 2rem; }
 .row label { color: var(--graphite); }
+.row.sub label { padding-left: 0.9rem; }
 .row output { text-align: right; font-weight: 600; }
 .row input[type=range] { width: 100%; accent-color: var(--ink); }
 .row select { font: inherit; font-size: var(--fs-s); color: var(--ink); background: var(--panel-raised); border: 1px solid var(--rule);
@@ -338,24 +339,24 @@ table.measure tr.grp { display: none; }
           <p>Who codes AMBE, IMBE and Codec2 for the streams that start from now on. With fixed AMBE channels each module in the order given has one, and the modules beyond the devices use a codec plugin; with the pool a stream of any module takes a free channel, and one that finds none goes to the plugin</p>
           <div class="codec-rows">
             <div class="row" id="codec_dstar_row"><label for="codec_dstar">D-Star</label><select id="codec_dstar"></select></div>
-            <div class="row" id="codec_dmr_row"><label for="codec_dmr">DMR and YSF</label><select id="codec_dmr"></select></div>
-            <div class="row" id="codec_p25_row"><label for="codec_p25">IMBE (P25, YSF VW)</label><select id="codec_p25"></select></div>
-            <div class="row" id="codec_m17_row"><label for="codec_m17">Codec2 (M17)</label><select id="codec_m17"></select></div>
+            <div class="row" id="codec_dmr_row"><label for="codec_dmr">DMR/YSF DN</label><select id="codec_dmr"></select></div>
+            <div class="row" id="codec_p25_row"><label for="codec_p25">P25/YSF VW</label><select id="codec_p25"></select></div>
+            <div class="row" id="codec_m17_row"><label for="codec_m17">M17</label><select id="codec_m17"></select></div>
             <div class="row" id="pool_row" hidden><label for="device_pool">AMBE channels</label><select id="device_pool"><option value="0">Fixed: one per module, in the order below</option><option value="1">Pool: any module, first come</option></select></div>
             <div class="row" id="devmods_row" hidden><label for="device_modules">Channels go to</label><input type="text" id="device_modules" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="26" title="The modules in the order they take the fixed AMBE channels: the first letters get a channel, the others a codec plugin. Letters left out follow in the order of Modules"></div>
             <div class="row" id="compand_row" hidden><label for="device_compand">AMBE speech</label><select id="device_compand"><option value="0">Linear, 16 bits</option><option value="1">µ-law, 8 bits</option><option value="3">A-law, 8 bits</option></select></div>
-            <div class="row" id="transcode_row" hidden><label for="transcode_direct">D-Star, DMR, P25</label><select id="transcode_direct"><option value="direct">Transcode from the frames</option><option value="audio">Transcode from the audio</option></select></div>
+            <div class="row" id="transcode_row" hidden><label for="transcode_direct">D-Star, DMR/YSF DN, P25/YSF VW</label><select id="transcode_direct"><option value="direct">Transcode from the frames</option><option value="audio">Transcode from the audio</option></select></div>
           </div>
         </div>
         <div class="group">
           <h3>Output gain</h3>
           <p>After the AGC, per target, in dB; of it in b2: the part set in the frame (b2) for the sources of other modes</p>
           <div class="row"><label for="og_dstar">D-Star</label><input type="range" min="-24" max="10" id="og_dstar"><output id="v_og_dstar" for="og_dstar">0</output></div>
-          <div class="row"><label for="og_dstar_bs">Of it in b2</label><input type="range" min="-24" max="0" id="og_dstar_bs"><output id="v_og_dstar_bs" for="og_dstar_bs">0</output></div>
+          <div class="row sub"><label for="og_dstar_bs">Of it in b2</label><input type="range" min="-24" max="0" id="og_dstar_bs"><output id="v_og_dstar_bs" for="og_dstar_bs">0</output></div>
           <div class="row"><label for="og_m17">M17</label><input type="range" min="-24" max="10" id="og_m17"><output id="v_og_m17" for="og_m17">0</output></div>
-          <div class="row"><label for="og_dmr">DMR and YSF</label><input type="range" min="-24" max="10" id="og_dmr"><output id="v_og_dmr" for="og_dmr">0</output></div>
-          <div class="row"><label for="og_dmr_bs">Of it in b2</label><input type="range" min="-24" max="0" id="og_dmr_bs"><output id="v_og_dmr_bs" for="og_dmr_bs">-6</output></div>
-          <div class="row"><label for="og_imbe">P25</label><input type="range" min="-24" max="10" id="og_imbe"><output id="v_og_imbe" for="og_imbe">0</output></div>
+          <div class="row"><label for="og_dmr">DMR/YSF DN</label><input type="range" min="-24" max="10" id="og_dmr"><output id="v_og_dmr" for="og_dmr">0</output></div>
+          <div class="row sub"><label for="og_dmr_bs">Of it in b2</label><input type="range" min="-24" max="0" id="og_dmr_bs"><output id="v_og_dmr_bs" for="og_dmr_bs">-6</output></div>
+          <div class="row"><label for="og_imbe">P25/YSF VW</label><input type="range" min="-24" max="10" id="og_imbe"><output id="v_og_imbe" for="og_imbe">0</output></div>
           <div class="row"><label for="og_usrp">USRP and SVX</label><input type="range" min="-24" max="10" id="og_usrp"><output id="v_og_usrp" for="og_usrp">0</output></div>
         </div>
         <div class="group">
@@ -363,8 +364,8 @@ table.measure tr.grp { display: none; }
           <p>In dB: a codec plugin at once, a mixed DV3003 too; another AMBE device about 2 s after the last change, once its streams are done (it is opened again)</p>
           <div class="row"><label for="g_dstar_in">D-Star in</label><input type="range" min="-24" max="24" id="g_dstar_in"><output id="v_dstar_in" for="g_dstar_in">0</output></div>
           <div class="row"><label for="g_dstar_out">D-Star out</label><input type="range" min="-24" max="24" id="g_dstar_out"><output id="v_dstar_out" for="g_dstar_out">0</output></div>
-          <div class="row"><label for="g_dmr_in">DMR in</label><input type="range" min="-24" max="24" id="g_dmr_in"><output id="v_dmr_in" for="g_dmr_in">0</output></div>
-          <div class="row"><label for="g_dmr_out">DMR out</label><input type="range" min="-24" max="24" id="g_dmr_out"><output id="v_dmr_out" for="g_dmr_out">0</output></div>
+          <div class="row"><label for="g_dmr_in">DMR/YSF DN in</label><input type="range" min="-24" max="24" id="g_dmr_in"><output id="v_dmr_in" for="g_dmr_in">0</output></div>
+          <div class="row"><label for="g_dmr_out">DMR/YSF DN out</label><input type="range" min="-24" max="24" id="g_dmr_out"><output id="v_dmr_out" for="g_dmr_out">0</output></div>
         </div>
         <div class="group">
           <h3>AGC</h3>
@@ -389,11 +390,11 @@ table.measure tr.grp { display: none; }
         </div>
         <div class="group">
           <h3>Same mode</h3>
-          <p>A source's frames passed on in its own mode. In the bitstream: the AGC and the output gain in the frame (AMBE and IMBE b2, the Codec2 energy); USRP and SVX get the audio after noise suppression and AGC</p>
-          <div class="row"><label for="same_dmr">DMR to DMR and YSF</label><select id="same_dmr"><option value="off">Pass on unchanged</option><option value="on">AGC in the bitstream</option></select></div>
-          <div class="row"><label for="same_dstar">D-Star to D-Star</label><select id="same_dstar"><option value="off">Pass on unchanged</option><option value="on">AGC in the bitstream</option></select></div>
-          <div class="row"><label for="same_p25">P25 to P25</label><select id="same_p25"><option value="off">Pass on unchanged</option><option value="on">AGC in the bitstream</option></select></div>
-          <div class="row"><label for="same_m17">M17 to M17</label><select id="same_m17"><option value="off">Pass on unchanged</option><option value="on">AGC in the bitstream</option></select></div>
+          <p>A source's frames passed on in its own mode, DMR to YSF DN and P25 to YSF VW as well. In the bitstream: the AGC and the output gain in the frame (AMBE and IMBE b2, the Codec2 energy); USRP and SVX get the audio after noise suppression and AGC</p>
+          <div class="row"><label for="same_dmr">DMR/YSF DN</label><select id="same_dmr"><option value="off">Pass on unchanged</option><option value="on">AGC in the bitstream</option></select></div>
+          <div class="row"><label for="same_dstar">D-Star</label><select id="same_dstar"><option value="off">Pass on unchanged</option><option value="on">AGC in the bitstream</option></select></div>
+          <div class="row"><label for="same_p25">P25/YSF VW</label><select id="same_p25"><option value="off">Pass on unchanged</option><option value="on">AGC in the bitstream</option></select></div>
+          <div class="row"><label for="same_m17">M17</label><select id="same_m17"><option value="off">Pass on unchanged</option><option value="on">AGC in the bitstream</option></select></div>
           <div class="row"><label for="same_usrp">USRP and SVX</label><select id="same_usrp"><option value="off">Pass on unchanged</option><option value="on">Processed: noise suppression, AGC</option></select></div>
         </div>
       </div>
@@ -491,6 +492,11 @@ function connect() {
 }
 
 // -60 dBFS is the left end of a meter, 0 dBFS the right end
+// the vocoders' codecs by tcd's keys, named by the modes that use them
+var CODECS = { dstar: 'D-Star', dmr: 'DMR/YSF DN', p25: 'P25/YSF VW', m17: 'M17', mixed: 'D-Star + DMR/YSF DN' };
+function codecName(k) { return CODECS[k] || k; }
+// a stream's codec as the stats name it, by the same names
+function sourceName(c) { return c === 'DMR/YSF' ? 'DMR/YSF DN' : c.indexOf('P25') >= 0 ? 'P25/YSF VW' : c; }
 function pos(v) { return Math.max(0, Math.min(100, (v + 60) / 60 * 100)); }
 
 // what a module turns its input into
@@ -499,11 +505,11 @@ function pos(v) { return Math.max(0, Math.min(100, (v + 60) / 60 * 100)); }
 function targets(codec, direct) {
   var c = codec.toLowerCase(), out = [];
   var d = (direct || '').split(', ').filter(Boolean);
-  var mark = function (name) { return d.indexOf(name) >= 0 ? name + ' (direct)' : name; };
+  var mark = function (name, shown) { return (shown || name) + (d.indexOf(name) >= 0 ? ' (direct)' : ''); };
   if (c.indexOf('star') < 0) out.push(mark('D-Star'));
   if (c.indexOf('dmr') < 0) out.push(mark('DMR/YSF/NXDN'));
   if (c.indexOf('codec2') < 0) out.push('M17');
-  if (c.indexOf('p25') < 0) out.push(mark('P25'));
+  if (c.indexOf('p25') < 0) out.push(mark('P25', 'P25/YSF VW'));
   if (c !== 'usrp') out.push('USRP');
   if (c !== 'svx') out.push('SVX');
   return out;
@@ -588,7 +594,7 @@ function render() {
     var waiting = m.standby && !m.linked;
     k.el.classList.toggle('standby', waiting);
     cards[mod].el.classList.toggle('standby', waiting);
-    k.label.textContent = active ? m.codec_in : waiting ? 'standby' : m.standby ? 'taken over' : 'idle';
+    k.label.textContent = active ? sourceName(m.codec_in) : waiting ? 'standby' : m.standby ? 'taken over' : 'idle';
     k.bar.style.width = (active ? pos(m.rms_out) : 0) + '%';
     cards[mod].el.hidden = compact && !active && !pinned[mod];
     if (!cards[mod].el.hidden) shown++;
@@ -598,7 +604,7 @@ function render() {
       p.ann.textContent = (cfg.agc_enabled && m.agc_gate) ? 'GATE' : 'IN';
       p.ann.className = 'ann' + ((cfg.agc_enabled && m.agc_gate) ? ' gate' : '');
       p.state.textContent = cfg.agc_enabled ? (m.agc_gate ? 'Noise gate closed' : 'AGC ' + signed(m.agc_gain) + ' dB') : 'AGC off';
-      p.codec.textContent = m.codec_in;
+      p.codec.textContent = sourceName(m.codec_in);
       p.to.textContent = 'to ' + targets(m.codec_in, m.direct).join(', ');
     } else {
       p.ann.hidden = true;
@@ -620,11 +626,11 @@ function render() {
     if (cl.indexOf('star') >= 0) gainIn = cfg.gain_dstar_in;
     else if (cl.indexOf('dmr') >= 0) gainIn = cfg.gain_dmr_in;
     var flow = active
-      ? '<b>' + esc(m.codec_in) + '</b>' + (gainIn ? '<span class="arr">→</span>DVSI ' + (gainIn > 0 ? '+' : '') + gainIn + ' dB' : '') +
+      ? '<b>' + esc(sourceName(m.codec_in)) + '</b>' + (gainIn ? '<span class="arr">→</span>DVSI ' + (gainIn > 0 ? '+' : '') + gainIn + ' dB' : '') +
         '<span class="arr">→</span>PCM ' + db(m.rms_in) +
         '<span class="arr">→</span>' + (cfg.agc_enabled ? (m.agc_gate ? 'gate' : 'AGC ' + signed(m.agc_gain) + ' dB') : 'no AGC') +
         '<span class="arr">→</span>PCM ' + db(m.rms_out) +
-        (m.direct ? ' <span class="arr">|</span> <b>' + esc(m.codec_in) + '</b><span class="arr">→</span>frames ' +
+        (m.direct ? ' <span class="arr">|</span> <b>' + esc(sourceName(m.codec_in)) + '</b><span class="arr">→</span>frames ' +
           (cfg.agc_enabled ? 'AGC ' + signed(m.agc_gain) + ' dB' : 'no AGC') + ' + output gains<span class="arr">→</span>' + esc(m.direct) : '')
       : '<span>No signal path while idle</span>';
     p.flow.innerHTML = flow + '<span class="pkts">' + thousands(m.pkts_in) + ' in, ' + thousands(m.pkts_out) + ' out</span>';
@@ -673,7 +679,7 @@ function render() {
   // in use, not free: with fixed channels a free one belongs to its module
   var use = function (c) { return c ? c.busy + ' of ' + c.total + ' in use' : '-'; };
   if (data.devices.length)
-    rows += '<tr class="grp"><th colspan="' + ncol + '">Hardware <span>- AMBE channels: D-Star ' + use(hw.dstar) + ', DMR ' + use(hw.dmr) +
+    rows += '<tr class="grp"><th colspan="' + ncol + '">Hardware <span>- AMBE channels: D-Star ' + use(hw.dstar) + ', DMR/YSF DN ' + use(hw.dmr) +
       (data.config.device_pool ? ' (pool: any module)' : ' (fixed: one per module, in the order ' + esc(data.config.device_modules || '') + ')') + '</span></th></tr>';
   data.devices.forEach(function (d, i) {
     var used = d.channels ? d.channels.filter(function (c) { return c.module; }).map(function (c) { return c.module; }) : [];
@@ -685,7 +691,7 @@ function render() {
     var act = d.can_out ? '<button type="button" class="dev-btn" data-dev="' + i + '" data-out="' + (d.want_out ? 0 : 1) + '" title="' +
       (d.want_out ? 'Open the device again for new streams' : 'No new streams; closed when the ones on it are done, then it can be unplugged') + '">' +
       (d.want_out ? 'Take back' : 'Phase out') + '</button>' : '';
-    rows += '<tr><td><b>' + esc(d.serial) + '</b></td><td class="opt">' + esc(d.type) + (d.role ? ' <span class="muted">' + esc(d.role) + '</span>' : '') + '</td>' +
+    rows += '<tr><td><b>' + esc(d.serial) + '</b></td><td class="opt">' + esc(d.type) + (d.role ? ' <span class="muted">' + esc(codecName(d.role)) + '</span>' : '') + '</td>' +
       '<td>' + state + '</td><td class="nowrap">' + used.map(function (u) { return '<span class="mod-tag">' + esc(u) + '</span>'; }).join('') +
       '<span class="muted" title="' + (d.buf_depth || 0) + ' frame' + (d.buf_depth === 1 ? '' : 's') + ' on the device, not answered yet">' + used.length + ' of ' + total + '</span></td>' +
       // its frames, and how they came out by their FEC (AmbeFrameCheck.h)
@@ -699,7 +705,7 @@ function render() {
   (data.swvocoders || []).forEach(function (x) {
     var act = x.active_module && x.active_module.length > 0;
     var frames = swFrames(x);
-    rows += '<tr><td><b>' + esc(x.name) + '</b></td><td class="opt">' + (x.builtin ? 'Built in' : 'Plugin') + ' <span class="muted">' + esc(x.codec) + '</span></td>' +
+    rows += '<tr><td><b>' + esc(x.name) + '</b></td><td class="opt">' + (x.builtin ? 'Built in' : 'Plugin') + ' <span class="muted">' + esc(codecName(x.codec)) + '</span></td>' +
       '<td>' + (act ? '<span class="state-use">in use</span>' : '<span class="state-ok">ready</span>') + '</td>' +
       '<td class="nowrap">' + (act ? '<span class="mod-tag">' + esc(x.active_module) + '</span>' : '') +
       '<span class="muted">' + (x.builtin ? 'every module' : x.cached_streams + ' stream' + (x.cached_streams === 1 ? '' : 's')) + '</span></td>' +
