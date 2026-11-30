@@ -2,7 +2,7 @@
  * URF dashboard: a radio front panel.
  * One amber LCD shows who is on the air, the modules are a keypad,
  * everything else is plain tables on an aluminium-grey panel.
- * A filled red tag means "transmitting"; amber means "nodes linked".
+ * A filled red tag means "transmitting"; amber means "nodes linked", on every page.
  * The audio meters of the log use green, orange and red as a traffic light.
  */
 
@@ -104,6 +104,7 @@ img { max-width: 100%; }
 .theme-btn {
   font: inherit; font-size: var(--fs-xs); color: var(--graphite); background: none; border: 1px solid var(--rule);
   border-radius: 3px; padding: 0.2rem 0.55rem; cursor: pointer; min-width: 4.6rem; text-align: center;
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem;
 }
 .theme-btn:hover { color: var(--ink); border-color: var(--graphite); }
 
@@ -161,7 +162,7 @@ h3 { font-size: var(--fs-m); }
 
 /* slim LCD line on the other pages */
 .strip { background: var(--bezel); border-radius: 8px; padding: 5px; margin-bottom: 1.75rem; }
-.strip-in { background: var(--lcd); color: var(--lcd-ink); border-radius: 4px; box-shadow: inset 0 2px 0 #00000024;
+.strip-in { background: var(--lcd); color: var(--lcd-ink); border-radius: 4px;
             padding: 0.4rem 0.8rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.9rem; font-size: var(--fs-s); }
 .strip-in b { font-size: var(--fs-l); font-stretch: 62%; font-weight: 650; line-height: 1.1; }
 .strip-in .t { margin-left: auto; font-weight: 600; }
@@ -208,6 +209,7 @@ button.key.busy:hover { background: var(--lcd-press); }
 }
 .field::placeholder { color: var(--graphite); }
 .filters .field { width: 12rem; }
+#f-refl, #quadnet-search { width: 15rem; }
 .chip { font: inherit; font-size: var(--fs-xs); background: var(--panel-sunk); color: var(--ink);
         border: 0; border-radius: 3px; padding: 0.3rem 0.6rem; cursor: pointer; }
 .chip:hover { background: var(--rule); }
@@ -234,6 +236,8 @@ table.t { width: 100%; border-collapse: collapse; font-size: var(--fs-s); }
 tr.live td { background: color-mix(in srgb, var(--lcd) 18%, transparent); }
 .empty td { text-align: center; color: var(--graphite); padding-block: 2rem; }
 .ip { font-stretch: 85%; color: var(--graphite); }
+.aprs { color: var(--graphite); opacity: 0.7; display: inline-flex; vertical-align: middle; }
+.aprs:hover { color: var(--ink); opacity: 1; }
 #log td.meta { display: none; }
 /* the audio of a transmission (transcoded modules): a small level meter, -50 to 0 dBFS, with its peak;
    green fine, orange to look at, red bad (as a colour only: the filled red tag stays for transmitting) */
@@ -247,7 +251,8 @@ tr.live td { background: color-mix(in srgb, var(--lcd) 18%, transparent); }
 .lvl-w { grid-area: w; font-size: var(--fs-xs); font-weight: 600; color: var(--ok); line-height: 1.1; }
 .lvl.warn .lvl-w, .lvl-m.warn { color: var(--warn); font-weight: 600; }
 .lvl.bad .lvl-w, .lvl-m.bad { color: var(--tx); font-weight: 600; }
-.lvl.short .lvl-w, .lvl-m.short { color: var(--graphite); }
+.lvl.short .lvl-w, .lvl-m.short { color: var(--graphite); font-weight: 500; }
+.lvl.short { display: inline; cursor: help; }
 .lvl-n { grid-area: n; font-size: var(--fs-xs); color: var(--graphite); font-stretch: 85%; line-height: 1.1; }
 .tag { display: inline-block; font-size: var(--fs-xs); border: 1px solid var(--rule); border-radius: 2px; padding: 0 0.35rem; margin: 0.1rem 0.25rem 0.1rem 0; white-space: nowrap; }
 .tag.dyn { border-style: dashed; }
@@ -291,8 +296,11 @@ details.nodes li span { color: var(--graphite); font-size: var(--fs-xs); margin-
 .btn.danger { color: var(--tx); }
 .btn.danger:hover { background: var(--tx); color: #fff; border-color: var(--tx); }
 .btn.small { font-size: var(--fs-xs); padding: 0.2rem 0.55rem; }
-.btn.quiet { background: none; border-color: transparent; color: var(--graphite); }
-.btn.quiet:hover { color: var(--ink); border-color: var(--rule); }
+.btn.quiet { background: none; color: var(--graphite); border-bottom-width: 1px; }
+.btn.quiet:hover { color: var(--ink); border-color: var(--graphite); }
+/* a row's Remove stays quiet until it is pointed at, so the red is left to what affects everything */
+td > .btn.small.danger { color: var(--graphite); background: none; border-bottom-width: 1px; }
+td > .btn.small.danger:hover, td > .btn.small.danger:focus-visible { color: #fff; background: var(--tx); border-color: var(--tx); }
 
 .form-row { display: flex; flex-wrap: wrap; align-items: end; gap: 0.6rem 0.8rem; }
 .form-row label { display: grid; gap: 0.2rem; font-size: var(--fs-xs); color: var(--graphite); }
@@ -316,6 +324,7 @@ details.nodes li span { color: var(--graphite); font-size: var(--fs-xs); margin-
 .admin-index { position: sticky; top: 1rem; display: grid; gap: 0.1rem; font-size: var(--fs-s); }
 .admin-index a { text-decoration: none; color: var(--graphite); padding: 0.25rem 0.5rem; border-left: 2px solid transparent; }
 .admin-index a:hover { color: var(--ink); border-left-color: var(--rule); }
+.admin-index a[aria-current] { color: var(--ink); border-left-color: var(--lcd); font-weight: 600; }
 .admin-index hr { border: 0; border-top: 1px solid var(--rule); margin: 0.5rem 0; }
 .admin-body { display: grid; gap: 2.5rem; min-width: 0; }
 /* the plugins' sections are items of that grid too, with its gap between them */
@@ -324,10 +333,13 @@ details.nodes li span { color: var(--graphite); font-size: var(--fs-xs); margin-
 .admin-sec > header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.5rem 1rem;
                       border-bottom: 1px solid var(--rule); padding-bottom: 0.4rem; }
 .admin-sec .form-row { background: var(--panel-raised); border: 1px solid var(--rule); border-radius: 4px; padding: 0.75rem; }
+/* one right edge per section: the form, the table and its row buttons end under Refresh */
+.admin-sec .t.narrow:has(td > .btn) { max-width: none; }
+.admin-sec td:last-child:has(> .btn) { text-align: right; white-space: nowrap; width: 1%; padding-right: 0; }
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1.5rem; margin: 0; font-size: var(--fs-s); }
 .kv dt { color: var(--graphite); }
 .kv dd { margin: 0; }
-.log-out { margin: 0; height: 60vh; min-height: 12rem; resize: vertical; overflow: auto; background: var(--bezel); color: #D8DCDA; border-radius: 4px;
+.log-out { margin: 0; max-height: 60vh; min-height: 12rem; resize: vertical; overflow: auto; background: var(--bezel); color: #D8DCDA; border-radius: 4px;
            padding: 0.75rem; font-size: 0.75rem; line-height: 1.5; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* the log is dark in both themes: its colors are its own, the legend's chips the same */
 .log-out .t { color: #7F8A8E; }
@@ -359,6 +371,11 @@ details.nodes li span { color: var(--graphite); font-size: var(--fs-xs); margin-
   .admin-index hr { display: none; }
 }
 @media (max-width: 640px) {
+  .bar .wrap { gap: 0.5rem 1rem; }
+  .status { order: 2; }
+  .nav { order: 3; flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -16px; padding-inline: 12px; }
+  .nav::-webkit-scrollbar { display: none; }
+  .nav a { white-space: nowrap; flex: none; }
   .foot .wrap { flex-direction: column; align-items: flex-start; gap: 0.6rem; }
   .foot .foot-end { margin-left: 0; }
   .lcd { min-height: 0; padding: 0.75rem 0.9rem 0.85rem; gap: 0.3rem 0.9rem; }

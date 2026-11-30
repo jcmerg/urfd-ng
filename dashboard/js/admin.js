@@ -879,12 +879,25 @@ function doCredentialsFlush() {
     });
 }
 
+// the index marks the section in view: the last one whose top has passed a quarter of the window
+function markIndex() {
+    var links = Array.prototype.filter.call(document.querySelectorAll('.admin-index a[href^="#"]'), function (a) { return a.style.display !== 'none'; });
+    var cur = null, line = window.innerHeight / 4;
+    links.forEach(function (a) {
+        var sec = document.getElementById(a.getAttribute('href').slice(1));
+        if (sec && sec.getBoundingClientRect().top <= line) cur = a;
+    });
+    if (!cur && links.length) cur = links[0];
+    links.forEach(function (a) { if (a === cur) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); });
+}
+window.addEventListener('scroll', function () { if (mounted) markIndex(); }, { passive: true });
+
 // the index lists only the sections the running protocols use
 function syncIndex() {
     document.querySelectorAll('.admin-index a[href^="#"]').forEach(function (a) {
         var sec = document.getElementById(a.getAttribute('href').slice(1));
         a.style.display = (sec && sec.style.display !== 'none') ? '' : 'none';
-    });
+    });    markIndex();
 }
 
 function showAlert(resp, target) {
@@ -933,6 +946,7 @@ var MARKUP = '' +
 '            <a href="#sec-cred">Credentials</a>' +
 '            <a href="#sec-tc">Transcoder</a>' +
 '            <a href="#sec-ctl">Protocol controls</a>' +
+'            <a href="#sec-maint">Maintenance</a>' +
 '            <a href="#sec-log">Log</a>' +
 '        </nav>' +
 '        <div class="admin-body">' +
@@ -1011,7 +1025,7 @@ var MARKUP = '' +
 '                <p class="hint">Callsigns without suffix, * at the end for a prefix.</p>' +
 '                <h3>Whitelist <span class="muted" style="font-weight:normal" id="whitelist-file"></span></h3>' +
 '                <form class="form-row" data-submit="addWhitelist">' +
-'                    <label>Callsign <input type="text" class="field w-s" id="whitelist-callsign" placeholder="N0CALL or DL*" required></label>' +
+'                    <label>Callsign <input type="text" class="field w-m" id="whitelist-callsign" placeholder="N0CALL or DL*" required></label>' +
 '                    <label>Note, optional <input type="text" class="field w-l" id="whitelist-note" maxlength="80"></label>' +
 '                    <button type="submit" class="btn primary">Add to whitelist</button>' +
 '                </form>' +
@@ -1019,7 +1033,7 @@ var MARKUP = '' +
 '                    <tbody id="whitelist-table-body"><tr class="empty"><td colspan="3">Loading</td></tr></tbody></table></div>' +
 '                <h3>Blacklist <span class="muted" style="font-weight:normal" id="blacklist-file"></span></h3>' +
 '                <form class="form-row" data-submit="addBlacklist">' +
-'                    <label>Callsign <input type="text" class="field w-s" id="blacklist-callsign" placeholder="N0CALL or LX*" required></label>' +
+'                    <label>Callsign <input type="text" class="field w-m" id="blacklist-callsign" placeholder="N0CALL or LX*" required></label>' +
 '                    <label>Note, optional <input type="text" class="field w-l" id="blacklist-note" maxlength="80"></label>' +
 '                    <button type="submit" class="btn danger">Add to blacklist</button>' +
 '                </form>' +
@@ -1060,7 +1074,10 @@ var MARKUP = '' +
 '                    <button class="btn" onclick="URFAdmin.doToggleBlock(\'unblock\')">Unblock</button>' +
 '                    <button class="btn quiet" onclick="URFAdmin.doBlockReset()">Back to urfd.ini</button>' +
 '                </div>' +
-'                <h3>Last heard</h3>' +
+'            </section>' +
+'            <section class="admin-sec" id="sec-maint">' +
+'                <header><h2>Maintenance</h2></header>' +
+'                <p class="hint">Empties the last heard list for every visitor. It cannot be undone.</p>' +
 '                <div><button class="btn danger" onclick="URFAdmin.doClearUsers()">Clear last heard list</button></div>' +
 '            </section>' +
 '            <section class="admin-sec" id="sec-log">' +
