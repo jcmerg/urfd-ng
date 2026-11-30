@@ -210,6 +210,10 @@ table:not(.narrow) td.slot.first { padding-left: 1.4rem; }
 .order-name { font-size: var(--fs-xs); color: var(--graphite); text-transform: uppercase; letter-spacing: 0.04em; }
 .order-tiles { display: flex; flex-wrap: wrap; gap: 0.3rem; min-height: 1.9rem; align-items: center; }
 .order .hint { margin: 0; }
+/* the AMBE rows while no mode is on the DVSI hardware: they change nothing then */
+.codec-rows .idle { opacity: 0.45; }
+.codec-rows #ambe_note { margin: 0; padding-left: 11.25rem; }
+@media (max-width: 520px) { .codec-rows #ambe_note { padding-left: 0; } }
 /* a note that says nothing takes no room */
 .hint:empty { display: none; }
 .tile { display: inline-flex; align-items: stretch; border: 1px solid var(--rule); border-radius: 3px; background: var(--panel-raised); cursor: grab; }
@@ -352,7 +356,7 @@ table.measure tr.grp { display: none; }
       <div class="settings">
         <div class="group codecs" id="codec_group" hidden>
           <h3>Vocoder</h3>
-          <p>Who codes each mode for the streams that start from now on. Fixed: the modules under AMBE have a channel each, the others use a codec plugin. Pool: a stream takes any free channel, else the plugin</p>
+          <p>Who codes each mode for the streams that start from now on. With DVSI hardware the AMBE channels come first and a codec plugin takes the rest: fixed, the modules under AMBE have a channel each; pool, a stream takes any free channel. A mode on a plugin leaves the devices out</p>
           <div class="codec-rows">
             <div class="row" id="codec_dstar_row"><label for="codec_dstar">D-Star</label><select id="codec_dstar"></select></div>
             <div class="row" id="codec_dmr_row"><label for="codec_dmr">DMR/YSF DN</label><select id="codec_dmr"></select></div>
@@ -362,6 +366,7 @@ table.measure tr.grp { display: none; }
             <div class="row" id="compand_row" hidden><label for="device_compand">AMBE speech</label><select id="device_compand"><option value="0">Linear, 16 bits</option><option value="1">µ-law, 8 bits</option><option value="3">A-law, 8 bits</option></select></div>
             <div class="row wide" id="devmods_row" hidden><span class="lbl" id="devmods_lbl">Channels go to</span><div class="order" id="device_modules" role="group" aria-labelledby="devmods_lbl"></div></div>
             <p class="hint state-bad wide" id="devmods_msg" aria-live="polite"></p>
+            <p class="hint wide" id="ambe_note" hidden>The AMBE channels and their order count only when D-Star or DMR/YSF DN is set to DVSI hardware</p>
             <div class="row" id="transcode_row" hidden><label for="transcode_direct" title="Between D-Star, DMR/YSF DN and P25/YSF VW, with a codec plugin that can">Direct transcoding</label><select id="transcode_direct"><option value="direct">Transcode from the frames</option><option value="audio">Transcode from the audio</option></select></div>
           </div>
         </div>
@@ -859,6 +864,13 @@ function loadCodecs(codecs) {
   $('compand_row').hidden = !data.pool_available;
   $('device_compand').value = String(data.config.device_compand || 0);
   $('codec_group').hidden = !any && !data.pool_available && !data.transcode_available;
+  ambeNote();
+}
+// the AMBE rows (channels, order, speech) only count for a mode on the DVSI hardware: dimmed with a note otherwise
+function ambeNote() {
+  var used = ['dstar', 'dmr'].some(function (k) { return $('codec_' + k).value === 'dvsi'; });
+  ['pool_row', 'devmods_row', 'compand_row'].forEach(function (id) { $(id).classList.toggle('idle', !used); });
+  $('ambe_note').hidden = used || !data.pool_available;
 }
 $('device_pool').addEventListener('change', function (e) { post('api/pool', { pool: e.target.value === '1' }); });
 // the order of the fixed channels as tiles: the arrows move a module one place, drag and
@@ -938,7 +950,7 @@ $('devices').addEventListener('click', function (e) {
   post('api/device', { device: Number(b.dataset.dev), out: b.dataset.out === '1' });
 });
 ['dstar', 'dmr', 'p25', 'm17'].forEach(function (k) {
-  $('codec_' + k).addEventListener('change', function (e) { post('api/codec', { codec: k, use: e.target.value }); });
+  $('codec_' + k).addEventListener('change', function (e) { ambeNote(); post('api/codec', { codec: k, use: e.target.value }); });
 });
 
 gainKeys.forEach(function (k) {

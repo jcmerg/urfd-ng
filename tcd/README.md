@@ -2,7 +2,7 @@
 
 **English** | [Deutsch](README.de.md)
 
-**Version 0.23.13** — the transcoder of [urfd-ng](../README.md), in the `tcd/` folder of the same repository. Based on [n7tae/tcd](https://github.com/n7tae/tcd). What changed from version to version is in the [release notes](https://github.com/jcmerg/urfd-ng/releases).
+**Version 0.23.14** — the transcoder of [urfd-ng](../README.md), in the `tcd/` folder of the same repository. Based on [n7tae/tcd](https://github.com/n7tae/tcd). What changed from version to version is in the [release notes](https://github.com/jcmerg/urfd-ng/releases).
 
 tcd converts voice between the digital modes on a URF reflector, so a D-Star user hears a DMR user and the other way round. The reflector hands the audio of its transcoded modules to tcd over TCP and gets every other mode back.
 
@@ -101,6 +101,8 @@ make -j$(sysctl -n hw.ncpu)
 ## Hardware
 
 Each transcoded module needs a D-Star channel and a DMR/YSF channel. A DV3000 (ThumbDV, DVstick-30, USB-3000) has one channel, a DV3003 (DVstick-33, USB-3003) three. A codec without a device can come from a [codec plugin](#codec-plugins).
+
+> **Devices first, plugin as fallback:** the AMBE channels are used only for a mode whose vocoder is the DVSI hardware (`CodecDStar` / `CodecDMR` = `dvsi`, "Vocoder" in the [web dashboard](#web-dashboard)). Only then do the modules with a channel run on the devices and the codec plugin takes the rest, and only then do the module order (`DeviceModules`, "Channels go to") and `DeviceChannels` count. A mode set to a plugin codes every module in software, and the devices stay idle for it. The dashboard dims these rows while neither mode is on `dvsi`.
 
 | Hardware | Codec plugin | Modules | Notes |
 |---|---|---|---|
@@ -416,7 +418,7 @@ After every transmission tcd tells urfd how it sounded: the level and peak befor
 - AGC and gain controls that apply immediately (the DVSI gains of an AMBE device about 2 s after the last change: a mixed DV3003 at once, another once its streams are done), and Save to write them to `tcd.ini`
 - the vocoders: the AMBE channels in use (fixed or pool), each device with its serial, type, channels and modules, each codec plugin and tcd's own vocoders, with their frames and errors (`fec` corrected, `unc` uncorrectable, `bad` encoded frames failing their FEC, `rep`/`mute` repeated/muted by a plugin, `lost` answers lost on the serial line)
 - "Phase out" takes a device out of service (the streams on it run to their end, then it can be unplugged), "Take back" opens it again; only for a device whose codecs a codec plugin covers
-- the vocoder for new D-Star, DMR, P25 and M17 streams, "AMBE channels" (fixed or pool), "AMBE speech" (`DeviceCompand`) and direct transcoding, switchable at run time
+- the vocoder for new D-Star, DMR, P25 and M17 streams, "AMBE channels" (fixed or pool) with the module order ("Channels go to", only with a mode on DVSI hardware), "AMBE speech" (`DeviceCompand`) and direct transcoding, switchable at run time
 - the reflector connection with its packet counters; a standby module shows "standby" or "taken over"
 - the [module workers](#module-workers): each one's modules, the share of a CPU core it worked in the last second and the longest a frame waited for it (red from 70 % or 20 ms)
 - light and dark theme; the page loads nothing from outside
