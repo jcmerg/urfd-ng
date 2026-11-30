@@ -7,6 +7,7 @@ The measurements and listening tests behind tcd's defaults, for anyone who wants
 ## Contents
 
 - [DMR level](#dmr-level)
+- [YSF DN level](#ysf-dn-level)
 - [OutputGainDMRBitstream](#outputgaindmrbitstream)
 - [b2 gain accuracy (`DmrGainMode = on`)](#b2-gain-accuracy-dmrgainmode--on)
 - [AGC on analog sources](#agc-on-analog-sources)
@@ -20,6 +21,12 @@ The measurements and listening tests behind tcd's defaults, for anyone who wants
 ## DMR level
 
 DMR radios expect a lower level than the AGC target of -16 dBFS. Speech on BrandMeister, measured on TG91: median -29 dBFS, -39 to -23 dBFS between the talkers. `OutputGainDMR = -14` brings every path to DMR/YSF to about -30 dBFS, in line with it; -18 left DMR/YSF about 4 dB below it. The offset belongs in `OutputGainDMR`, which acts on every path to DMR/YSF: in a gain of DMR → DMR/YSF alone (the former `AmbeGainDb`), -18 left D-Star → DMR 18 dB too loud.
+
+## YSF DN level
+
+DMR, YSF DN and NXDN get the same AMBE2+ frame, but at `OutputGainDMR = -14` it sounds overdriven on YSF radios. What YSF radios send themselves, listened to on the busiest YSF reflectors (polls only, DN transmissions of 3 s or more that came with a radio id, so from a radio and not a bridge): about 50 transmissions on 6 reflectors, median -34 dBFS of active speech, the middle half from -38 to -32 dBFS, -44 to -29 dBFS between the stations. That is 4 to 5 dB under the speech on BrandMeister, with a wide spread; there is no one right value.
+
+`OutputGainYSF` sets YSF DN apart from DMR. On a reflector with `OutputGainDMR = -14` and YSF DN 6 dB under it, the same 36 transmissions arrived at -30.4 dBFS on a DMR+ listener and at -35.9 dBFS on a YSF listener: each dB of `OutputGainYSF` under `OutputGainDMR` lowers YSF DN by about 0.9 dB (the difference is set in b2 alone, see below). `OutputGainYSF = -18`, the template's value, comes to about -34 dBFS.
 
 ## OutputGainDMRBitstream
 
