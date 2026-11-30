@@ -32,6 +32,7 @@
 #include "YSFDefines.h"
 #include "YSFFich.h"
 #include "YSFGps.h"
+#include "AmbeGain.h"
 #include "PerStream.h"
 #include "WiresXInfo.h"
 #include "WiresXCmdHandler.h"
@@ -145,6 +146,8 @@ protected:
 
 	// for queue header caches
 	std::unordered_map<char, CYsfStreamCacheItem> m_StreamsCache;
+	// the DN frames' level to YSF (YsfGain.h); the protocol's thread alone
+	mutable CAmbeGain m_DnGain;
 	// the positions in the data channel, by stream id
 	CPerStream<CYsfGps> m_Gps { [this](uint16_t id) { return StreamIdLive(id); } };
 	void StreamClosed(uint16_t streamid) override;

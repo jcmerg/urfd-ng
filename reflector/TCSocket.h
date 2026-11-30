@@ -81,6 +81,9 @@ protected:
 	// object, so they need no lock (the codec threads end before: CReflector::Stop)
 	std::vector<std::unique_ptr<CWakeFd>> m_Wake;
 	std::vector<std::atomic<uint32_t>> m_Connections;	// per module, as m_Wake (made by Open)
+	// per module, as m_Connections: the settings its tcd sent on this connection
+	// (STCSettings), back to 0 with every change of the connection (setPos)
+	std::vector<std::atomic<int8_t>> m_YsfGain;
 	std::vector<std::unique_ptr<std::recursive_mutex>> m_Locks;
 	std::string m_Modules;
 	std::string m_Password;
@@ -106,6 +109,9 @@ public:
 	// come in as pings, which Receive() does not return
 	struct SReport { char module; uint16_t streamid; STCReport report; };
 	void TakeReports(std::vector<SReport> &reports) { std::lock_guard<std::mutex> lock(m_ReportMutex); reports.swap(m_Reports); }
+	// dB (-24..12) the module's DN frames to YSF get: its tcd's OutputGainYSF less
+	// its OutputGainDMR, 0 without a tcd or with one that sends none
+	int GetYsfGain(char module) const;
 
 private:
 	// a new connection in its handshake, see TryAccept()
@@ -126,6 +132,7 @@ private:
 	std::mutex m_ReportMutex;
 	std::vector<SReport> m_Reports;
 	void KeepReport(const STCPacket &packet);
+	void KeepSettings(size_t pos, const STCPacket &packet);
 	int m_ListenFd;
 	std::function<bool(char)> m_Accept;
 	std::vector<SPending> m_Pending;
@@ -156,6 +163,9 @@ public:
 	// taken only while no other tcd has them; set it before Open()
 	void SetStandby(const std::string &modules) { m_StandbyModules = modules; }
 	bool IsStandby(char module) const { return std::string::npos != m_StandbyModules.find(module); }
+	// what OutputGainYSF differs from OutputGainDMR (dB, -24..12), for the reflector with every ping (STCSettings);
+	// a change goes out with the next ReConnect()
+	void SetYsfGain(int db) { if (m_SendYsfGain.exchange(int8_t(db)) != int8_t(db)) m_SettingsChanged = true; }
 
 private:
 	std::string m_Address;
@@ -172,4 +182,6 @@ private:
 	bool Connect(char module, bool blocking = false, int *fd_out = nullptr);
 	bool authenticate(int fd, char module, bool quiet = false);
 	void ping(char module);	// on the module's connection, if it has one
+	std::atomic<int8_t> m_SendYsfGain { 0 };
+	std::atomic<bool> m_SettingsChanged { false };
 };

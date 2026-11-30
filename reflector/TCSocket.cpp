@@ -14,6 +14,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+#include <algorithm>
 #include <iostream>
 #include <sstream>
 #include <unistd.h>
@@ -156,6 +157,8 @@ void CTCSocket::setPos(size_t pos, int fd)
 	m_Pfd[pos].fd = fd;
 	if (pos < m_Connections.size())
 		m_Connections[pos]++;
+	if (pos < m_YsfGain.size())
+		m_YsfGain[pos] = 0;	// another tcd, or none: its settings come with its first ping
 	wakePos(pos);
 }
 
@@ -492,6 +495,7 @@ ETCReceive CTCServer::Receive(char module, STCPacket *packet, int ms, int *fd, u
 	if (packet->codec_in == ECodecType::ping)
 	{
 		KeepReport(*packet);
+		KeepSettings(pos, *packet);
 		return done(ETCReceive::ping);
 	}
 	return done(ETCReceive::packet);
@@ -505,6 +509,22 @@ void CTCServer::KeepReport(const STCPacket &packet)
 	std::lock_guard<std::mutex> lock(m_ReportMutex);
 	if (m_Reports.size() < 256)	// taken every 100 ms (MaintenanceThread): one report per stream is far fewer
 		m_Reports.push_back({ packet.module, packet.streamid, report });
+}
+
+void CTCServer::KeepSettings(size_t pos, const STCPacket &packet)
+{
+	STCSettings settings;
+	if (!GetTCSettings(packet, settings) || pos >= m_YsfGain.size())
+		return;
+	const int8_t gain = int8_t(std::clamp(int(settings.ysf_gain), -24, 12));
+	if (m_YsfGain[pos].exchange(gain) != gain)
+		std::cout << "Transcoder of module '" << m_Modules[pos] << "': YSF DN " << (gain > 0 ? "+" : "") << int(gain) << " dB to DMR" << std::endl;
+}
+
+int CTCServer::GetYsfGain(char module) const
+{
+	const auto pos = m_Modules.find(module);
+	return pos < m_YsfGain.size() ? int(m_YsfGain[pos].load(std::memory_order_relaxed)) : 0;
 }
 
 bool CTCServer::Open(const std::string &address, const std::string &modules, uint16_t port)
@@ -527,6 +547,7 @@ bool CTCServer::Open(const std::string &address, const std::string &modules, uin
 	m_Pinged.assign(m_Modules.size(), 0);
 	initLocks();
 	m_Connections = std::vector<std::atomic<uint32_t>>(m_Modules.size());
+	m_YsfGain = std::vector<std::atomic<int8_t>>(m_Modules.size());
 	// the codec threads' wakes, before they start (a frame pushed, a connection's change)
 	m_Wake.clear();
 	for (size_t i = 0; i < m_Modules.size(); i++)
@@ -1098,9 +1119,14 @@ void CTCClient::ping(char module)
 {
 	if (GetFD(module) < 0)	// under the module's lock; Send() checks again
 		return;
-	STCPacket packet{};	// zeroed: never read as a report (TCPacketDef.h)
+	STCPacket packet{};	// zeroed but for the settings: never read as a report (TCPacketDef.h)
 	packet.codec_in = ECodecType::ping;
 	packet.module = module;
+	STCSettings settings{};
+	settings.magic = TC_SETTINGS_MAGIC;
+	settings.version = 1;
+	settings.ysf_gain = m_SendYsfGain.load();
+	memcpy(packet.usrp, &settings, sizeof(settings));
 	Send(&packet);
 }
 
@@ -1197,7 +1223,8 @@ void CTCClient::ReConnect() // and sometimes ping
 		backoff_secs = 0.0;
 	}
 
-	if(secs.count() > 5.0)
+	// a setting changed: the reflector has it with the next frames, not 5 s later
+	if(secs.count() > 5.0 || m_SettingsChanged.exchange(false))
 	{
 		// on every module's connection (tcd 0.22.8): the reflector closes one that
 		// pinged and then went quiet for TC_PING_TIMEOUT, a hung tcd

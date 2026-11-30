@@ -8,6 +8,7 @@
 #include <sstream>
 
 #include "Global.h"
+#include "YsfGain.h"
 #include "YSFDefines.h"
 #include "YSFClientPeer.h"
 #include "YSFClientProtocol.h"
@@ -382,6 +383,7 @@ void CYsfClientProtocol::HandleQueue(void)
 			if (sid <= 4)
 			{
 				m_StreamsCache[module].frames[sid] = CDvFramePacket((CDvFramePacket &)*packet.get());
+				YsfDnGain(m_DnGain, m_StreamsCache[module].frames[sid]);
 				if (sid == 4)
 				{
 					EncodeYSFPacket(m_StreamsCache[module].header, m_StreamsCache[module].frames, m_StreamsCache[module].dgid, &buffer);

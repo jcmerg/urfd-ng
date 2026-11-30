@@ -69,6 +69,29 @@ struct STCReport
 };
 static_assert(sizeof(STCReport) <= sizeof(STCPacket::usrp), "STCReport fits into a packet");
 
+// tcd's settings the reflector applies itself, in every ping of a module's
+// connection (and at once when one changes): a packet of codec_in ping with this
+// at the start of usrp. As the report: a urfd older than this takes it for a
+// plain ping, and a tcd older than this sends none, which leaves every value 0
+constexpr uint32_t TC_SETTINGS_MAGIC = 0x31535454u;	// "TTS1"
+
+struct STCSettings
+{
+	uint32_t magic;			// TC_SETTINGS_MAGIC
+	uint8_t  version;		// 1
+	int8_t   ysf_gain;		// dB, -24..12: OutputGainYSF less OutputGainDMR, what the module's DN frames to YSF get in b2
+	uint8_t  reserved[2];
+};
+
+// the settings in a packet from tcd, false if it has none
+inline bool GetTCSettings(const STCPacket &packet, STCSettings &settings)
+{
+	if (packet.codec_in != ECodecType::ping)
+		return false;
+	memcpy(&settings, packet.usrp, sizeof(settings));
+	return settings.magic == TC_SETTINGS_MAGIC && settings.version == 1;
+}
+
 // the report in a packet from tcd, false if it is none (a ping, or another packet)
 inline bool GetTCReport(const STCPacket &packet, STCReport &report)
 {

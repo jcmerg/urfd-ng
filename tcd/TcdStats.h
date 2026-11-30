@@ -159,6 +159,7 @@ public:
 		std::atomic<int>   outgain_dstar{0};
 		std::atomic<int>   outgain_dmr{0};
 		std::atomic<int>   outgain_dmr_bitstream{-6};   // dB of OutputGainDMR through b2 for non-DMR sources
+		std::atomic<int>   outgain_ysf{0};              // OutputGainYSF: the DN frames to YSF; the reflector moves them by the difference to outgain_dmr
 		std::atomic<int>   outgain_dstar_bitstream{0};  // dB of OutputGainDStar through b2 for non-D-Star sources
 		std::atomic<int>   outgain_usrp{0};
 		std::atomic<int>   outgain_imbe{0};
