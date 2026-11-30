@@ -175,12 +175,22 @@ table:not(.narrow) td.slot.first { padding-left: 1.4rem; }
 /* the reflector link in one line above the vocoder table, which takes the whole width */
 .kv.line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.35rem 0.6rem; }
 .kv.line dd + dt { margin-left: 1.4rem; }
-/* a worker's modules and its numbers stay together when the line wraps; many
-   modules (Workers = 1) wrap among themselves, the numbers stay next to them */
-.kv.line .wk { display: flex; align-items: baseline; gap: 0.35rem 0.6rem; max-width: 100%; }
-.kv.line .wk dt { display: flex; flex-wrap: wrap; row-gap: 0.2rem; min-width: 0; }
-.kv.line .wk dd { white-space: nowrap; }
-#workers { column-gap: 1.4rem; }	/* between the workers, no indent where a line wraps */
+/* a label stays with its value when the line wraps */
+.kv.line > div { display: flex; align-items: baseline; gap: 0.6rem; margin-right: 0.8rem; }
+/* a worker as a small panel like the module keys: its modules and load, a bar of
+   the load, the longest wait; red from 70 % or 20 ms. Many modules (Workers = 1) wrap */
+.workers { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.wk { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.35rem 0.9rem; min-width: 9.5rem; max-width: 100%;
+      box-sizing: border-box; padding: 0.45rem 0.65rem; border-radius: 8px; background: var(--bezel); color: var(--lcd); font-size: var(--fs-s); }
+.wk .wk-mods { display: flex; flex-wrap: wrap; gap: 0.2rem; min-width: 0; }
+.wk .mod-tag { margin: 0; }
+.wk .wk-n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.wk .wk-n.ms { font-size: var(--fs-xs); opacity: 0.8; }
+.wk .wk-bar { height: 4px; border-radius: 2px; background: #ffffff1c; overflow: hidden; }
+.wk .wk-bar i { display: block; height: 100%; background: var(--lcd); }
+.wk.hot { color: #E5493E; }
+.wk.hot .wk-bar i { background: #E5493E; }
+.wk.hot .wk-n.ms { opacity: 1; }
 .empty { color: var(--graphite); padding-block: 1.25rem; text-align: center; }
 
 /* settings */
@@ -206,10 +216,10 @@ table:not(.narrow) td.slot.first { padding-left: 1.4rem; }
 #pool_row, #devmods_row, #devmods_msg, #ambe_note { grid-column: 1; }
 #devmods_row { align-items: start; }
 #devmods_row .lbl { padding-top: 0.45rem; }
-.order { grid-column: 2 / 4; display: grid; gap: 0.35rem; min-width: 0; padding: 0.2rem 0; }
-.order-line { display: grid; grid-template-columns: 3.4rem minmax(0, 1fr); align-items: start; gap: 0.5rem; }
+.order { grid-column: 2 / 4; display: grid; gap: 0.9rem; min-width: 0; padding: 0.2rem 0; }
+.order-line { display: grid; grid-template-columns: minmax(0, 1fr); }
 .order-name { padding-top: 0.55rem; font-size: var(--fs-xs); color: var(--graphite); text-transform: uppercase; letter-spacing: 0.04em; }
-.order-tiles { display: flex; flex-wrap: wrap; gap: 0.3rem; min-height: 1.9rem; align-items: center; }
+.order-tiles { display: flex; flex-wrap: wrap; gap: 0.5rem; min-height: 1.9rem; align-items: center; }
 .order .hint { margin: 0; }
 /* the AMBE rows while no mode is on the DVSI hardware: they change nothing then */
 .codec-rows .idle { opacity: 0.45; }
@@ -217,17 +227,23 @@ table:not(.narrow) td.slot.first { padding-left: 1.4rem; }
 @media (max-width: 520px) { .codec-rows #ambe_note { padding-left: 0; } }
 /* a note that says nothing takes no room */
 .hint:empty { display: none; }
-.tile { display: inline-flex; align-items: stretch; border: 1px solid var(--rule); border-radius: 3px; background: var(--panel-raised); cursor: grab; }
-.tile.hw { border-color: var(--ink); }
-/* an AMBE tile: the module with its channel number between the arrows; a plugin tile: the module alone, a click takes it in */
-.tile b { display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; min-width: 1.4rem; padding: 0.2rem 0.1rem; font-weight: 600; }
-.tile b small { font-size: 0.7em; font-weight: 500; color: var(--graphite); margin-top: 0.1rem; }
-.tile button { font: inherit; font-size: 1.25em; font-weight: 600; line-height: 1; min-width: 1.6rem; min-height: 2.2rem; padding: 0 0 0.1em; border: 0; background: none; color: var(--ink); opacity: 0.8; cursor: pointer; }
-.tile button:hover:not(:disabled), .tile button:focus-visible { opacity: 1; background: var(--rule); }
-.tile button:disabled { visibility: hidden; }
-.tile:not(.hw):hover { border-color: var(--graphite); }
-.tile button.take { font-size: inherit; font-weight: 500; color: var(--graphite); opacity: 1; min-width: 2.6rem; padding: 0; }
-.tile button.take:hover, .tile button.take:focus-visible { color: var(--ink); }
+/* the order's tiles look like the module keys of the compact view: lit with an AMBE channel, dark on the plugin */
+.tile { display: inline-grid; grid-template-columns: auto 1fr; align-items: center; gap: 0.15rem 0.55rem; width: 7.5rem; height: 3.3rem; box-sizing: border-box;
+        padding: 0.4rem 0.6rem; border-radius: 8px; background: var(--bezel); color: var(--lcd-dim); cursor: grab; }
+.tile.hw { background: var(--lcd); color: var(--lcd-ink); }
+.tile b { grid-row: 1 / 3; font-size: 1.9rem; font-weight: 700; font-stretch: 62%; line-height: 1; }
+.tile .tl { font-size: var(--fs-xs); white-space: nowrap; }
+.tile .take .tl { grid-row: 1 / 3; }
+.tile .ta { display: flex; gap: 0.25rem; }
+.tile .ta button { font: inherit; font-size: var(--fs-m); font-weight: 700; line-height: 1; min-width: 1.7rem; min-height: 1.3rem; padding: 0 0 0.12em;
+                   border: 0; border-radius: 3px; background: var(--lcd-seg); color: inherit; cursor: pointer; }
+.tile .ta button:hover, .tile .ta button:focus-visible { background: #2a190555; }
+.tile .ta button:disabled { visibility: hidden; }
+.tile:not(.hw) { padding: 0; }
+.tile button.take { font: inherit; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0.1rem 0.55rem; width: 100%; height: 100%; box-sizing: border-box;
+                    padding: 0.4rem 0.6rem; border: 0; border-radius: 8px; background: none; color: inherit; text-align: left; cursor: pointer; }
+.tile button.take:hover, .tile button.take:focus-visible { color: var(--lcd); }
+.tile button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .row input[type=checkbox] { accent-color: var(--ink); width: 1.05rem; height: 1.05rem; justify-self: start; }
 .save { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--rule); }
 .btn { font: inherit; font-size: var(--fs-s); font-weight: 600; color: var(--panel); background: var(--ink); border: 1px solid var(--ink);
@@ -340,8 +356,8 @@ table.measure tr.grp { display: none; }
 
     <section aria-labelledby="h-wrk" id="workers-box" hidden>
       <header><h2 id="h-wrk">Workers</h2></header>
-      <dl class="kv line" id="workers"></dl>
-      <p class="legend">Each module is coded by one worker, the workers run at the same time. Per worker: its modules, the share of a CPU core it worked in the last second, and the longest a frame waited for it then (red from 70 % or 20 ms: more Workers in tcd.ini spread the modules wider, unless a codec plugin without parallel calls holds them up, as the log says at start; its waiting counts as work here).</p>
+      <div class="workers" id="workers"></div>
+      <p class="legend">Each worker codes its modules, the workers run side by side. Per worker the share of a CPU core it used in the last second and the longest a frame waited. Red from 70 % or 20 ms: more Workers in tcd.ini spread the modules wider, unless a codec plugin without parallel calls holds them up (the log says so at start).</p>
     </section>
 
     <section aria-labelledby="h-dev">
@@ -769,15 +785,18 @@ function render() {
   $('workers-box').hidden = !ws.length;
   var wrk = ws.map(function (w) {
     var hot = w.busy >= 70 || w.wait_ms >= 20;
-    return '<div class="wk"><dt>' + w.modules.split('').map(function (m) { return '<span class="mod-tag">' + esc(m) + '</span>'; }).join('') + '</dt>' +
-      '<dd' + (hot ? ' class="state-bad"' : '') + '>' + Math.round(w.busy) + ' % <span class="muted">·</span> ' + w.wait_ms.toFixed(1) + ' ms</dd></div>';
+    return '<div class="wk' + (hot ? ' hot' : '') + '" title="Modules ' + esc(w.modules) + ': ' + Math.round(w.busy) + ' % of a CPU core, a frame waited up to ' + w.wait_ms.toFixed(1) + ' ms">' +
+      '<span class="wk-mods">' + w.modules.split('').map(function (m) { return '<span class="mod-tag">' + esc(m) + '</span>'; }).join('') + '</span>' +
+      '<span class="wk-n">' + Math.round(w.busy) + ' %</span>' +
+      '<span class="wk-bar"><i style="width:' + Math.max(0, Math.min(100, w.busy)).toFixed(0) + '%"></i></span>' +
+      '<span class="wk-n ms">' + w.wait_ms.toFixed(1) + ' ms</span></div>';
   }).join('');
   if (wrk !== lastWorkers) { $('workers').innerHTML = wrk; lastWorkers = wrk; }
 
   var r = data.reflector;
   $('reflector').innerHTML =
-    '<dt>Link</dt><dd>' + (r.connected ? '<span class="state-ok">connected</span>' : '<span class="state-bad">not connected, tcd retries on its own</span>') + '</dd>' +
-    '<dt>Packets in</dt><dd>' + thousands(r.pkts_rx) + '</dd><dt>Packets out</dt><dd>' + thousands(r.pkts_tx) + '</dd>';
+    '<div><dt>Link</dt><dd>' + (r.connected ? '<span class="state-ok">connected</span>' : '<span class="state-bad">not connected, tcd retries on its own</span>') + '</dd></div>' +
+    '<div><dt>Packets in</dt><dd>' + thousands(r.pkts_rx) + '</dd></div><div><dt>Packets out</dt><dd>' + thousands(r.pkts_tx) + '</dd></div>';
 }
 
 // settings
@@ -895,16 +914,16 @@ function devmodsRender(order, n, own) {
   devmodsShown = key;
   var tile = function (m, i) {
     var hw = i < n, e = esc(m);
-    return '<span class="tile' + (hw ? ' hw' : '') + '" draggable="true" data-m="' + e + '" title="' + (hw ? 'Module ' + e + ': AMBE channel ' + (i + 1) : 'Module ' + e + ': codec plugin') + '">' +
-      (hw ? '<button type="button" data-m="' + e + '" data-d="-1"' + (i ? '' : ' disabled') + ' aria-label="Module ' + e + ' earlier">‹</button>' +
-            '<b>' + e + '<small>' + (i + 1) + '</small></b>' +
-            '<button type="button" data-m="' + e + '" data-d="1"' + (i < n - 1 ? '' : ' disabled') + ' aria-label="Module ' + e + ' later">›</button>'
-          : '<button type="button" class="take" data-m="' + e + '" data-d="-1" aria-label="AMBE channel ' + n + ' for module ' + e + '" title="Module ' + e + ' takes AMBE channel ' + n + ' (' + esc(order.charAt(n - 1)) + ' goes to the plugin)">' + e + '</button>') + '</span>';
+    return '<span class="tile' + (hw ? ' hw' : '') + '" draggable="true" data-m="' + e + '">' +
+      (hw ? '<b>' + e + '</b><span class="tl">Channel ' + (i + 1) + '</span><span class="ta">' +
+            '<button type="button" data-m="' + e + '" data-d="-1"' + (i ? '' : ' disabled') + ' aria-label="Module ' + e + ' earlier">‹</button>' +
+            '<button type="button" data-m="' + e + '" data-d="1"' + (i < n - 1 ? '' : ' disabled') + ' aria-label="Module ' + e + ' later">›</button></span>'
+          : '<button type="button" class="take" data-m="' + e + '" data-d="-1" aria-label="AMBE channel ' + n + ' for module ' + e + '" title="Module ' + e + ' takes AMBE channel ' + n + ' (' + esc(order.charAt(n - 1)) + ' goes to the plugin)"><b>' + e + '</b><span class="tl">Plugin</span></button>') + '</span>';
   };
   var all = order.split('');
   $('device_modules').innerHTML =
-    '<div class="order-line"><span class="order-name">AMBE</span><span class="order-tiles">' + all.slice(0, n).map(function (m, i) { return tile(m, i); }).join('') + '</span></div>' +
-    (all.length > n ? '<div class="order-line"><span class="order-name">Plugin</span><span class="order-tiles">' + all.slice(n).map(function (m, i) { return tile(m, n + i); }).join('') + '</span></div>' +
+    '<div class="order-line"><span class="order-tiles">' + all.slice(0, n).map(function (m, i) { return tile(m, i); }).join('') + '</span></div>' +
+    (all.length > n ? '<div class="order-line"><span class="order-tiles">' + all.slice(n).map(function (m, i) { return tile(m, n + i); }).join('') + '</span></div>' +
       '<p class="hint">Drag a module to its place, use the arrows, or click a plugin module: it takes the last AMBE channel</p>' : '');
   // the arrow that was used keeps the focus (the other one of its tile at the end of the row)
   if (devmodsFocus) {
