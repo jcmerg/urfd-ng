@@ -2,7 +2,7 @@
 
 [English](README.md) | **Deutsch**
 
-**Version 0.23.11** — der Transcoder von [urfd-ng](../README.de.md), im Ordner `tcd/` desselben Repositorys. Basiert auf [n7tae/tcd](https://github.com/n7tae/tcd). Was sich von Version zu Version geändert hat, steht in den [Release Notes](https://github.com/jcmerg/urfd-ng/releases).
+**Version 0.23.12** — der Transcoder von [urfd-ng](../README.de.md), im Ordner `tcd/` desselben Repositorys. Basiert auf [n7tae/tcd](https://github.com/n7tae/tcd). Was sich von Version zu Version geändert hat, steht in den [Release Notes](https://github.com/jcmerg/urfd-ng/releases).
 
 tcd wandelt Sprache zwischen den digitalen Betriebsarten eines URF-Reflektors um, damit ein D-Star-Nutzer einen DMR-Nutzer hört und umgekehrt. Der Reflektor gibt das Audio seiner transcodierten Module über TCP an tcd und bekommt alle anderen Betriebsarten zurück.
 
@@ -303,7 +303,7 @@ Alle Verstärkungen in dB, -40 bis +40 (die Schieberegler im Web-Dashboard: Ausg
 | `OutputGainDStarBitstream` | `0` | -24 bis 0: wie viel von `OutputGainDStar` im D-Star-Frame (b2) nach dem Encoder wirkt statt als PCM davor, für Quellen DMR, M17, P25, USRP und SVX; wie `OutputGainDMRBitstream`. Auf dem direkten Weg nicht genutzt |
 | `OutputGainDMR` | `-14` | DMR/YSF-Ausgang, nach der AGC; jeder Weg nach DMR/YSF, auch DMR → DMR/YSF |
 | `OutputGainDMRBitstream` | `-6` | -24 bis 0: wie viel von `OutputGainDMR` im AMBE2+-Frame (b2) nach dem Encoder wirkt statt als PCM davor, für Quellen D-Star, M17, P25, USRP und SVX; siehe unten. Auf dem direkten Weg nicht genutzt |
-| `OutputGainYSF` | — (Standard: `OutputGainDMR`) | die Ausgangsverstärkung für YSF DN, so wie `OutputGainDMR` die für DMR und NXDN ist (-20 in der Vorlage). Der Reflektor wendet den Unterschied an, -24 bis +12 dB, siehe unten |
+| `OutputGainYSF` | — (Standard: `OutputGainDMR`) | die Ausgangsverstärkung für YSF DN, so wie `OutputGainDMR` die für DMR und NXDN ist (-18 in der Vorlage). Der Reflektor wendet den Unterschied an, -24 bis +12 dB, siehe unten |
 | `OutputGainM17` | `0` | M17/Codec2-Ausgang, nach der AGC |
 | `OutputGainIMBE` | `0` | P25-Ausgang, nach der AGC |
 | `OutputGainUSRP` | `0` | USRP- und SVX-Ausgang, nach der AGC (beide bekommen dasselbe PCM von tcd), auch USRP/SVX → USRP/SVX |
@@ -314,7 +314,7 @@ SVX- und USRP-Verstärkungen je Verbindung stehen in der `urfd.ini` des Reflekto
 
 DMR-Funkgeräte erwarten einen niedrigeren Pegel als das AGC-Ziel (-16 dBFS): `OutputGainDMR = -14` bringt jeden Weg nach DMR/YSF auf etwa -30 dBFS, den Sprachpegel auf BrandMeister. Ginge das alles als PCM-Verstärkung, bekäme der AMBE2+-Encoder das Audio der anderen Codecs weit unter dem Pegel, für den er gemacht ist. `OutputGainDMRBitstream` verschiebt einen Teil hinter den Encoder in den Gain-Parameter des Frames. Klein halten: b2 bewegt leise Frames nur in groben Stufen, große Werte bringen Artefakte auf leisen Silben; -4 bis -6 klingen sauber, -6 ist der Standard ([Messungen](docs/MEASUREMENTS.de.md#outputgaindmrbitstream)).
 
-DMR, YSF DN und NXDN bekommen denselben AMBE2+-Frame, YSF-Funkgeräte geben ihn aber lauter wieder als DMR-Funkgeräte. `OutputGainYSF = -20` ist die Ausgangsverstärkung für YSF DN allein, `OutputGainDMR` bleibt die für DMR und NXDN („YSF DN“ unter Output gain im [Web-Dashboard](#web-dashboard), sofort und für jede Quelle); ohne den Key folgt YSF DN `OutputGainDMR`. Der Encoder läuft nur einmal, deshalb schickt tcd den Unterschied der beiden mit seinen Pings an den Reflektor, pro Modul, und urfd setzt ihn in b2 der Frames, die es nach YSF sendet; ein Modul, das sein tcd verliert, bekommt sie unverändert. Es braucht tcd 0.23.10 und das urfd desselben Release: ein älteres urfd ignoriert den Wert, ein älteres tcd schickt keinen.
+DMR, YSF DN und NXDN bekommen denselben AMBE2+-Frame, YSF-Funkgeräte geben ihn aber lauter wieder als DMR-Funkgeräte. `OutputGainYSF = -18` ist die Ausgangsverstärkung für YSF DN allein, `OutputGainDMR` bleibt die für DMR und NXDN („YSF DN“ unter Output gain im [Web-Dashboard](#web-dashboard), sofort und für jede Quelle); ohne den Key folgt YSF DN `OutputGainDMR`. Der Encoder läuft nur einmal, deshalb schickt tcd den Unterschied der beiden mit seinen Pings an den Reflektor, pro Modul, und urfd setzt ihn in b2 der Frames, die es nach YSF sendet; ein Modul, das sein tcd verliert, bekommt sie unverändert. Es braucht tcd 0.23.10 und das urfd desselben Release: ein älteres urfd ignoriert den Wert, ein älteres tcd schickt keinen.
 
 ### Gleiche Betriebsart (`DmrGainMode` … `USRPGainMode`)
 
@@ -397,7 +397,7 @@ direkt (Transcode = direct, D-Star, DMR/YSF, P25 zu einem anderen der drei auf e
 
 `OutputGainDMRBitstream` und `OutputGainDStarBitstream` verschieben diesen Teil einer negativen Ausgangsverstärkung vom PCM in b2 nach dem Encoder, für Quellen anderer Betriebsarten; der direkte Weg legt die ganze Ausgangsverstärkung in die Parameter.
 
-**Mit der AGC** können die festen Verstärkungen meist alle auf 0 bleiben, außer `OutputGainDMR = -14` für den Pegel, den DMR-Funkgeräte erwarten (und `OutputGainYSF = -20` für YSF-Funkgeräte): Sie gleicht verschiedene Mikrofone, Funkgeräte und Codecs je Durchgang aus. Ohne sie braucht jeder Weg seine eigene feste Verstärkung. Die gleiche Betriebsart folgt den [*GainMode-Schlüsseln](#gleiche-betriebsart-dmrgainmode--usrpgainmode); USRP/SVX → USRP/SVX bekommt wie jedes andere Ziel das bearbeitete Audio.
+**Mit der AGC** können die festen Verstärkungen meist alle auf 0 bleiben, außer `OutputGainDMR = -14` für den Pegel, den DMR-Funkgeräte erwarten (und `OutputGainYSF = -18` für YSF-Funkgeräte): Sie gleicht verschiedene Mikrofone, Funkgeräte und Codecs je Durchgang aus. Ohne sie braucht jeder Weg seine eigene feste Verstärkung. Die gleiche Betriebsart folgt den [*GainMode-Schlüsseln](#gleiche-betriebsart-dmrgainmode--usrpgainmode); USRP/SVX → USRP/SVX bekommt wie jedes andere Ziel das bearbeitete Audio.
 
 Wie die AGC der Sprache je Stream folgt (Hochpass, Hüllkurve, Gate, Grundrauschen, Begrenzer): [Pegel im Detail](docs/LEVELS.de.md#wie-die-agc-arbeitet).
 
