@@ -2,7 +2,7 @@
 
 [English](README.md) | **Deutsch**
 
-**Version 0.23.13** — der Transcoder von [urfd-ng](../README.de.md), im Ordner `tcd/` desselben Repositorys. Basiert auf [n7tae/tcd](https://github.com/n7tae/tcd). Was sich von Version zu Version geändert hat, steht in den [Release Notes](https://github.com/jcmerg/urfd-ng/releases).
+**Version 0.23.14** — der Transcoder von [urfd-ng](../README.de.md), im Ordner `tcd/` desselben Repositorys. Basiert auf [n7tae/tcd](https://github.com/n7tae/tcd). Was sich von Version zu Version geändert hat, steht in den [Release Notes](https://github.com/jcmerg/urfd-ng/releases).
 
 tcd wandelt Sprache zwischen den digitalen Betriebsarten eines URF-Reflektors um, damit ein D-Star-Nutzer einen DMR-Nutzer hört und umgekehrt. Der Reflektor gibt das Audio seiner transcodierten Module über TCP an tcd und bekommt alle anderen Betriebsarten zurück.
 
@@ -101,6 +101,8 @@ make -j$(sysctl -n hw.ncpu)
 ## Hardware
 
 Jedes transcodierte Modul braucht einen D-Star-Kanal und einen DMR/YSF-Kanal. Ein DV3000 (ThumbDV, DVstick-30, USB-3000) hat einen Kanal, ein DV3003 (DVstick-33, USB-3003) drei. Ein Codec ohne Gerät kann von einem [Codec-Plugin](#codec-plugins) kommen.
+
+> **Zuerst die Geräte, das Plugin als Rückfall:** Die AMBE-Kanäle werden nur für eine Betriebsart genutzt, deren Vocoder die DVSI-Hardware ist (`CodecDStar` / `CodecDMR` = `dvsi`, „Vocoder“ im [Web-Dashboard](#web-dashboard)). Nur dann laufen die Module mit Kanal über die Geräte und das Codec-Plugin übernimmt den Rest, und nur dann zählen die Modul-Reihenfolge (`DeviceModules`, „Channels go to“) und `DeviceChannels`. Eine Betriebsart, die auf ein Plugin gestellt ist, codiert jedes Modul in Software, die Geräte bleiben dafür ungenutzt. Das Dashboard blendet diese Zeilen ab, solange keine der beiden Betriebsarten auf `dvsi` steht.
 
 | Hardware | Codec-Plugin | Module | Hinweise |
 |---|---|---|---|
@@ -416,7 +418,7 @@ Nach jedem Durchgang sagt tcd urfd, wie er klang: Pegel und Spitze vor der AGC, 
 - AGC- und Verstärkungsregler, die sofort wirken (die DVSI-Gains eines AMBE-Geräts etwa 2 s nach der letzten Änderung: ein Mixed-DV3003 sofort, ein anderes, sobald seine Streams fertig sind), und „Save“, um sie in die `tcd.ini` zu schreiben
 - die Vocoder: die belegten AMBE-Kanäle (fest oder Pool), jedes Gerät mit Seriennummer, Typ, Kanälen und Modulen, jedes Codec-Plugin und die eigenen Vocoder von tcd, mit ihren Frames und Fehlern (`fec` korrigiert, `unc` unkorrigierbar, `bad` codierte Frames mit ungültiger FEC, `rep`/`mute` von einem Plugin wiederholt/stummgeschaltet, `lost` auf der seriellen Leitung verlorene Antworten)
 - „Phase out“ nimmt ein Gerät außer Betrieb (die Streams darauf laufen zu Ende, dann kann es abgezogen werden), „Take back“ öffnet es wieder; nur für ein Gerät, dessen Codecs ein Codec-Plugin abdeckt
-- der Vocoder für neue D-Star-, DMR-, P25- und M17-Streams, „AMBE channels“ (fest oder Pool), „AMBE speech“ (`DeviceCompand`) und die direkte Transcodierung, im Betrieb umschaltbar
+- der Vocoder für neue D-Star-, DMR-, P25- und M17-Streams, „AMBE channels“ (fest oder Pool) mit der Modul-Reihenfolge („Channels go to“, nur mit einer Betriebsart auf DVSI-Hardware), „AMBE speech“ (`DeviceCompand`) und die direkte Transcodierung, im Betrieb umschaltbar
 - die Verbindung zum Reflektor mit ihren Paketzählern; ein Standby-Modul zeigt „standby“ oder „taken over“
 - die [Modul-Worker](#modul-worker): je Worker seine Module, der Anteil eines CPU-Kerns, den er in der letzten Sekunde gearbeitet hat, und die längste Wartezeit eines Frames auf ihn (rot ab 70 % oder 20 ms)
 - helles und dunkles Design; die Seite lädt nichts von außen
