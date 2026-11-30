@@ -158,7 +158,10 @@ void CTCSocket::setPos(size_t pos, int fd)
 	if (pos < m_Connections.size())
 		m_Connections[pos]++;
 	if (pos < m_YsfGain.size())
+	{
 		m_YsfGain[pos] = 0;	// another tcd, or none: its settings come with its first ping
+		m_SettingsFlags[pos] = 0;
+	}
 	wakePos(pos);
 }
 
@@ -517,14 +520,19 @@ void CTCServer::KeepSettings(size_t pos, const STCPacket &packet)
 	if (!GetTCSettings(packet, settings) || pos >= m_YsfGain.size())
 		return;
 	const int8_t gain = int8_t(std::clamp(int(settings.ysf_gain), -24, 12));
+	m_SettingsFlags[pos] = settings.flags;
 	if (m_YsfGain[pos].exchange(gain) != gain)
 		std::cout << "Transcoder of module '" << m_Modules[pos] << "': YSF DN " << (gain > 0 ? "+" : "") << int(gain) << " dB to DMR" << std::endl;
 }
 
-int CTCServer::GetYsfGain(char module) const
+int CTCServer::GetYsfGain(char module, bool same_mode) const
 {
 	const auto pos = m_Modules.find(module);
-	return pos < m_YsfGain.size() ? int(m_YsfGain[pos].load(std::memory_order_relaxed)) : 0;
+	if (pos >= m_YsfGain.size())
+		return 0;
+	if (same_mode && (m_SettingsFlags[pos].load(std::memory_order_relaxed) & TC_SETTINGS_DMR_UNCHANGED))
+		return 0;
+	return int(m_YsfGain[pos].load(std::memory_order_relaxed));
 }
 
 bool CTCServer::Open(const std::string &address, const std::string &modules, uint16_t port)
@@ -548,6 +556,7 @@ bool CTCServer::Open(const std::string &address, const std::string &modules, uin
 	initLocks();
 	m_Connections = std::vector<std::atomic<uint32_t>>(m_Modules.size());
 	m_YsfGain = std::vector<std::atomic<int8_t>>(m_Modules.size());
+	m_SettingsFlags = std::vector<std::atomic<uint8_t>>(m_Modules.size());
 	// the codec threads' wakes, before they start (a frame pushed, a connection's change)
 	m_Wake.clear();
 	for (size_t i = 0; i < m_Modules.size(); i++)
@@ -1126,6 +1135,7 @@ void CTCClient::ping(char module)
 	settings.magic = TC_SETTINGS_MAGIC;
 	settings.version = 1;
 	settings.ysf_gain = m_SendYsfGain.load();
+	settings.flags = m_SendFlags.load();
 	memcpy(packet.usrp, &settings, sizeof(settings));
 	Send(&packet);
 }

@@ -84,6 +84,7 @@ protected:
 	// per module, as m_Connections: the settings its tcd sent on this connection
 	// (STCSettings), back to 0 with every change of the connection (setPos)
 	std::vector<std::atomic<int8_t>> m_YsfGain;
+	std::vector<std::atomic<uint8_t>> m_SettingsFlags;	// TC_SETTINGS_*, as m_YsfGain
 	std::vector<std::unique_ptr<std::recursive_mutex>> m_Locks;
 	std::string m_Modules;
 	std::string m_Password;
@@ -111,7 +112,9 @@ public:
 	void TakeReports(std::vector<SReport> &reports) { std::lock_guard<std::mutex> lock(m_ReportMutex); reports.swap(m_Reports); }
 	// dB (-24..12) the module's DN frames to YSF get: its tcd's OutputGainYSF less
 	// its OutputGainDMR, 0 without a tcd or with one that sends none
-	int GetYsfGain(char module) const;
+	// same_mode: the frame came in as AMBE+2 (a DMR, YSF DN or NXDN source), which a
+	// tcd with DmrGainMode = off passes on unchanged: 0 for it
+	int GetYsfGain(char module, bool same_mode = false) const;
 
 private:
 	// a new connection in its handshake, see TryAccept()
@@ -165,7 +168,13 @@ public:
 	bool IsStandby(char module) const { return std::string::npos != m_StandbyModules.find(module); }
 	// what OutputGainYSF differs from OutputGainDMR (dB, -24..12), for the reflector with every ping (STCSettings);
 	// a change goes out with the next ReConnect()
-	void SetYsfGain(int db) { if (m_SendYsfGain.exchange(int8_t(db)) != int8_t(db)) m_SettingsChanged = true; }
+	// dmr_unchanged: DmrGainMode = off (TC_SETTINGS_DMR_UNCHANGED)
+	void SetYsfGain(int db, bool dmr_unchanged)
+	{
+		const uint8_t flags = dmr_unchanged ? TC_SETTINGS_DMR_UNCHANGED : 0;
+		if (m_SendYsfGain.exchange(int8_t(db)) != int8_t(db) || m_SendFlags.exchange(flags) != flags)
+			m_SettingsChanged = true;
+	}
 
 private:
 	std::string m_Address;
@@ -183,5 +192,6 @@ private:
 	bool authenticate(int fd, char module, bool quiet = false);
 	void ping(char module);	// on the module's connection, if it has one
 	std::atomic<int8_t> m_SendYsfGain { 0 };
+	std::atomic<uint8_t> m_SendFlags { 0 };
 	std::atomic<bool> m_SettingsChanged { false };
 };

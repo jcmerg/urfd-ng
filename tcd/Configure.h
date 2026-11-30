@@ -122,6 +122,7 @@ public:
 	// OutputGainDMR without the key. They are one frame: the reflector moves the
 	// ones to YSF by the difference (STCSettings)
 	int GetOutputGainYSF(void) const { return outgain_ysf_set ? outgain_ysf : outgain_dmr; }
+	bool HasOutputGainYSF(void) const { return outgain_ysf_set; }
 	// the part of OutputGainDStar (dB) that non-D-Star sources get through b2 in the D-Star frame after the encoder
 	int GetOutputGainDStarBitstream(void) const { return outgain_dstar_bitstream; }
 

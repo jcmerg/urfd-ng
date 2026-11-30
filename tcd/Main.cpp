@@ -99,6 +99,7 @@ int main(int argc, char *argv[])
 	g_Stats.config.outgain_dmr.store(g_Conf.GetGain(EGainType::outgain_dmr));
 	g_Stats.config.outgain_dmr_bitstream.store(g_Conf.GetOutputGainDMRBitstream());
 	g_Stats.config.outgain_ysf.store(g_Conf.GetOutputGainYSF());
+	g_Stats.config.outgain_ysf_follows.store(!g_Conf.HasOutputGainYSF());
 	g_Stats.config.outgain_dstar_bitstream.store(g_Conf.GetOutputGainDStarBitstream());
 	g_Stats.config.outgain_usrp.store(g_Conf.GetGain(EGainType::outgain_usrp));
 	g_Stats.config.outgain_imbe.store(g_Conf.GetGain(EGainType::outgain_imbe));

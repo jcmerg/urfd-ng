@@ -80,8 +80,12 @@ struct STCSettings
 	uint32_t magic;			// TC_SETTINGS_MAGIC
 	uint8_t  version;		// 1
 	int8_t   ysf_gain;		// dB, -24..12: OutputGainYSF less OutputGainDMR, what the module's DN frames to YSF get in b2
-	uint8_t  reserved[2];
+	uint8_t  flags;			// TC_SETTINGS_* (0 from tcd 0.23.10, which sent this as reserved)
+	uint8_t  reserved;
 };
+// DmrGainMode = off: tcd passes the frames of DMR, YSF DN and NXDN sources on as
+// they came, not at OutputGainDMR, so ysf_gain is not for them
+constexpr uint8_t TC_SETTINGS_DMR_UNCHANGED = 0x01u;
 
 // the settings in a packet from tcd, false if it has none
 inline bool GetTCSettings(const STCPacket &packet, STCSettings &settings)
