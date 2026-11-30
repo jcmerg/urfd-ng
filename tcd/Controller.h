@@ -187,7 +187,8 @@ protected:
 	SDeviceSettings device_target;
 	std::chrono::steady_clock::time_point watch_since{};
 	// the AMBE channels for D-Star and for DMR (indexed by kChoiceDStar and
-	// kChoiceDMR): fixed, channel i belongs to the i-th module of Modules; with
+	// kChoiceDMR): fixed, channel i belongs to the i-th module of the device order
+	// (DeviceModules, then Modules; the monitor changes it); with
 	// DeviceChannels = pool a stream takes a free one, whatever its module
 	struct SHwChannel
 	{

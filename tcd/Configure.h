@@ -59,6 +59,9 @@ public:
 	// DeviceChannels = pool: a stream takes any free AMBE channel, whatever its
 	// module, instead of the channels of the first modules
 	bool GetDevicePool(void) const { return device_pool; }
+	// DeviceModules: the modules that take the fixed AMBE channels first, in this
+	// order; the others follow in the order of GetTCMods. Empty: that order alone
+	const std::string &GetDeviceMods(void) const { return devicemods; }
 	// DeviceCompand: the speech packets of the AMBE devices as 16-bit linear (0), 8-bit
 	// µ-law (1) or A-law (3), the values of PKT_COMPAND (G711.h)
 	int GetDeviceCompand(void) const { return device_compand; }
@@ -135,7 +138,7 @@ public:
 	const std::string &GetCodecChoice(int choice) const { return codec_choice[choice]; }
 
 private:
-	std::string tcmods, standbymods, address, password, ini_path;
+	std::string tcmods, standbymods, devicemods, address, password, ini_path;
 	std::vector<std::string> device_serials, mixed_serials;
 	bool no_devices = false;
 	bool device_pool = false;

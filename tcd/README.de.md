@@ -2,7 +2,7 @@
 
 [English](README.md) | **Deutsch**
 
-**Version 0.23.8** — der Transcoder von [urfd-ng](../README.de.md), im Ordner `tcd/` desselben Repositorys. Basiert auf [n7tae/tcd](https://github.com/n7tae/tcd). Was sich von Version zu Version geändert hat, steht in den [Release Notes](https://github.com/jcmerg/urfd-ng/releases).
+**Version 0.23.9** — der Transcoder von [urfd-ng](../README.de.md), im Ordner `tcd/` desselben Repositorys. Basiert auf [n7tae/tcd](https://github.com/n7tae/tcd). Was sich von Version zu Version geändert hat, steht in den [Release Notes](https://github.com/jcmerg/urfd-ng/releases).
 
 tcd wandelt Sprache zwischen den digitalen Betriebsarten eines URF-Reflektors um, damit ein D-Star-Nutzer einen DMR-Nutzer hört und umgekehrt. Der Reflektor gibt das Audio seiner transcodierten Module über TCP an tcd und bekommt alle anderen Betriebsarten zurück.
 
@@ -144,7 +144,7 @@ CodecPlugin = /usr/local/lib/tcd/mbelib_neo_codec.so
 
 ### Kanal-Pool (`DeviceChannels = pool`)
 
-Normalerweise gehören die AMBE-Kanäle den ersten Modulen aus `Modules`. Mit `DeviceChannels = pool` nimmt sich ein Stream beim Start einen freien Kanal, egal auf welchem Modul, und behält ihn bis zu seinem letzten Frame (oder 1,5 s ohne einen); ein Stream, der keinen freien Kanal findet, geht an ein Codec-Plugin. D-Star und DMR sind getrennte Pools. So bedienen die Geräte die Module, auf denen gerade gesendet wird: Mit DV3000 + DV3003 laufen die ersten zwei Streams auf beliebigen Modulen über die Geräte, ein dritter gleichzeitig in Software. Dasselbe Modul kann dann von Durchgang zu Durchgang anders klingen (Gerät oder Plugin). Das [Web-Dashboard](#web-dashboard) schaltet im Betrieb für neue Streams zwischen fest und Pool um; „Save“ schreibt es in die `tcd.ini`.
+Normalerweise gehören die AMBE-Kanäle den ersten Modulen aus `Modules`; `DeviceModules = SF` nennt stattdessen die Module, die sie zuerst bekommen, in dieser Reihenfolge (die übrigen folgen in der Reihenfolge von `Modules`), und das [Web-Dashboard](#web-dashboard) ändert diese Reihenfolge im Betrieb für neue Streams („Channels go to“). Mit `DeviceChannels = pool` nimmt sich ein Stream beim Start einen freien Kanal, egal auf welchem Modul, und behält ihn bis zu seinem letzten Frame (oder 1,5 s ohne einen); ein Stream, der keinen freien Kanal findet, geht an ein Codec-Plugin. D-Star und DMR sind getrennte Pools. So bedienen die Geräte die Module, auf denen gerade gesendet wird: Mit DV3000 + DV3003 laufen die ersten zwei Streams auf beliebigen Modulen über die Geräte, ein dritter gleichzeitig in Software. Dasselbe Modul kann dann von Durchgang zu Durchgang anders klingen (Gerät oder Plugin). Das [Web-Dashboard](#web-dashboard) schaltet im Betrieb für neue Streams zwischen fest und Pool um; „Save“ schreibt es in die `tcd.ini`.
 
 ### Ein Gerät fällt im Betrieb aus
 
@@ -290,6 +290,7 @@ Ein Gerät, das sich nicht öffnen lässt oder nicht antwortet, wird mit einer W
 | `Transcode` | `direct` | `direct`: D-Star, DMR/YSF und P25 werden, wo ein Plugin es kann, aus den Vocoder-Parametern ineinander codiert; `audio`: jeder Codec aus dem decodierten Audio (siehe [Codec-Plugins](#codec-plugins)) |
 | `Workers` | `auto` | die Threads, die die Module codieren, jedes Modul auf einem davon; `auto`: einer je CPU-Kern, den tcd nutzen darf (in Docker innerhalb von `--cpus` / `--cpuset-cpus`), höchstens einer je Modul; oder 1 bis 26 (siehe [Modul-Worker](#modul-worker)) |
 | `DeviceChannels` | — (Standard `fixed`) | `fixed`: die AMBE-Kanäle gehören den ersten Modulen; `pool`: ein Stream nimmt einen beliebigen freien Kanal (siehe [Kanal-Pool](#kanal-pool-devicechannels--pool)) |
+| `DeviceModules` | — (Standard: die Reihenfolge von `Modules`) | bei festen Kanälen die Module, die sie zuerst bekommen, in dieser Reihenfolge; die übrigen folgen in der Reihenfolge von `Modules` und `StandbyModules` |
 | `DeviceCompand` | — (Standard `linear`) | Audio zu und von den AMBE-Geräten: `linear` (16 Bit), `ulaw` oder `alaw` (8-Bit-G.711, siehe [Verlorene Antworten](#verlorene-antworten-devicecompand)); von „Save“ gespeichert |
 
 ### Verstärkung

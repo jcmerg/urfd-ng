@@ -945,8 +945,11 @@ bool CController::InitVocoders()
 		if (!s.dev)
 			return true;
 	}
+	// the fixed channels in the order of DeviceModules, then of Modules
+	g_Stats.SetDeviceOrder(g_Conf.GetDeviceMods(), modules);
+	const std::string order(g_Stats.DeviceOrder(modules));
 	for (int k : { kChoiceDStar, kChoiceDMR })
-		hw_modules[k] = modules.substr(0, std::min(hw_channels[k].size(), modules.size()));
+		hw_modules[k] = order.substr(0, std::min(hw_channels[k].size(), order.size()));
 	g_Stats.pool_available.store(HwAny(kChoiceDStar) || HwAny(kChoiceDMR));
 	g_Stats.config.device_pool.store(g_Conf.GetDevicePool() && g_Stats.pool_available.load() ? 1 : 0);
 	if (Pool())
@@ -962,14 +965,14 @@ bool CController::InitVocoders()
 	}
 	else
 	{
-		for (size_t m = 0; m < modules.size(); m++)
+		for (size_t m = 0; m < order.size(); m++)
 		{
 			std::string line;
 			for (int k : { kChoiceDStar, kChoiceDMR })
 				if (m < hw_channels[k].size())
 					line += std::string(line.empty() ? "" : " + ") + g_CodecChoices[k].label + "(" + ChannelName(k, m) + ")";
 			if (!line.empty())
-				std::cout << "  Module " << modules[m] << ": " << line << std::endl;
+				std::cout << "  Module " << order[m] << ": " << line << std::endl;
 		}
 	}
 
@@ -2246,9 +2249,10 @@ int CController::FindChannel(int k, char module) const
 	int take = -1;
 	if (!Pool())
 	{
-		// fixed: the i-th channel belongs to the i-th module of Modules; a stream of
-		// another module that has it (from the pool before a switch) keeps it
-		const auto i = g_Conf.GetTCMods().find(module);
+		// fixed: the i-th channel belongs to the i-th module of the device order
+		// (DeviceModules, then Modules); a stream of another module that has it
+		// (from the pool or the order before a switch) keeps it
+		const size_t i = g_Stats.Rank(module);
 		if (i < list.size() && Usable(list[i]) && (!list[i].busy || list[i].module == module || now - list[i].last > std::chrono::milliseconds(1500)))
 			take = int(i);
 		// its channel still held by a stream from the pool (the switch was just now): a free one

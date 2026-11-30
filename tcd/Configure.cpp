@@ -48,6 +48,7 @@
 #define PORT           "Port"
 #define DEVICESERIAL   "DeviceSerial"
 #define DEVICECHANNELS "DeviceChannels"
+#define DEVICEMODULES  "DeviceModules"
 #define DEVICECOMPAND  "DeviceCompand"
 #define AGCENABLE      "AGC"
 #define AGCTARGET      "AGCTarget"
@@ -111,7 +112,7 @@ bool CConfigure::ReadData(const std::string &path)
 	// a host name is resolved by getaddrinfo() on every connect, so a changed DNS entry is picked up on reconnect
 	std::regex HostRegEx = std::regex("^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.)*[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.?$", std::regex::extended);
 
-	std::string modstmp, standbytmp, porttmp;
+	std::string modstmp, standbytmp, devmodstmp, porttmp;
 
 	std::ifstream cfgfile(path.c_str(), std::ifstream::in);
 	if (! cfgfile.is_open()) {
@@ -241,6 +242,8 @@ bool CConfigure::ReadData(const std::string &path)
 			else if (value == "fixed") device_pool = false;
 			else std::cerr << "Warning: unknown " << DEVICECHANNELS << " '" << value << "', using 'fixed'" << std::endl;
 		}
+		else if (0 == key.compare(DEVICEMODULES))
+			devmodstmp.assign(value);
 		else if (0 == key.compare(AGCENABLE))
 			agc_enabled = IS_TRUE(value[0]);
 		else if (0 == key.compare(AGCTARGET))
@@ -337,6 +340,18 @@ bool CConfigure::ReadData(const std::string &path)
 		std::cerr << "ERROR: no identifable module letters in '" << modstmp << "'. Halt." << std::endl;
 		return true;
 	}
+	// the modules that take the fixed AMBE channels first, in this order
+	for (auto c : devmodstmp)
+	{
+		if (isalpha(c))
+		{
+			c = toupper(c);
+			if (std::string::npos == tcmods.find(c))
+				std::cerr << "Warning: module " << c << " of " << DEVICEMODULES << " is not in " << MODULES << " or " << STANDBYMODULES << ", ignored" << std::endl;
+			else if (std::string::npos == devicemods.find(c))
+				devicemods.append(1, c);
+		}
+	}
 
 	if (! std::regex_match(address, IPv4RegEx) && ! std::regex_match(address, IPv6RegEx) && (address.size() > 253 || ! std::regex_match(address, HostRegEx)))
 	{
@@ -359,6 +374,8 @@ bool CConfigure::ReadData(const std::string &path)
 	std::cout << PORT << " = " << port << std::endl;
 	if (device_pool)
 		std::cout << DEVICECHANNELS << " = pool (a stream takes a free AMBE channel, whatever its module)" << std::endl;
+	if (! devicemods.empty())
+		std::cout << DEVICEMODULES << " = " << devicemods << " (the fixed AMBE channels go to these modules first)" << std::endl;
 	if (device_compand != COMPAND_LINEAR)
 		std::cout << DEVICECOMPAND << " = " << CompandName(device_compand) << " (speech to and from the AMBE devices in 8 bits)" << std::endl;
 	std::cout << DSTARGAININ << " = " << dstar_in << std::endl;
