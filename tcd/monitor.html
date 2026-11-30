@@ -360,8 +360,8 @@ table.measure tr.grp { display: none; }
           <h3>Output gain</h3>
           <p>How loud each mode goes out, in dB. DMR also sets NXDN</p>
           <div class="row"><label for="og_dstar">D-Star</label><input type="range" min="-24" max="10" id="og_dstar"><output id="v_og_dstar" for="og_dstar">0</output></div>
-          <div class="row"><label for="og_dmr">DMR</label><input type="range" min="-24" max="10" id="og_dmr"><output id="v_og_dmr" for="og_dmr">0</output></div>
-          <div class="row"><label for="og_ysf">YSF DN</label><input type="range" min="-24" max="10" id="og_ysf"><output id="v_og_ysf" for="og_ysf">0</output></div>
+          <div class="row"><label for="og_dmr">DMR</label><input type="range" min="-36" max="0" id="og_dmr"><output id="v_og_dmr" for="og_dmr">0</output></div>
+          <div class="row"><label for="og_ysf">YSF DN</label><input type="range" min="-36" max="0" id="og_ysf"><output id="v_og_ysf" for="og_ysf">0</output></div>
           <p class="hint" id="og_ysf_msg" aria-live="polite"></p>
           <div class="row"><label for="og_imbe">P25/YSF VW</label><input type="range" min="-24" max="10" id="og_imbe"><output id="v_og_imbe" for="og_imbe">0</output></div>
           <div class="row"><label for="og_m17">M17</label><input type="range" min="-24" max="10" id="og_m17"><output id="v_og_m17" for="og_m17">0</output></div>
@@ -790,7 +790,9 @@ function setVal(inputId, outId, v) {
 function loadConfig(cfg) {
   gainKeys.forEach(function (k) { setVal('g_' + k, 'v_' + k, cfg['gain_' + k]); });
   outgainKeys.forEach(function (k) { var s = k.replace('outgain_', ''); setVal('og_' + s, 'v_og_' + s, cfg[k]); });
-  ysfFollows = !!cfg.outgain_ysf_follows; ysfNote();
+  ysfFollows = !!cfg.outgain_ysf_follows;
+  gainOver = [['DMR', cfg.outgain_dmr], ['YSF DN', cfg.outgain_ysf]].filter(function (x) { return x[1] > 0; }).map(function (x) { return x[0] + ' +' + x[1]; }).join(', ');
+  ysfNote();
   sameKeys.forEach(function (k) { $(k).value = cfg[k] === false ? 'off' : 'on'; });
   $('transcode_direct').value = cfg.transcode_direct === false ? 'audio' : 'direct';
   $('agc_en').checked = cfg.agc_enabled;
@@ -853,17 +855,22 @@ $('device_pool').addEventListener('change', function (e) { post('api/pool', { po
 // the order of the fixed channels as tiles: the arrows move a module one place, drag and
 // drop any number; the first ones (marked) have an AMBE channel, the others a codec plugin
 var devmodsShown = '', devmodsHold = 0, devmodsFocus = null;
+// the order as it is shown and sent: the first n as they are (they have the AMBE
+// channels, place by place), the others by the alphabet (their order changes nothing)
+function devmodsNorm(order, n) { return order.slice(0, n) + order.slice(n).split('').sort().join(''); }
 // own: the answer to a move; the stats' order waits a moment after one (a message
 // built before the move would turn it back)
 function devmodsRender(order, n, own) {
+  order = devmodsNorm(order, n);
   var key = order + '/' + n;
   if (key === devmodsShown || (!own && Date.now() < devmodsHold)) return;   // a rebuilt tile swallows a click on its arrows
   devmodsShown = key;
   $('device_modules').innerHTML = order.split('').map(function (m, i) {
-    return '<span class="tile' + (i < n ? ' hw' : '') + '" role="listitem" draggable="true" data-m="' + esc(m) + '" title="' + (i < n ? 'AMBE channel' : 'Codec plugin') + '">' +
-      '<button type="button" data-m="' + esc(m) + '" data-d="-1"' + (i ? '' : ' disabled') + ' aria-label="Module ' + esc(m) + ' earlier">‹</button>' +
-      '<b>' + esc(m) + '</b>' +
-      '<button type="button" data-m="' + esc(m) + '" data-d="1"' + (i < order.length - 1 ? '' : ' disabled') + ' aria-label="Module ' + esc(m) + ' later">›</button></span>' +
+    var hw = i < n, e = esc(m);
+    return '<span class="tile' + (hw ? ' hw' : '') + '" role="listitem" draggable="true" data-m="' + e + '" title="' + (hw ? 'AMBE channel ' + (i + 1) : 'Codec plugin') + '">' +
+      '<button type="button" data-m="' + e + '" data-d="-1"' + (i || !hw ? '' : ' disabled') + ' aria-label="' + (hw ? 'Module ' + e + ' earlier' : 'An AMBE channel for module ' + e) + '">‹</button>' +
+      '<b>' + e + '</b>' +
+      (hw ? '<button type="button" data-m="' + e + '" data-d="1"' + (i < n - 1 ? '' : ' disabled') + ' aria-label="Module ' + e + ' later">›</button>' : '') + '</span>' +
       (i === n - 1 && i < order.length - 1 ? '<span class="tile-sep" aria-hidden="true">plugin →</span>' : '');
   }).join('');
   // the arrow that was used keeps the focus (the other one of its tile at the end of the row)
@@ -876,24 +883,30 @@ function devmodsRender(order, n, own) {
   }
 }
 function devmodsSend(order) {
+  var n = Number($('device_modules').dataset.n) || 0;
   devmodsHold = Date.now() + 2000;
-  post('api/devmods', { modules: order }).then(function (r) { return r.json().then(function (j) {
+  post('api/devmods', { modules: devmodsNorm(order, n) }).then(function (r) { return r.json().then(function (j) {
     $('devmods_msg').textContent = r.ok ? '' : j.message || 'refused';
     devmodsHold = Date.now() + 2000;
-    if (r.ok && j.modules) devmodsRender(j.modules, Number($('device_modules').dataset.n) || 0, true);
+    if (r.ok && j.modules) devmodsRender(j.modules, n, true);
   }); }).catch(function () { $('devmods_msg').textContent = 'no answer from tcd'; });
 }
-// m to the place of `to` in the order shown
+// module m to place `to` among the modules with a channel; one from the plugins
+// pushes the last of them out, and one of them dropped on a plugin module (to >= n)
+// changes places with it
 function devmodsMove(m, to) {
-  var o = devmodsShown.split('/')[0].split(''), i = o.indexOf(m);
-  if (i < 0 || to < 0 || to >= o.length || to === i) return;
-  o.splice(i, 1); o.splice(to, 0, m);
+  var n = Number($('device_modules').dataset.n) || 0, o = devmodsShown.split('/')[0].split(''), i = o.indexOf(m);
+  if (i < 0 || to < 0 || to >= o.length || to === i || n < 1) return;
+  if (i >= n && to >= n) return;                       // within the plugins: the alphabet
+  if (i < n && to >= n) { o[i] = o[to]; o[to] = m; }   // out of the channels: the other one in
+  else { o.splice(i, 1); o.splice(Math.min(to, n - 1), 0, m); }
   devmodsSend(o.join(''));
 }
 $('device_modules').addEventListener('click', function (e) {
   var b = e.target.closest('button'); if (!b) return;
+  var n = Number($('device_modules').dataset.n) || 0, i = devmodsShown.indexOf(b.dataset.m);
   devmodsFocus = { m: b.dataset.m, d: b.dataset.d };
-  devmodsMove(b.dataset.m, devmodsShown.indexOf(b.dataset.m) + Number(b.dataset.d));
+  devmodsMove(b.dataset.m, i >= n ? n - 1 : i + Number(b.dataset.d));
 });
 var devmodsDrag = '';
 $('device_modules').addEventListener('dragstart', function (e) { var t = e.target.closest('.tile'); if (t) { devmodsDrag = t.dataset.m; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', devmodsDrag); } });
@@ -920,10 +933,13 @@ gainKeys.forEach(function (k) {
 });
 // YSF DN has no gain of its own yet (no OutputGainYSF): its slider goes with DMR's until it is moved
 var ysfFollows = false;
+// a DMR or YSF DN gain above 0 (tcd.ini can have one): the sliders end at 0, so it is said
+var gainOver = '';
 // the reflector moves YSF DN by -24 to +12 dB from DMR: said when the sliders ask for more
 function ysfNote() {
   var d = Number($('og_dmr').value), y = Number($('og_ysf').value), eff = Math.max(d - 24, Math.min(d + 12, y));
-  $('og_ysf_msg').textContent = ysfFollows ? 'YSF DN follows DMR until it is moved' :
+  $('og_ysf_msg').textContent = gainOver ? 'tcd.ini has a gain above 0 (' + gainOver + '); the sliders end at 0' :
+    ysfFollows ? 'YSF DN follows DMR until it is moved' :
     eff !== y ? 'YSF DN can be 24 dB under to 12 dB over DMR: ' + eff + ' in effect' : '';
 }
 outgainKeys.forEach(function (k) {
@@ -931,6 +947,7 @@ outgainKeys.forEach(function (k) {
   el.addEventListener('input', function () {
     $('v_og_' + s).textContent = el.value; post('api/gain', { type: k, db: parseInt(el.value, 10) });
     if (k === 'outgain_ysf') ysfFollows = false;
+    if (k === 'outgain_dmr' || k === 'outgain_ysf') gainOver = '';
     if (k === 'outgain_dmr' && ysfFollows) setVal('og_ysf', 'v_og_ysf', el.value);
     if (k === 'outgain_dmr' || k === 'outgain_ysf') ysfNote();
   });

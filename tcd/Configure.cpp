@@ -183,7 +183,7 @@ bool CConfigure::ReadData(const std::string &path)
 			outgain_dmr_bitstream = std::clamp(getSigned(key, value, outgain_dmr_bitstream), -24, 0);
 		else if (0 == key.compare(OUTGAIN_YSF))
 		{
-			outgain_ysf = std::clamp(getSigned(key, value, outgain_ysf), -24, 24);
+			outgain_ysf = std::clamp(getSigned(key, value, outgain_ysf), -36, 24);
 			outgain_ysf_set = true;
 		}
 		else if (0 == key.compare(OUTGAIN_DSTARBS))

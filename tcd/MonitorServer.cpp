@@ -341,7 +341,9 @@ int CMonitorServer::HandleRest(const std::string &uri, const std::string &body, 
 		int db = 0;
 		if (json_get_int(body.c_str(), body.size(), "db", db))
 		{
-			if (db < -24) db = -24;
+			// DMR and YSF DN sit around -14 to -20: their gains reach down to -36
+			const bool low = body.find("\"type\":\"outgain_dmr") != std::string::npos || body.find("\"type\":\"outgain_ysf") != std::string::npos;
+			if (db < (low ? -36 : -24)) db = low ? -36 : -24;
 			if (db > 24) db = 24;
 
 			// Find which gain to set
