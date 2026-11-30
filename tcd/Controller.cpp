@@ -581,7 +581,7 @@ bool CController::Start()
 
 	tcClient.SetPassword(g_Conf.GetPassword());
 	tcClient.SetStandby(g_Conf.GetStandbyMods());
-	tcClient.SetYsfGain(YsfDifference());	// in the first ping of every connection
+	tcClient.SetYsfGain(YsfDifference(), !g_Stats.config.same_mode[CConfigure::kSameDmr].load());	// in the first ping of every connection
 	// the workers first: the AMBE devices InitVocoders opens deliver to them
 	StartWorkers();
 	if (InitVocoders() || tcClient.Open(g_Conf.GetAddress(), g_Conf.GetTCMods(), g_Conf.GetPort()))
@@ -1100,7 +1100,7 @@ void CController::ReadReflectorThread()
 	while (keep_running)
 	{
 		// what OutputGainYSF differs from OutputGainDMR goes to the reflector with the pings, a change at once
-		tcClient.SetYsfGain(YsfDifference());
+		tcClient.SetYsfGain(YsfDifference(), !g_Stats.config.same_mode[CConfigure::kSameDmr].load(std::memory_order_relaxed));
 		// preemptively check the connection(s)...
 		tcClient.ReConnect();
 		WorkerStatsTick();

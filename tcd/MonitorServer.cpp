@@ -252,7 +252,8 @@ std::string CMonitorServer::BuildStatsJson()
 	   << ",\"outgain_dstar\":" << g_Stats.config.outgain_dstar.load()
 	   << ",\"outgain_dmr\":" << g_Stats.config.outgain_dmr.load()
 	   << ",\"outgain_dmr_bitstream\":" << g_Stats.config.outgain_dmr_bitstream.load()
-	   << ",\"outgain_ysf\":" << g_Stats.config.outgain_ysf.load()
+	   << ",\"outgain_ysf\":" << g_Stats.OutgainYsf()
+	   << ",\"outgain_ysf_follows\":" << (g_Stats.config.outgain_ysf_follows.load() ? "true" : "false")
 	   << ",\"outgain_dstar_bitstream\":" << g_Stats.config.outgain_dstar_bitstream.load()
 	   << ",\"outgain_usrp\":" << g_Stats.config.outgain_usrp.load()
 	   << ",\"outgain_imbe\":" << g_Stats.config.outgain_imbe.load()
@@ -294,6 +295,23 @@ static bool json_get_float(const char *json, size_t /*len*/, const char *key, fl
 	char *end = nullptr;
 	val = strtof(p, &end);
 	return end != p && std::isfinite(val);	// no NaN or Inf into the AGC
+}
+
+// a string field; false when it is missing, no string or not closed (a cut body)
+static bool json_get_string(const std::string &json, const char *key, std::string &val)
+{
+	const std::string k = std::string("\"") + key + "\"";
+	auto p = json.find(k);
+	if (p == std::string::npos || (p = json.find(':', p + k.size())) == std::string::npos)
+		return false;
+	p = json.find_first_not_of(" \t\r\n", p + 1);
+	if (p == std::string::npos || json[p] != '"')
+		return false;
+	const auto e = json.find('"', p + 1);
+	if (e == std::string::npos)
+		return false;
+	val = json.substr(p + 1, e - p - 1);
+	return true;
 }
 
 static bool json_get_bool(const char *json, size_t /*len*/, const char *key, bool &val)
@@ -338,8 +356,12 @@ int CMonitorServer::HandleRest(const std::string &uri, const std::string &body, 
 				else if (strncmp(p, "dmr_in", 6) == 0)        g_Stats.config.gain_dmr_in.store(db);
 				else if (strncmp(p, "dmr_out", 7) == 0)       g_Stats.config.gain_dmr_out.store(db);
 				else if (strncmp(p, "outgain_dstar", 13) == 0) g_Stats.config.outgain_dstar.store(db);
-				else if (strncmp(p, "outgain_dmr", 11) == 0)   g_Stats.config.outgain_dmr.store(db);
-				else if (strncmp(p, "outgain_ysf", 11) == 0)   g_Stats.config.outgain_ysf.store(db);
+				else if (strncmp(p, "outgain_dmr", 11) == 0)   g_Stats.config.outgain_dmr.store(db);	// YSF DN with it while it has no gain of its own (OutgainYsf)
+				else if (strncmp(p, "outgain_ysf", 11) == 0)
+				{
+					g_Stats.config.outgain_ysf.store(db);
+					g_Stats.config.outgain_ysf_follows.store(false);
+				}
 				else if (strncmp(p, "outgain_usrp", 12) == 0)  g_Stats.config.outgain_usrp.store(db);
 				else if (strncmp(p, "outgain_imbe", 12) == 0)  g_Stats.config.outgain_imbe.store(db);
 				else if (strncmp(p, "outgain_m17", 11) == 0)   g_Stats.config.outgain_m17.store(db);
@@ -401,15 +423,7 @@ int CMonitorServer::HandleRest(const std::string &uri, const std::string &body, 
 	else if (uri == "/api/codec" && !body.empty())
 	{
 		// POST {"codec": "dstar"|"dmr"|"p25"|"m17", "use": "dvsi"|"op25"|"codec2"|"<plugin>"}: for the streams that start from now on
-		auto field = [&body](const char *name) {
-			const std::string key = std::string("\"") + name + "\"";
-			auto p = body.find(key);
-			if (p == std::string::npos) return std::string();
-			p = body.find('"', body.find(':', p + key.size()));
-			if (p == std::string::npos) return std::string();
-			const auto e = body.find('"', p + 1);
-			return e == std::string::npos ? std::string() : body.substr(p + 1, e - p - 1);
-		};
+		auto field = [&body](const char *name) { std::string v; json_get_string(body, name, v); return v; };
 		const std::string codec = field("codec"), use = field("use");
 		const int k = ChoiceOfKey(codec);
 		int found = -1;
@@ -455,17 +469,8 @@ int CMonitorServer::HandleRest(const std::string &uri, const std::string &body, 
 		// channels first, in this order (the others follow in the order of Modules),
 		// for the streams that start from now on; Save keeps it
 		std::string first;
-		auto p = body.find("\"modules\"");
-		if (p != std::string::npos && (p = body.find(':', p + 9)) != std::string::npos && (p = body.find('"', p)) != std::string::npos)
-		{
-			const auto e = body.find('"', p + 1);
-			if (e != std::string::npos)
-				first = body.substr(p + 1, e - p - 1);
-		}
-		else
-			p = std::string::npos;
 		const std::string mods(g_Conf.GetTCMods());
-		bool ok = p != std::string::npos;
+		bool ok = json_get_string(body, "modules", first);
 		for (size_t i = 0; ok && i < first.size(); i++)
 		{
 			first[i] = char(toupper((unsigned char)first[i]));
@@ -1195,7 +1200,7 @@ bool CMonitorServer::SaveConfig(const std::string &ini_path)
 	struct SFollowKey { const char *key, *after; std::string value; bool isDefault, present, written, example = false; };
 	std::vector<SFollowKey> followKeys = {
 		{ "OutputGainDMRBitstream", "OutputGainDMR", std::to_string(g_Stats.config.outgain_dmr_bitstream.load()), g_Stats.config.outgain_dmr_bitstream.load() == -6, false, false },
-		{ "OutputGainYSF", "OutputGainDMR", std::to_string(g_Stats.config.outgain_ysf.load()), g_Stats.config.outgain_ysf.load() == g_Stats.config.outgain_dmr.load(), false, false },
+		{ "OutputGainYSF", "OutputGainDMR", std::to_string(g_Stats.OutgainYsf()), g_Stats.config.outgain_ysf_follows.load(), false, false },
 		{ "OutputGainDStarBitstream", "OutputGainDStar", std::to_string(g_Stats.config.outgain_dstar_bitstream.load()), g_Stats.config.outgain_dstar_bitstream.load() == 0, false, false },
 	};
 	// the same-mode keys after the DVSI gains

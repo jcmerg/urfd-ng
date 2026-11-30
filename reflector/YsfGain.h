@@ -18,7 +18,8 @@
 // order (the gain follows the stream); gain: the protocol's, one per protocol
 inline void YsfDnGain(CAmbeGain &gain, CDvFramePacket &frame)
 {
-	const int db = g_TCServer.GetYsfGain(frame.GetPacketModule());
+	// a frame that came in as AMBE+2 and that tcd passed on unchanged stays unchanged here too
+	const int db = g_TCServer.GetYsfGain(frame.GetPacketModule(), ECodecType::dmr == frame.GetCodecIn());
 	if (0 == db)
 		return;
 	uint8_t ambe[9];

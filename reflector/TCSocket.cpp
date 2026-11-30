@@ -517,14 +517,21 @@ void CTCServer::KeepSettings(size_t pos, const STCPacket &packet)
 	if (!GetTCSettings(packet, settings) || pos >= m_YsfGain.size())
 		return;
 	const int8_t gain = int8_t(std::clamp(int(settings.ysf_gain), -24, 12));
-	if (m_YsfGain[pos].exchange(gain) != gain)
-		std::cout << "Transcoder of module '" << m_Modules[pos] << "': YSF DN " << (gain > 0 ? "+" : "") << int(gain) << " dB to DMR" << std::endl;
+	const uint16_t both = uint16_t(uint8_t(gain)) | uint16_t(settings.flags << 8);
+	if (m_YsfGain[pos].exchange(both) != both)
+		std::cout << "Transcoder of module '" << m_Modules[pos] << "': YSF DN " << (gain > 0 ? "+" : "") << int(gain) << " dB to DMR"
+		          << ((settings.flags & TC_SETTINGS_DMR_UNCHANGED) ? ", not for DMR/YSF DN sources (passed on unchanged)" : "") << std::endl;
 }
 
-int CTCServer::GetYsfGain(char module) const
+int CTCServer::GetYsfGain(char module, bool same_mode) const
 {
 	const auto pos = m_Modules.find(module);
-	return pos < m_YsfGain.size() ? int(m_YsfGain[pos].load(std::memory_order_relaxed)) : 0;
+	if (pos >= m_YsfGain.size())
+		return 0;
+	const uint16_t both = m_YsfGain[pos].load(std::memory_order_relaxed);
+	if (same_mode && ((both >> 8) & TC_SETTINGS_DMR_UNCHANGED))
+		return 0;
+	return int(int8_t(both & 0xffu));
 }
 
 bool CTCServer::Open(const std::string &address, const std::string &modules, uint16_t port)
@@ -547,7 +554,7 @@ bool CTCServer::Open(const std::string &address, const std::string &modules, uin
 	m_Pinged.assign(m_Modules.size(), 0);
 	initLocks();
 	m_Connections = std::vector<std::atomic<uint32_t>>(m_Modules.size());
-	m_YsfGain = std::vector<std::atomic<int8_t>>(m_Modules.size());
+	m_YsfGain = std::vector<std::atomic<uint16_t>>(m_Modules.size());
 	// the codec threads' wakes, before they start (a frame pushed, a connection's change)
 	m_Wake.clear();
 	for (size_t i = 0; i < m_Modules.size(); i++)
@@ -1126,6 +1133,7 @@ void CTCClient::ping(char module)
 	settings.magic = TC_SETTINGS_MAGIC;
 	settings.version = 1;
 	settings.ysf_gain = m_SendYsfGain.load();
+	settings.flags = m_SendFlags.load();
 	memcpy(packet.usrp, &settings, sizeof(settings));
 	Send(&packet);
 }

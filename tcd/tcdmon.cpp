@@ -872,12 +872,12 @@ int main(int argc, char *argv[])
 		attroff(COLOR_PAIR(5));
 		row++;
 		attron(COLOR_PAIR(5));
-		mvprintw(row, 0, "Out: D-Star:%+.0f M17:%+.0f DMR:%+.0f YSF DN:%+.0f P25/YSF VW:%+.0f USRP:%+.0f",
+		mvprintw(row, 0, "Out: DSt:%+.0f M17:%+.0f DMR:%+.0f YSF:%+.0f P25:%+.0f USRP:%+.0f",
 			json_num(cfg_json, "outgain_dstar"), json_num(cfg_json, "outgain_m17"),
 			json_num(cfg_json, "outgain_dmr"), json_num(cfg_json, "outgain_ysf"),
 			json_num(cfg_json, "outgain_imbe"), json_num(cfg_json, "outgain_usrp"));
 		// X -> X: the AGC in the frames (+) or passed on unchanged (-)
-		printw("  X>X DMR/YSF DN%c D-Star%c P25/YSF VW%c M17%c USRP%c",
+		printw("  X>X DMR%c DSt%c P25%c M17%c USRP%c",
 			json_bool(cfg_json, "same_dmr") ? '+' : '-', json_bool(cfg_json, "same_dstar") ? '+' : '-',
 			json_bool(cfg_json, "same_p25") ? '+' : '-', json_bool(cfg_json, "same_m17") ? '+' : '-',
 			json_bool(cfg_json, "same_usrp") ? '+' : '-');

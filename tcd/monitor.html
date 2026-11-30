@@ -200,9 +200,17 @@ table:not(.narrow) td.slot.first { padding-left: 1.4rem; }
 .row input[type=range] { width: 100%; accent-color: var(--ink); }
 .row select { font: inherit; font-size: var(--fs-s); color: var(--ink); background: var(--panel-raised); border: 1px solid var(--rule);
               border-radius: 3px; padding: 0.2rem 0.4rem; grid-column: 2 / 4; }
-.row input[type=text] { font: inherit; font-size: var(--fs-s); color: var(--ink); background: var(--panel-raised); border: 1px solid var(--rule);
-                        border-radius: 3px; padding: 0.2rem 0.4rem; grid-column: 2 / 4; min-width: 0; letter-spacing: 0.15em; text-transform: uppercase; }
-.row input[type=text].bad { border-color: var(--tx); }
+.row .lbl { color: var(--graphite); }
+/* the modules in the order they take the fixed AMBE channels */
+.order { grid-column: 2 / 4; display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; min-width: 0; padding: 0.2rem 0; }
+.tile { display: inline-flex; align-items: center; border: 1px solid var(--rule); border-radius: 3px; background: var(--panel-raised); cursor: grab; }
+.tile.hw { border-color: var(--ink); }
+.tile b { min-width: 1.1rem; text-align: center; font-stretch: 75%; }
+.tile:not(.hw) b { color: var(--graphite); font-weight: 500; }
+.tile button { font: inherit; line-height: 1; padding: 0.25rem 0.3rem; border: 0; background: none; color: var(--graphite); cursor: pointer; }
+.tile button:hover:not(:disabled) { color: var(--ink); }
+.tile button:disabled { opacity: 0.25; cursor: default; }
+.tile-sep { font-size: var(--fs-xs); color: var(--graphite); padding: 0 0.15rem; }
 .row input[type=checkbox] { accent-color: var(--ink); width: 1.05rem; height: 1.05rem; justify-self: start; }
 .save { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--rule); }
 .btn { font: inherit; font-size: var(--fs-s); font-weight: 600; color: var(--panel); background: var(--ink); border: 1px solid var(--ink);
@@ -249,7 +257,7 @@ table.measure tr.grp { display: none; }
   footer .wrap { flex-direction: column; align-items: flex-start; }
   .row { grid-template-columns: minmax(0, 1fr) 3.4rem; }
   .row label { grid-column: 1 / -1; }
-  .row select, .row input[type=text] { grid-column: 1 / -1; }
+  .row select, .row .order, .row .lbl { grid-column: 1 / -1; }
   .meter { grid-template-columns: 2.8rem minmax(0, 1fr) 3.6rem; }
   .scale { margin: 0 4.2rem 0 3.4rem; }
   .opt { display: none; }
@@ -342,24 +350,26 @@ table.measure tr.grp { display: none; }
             <div class="row" id="codec_p25_row"><label for="codec_p25">P25/YSF VW</label><select id="codec_p25"></select></div>
             <div class="row" id="codec_m17_row"><label for="codec_m17">M17</label><select id="codec_m17"></select></div>
             <div class="row" id="pool_row" hidden><label for="device_pool">AMBE channels</label><select id="device_pool"><option value="0">Fixed: one per module, in the order below</option><option value="1">Pool: any module, first come</option></select></div>
-            <div class="row" id="devmods_row" hidden><label for="device_modules">Channels go to</label><input type="text" id="device_modules" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="26" title="The modules in the order they take the fixed AMBE channels: the first letters get a channel, the others a codec plugin. Letters left out follow in the order of Modules"></div>
+            <div class="row" id="devmods_row" hidden><span class="lbl" id="devmods_lbl">Channels go to</span><div class="order" id="device_modules" role="list" aria-labelledby="devmods_lbl"></div></div>
+            <p class="hint state-bad" id="devmods_msg" aria-live="polite"></p>
             <div class="row" id="compand_row" hidden><label for="device_compand">AMBE speech</label><select id="device_compand"><option value="0">Linear, 16 bits</option><option value="1">µ-law, 8 bits</option><option value="3">A-law, 8 bits</option></select></div>
             <div class="row" id="transcode_row" hidden><label for="transcode_direct">D-Star, DMR/YSF DN, P25/YSF VW</label><select id="transcode_direct"><option value="direct">Transcode from the frames</option><option value="audio">Transcode from the audio</option></select></div>
           </div>
         </div>
         <div class="group">
           <h3>Output gain</h3>
-          <p>The level at the radio after the AGC, in dB. DMR and NXDN get the same frame; YSF DN is that frame moved to its own level by the reflector</p>
+          <p>How loud each mode goes out, in dB. DMR also sets NXDN</p>
           <div class="row"><label for="og_dstar">D-Star</label><input type="range" min="-24" max="10" id="og_dstar"><output id="v_og_dstar" for="og_dstar">0</output></div>
           <div class="row"><label for="og_dmr">DMR</label><input type="range" min="-24" max="10" id="og_dmr"><output id="v_og_dmr" for="og_dmr">0</output></div>
           <div class="row"><label for="og_ysf">YSF DN</label><input type="range" min="-24" max="10" id="og_ysf"><output id="v_og_ysf" for="og_ysf">0</output></div>
+          <p class="hint" id="og_ysf_msg" aria-live="polite"></p>
           <div class="row"><label for="og_imbe">P25/YSF VW</label><input type="range" min="-24" max="10" id="og_imbe"><output id="v_og_imbe" for="og_imbe">0</output></div>
           <div class="row"><label for="og_m17">M17</label><input type="range" min="-24" max="10" id="og_m17"><output id="v_og_m17" for="og_m17">0</output></div>
           <div class="row"><label for="og_usrp">USRP and SVX</label><input type="range" min="-24" max="10" id="og_usrp"><output id="v_og_usrp" for="og_usrp">0</output></div>
         </div>
         <div class="group">
           <h3>Encoder</h3>
-          <p>For experts: how much of the output gain is set in the frame (b2) after the encoder instead of in the audio before it, for the sources of other modes. It does not change the level</p>
+          <p>For experts: the part of the output gain applied inside the coded frame (b2) instead of to the audio before coding. Does not change the level</p>
           <div class="row"><label for="og_dstar_bs">D-Star</label><input type="range" min="-24" max="0" id="og_dstar_bs"><output id="v_og_dstar_bs" for="og_dstar_bs">0</output></div>
           <div class="row"><label for="og_dmr_bs">DMR/YSF DN</label><input type="range" min="-24" max="0" id="og_dmr_bs"><output id="v_og_dmr_bs" for="og_dmr_bs">-6</output></div>
         </div>
@@ -725,7 +735,10 @@ function render() {
   if (document.activeElement !== $('device_pool')) $('device_pool').value = String(data.config.device_pool || 0);
   // the order of the fixed channels: only with them, and with more than one module
   $('devmods_row').hidden = !data.pool_available || !!data.config.device_pool || (data.config.device_modules || '').length < 2;
-  if (document.activeElement !== $('device_modules')) { $('device_modules').value = data.config.device_modules || ''; $('device_modules').classList.remove('bad'); }
+  // as many tiles marked as the larger of the two kinds of channels has
+  var hwc = data.hw_channels || {}, hwn = Math.max((hwc.dstar || {}).total || 0, (hwc.dmr || {}).total || 0);
+  $('device_modules').dataset.n = hwn;
+  devmodsRender(data.config.device_modules || '', hwn);
   if (document.activeElement !== $('device_compand')) $('device_compand').value = String(data.config.device_compand || 0);
   // Transcode as well: another browser or the API may have switched it
   if (document.activeElement !== $('transcode_direct')) $('transcode_direct').value = data.config.transcode_direct === false ? 'audio' : 'direct';
@@ -777,6 +790,7 @@ function setVal(inputId, outId, v) {
 function loadConfig(cfg) {
   gainKeys.forEach(function (k) { setVal('g_' + k, 'v_' + k, cfg['gain_' + k]); });
   outgainKeys.forEach(function (k) { var s = k.replace('outgain_', ''); setVal('og_' + s, 'v_og_' + s, cfg[k]); });
+  ysfFollows = !!cfg.outgain_ysf_follows; ysfNote();
   sameKeys.forEach(function (k) { $(k).value = cfg[k] === false ? 'off' : 'on'; });
   $('transcode_direct').value = cfg.transcode_direct === false ? 'audio' : 'direct';
   $('agc_en').checked = cfg.agc_enabled;
@@ -836,17 +850,60 @@ function loadCodecs(codecs) {
   $('codec_group').hidden = !any && !data.pool_available && !data.transcode_available;
 }
 $('device_pool').addEventListener('change', function (e) { post('api/pool', { pool: e.target.value === '1' }); });
-// the order of the fixed channels: tcd answers with the whole order, or refuses letters it does not have
-$('device_modules').addEventListener('change', function (e) {
-  var el = e.target;
-  post('api/devmods', { modules: el.value.toUpperCase().replace(/[^A-Z]/g, '') }).then(function (r) { return r.json().then(function (j) {
-    el.classList.toggle('bad', !r.ok);
-    el.title = r.ok ? el.dataset.title : j.message || el.dataset.title;
-    if (r.ok && j.modules) el.value = j.modules;
-  }); }).catch(function () { el.classList.add('bad'); });
+// the order of the fixed channels as tiles: the arrows move a module one place, drag and
+// drop any number; the first ones (marked) have an AMBE channel, the others a codec plugin
+var devmodsShown = '', devmodsHold = 0, devmodsFocus = null;
+// own: the answer to a move; the stats' order waits a moment after one (a message
+// built before the move would turn it back)
+function devmodsRender(order, n, own) {
+  var key = order + '/' + n;
+  if (key === devmodsShown || (!own && Date.now() < devmodsHold)) return;   // a rebuilt tile swallows a click on its arrows
+  devmodsShown = key;
+  $('device_modules').innerHTML = order.split('').map(function (m, i) {
+    return '<span class="tile' + (i < n ? ' hw' : '') + '" role="listitem" draggable="true" data-m="' + esc(m) + '" title="' + (i < n ? 'AMBE channel' : 'Codec plugin') + '">' +
+      '<button type="button" data-m="' + esc(m) + '" data-d="-1"' + (i ? '' : ' disabled') + ' aria-label="Module ' + esc(m) + ' earlier">‹</button>' +
+      '<b>' + esc(m) + '</b>' +
+      '<button type="button" data-m="' + esc(m) + '" data-d="1"' + (i < order.length - 1 ? '' : ' disabled') + ' aria-label="Module ' + esc(m) + ' later">›</button></span>' +
+      (i === n - 1 && i < order.length - 1 ? '<span class="tile-sep" aria-hidden="true">plugin →</span>' : '');
+  }).join('');
+  // the arrow that was used keeps the focus (the other one of its tile at the end of the row)
+  if (devmodsFocus) {
+    var bs = $('device_modules').querySelectorAll('button[data-m="' + devmodsFocus.m + '"]');
+    var b = Array.prototype.filter.call(bs, function (x) { return x.dataset.d === devmodsFocus.d && !x.disabled; })[0] ||
+            Array.prototype.filter.call(bs, function (x) { return !x.disabled; })[0];
+    if (b) b.focus();
+    devmodsFocus = null;
+  }
+}
+function devmodsSend(order) {
+  devmodsHold = Date.now() + 2000;
+  post('api/devmods', { modules: order }).then(function (r) { return r.json().then(function (j) {
+    $('devmods_msg').textContent = r.ok ? '' : j.message || 'refused';
+    devmodsHold = Date.now() + 2000;
+    if (r.ok && j.modules) devmodsRender(j.modules, Number($('device_modules').dataset.n) || 0, true);
+  }); }).catch(function () { $('devmods_msg').textContent = 'no answer from tcd'; });
+}
+// m to the place of `to` in the order shown
+function devmodsMove(m, to) {
+  var o = devmodsShown.split('/')[0].split(''), i = o.indexOf(m);
+  if (i < 0 || to < 0 || to >= o.length || to === i) return;
+  o.splice(i, 1); o.splice(to, 0, m);
+  devmodsSend(o.join(''));
+}
+$('device_modules').addEventListener('click', function (e) {
+  var b = e.target.closest('button'); if (!b) return;
+  devmodsFocus = { m: b.dataset.m, d: b.dataset.d };
+  devmodsMove(b.dataset.m, devmodsShown.indexOf(b.dataset.m) + Number(b.dataset.d));
 });
-$('device_modules').dataset.title = $('device_modules').title;
-$('device_modules').addEventListener('keydown', function (e) { if (e.key === 'Enter') e.target.blur(); });
+var devmodsDrag = '';
+$('device_modules').addEventListener('dragstart', function (e) { var t = e.target.closest('.tile'); if (t) { devmodsDrag = t.dataset.m; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', devmodsDrag); } });
+$('device_modules').addEventListener('dragover', function (e) { if (devmodsDrag && e.target.closest('.tile')) e.preventDefault(); });
+$('device_modules').addEventListener('drop', function (e) {
+  var t = e.target.closest('.tile'); if (!t || !devmodsDrag) return;
+  e.preventDefault();
+  devmodsMove(devmodsDrag, devmodsShown.indexOf(t.dataset.m));
+  devmodsDrag = '';
+});
 // the speech packets of the AMBE devices: each is opened again for it when its streams are done
 $('device_compand').addEventListener('change', function (e) { post('api/compand', { compand: { '0': 'linear', '1': 'ulaw', '3': 'alaw' }[e.target.value] }); });
 $('devices').addEventListener('click', function (e) {
@@ -861,9 +918,22 @@ gainKeys.forEach(function (k) {
   var el = $('g_' + k); if (!el) return;
   el.addEventListener('input', function () { $('v_' + k).textContent = el.value; post('api/gain', { type: k, db: parseInt(el.value, 10) }); });
 });
+// YSF DN has no gain of its own yet (no OutputGainYSF): its slider goes with DMR's until it is moved
+var ysfFollows = false;
+// the reflector moves YSF DN by -24 to +12 dB from DMR: said when the sliders ask for more
+function ysfNote() {
+  var d = Number($('og_dmr').value), y = Number($('og_ysf').value), eff = Math.max(d - 24, Math.min(d + 12, y));
+  $('og_ysf_msg').textContent = ysfFollows ? 'YSF DN follows DMR until it is moved' :
+    eff !== y ? 'YSF DN can be 24 dB under to 12 dB over DMR: ' + eff + ' in effect' : '';
+}
 outgainKeys.forEach(function (k) {
   var s = k.replace('outgain_', ''), el = $('og_' + s); if (!el) return;
-  el.addEventListener('input', function () { $('v_og_' + s).textContent = el.value; post('api/gain', { type: k, db: parseInt(el.value, 10) }); });
+  el.addEventListener('input', function () {
+    $('v_og_' + s).textContent = el.value; post('api/gain', { type: k, db: parseInt(el.value, 10) });
+    if (k === 'outgain_ysf') ysfFollows = false;
+    if (k === 'outgain_dmr' && ysfFollows) setVal('og_ysf', 'v_og_ysf', el.value);
+    if (k === 'outgain_dmr' || k === 'outgain_ysf') ysfNote();
+  });
 });
 agcKeys.forEach(function (k) {
   var el = $(k); if (!el) return;

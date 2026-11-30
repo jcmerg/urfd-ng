@@ -391,7 +391,13 @@ bool CConfigure::ReadData(const std::string &path)
 	const int bs_dstar = BitstreamPart(outgain_dstar, outgain_dstar_bitstream), bs_dmr = BitstreamPart(outgain_dmr, outgain_dmr_bitstream);
 	if (outgain_dstar != 0) std::cout << OUTGAIN_DSTAR << " = " << outgain_dstar << (bs_dstar ? " (non-D-Star sources: " + std::to_string(bs_dstar) + " dB of it through b2 after the encoder)" : std::string()) << std::endl;
 	if (outgain_dmr != 0)   std::cout << OUTGAIN_DMR << " = " << outgain_dmr << (bs_dmr ? " (non-DMR sources: " + std::to_string(bs_dmr) + " dB of it through b2 after the encoder)" : std::string()) << std::endl;
-	if (outgain_ysf_set && outgain_ysf != outgain_dmr) std::cout << OUTGAIN_YSF << " = " << outgain_ysf << " (YSF DN; the reflector sets the " << (outgain_ysf - outgain_dmr) << " dB to " << OUTGAIN_DMR << " in the frames it sends to YSF)" << std::endl;
+	if (outgain_ysf_set && outgain_ysf != outgain_dmr)
+	{
+		const int diff = std::clamp(outgain_ysf - outgain_dmr, -24, 12);
+		std::cout << OUTGAIN_YSF << " = " << outgain_ysf << " (YSF DN; the reflector sets the " << diff << " dB to " << OUTGAIN_DMR << " in the frames it sends to YSF)" << std::endl;
+		if (diff != outgain_ysf - outgain_dmr)
+			std::cerr << "Warning: " << OUTGAIN_YSF << " is " << (outgain_ysf - outgain_dmr) << " dB from " << OUTGAIN_DMR << ", the reflector moves YSF DN by -24 to +12 dB: " << (outgain_dmr + diff) << " in effect" << std::endl;
+	}
 	if (outgain_usrp != 0)  std::cout << OUTGAIN_USRP << " = " << outgain_usrp << std::endl;
 	if (outgain_imbe != 0)  std::cout << OUTGAIN_IMBE << " = " << outgain_imbe << std::endl;
 	if (outgain_m17 != 0)   std::cout << OUTGAIN_M17 << " = " << outgain_m17 << std::endl;

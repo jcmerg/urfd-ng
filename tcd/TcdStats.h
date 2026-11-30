@@ -159,7 +159,8 @@ public:
 		std::atomic<int>   outgain_dstar{0};
 		std::atomic<int>   outgain_dmr{0};
 		std::atomic<int>   outgain_dmr_bitstream{-6};   // dB of OutputGainDMR through b2 for non-DMR sources
-		std::atomic<int>   outgain_ysf{0};              // OutputGainYSF: the DN frames to YSF; the reflector moves them by the difference to outgain_dmr
+		std::atomic<int>   outgain_ysf{0};              // OutputGainYSF, read through OutgainYsf(): the reflector moves the DN frames to YSF by its difference to outgain_dmr
+		std::atomic<bool>  outgain_ysf_follows{true};   // no OutputGainYSF yet (tcd.ini, the monitor): it goes with outgain_dmr
 		std::atomic<int>   outgain_dstar_bitstream{0};  // dB of OutputGainDStar through b2 for non-D-Star sources
 		std::atomic<int>   outgain_usrp{0};
 		std::atomic<int>   outgain_imbe{0};
@@ -173,17 +174,23 @@ public:
 		std::atomic<int>   device_compand{0};  // DeviceCompand: 0 linear, 1 µ-law, 3 A-law; a device takes it when it is opened again
 	} config;
 
+	// YSF DN's output gain in effect: its own, or DMR's while it has none
+	int OutgainYsf(void) const { return config.outgain_ysf_follows.load(std::memory_order_relaxed) ? config.outgain_dmr.load(std::memory_order_relaxed) : config.outgain_ysf.load(std::memory_order_relaxed); }
+
 	// Module name list (set at startup)
 	std::string module_letters;
 
 	// DeviceModules: a module's place in the order the fixed AMBE channels are dealt
 	// out (channel i to the module of place i), 255 for a module tcd does not have;
 	// for the streams that start from now on
-	std::atomic<uint8_t> device_rank[26];
+	uint8_t device_rank[26] = {};	// under device_rank_mx
+	mutable std::mutex device_rank_mx;
 	// the modules of mods (CConfigure::GetTCMods) in that order
 	std::string DeviceOrder(std::string mods) const
 	{
-		std::stable_sort(mods.begin(), mods.end(), [this](char a, char b) { return Rank(a) < Rank(b); });
+		std::lock_guard<std::mutex> lock(device_rank_mx);
+		auto rank = [this](char m) { return (m >= 'A' && m <= 'Z') ? device_rank[m - 'A'] : uint8_t(255); };
+		std::stable_sort(mods.begin(), mods.end(), [&](char a, char b) { return rank(a) < rank(b); });
 		return mods;
 	}
 	// first: the modules that come first; the others of mods follow in their order
@@ -194,13 +201,21 @@ public:
 			for (char m : *s)
 				if (std::string::npos != mods.find(m) && std::string::npos == order.find(m))
 					order += m;
+		// all at once: a stream that starts meanwhile sees the old order or the new one
+		std::lock_guard<std::mutex> lock(device_rank_mx);
 		for (char m = 'A'; m <= 'Z'; m++)
 		{
 			const auto place = order.find(m);
-			device_rank[m - 'A'].store(std::string::npos == place ? 255 : uint8_t(place), std::memory_order_relaxed);
+			device_rank[m - 'A'] = std::string::npos == place ? 255 : uint8_t(place);
 		}
 	}
-	unsigned Rank(char m) const { return (m >= 'A' && m <= 'Z') ? device_rank[m - 'A'].load(std::memory_order_relaxed) : 255u; }
+	unsigned Rank(char m) const
+	{
+		if (m < 'A' || m > 'Z')
+			return 255u;
+		std::lock_guard<std::mutex> lock(device_rank_mx);
+		return device_rank[m - 'A'];
+	}
 
 	// Helper: compute dBFS from PCM samples
 	static void MeasureLevels(const int16_t *samples, int count, float &rms_dbfs, float &peak_dbfs)
