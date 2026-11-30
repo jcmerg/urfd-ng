@@ -262,6 +262,7 @@ std::string CMonitorServer::BuildStatsJson()
 	js
 	   << ",\"transcode_direct\":" << (g_Stats.config.transcode_direct.load() ? "true" : "false")
 	   << ",\"device_pool\":" << g_Stats.config.device_pool.load()
+	   << ",\"device_modules\":\"" << g_Stats.DeviceOrder(g_Conf.GetTCMods()) << "\""
 	   << ",\"device_compand\":" << g_Stats.config.device_compand.load()
 	   << "}}";
 
@@ -444,6 +445,46 @@ int CMonitorServer::HandleRest(const std::string &uri, const std::string &body, 
 		g_Stats.config.device_pool.store(on ? 1 : 0);
 		std::cout << "Monitor: new streams take " << (on ? "any free AMBE channel (pool)" : "the AMBE channels of their module (fixed)") << std::endl;
 		reply = "{\"status\":\"ok\"}";
+		return 200;
+	}
+	else if (uri == "/api/devmods" && !body.empty())
+	{
+		// POST {"modules": "SF"}: DeviceModules, the modules that take the fixed AMBE
+		// channels first, in this order (the others follow in the order of Modules),
+		// for the streams that start from now on; Save keeps it
+		std::string first;
+		auto p = body.find("\"modules\"");
+		if (p != std::string::npos && (p = body.find(':', p + 9)) != std::string::npos && (p = body.find('"', p)) != std::string::npos)
+		{
+			const auto e = body.find('"', p + 1);
+			if (e != std::string::npos)
+				first = body.substr(p + 1, e - p - 1);
+		}
+		else
+			p = std::string::npos;
+		const std::string mods(g_Conf.GetTCMods());
+		bool ok = p != std::string::npos;
+		for (size_t i = 0; ok && i < first.size(); i++)
+		{
+			first[i] = char(toupper((unsigned char)first[i]));
+			ok = std::string::npos != mods.find(first[i]) && first.find(first[i]) == i;
+		}
+		if (!ok)
+		{
+			reply = "{\"status\":\"error\",\"message\":\"modules: letters of " + mods + " expected, each once\"}";
+			return 400;
+		}
+		if (!g_Stats.pool_available.load())
+		{
+			reply = "{\"status\":\"error\",\"message\":\"no AMBE channels\"}";
+			return 400;
+		}
+		const std::string before(g_Stats.DeviceOrder(mods));
+		g_Stats.SetDeviceOrder(first, mods);
+		const std::string order(g_Stats.DeviceOrder(mods));
+		if (order != before)
+			std::cout << "Monitor: the fixed AMBE channels go to the modules in the order " << order << " for new streams" << std::endl;
+		reply = "{\"status\":\"ok\",\"modules\":\"" + order + "\"}";
 		return 200;
 	}
 	else if (uri == "/api/device" && !body.empty())
@@ -1205,7 +1246,9 @@ bool CMonitorServer::SaveConfig(const std::string &ini_path)
 	bool codecWritten[kNumChoices] = {};
 	bool ownWritten = own_lines.empty();
 	auto codecLine = [](int k) { return g_Stats.codec_options[k][g_Stats.config.codec_choice[k].load()]; };
-	bool viewWritten = false, poolWritten = false, compandWritten = false, transcodeWritten = false;
+	bool viewWritten = false, poolWritten = false, compandWritten = false, transcodeWritten = false, orderWritten = false;
+	// DeviceModules: the whole order; not written anew while it is that of Modules
+	const std::string order(g_Stats.DeviceOrder(g_Conf.GetTCMods()));
 	const bool direct = g_Stats.config.transcode_direct.load();
 	const int pool = g_Stats.config.device_pool.load();
 	const int compand = g_Stats.config.device_compand.load();
@@ -1265,6 +1308,7 @@ bool CMonitorServer::SaveConfig(const std::string &ini_path)
 			if (key == "MonitorView") { out << key << " = " << views[view] << "\n"; viewWritten = true; continue; }
 			// without devices at this start the setting is not in use: the line stays
 			if (key == "DeviceChannels" && g_Stats.pool_available.load()) { out << key << " = " << (pool ? "pool" : "fixed") << "\n"; poolWritten = true; continue; }
+			if (key == "DeviceModules" && g_Stats.pool_available.load()) { out << key << " = " << order << "\n"; orderWritten = true; continue; }
 			if (key == "DeviceCompand" && g_Stats.pool_available.load()) { out << key << " = " << CompandName(compand) << "\n"; compandWritten = true; continue; }
 			const int k = ChoiceOfIni(key);
 			if (k >= 0 && g_Stats.codec_options[k].size() > (g_CodecChoices[k].own ? 1u : 0u))
@@ -1307,6 +1351,8 @@ bool CMonitorServer::SaveConfig(const std::string &ini_path)
 		out << "MonitorView = " << views[view] << "\n";
 	if (!poolWritten && pool)
 		out << "DeviceChannels = pool\n";
+	if (!orderWritten && g_Stats.pool_available.load() && order != g_Conf.GetTCMods())
+		out << "DeviceModules = " << order << "\n";
 	if (!compandWritten && compand)
 		out << "DeviceCompand = " << CompandName(compand) << "\n";
 	if (!transcodeWritten && !direct)

@@ -200,6 +200,9 @@ table:not(.narrow) td.slot.first { padding-left: 1.4rem; }
 .row input[type=range] { width: 100%; accent-color: var(--ink); }
 .row select { font: inherit; font-size: var(--fs-s); color: var(--ink); background: var(--panel-raised); border: 1px solid var(--rule);
               border-radius: 3px; padding: 0.2rem 0.4rem; grid-column: 2 / 4; }
+.row input[type=text] { font: inherit; font-size: var(--fs-s); color: var(--ink); background: var(--panel-raised); border: 1px solid var(--rule);
+                        border-radius: 3px; padding: 0.2rem 0.4rem; grid-column: 2 / 4; min-width: 0; letter-spacing: 0.15em; text-transform: uppercase; }
+.row input[type=text].bad { border-color: var(--tx); }
 .row input[type=checkbox] { accent-color: var(--ink); width: 1.05rem; height: 1.05rem; justify-self: start; }
 .save { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--rule); }
 .btn { font: inherit; font-size: var(--fs-s); font-weight: 600; color: var(--panel); background: var(--ink); border: 1px solid var(--ink);
@@ -246,7 +249,7 @@ table.measure tr.grp { display: none; }
   footer .wrap { flex-direction: column; align-items: flex-start; }
   .row { grid-template-columns: minmax(0, 1fr) 3.4rem; }
   .row label { grid-column: 1 / -1; }
-  .row select { grid-column: 1 / -1; }
+  .row select, .row input[type=text] { grid-column: 1 / -1; }
   .meter { grid-template-columns: 2.8rem minmax(0, 1fr) 3.6rem; }
   .scale { margin: 0 4.2rem 0 3.4rem; }
   .opt { display: none; }
@@ -332,13 +335,14 @@ table.measure tr.grp { display: none; }
       <div class="settings">
         <div class="group codecs" id="codec_group" hidden>
           <h3>Vocoder</h3>
-          <p>Who codes AMBE, IMBE and Codec2 for the streams that start from now on. With fixed AMBE channels the modules beyond the devices use a codec plugin; with the pool a stream of any module takes a free channel, and one that finds none goes to the plugin</p>
+          <p>Who codes AMBE, IMBE and Codec2 for the streams that start from now on. With fixed AMBE channels each module in the order given has one, and the modules beyond the devices use a codec plugin; with the pool a stream of any module takes a free channel, and one that finds none goes to the plugin</p>
           <div class="codec-rows">
             <div class="row" id="codec_dstar_row"><label for="codec_dstar">D-Star</label><select id="codec_dstar"></select></div>
             <div class="row" id="codec_dmr_row"><label for="codec_dmr">DMR and YSF</label><select id="codec_dmr"></select></div>
             <div class="row" id="codec_p25_row"><label for="codec_p25">IMBE (P25, YSF VW)</label><select id="codec_p25"></select></div>
             <div class="row" id="codec_m17_row"><label for="codec_m17">Codec2 (M17)</label><select id="codec_m17"></select></div>
-            <div class="row" id="pool_row" hidden><label for="device_pool">AMBE channels</label><select id="device_pool"><option value="0">Fixed: the first modules</option><option value="1">Pool: any module, first come</option></select></div>
+            <div class="row" id="pool_row" hidden><label for="device_pool">AMBE channels</label><select id="device_pool"><option value="0">Fixed: one per module, in the order below</option><option value="1">Pool: any module, first come</option></select></div>
+            <div class="row" id="devmods_row" hidden><label for="device_modules">Channels go to</label><input type="text" id="device_modules" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="26" title="The modules in the order they take the fixed AMBE channels: the first letters get a channel, the others a codec plugin. Letters left out follow in the order of Modules"></div>
             <div class="row" id="compand_row" hidden><label for="device_compand">AMBE speech</label><select id="device_compand"><option value="0">Linear, 16 bits</option><option value="1">µ-law, 8 bits</option><option value="3">A-law, 8 bits</option></select></div>
             <div class="row" id="transcode_row" hidden><label for="transcode_direct">D-Star, DMR, P25</label><select id="transcode_direct"><option value="direct">Transcode from the frames</option><option value="audio">Transcode from the audio</option></select></div>
           </div>
@@ -670,7 +674,7 @@ function render() {
   var use = function (c) { return c ? c.busy + ' of ' + c.total + ' in use' : '-'; };
   if (data.devices.length)
     rows += '<tr class="grp"><th colspan="' + ncol + '">Hardware <span>- AMBE channels: D-Star ' + use(hw.dstar) + ', DMR ' + use(hw.dmr) +
-      (data.config.device_pool ? ' (pool: any module)' : ' (fixed: one per module)') + '</span></th></tr>';
+      (data.config.device_pool ? ' (pool: any module)' : ' (fixed: one per module, in the order ' + esc(data.config.device_modules || '') + ')') + '</span></th></tr>';
   data.devices.forEach(function (d, i) {
     var used = d.channels ? d.channels.filter(function (c) { return c.module; }).map(function (c) { return c.module; }) : [];
     var total = d.type === 'DV3003' ? 3 : 1;
@@ -709,6 +713,9 @@ function render() {
   if (rows !== lastDeviceRows) { $('devices').innerHTML = rows; lastDeviceRows = rows; fitTable(); }
   // the pool switch follows tcd (another browser, a refused request), not while it is used
   if (document.activeElement !== $('device_pool')) $('device_pool').value = String(data.config.device_pool || 0);
+  // the order of the fixed channels: only with them, and with more than one module
+  $('devmods_row').hidden = !data.pool_available || !!data.config.device_pool || (data.config.device_modules || '').length < 2;
+  if (document.activeElement !== $('device_modules')) { $('device_modules').value = data.config.device_modules || ''; $('device_modules').classList.remove('bad'); }
   if (document.activeElement !== $('device_compand')) $('device_compand').value = String(data.config.device_compand || 0);
   // Transcode as well: another browser or the API may have switched it
   if (document.activeElement !== $('transcode_direct')) $('transcode_direct').value = data.config.transcode_direct === false ? 'audio' : 'direct';
@@ -819,6 +826,17 @@ function loadCodecs(codecs) {
   $('codec_group').hidden = !any && !data.pool_available && !data.transcode_available;
 }
 $('device_pool').addEventListener('change', function (e) { post('api/pool', { pool: e.target.value === '1' }); });
+// the order of the fixed channels: tcd answers with the whole order, or refuses letters it does not have
+$('device_modules').addEventListener('change', function (e) {
+  var el = e.target;
+  post('api/devmods', { modules: el.value.toUpperCase().replace(/[^A-Z]/g, '') }).then(function (r) { return r.json().then(function (j) {
+    el.classList.toggle('bad', !r.ok);
+    el.title = r.ok ? el.dataset.title : j.message || el.dataset.title;
+    if (r.ok && j.modules) el.value = j.modules;
+  }); }).catch(function () { el.classList.add('bad'); });
+});
+$('device_modules').dataset.title = $('device_modules').title;
+$('device_modules').addEventListener('keydown', function (e) { if (e.key === 'Enter') e.target.blur(); });
 // the speech packets of the AMBE devices: each is opened again for it when its streams are done
 $('device_compand').addEventListener('change', function (e) { post('api/compand', { compand: { '0': 'linear', '1': 'ulaw', '3': 'alaw' }[e.target.value] }); });
 $('devices').addEventListener('click', function (e) {

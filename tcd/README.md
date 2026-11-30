@@ -2,7 +2,7 @@
 
 **English** | [Deutsch](README.de.md)
 
-**Version 0.23.8** — the transcoder of [urfd-ng](../README.md), in the `tcd/` folder of the same repository. Based on [n7tae/tcd](https://github.com/n7tae/tcd). What changed from version to version is in the [release notes](https://github.com/jcmerg/urfd-ng/releases).
+**Version 0.23.9** — the transcoder of [urfd-ng](../README.md), in the `tcd/` folder of the same repository. Based on [n7tae/tcd](https://github.com/n7tae/tcd). What changed from version to version is in the [release notes](https://github.com/jcmerg/urfd-ng/releases).
 
 tcd converts voice between the digital modes on a URF reflector, so a D-Star user hears a DMR user and the other way round. The reflector hands the audio of its transcoded modules to tcd over TCP and gets every other mode back.
 
@@ -144,7 +144,7 @@ CodecPlugin = /usr/local/lib/tcd/mbelib_neo_codec.so
 
 ### Channel pool (`DeviceChannels = pool`)
 
-By default the AMBE channels belong to the first modules of `Modules`. With `DeviceChannels = pool` a stream takes any free channel when it starts, whatever its module, and keeps it until its last frame (or 1.5 s without one); a stream that finds no free channel goes to a codec plugin. D-Star and DMR are pools of their own. So the devices serve the modules that are busy right now: with DV3000 + DV3003 the first two streams on any modules run on the devices, a third at the same time in software. The same module can then sound different from one transmission to the next (device or plugin). The [web dashboard](#web-dashboard) switches between fixed and pool at run time for new streams; Save writes it to `tcd.ini`.
+By default the AMBE channels belong to the first modules of `Modules`; `DeviceModules = SF` names the modules that take them first instead, in this order (the others follow in the order of `Modules`), and the [web dashboard](#web-dashboard) changes that order at run time for new streams ("Channels go to"). With `DeviceChannels = pool` a stream takes any free channel when it starts, whatever its module, and keeps it until its last frame (or 1.5 s without one); a stream that finds no free channel goes to a codec plugin. D-Star and DMR are pools of their own. So the devices serve the modules that are busy right now: with DV3000 + DV3003 the first two streams on any modules run on the devices, a third at the same time in software. The same module can then sound different from one transmission to the next (device or plugin). The [web dashboard](#web-dashboard) switches between fixed and pool at run time for new streams; Save writes it to `tcd.ini`.
 
 ### A device lost while tcd runs
 
@@ -290,6 +290,7 @@ A device that cannot be opened or does not answer is left out with a warning, an
 | `Transcode` | `direct` | `direct`: D-Star, DMR/YSF and P25 coded into each other from the vocoder parameters where a plugin can; `audio`: every codec from the decoded audio (see [Codec plugins](#codec-plugins)) |
 | `Workers` | `auto` | the threads that code the modules, each module on one of them; `auto`: one per CPU core tcd may use (in Docker within `--cpus` / `--cpuset-cpus`), at most one per module; or 1 to 26 (see [Module workers](#module-workers)) |
 | `DeviceChannels` | — (default `fixed`) | `fixed`: the AMBE channels belong to the first modules; `pool`: a stream takes any free channel (see [Channel pool](#channel-pool-devicechannels--pool)) |
+| `DeviceModules` | — (default: the order of `Modules`) | with fixed channels the modules that take them first, in this order; the others follow in the order of `Modules` and `StandbyModules` |
 | `DeviceCompand` | — (default `linear`) | audio to and from the AMBE devices: `linear` (16 bits), `ulaw` or `alaw` (8-bit G.711, see [Lost answers](#lost-answers-devicecompand)); written by Save |
 
 ### Gains

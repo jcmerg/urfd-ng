@@ -4,6 +4,7 @@
 // Updated by audio pipeline threads, read by MonitorServer.
 // Uses atomics for lock-free access from monitor thread.
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cmath>
@@ -173,6 +174,32 @@ public:
 
 	// Module name list (set at startup)
 	std::string module_letters;
+
+	// DeviceModules: a module's place in the order the fixed AMBE channels are dealt
+	// out (channel i to the module of place i), 255 for a module tcd does not have;
+	// for the streams that start from now on
+	std::atomic<uint8_t> device_rank[26];
+	// the modules of mods (CConfigure::GetTCMods) in that order
+	std::string DeviceOrder(std::string mods) const
+	{
+		std::stable_sort(mods.begin(), mods.end(), [this](char a, char b) { return Rank(a) < Rank(b); });
+		return mods;
+	}
+	// first: the modules that come first; the others of mods follow in their order
+	void SetDeviceOrder(const std::string &first, const std::string &mods)
+	{
+		std::string order;
+		for (const std::string *s : { &first, &mods })
+			for (char m : *s)
+				if (std::string::npos != mods.find(m) && std::string::npos == order.find(m))
+					order += m;
+		for (char m = 'A'; m <= 'Z'; m++)
+		{
+			const auto place = order.find(m);
+			device_rank[m - 'A'].store(std::string::npos == place ? 255 : uint8_t(place), std::memory_order_relaxed);
+		}
+	}
+	unsigned Rank(char m) const { return (m >= 'A' && m <= 'Z') ? device_rank[m - 'A'].load(std::memory_order_relaxed) : 255u; }
 
 	// Helper: compute dBFS from PCM samples
 	static void MeasureLevels(const int16_t *samples, int count, float &rms_dbfs, float &peak_dbfs)
