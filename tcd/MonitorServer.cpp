@@ -252,7 +252,7 @@ std::string CMonitorServer::BuildStatsJson()
 	   << ",\"outgain_dstar\":" << g_Stats.config.outgain_dstar.load()
 	   << ",\"outgain_dmr\":" << g_Stats.config.outgain_dmr.load()
 	   << ",\"outgain_dmr_bitstream\":" << g_Stats.config.outgain_dmr_bitstream.load()
-	   << ",\"outgain_ysf\":" << g_Stats.config.outgain_ysf.load()
+	   << ",\"outgain_ysf\":" << g_Stats.OutgainYsf()
 	   << ",\"outgain_ysf_follows\":" << (g_Stats.config.outgain_ysf_follows.load() ? "true" : "false")
 	   << ",\"outgain_dstar_bitstream\":" << g_Stats.config.outgain_dstar_bitstream.load()
 	   << ",\"outgain_usrp\":" << g_Stats.config.outgain_usrp.load()
@@ -356,12 +356,7 @@ int CMonitorServer::HandleRest(const std::string &uri, const std::string &body, 
 				else if (strncmp(p, "dmr_in", 6) == 0)        g_Stats.config.gain_dmr_in.store(db);
 				else if (strncmp(p, "dmr_out", 7) == 0)       g_Stats.config.gain_dmr_out.store(db);
 				else if (strncmp(p, "outgain_dstar", 13) == 0) g_Stats.config.outgain_dstar.store(db);
-				else if (strncmp(p, "outgain_dmr", 11) == 0)
-				{
-					g_Stats.config.outgain_dmr.store(db);
-					if (g_Stats.config.outgain_ysf_follows.load())	// no OutputGainYSF of its own: one level, as before 0.23.10
-						g_Stats.config.outgain_ysf.store(db);
-				}
+				else if (strncmp(p, "outgain_dmr", 11) == 0)   g_Stats.config.outgain_dmr.store(db);	// YSF DN with it while it has no gain of its own (OutgainYsf)
 				else if (strncmp(p, "outgain_ysf", 11) == 0)
 				{
 					g_Stats.config.outgain_ysf.store(db);
@@ -1205,7 +1200,7 @@ bool CMonitorServer::SaveConfig(const std::string &ini_path)
 	struct SFollowKey { const char *key, *after; std::string value; bool isDefault, present, written, example = false; };
 	std::vector<SFollowKey> followKeys = {
 		{ "OutputGainDMRBitstream", "OutputGainDMR", std::to_string(g_Stats.config.outgain_dmr_bitstream.load()), g_Stats.config.outgain_dmr_bitstream.load() == -6, false, false },
-		{ "OutputGainYSF", "OutputGainDMR", std::to_string(g_Stats.config.outgain_ysf.load()), g_Stats.config.outgain_ysf_follows.load(), false, false },
+		{ "OutputGainYSF", "OutputGainDMR", std::to_string(g_Stats.OutgainYsf()), g_Stats.config.outgain_ysf_follows.load(), false, false },
 		{ "OutputGainDStarBitstream", "OutputGainDStar", std::to_string(g_Stats.config.outgain_dstar_bitstream.load()), g_Stats.config.outgain_dstar_bitstream.load() == 0, false, false },
 	};
 	// the same-mode keys after the DVSI gains

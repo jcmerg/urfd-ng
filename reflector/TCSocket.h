@@ -83,8 +83,8 @@ protected:
 	std::vector<std::atomic<uint32_t>> m_Connections;	// per module, as m_Wake (made by Open)
 	// per module, as m_Connections: the settings its tcd sent on this connection
 	// (STCSettings), back to 0 with every change of the connection (setPos)
-	std::vector<std::atomic<int8_t>> m_YsfGain;
-	std::vector<std::atomic<uint8_t>> m_SettingsFlags;	// TC_SETTINGS_*, as m_YsfGain
+	// the gain (low byte, int8_t) and the flags (TC_SETTINGS_*, high byte) in one value
+	std::vector<std::atomic<uint16_t>> m_YsfGain;
 	std::vector<std::unique_ptr<std::recursive_mutex>> m_Locks;
 	std::string m_Modules;
 	std::string m_Password;
@@ -172,7 +172,9 @@ public:
 	void SetYsfGain(int db, bool dmr_unchanged)
 	{
 		const uint8_t flags = dmr_unchanged ? TC_SETTINGS_DMR_UNCHANGED : 0;
-		if (m_SendYsfGain.exchange(int8_t(db)) != int8_t(db) || m_SendFlags.exchange(flags) != flags)
+		const bool gain = m_SendYsfGain.exchange(int8_t(db)) != int8_t(db);
+		const bool flag = m_SendFlags.exchange(flags) != flags;
+		if (gain || flag)
 			m_SettingsChanged = true;
 	}
 

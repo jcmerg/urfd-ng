@@ -362,6 +362,7 @@ table.measure tr.grp { display: none; }
           <div class="row"><label for="og_dstar">D-Star</label><input type="range" min="-24" max="10" id="og_dstar"><output id="v_og_dstar" for="og_dstar">0</output></div>
           <div class="row"><label for="og_dmr">DMR</label><input type="range" min="-24" max="10" id="og_dmr"><output id="v_og_dmr" for="og_dmr">0</output></div>
           <div class="row"><label for="og_ysf">YSF DN</label><input type="range" min="-24" max="10" id="og_ysf"><output id="v_og_ysf" for="og_ysf">0</output></div>
+          <p class="hint" id="og_ysf_msg" aria-live="polite"></p>
           <div class="row"><label for="og_imbe">P25/YSF VW</label><input type="range" min="-24" max="10" id="og_imbe"><output id="v_og_imbe" for="og_imbe">0</output></div>
           <div class="row"><label for="og_m17">M17</label><input type="range" min="-24" max="10" id="og_m17"><output id="v_og_m17" for="og_m17">0</output></div>
           <div class="row"><label for="og_usrp">USRP and SVX</label><input type="range" min="-24" max="10" id="og_usrp"><output id="v_og_usrp" for="og_usrp">0</output></div>
@@ -789,6 +790,7 @@ function setVal(inputId, outId, v) {
 function loadConfig(cfg) {
   gainKeys.forEach(function (k) { setVal('g_' + k, 'v_' + k, cfg['gain_' + k]); });
   outgainKeys.forEach(function (k) { var s = k.replace('outgain_', ''); setVal('og_' + s, 'v_og_' + s, cfg[k]); });
+  ysfFollows = !!cfg.outgain_ysf_follows; ysfNote();
   sameKeys.forEach(function (k) { $(k).value = cfg[k] === false ? 'off' : 'on'; });
   $('transcode_direct').value = cfg.transcode_direct === false ? 'audio' : 'direct';
   $('agc_en').checked = cfg.agc_enabled;
@@ -850,10 +852,12 @@ function loadCodecs(codecs) {
 $('device_pool').addEventListener('change', function (e) { post('api/pool', { pool: e.target.value === '1' }); });
 // the order of the fixed channels as tiles: the arrows move a module one place, drag and
 // drop any number; the first ones (marked) have an AMBE channel, the others a codec plugin
-var devmodsShown = '';
-function devmodsRender(order, n) {
+var devmodsShown = '', devmodsHold = 0, devmodsFocus = null;
+// own: the answer to a move; the stats' order waits a moment after one (a message
+// built before the move would turn it back)
+function devmodsRender(order, n, own) {
   var key = order + '/' + n;
-  if (key === devmodsShown) return;   // a rebuilt tile swallows a click on its arrows
+  if (key === devmodsShown || (!own && Date.now() < devmodsHold)) return;   // a rebuilt tile swallows a click on its arrows
   devmodsShown = key;
   $('device_modules').innerHTML = order.split('').map(function (m, i) {
     return '<span class="tile' + (i < n ? ' hw' : '') + '" role="listitem" draggable="true" data-m="' + esc(m) + '" title="' + (i < n ? 'AMBE channel' : 'Codec plugin') + '">' +
@@ -862,11 +866,21 @@ function devmodsRender(order, n) {
       '<button type="button" data-m="' + esc(m) + '" data-d="1"' + (i < order.length - 1 ? '' : ' disabled') + ' aria-label="Module ' + esc(m) + ' later">›</button></span>' +
       (i === n - 1 && i < order.length - 1 ? '<span class="tile-sep" aria-hidden="true">plugin →</span>' : '');
   }).join('');
+  // the arrow that was used keeps the focus (the other one of its tile at the end of the row)
+  if (devmodsFocus) {
+    var bs = $('device_modules').querySelectorAll('button[data-m="' + devmodsFocus.m + '"]');
+    var b = Array.prototype.filter.call(bs, function (x) { return x.dataset.d === devmodsFocus.d && !x.disabled; })[0] ||
+            Array.prototype.filter.call(bs, function (x) { return !x.disabled; })[0];
+    if (b) b.focus();
+    devmodsFocus = null;
+  }
 }
 function devmodsSend(order) {
+  devmodsHold = Date.now() + 2000;
   post('api/devmods', { modules: order }).then(function (r) { return r.json().then(function (j) {
     $('devmods_msg').textContent = r.ok ? '' : j.message || 'refused';
-    if (r.ok && j.modules) devmodsRender(j.modules, Number($('device_modules').dataset.n) || 0);
+    devmodsHold = Date.now() + 2000;
+    if (r.ok && j.modules) devmodsRender(j.modules, Number($('device_modules').dataset.n) || 0, true);
   }); }).catch(function () { $('devmods_msg').textContent = 'no answer from tcd'; });
 }
 // m to the place of `to` in the order shown
@@ -878,6 +892,7 @@ function devmodsMove(m, to) {
 }
 $('device_modules').addEventListener('click', function (e) {
   var b = e.target.closest('button'); if (!b) return;
+  devmodsFocus = { m: b.dataset.m, d: b.dataset.d };
   devmodsMove(b.dataset.m, devmodsShown.indexOf(b.dataset.m) + Number(b.dataset.d));
 });
 var devmodsDrag = '';
@@ -903,9 +918,22 @@ gainKeys.forEach(function (k) {
   var el = $('g_' + k); if (!el) return;
   el.addEventListener('input', function () { $('v_' + k).textContent = el.value; post('api/gain', { type: k, db: parseInt(el.value, 10) }); });
 });
+// YSF DN has no gain of its own yet (no OutputGainYSF): its slider goes with DMR's until it is moved
+var ysfFollows = false;
+// the reflector moves YSF DN by -24 to +12 dB from DMR: said when the sliders ask for more
+function ysfNote() {
+  var d = Number($('og_dmr').value), y = Number($('og_ysf').value), eff = Math.max(d - 24, Math.min(d + 12, y));
+  $('og_ysf_msg').textContent = ysfFollows ? 'YSF DN follows DMR until it is moved' :
+    eff !== y ? 'YSF DN can be 24 dB under to 12 dB over DMR: ' + eff + ' in effect' : '';
+}
 outgainKeys.forEach(function (k) {
   var s = k.replace('outgain_', ''), el = $('og_' + s); if (!el) return;
-  el.addEventListener('input', function () { $('v_og_' + s).textContent = el.value; post('api/gain', { type: k, db: parseInt(el.value, 10) }); });
+  el.addEventListener('input', function () {
+    $('v_og_' + s).textContent = el.value; post('api/gain', { type: k, db: parseInt(el.value, 10) });
+    if (k === 'outgain_ysf') ysfFollows = false;
+    if (k === 'outgain_dmr' && ysfFollows) setVal('og_ysf', 'v_og_ysf', el.value);
+    if (k === 'outgain_dmr' || k === 'outgain_ysf') ysfNote();
+  });
 });
 agcKeys.forEach(function (k) {
   var el = $(k); if (!el) return;

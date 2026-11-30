@@ -159,7 +159,7 @@ public:
 		std::atomic<int>   outgain_dstar{0};
 		std::atomic<int>   outgain_dmr{0};
 		std::atomic<int>   outgain_dmr_bitstream{-6};   // dB of OutputGainDMR through b2 for non-DMR sources
-		std::atomic<int>   outgain_ysf{0};              // OutputGainYSF: the DN frames to YSF; the reflector moves them by the difference to outgain_dmr
+		std::atomic<int>   outgain_ysf{0};              // OutputGainYSF, read through OutgainYsf(): the reflector moves the DN frames to YSF by its difference to outgain_dmr
 		std::atomic<bool>  outgain_ysf_follows{true};   // no OutputGainYSF yet (tcd.ini, the monitor): it goes with outgain_dmr
 		std::atomic<int>   outgain_dstar_bitstream{0};  // dB of OutputGainDStar through b2 for non-D-Star sources
 		std::atomic<int>   outgain_usrp{0};
@@ -173,6 +173,9 @@ public:
 		std::atomic<int>   device_pool{0};     // DeviceChannels: 0 fixed, 1 pool, for the streams that start from now on
 		std::atomic<int>   device_compand{0};  // DeviceCompand: 0 linear, 1 µ-law, 3 A-law; a device takes it when it is opened again
 	} config;
+
+	// YSF DN's output gain in effect: its own, or DMR's while it has none
+	int OutgainYsf(void) const { return config.outgain_ysf_follows.load(std::memory_order_relaxed) ? config.outgain_dmr.load(std::memory_order_relaxed) : config.outgain_ysf.load(std::memory_order_relaxed); }
 
 	// Module name list (set at startup)
 	std::string module_letters;

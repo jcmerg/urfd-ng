@@ -203,7 +203,7 @@ protected:
 	std::mutex hw_mux;
 	// DeviceChannels for the streams that start from now on (the monitor switches it)
 	// dB the DN frames to YSF differ from the DMR/YSF frame tcd makes: the reflector's part
-	static int YsfDifference(void) { return std::clamp(g_Stats.config.outgain_ysf.load(std::memory_order_relaxed) - g_Stats.config.outgain_dmr.load(std::memory_order_relaxed), -24, 12); }
+	static int YsfDifference(void) { return g_Stats.config.outgain_ysf_follows.load(std::memory_order_relaxed) ? 0 : std::clamp(g_Stats.config.outgain_ysf.load(std::memory_order_relaxed) - g_Stats.config.outgain_dmr.load(std::memory_order_relaxed), -24, 12); }
 	static bool Pool(void) { return g_Stats.config.device_pool.load(std::memory_order_relaxed) != 0; }
 	std::future<void> watchFuture;
 	// the device nodes with "mixed" after their DeviceSerial
