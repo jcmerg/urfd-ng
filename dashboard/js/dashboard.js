@@ -6,7 +6,7 @@
 (function () {
 'use strict';
 
-var DASHBOARD_VERSION = '3.3.3';
+var DASHBOARD_VERSION = '3.4.0';
 var REPO_URL = 'https://github.com/jcmerg/urfd-ng';
 
 var $ = function (id) { return document.getElementById(id); };
@@ -108,6 +108,9 @@ function station(u) {
         key: [u.callsign, u.suffix || '', u.via_node, u.on_module, u.via_peer].join('|')
     };
 }
+
+// a map pin for the aprs.fi lookup
+var PIN = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M8 1a5 5 0 0 0-5 5c0 3.6 4.3 8.3 4.5 8.5a.7.7 0 0 0 1 0C8.7 14.3 13 9.6 13 6a5 5 0 0 0-5-5zm0 7a2 2 0 1 1 0-4 2 2 0 0 1 0 4z"/></svg>';
 
 function linkedNodes(mod) {
     return S.links.filter(function (l) { return String(l.modules || l.reflector_module).indexOf(mod) >= 0; });
@@ -470,9 +473,9 @@ function unreportedDetails(st) { return 'Too short to rate the level\n' + (st.du
 // shows (a "Too quiet" one below -46 dBFS too), at least a sliver of it
 function meterPos(db) { return Math.max(0, Math.min(100, (db + 50) / 50 * 100)); }
 
-// a short one is not rated: the empty track keeps the column in line, the values are in the tooltip
+// a short one is not rated: the word alone, quiet, the values are in the tooltip
 function shortCell(title) {
-    return '<span class="lvl short" title="' + h(title) + '"><span class="lvl-bar" aria-hidden="true"></span><span class="lvl-w">Short</span></span>';
+    return '<span class="lvl short" title="' + h(title) + '"><span class="lvl-w">Short</span></span>';
 }
 
 function audioCell(a, v) {
@@ -603,7 +606,7 @@ URF.pages.users = {
                 + '<td class="state">' + (isLive ? '<span class="txtag">TX</span>' : '') + '</td>'
                 + '<td class="cs"><a href="https://www.qrz.com/db/' + encodeURIComponent(st.cs) + '" target="_blank" rel="noopener">' + h(st.cs) + '</a>'
                 + (st.suffix ? '<span class="sfx">/' + h(st.suffix) + '</span>' : '') + (st.name ? '<span class="op">' + h(st.name) + '</span>' : '') + countryTag(st.cs) + '</td>'
-                + '<td class="m"><span class="mod' + (isLive ? ' on' : '') + '">' + h(st.module) + '</span></td>'
+                + '<td class="m"><span class="mod' + (linkedNodes(st.module).length ? ' on' : '') + '">' + h(st.module) + '</span></td>'
                 + '<td class="p">' + h(st.protocol) + '</td><td class="v">' + h(st.via) + '</td>'
                 + '<td class="meta">' + h((st.protocol + (st.via ? ' via ' + st.via : '')).trim())
                 + (st.audio && !isLive ? ' \u00b7 <span class="lvl-m' + (st.verdict.short ? ' short' : SEV[st.verdict.sev]) + '">' + st.verdict.w + (audioLevel(st.audio, st.verdict) ? ', ' + audioLevel(st.audio, st.verdict) : '') + '</span>'
@@ -613,7 +616,7 @@ URF.pages.users = {
                 var lat = Number(st.lat), lon = Number(st.lon);
                 rows += '<a href="https://www.openstreetmap.org/?mlat=' + lat + '&amp;mlon=' + lon + '#map=12/' + lat + '/' + lon + '" target="_blank" rel="noopener" title="Position sent with the transmission">' + h(st.locator) + '</a>';
             } else {
-                rows += '<a class="muted" href="https://aprs.fi/' + encodeURIComponent(st.cs) + '" target="_blank" rel="noopener">aprs.fi</a>';
+                rows += '<a class="aprs" href="https://aprs.fi/' + encodeURIComponent(st.cs) + '" target="_blank" rel="noopener" title="Look up ' + h(st.cs) + ' on aprs.fi" aria-label="Look up ' + h(st.cs) + ' on aprs.fi">' + PIN + '</a>';
             }
             rows += '</td><td class="opt au">' + (isLive ? '' : st.audio ? audioCell(st.audio, st.verdict) : shortUnreported(st) ? shortCell(unreportedDetails(st)) : '') + '</td><td class="r when" title="' + h(formatDate(st.time)) + '">' + (isLive ? 'on the air' : formatAgo(st.time)) + '</td></tr>';
         });
@@ -1047,7 +1050,8 @@ function applyTheme() {
     if (mode === 'system') document.documentElement.removeAttribute('data-theme');
     else document.documentElement.setAttribute('data-theme', mode);
     var b = $('theme-btn');
-    b.textContent = mode.charAt(0).toUpperCase() + mode.slice(1);
+    // a half-lit circle says what the button is for, the word which theme is set
+    b.innerHTML = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg>' + (mode.charAt(0).toUpperCase() + mode.slice(1));
     b.setAttribute('aria-label', 'Theme: ' + mode);
     b.title = 'Theme: ' + mode + '. Click to switch';
 }
