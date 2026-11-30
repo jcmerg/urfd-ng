@@ -7,6 +7,7 @@ Die Messungen und Hörtests hinter den Voreinstellungen von tcd, für alle, die 
 ## Inhalt
 
 - [DMR-Pegel](#dmr-pegel)
+- [YSF-DN-Pegel](#ysf-dn-pegel)
 - [OutputGainDMRBitstream](#outputgaindmrbitstream)
 - [Genauigkeit des b2-Gains (`DmrGainMode = on`)](#genauigkeit-des-b2-gains-dmrgainmode--on)
 - [AGC bei analogen Quellen](#agc-bei-analogen-quellen)
@@ -20,6 +21,12 @@ Die Messungen und Hörtests hinter den Voreinstellungen von tcd, für alle, die 
 ## DMR-Pegel
 
 DMR-Funkgeräte erwarten einen niedrigeren Pegel als das AGC-Ziel von -16 dBFS. Sprache auf BrandMeister, gemessen auf TG91: Median -29 dBFS, -39 bis -23 dBFS zwischen den Sprechern. `OutputGainDMR = -14` bringt jeden Weg nach DMR/YSF auf etwa -30 dBFS, passend dazu; -18 ließ DMR/YSF etwa 4 dB darunter. Der Versatz gehört in `OutputGainDMR`, das auf jeden Weg nach DMR/YSF wirkt: In einem Gain nur für DMR → DMR/YSF (dem früheren `AmbeGainDb`) ließ -18 D-Star → DMR 18 dB zu laut.
+
+## YSF-DN-Pegel
+
+DMR, YSF DN und NXDN bekommen denselben AMBE2+-Frame, bei `OutputGainDMR = -14` klingt er auf YSF-Funkgeräten aber übersteuert. Was YSF-Funkgeräte selbst senden, mitgehört auf den belebtesten YSF-Reflektoren (nur Polls, DN-Durchgänge ab 3 s, die eine Radio-ID mitbrachten, also von einem Funkgerät und nicht von einer Brücke): rund 50 Durchgänge auf 6 Reflektoren, Median -34 dBFS aktive Sprache, die mittlere Hälfte von -38 bis -32 dBFS, -44 bis -29 dBFS zwischen den Stationen. Das liegt 4 bis 5 dB unter der Sprache auf BrandMeister, bei großer Streuung; den einen richtigen Wert gibt es nicht.
+
+`OutputGainYSF` stellt YSF DN getrennt von DMR ein. Auf einem Reflektor mit `OutputGainDMR = -14` und YSF DN 6 dB darunter kamen dieselben 36 Durchgänge an einem DMR+-Zuhörer mit -30,4 dBFS und an einem YSF-Zuhörer mit -35,9 dBFS an: Jedes dB, das `OutputGainYSF` unter `OutputGainDMR` liegt, senkt YSF DN um etwa 0,9 dB (der Unterschied steckt allein in b2, siehe unten). `OutputGainYSF = -18`, der Wert der Vorlage, ergibt etwa -34 dBFS.
 
 ## OutputGainDMRBitstream
 
