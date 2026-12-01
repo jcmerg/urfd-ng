@@ -265,6 +265,11 @@ bool CReflector::IsTranscoded(char module) const
 	return !g_Configure.GetBoolean(g_Keys.tc.automatic) || g_TCServer.GetFD(module) >= 0;
 }
 
+bool CReflector::YsfKeepsVW(char module) const
+{
+	return !IsTranscoded(module) || std::string::npos != g_Configure.GetString(g_Keys.ysf.vwmodules).find(module);
+}
+
 std::string CReflector::GetTranscodedModules(void) const
 {
 	std::string mods;
@@ -595,13 +600,15 @@ std::shared_ptr<CPacketStream> CReflector::OpenStream(std::unique_ptr<CDvHeaderP
 
 		// and push header packet
 		const uint16_t streamid = DvHeader->GetStreamId();
+		// a YSF talker's mode for the WebSocket: VW (IMBE, as P25) or DN (V/D mode 1 too)
+		const std::string ysfMode = (client->GetProtocol() != EProtocol::ysf) ? "" : (DvHeader->GetCodecIn() == ECodecType::p25) ? "VW" : "DN";
 		stream->Push(std::move(DvHeader));
 
 		// WebSocket clients see the station on the module; via_peer like Hearing():
 		// the peer for a stream from an interlinked reflector, else this one
 		CCallsign moduleCs;
 		moduleCs.SetCSModule(module);
-		GetUsers()->StationStarted(stream->GetUserCallsign(), client->GetCallsign(), moduleCs, client->IsPeer() ? client->GetCallsign() : m_Callsign, client->GetProtocolName(), streamid);
+		GetUsers()->StationStarted(stream->GetUserCallsign(), client->GetCallsign(), moduleCs, client->IsPeer() ? client->GetCallsign() : m_Callsign, client->GetProtocolName(), streamid, ysfMode);
 		ReleaseUsers();
 		return stream;
 	}

@@ -97,6 +97,8 @@ static nlohmann::json BuildInitialConnectPayload()
 			moduleEntry["on_air"] = nullptr;
 
 		moduleEntry["transcoded"] = g_Reflector.IsTranscoded(module);
+		// a YSF VW talker reaches YSF as VW here (no transcoder, or [YSF] VWModules)
+		moduleEntry["ysf_vw"] = g_Reflector.YsfKeepsVW(module);
 
 		int modIdx = module - 'A';
 		if (!g_Configure.Contains(g_Keys.dmrplus.enable) || g_Configure.GetBoolean(g_Keys.dmrplus.enable))
@@ -185,12 +187,18 @@ static nlohmann::json BuildReflectorSnapshot()
 		if (m >= 'A' && m <= 'Z' && g_Reflector.IsTranscoded(m))
 			transcoded += m;
 	snapshot["transcoded"] = transcoded;
+	// and those a YSF VW talker reaches YSF on as VW
+	std::string ysfVW;
+	for (char m : g_Configure.GetString(g_Keys.modules.modules))
+		if (m >= 'A' && m <= 'Z' && g_Reflector.YsfKeepsVW(m))
+			ysfVW += m;
+	snapshot["ysf_vw"] = ysfVW;
 
 	// the open channels from the clients that master a stream: the stream's
 	// owner pointer is reset outside any lock when it closes. Only gathered
 	// under the clients lock: IsHidden() and the name take the ID database
 	// locks, which a reload of the database holds a while
-	struct SChannel { char module; uint16_t streamId; CCallsign user; std::string callsign, protocol; char linked; };
+	struct SChannel { char module; uint16_t streamId; CCallsign user; std::string callsign, protocol; char linked; std::string ysfMode; };
 	std::vector<SChannel> channels;
 	auto *clients = g_Reflector.GetClients();
 	for (const auto &client : *clients)
@@ -206,22 +214,29 @@ static nlohmann::json BuildReflectorSnapshot()
 		auto stream = g_Reflector.GetStream(module);
 		if (!stream || !stream->IsOpen())
 			continue;
+		// a YSF talker's mode: VW (IMBE, as P25) or DN (V/D mode 1 too)
+		std::string ysfMode;
+		if (client->GetProtocol() == EProtocol::ysf)
+			ysfMode = (stream->GetCodecIn() == ECodecType::p25) ? "VW" : "DN";
 		channels.push_back({ module, stream->GetStreamId(), stream->GetUserCallsign(), client->GetCallsign().GetCS(),
-			client->GetProtocolName(), client->GetReflectorModule() });
+			client->GetProtocolName(), client->GetReflectorModule(), ysfMode });
 	}
 	g_Reflector.ReleaseClients();
 	for (const auto &c : channels)
 	{
 		if (CUsers::IsHidden(c.user, c.module))
 			continue;
-		snapshot["open_channels"].push_back({
+		nlohmann::json channel = {
 			{ "module", std::string(1, c.module) },
 			{ "stream_id", c.streamId },
 			{ "user", c.user.GetCS() },
 			{ "name", CUser::OperatorName(c.user) },
 			{ "callsign", c.callsign },
 			{ "protocol", c.protocol },
-			{ "linked_module", std::string(1, c.linked) } });
+			{ "linked_module", std::string(1, c.linked) } };
+		if (!c.ysfMode.empty())
+			channel["ysf_mode"] = c.ysfMode;
+		snapshot["open_channels"].push_back(channel);
 	}
 
 	auto *peers = g_Reflector.GetPeers();

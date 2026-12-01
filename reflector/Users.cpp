@@ -81,9 +81,9 @@ void CUsers::Clear(void)
 ////////////////////////////////////////////////////////////////////////////////////////
 // operation
 
-void CUsers::Hearing(const CCallsign &my, const CCallsign &rpt1, const CCallsign &rpt2, const std::string &proto)
+void CUsers::Hearing(const CCallsign &my, const CCallsign &rpt1, const CCallsign &rpt2, const std::string &proto, const std::string &mode)
 {
-	Hearing(my, rpt1, rpt2, g_Reflector.GetCallsign(), proto);
+	Hearing(my, rpt1, rpt2, g_Reflector.GetCallsign(), proto, mode);
 }
 
 // replaces: the callsign this station was shown as so far (StationRenamed)
@@ -99,9 +99,9 @@ static void DispatchStationEvent(const std::string &eventType, const CUser &hear
 }
 
 // one stream per module, so one talking station per module
-void CUsers::StationStarted(const CCallsign &my, const CCallsign &rpt1, const CCallsign &rpt2, const CCallsign &xlx, const std::string &proto, uint16_t streamid)
+void CUsers::StationStarted(const CCallsign &my, const CCallsign &rpt1, const CCallsign &rpt2, const CCallsign &xlx, const std::string &proto, uint16_t streamid, const std::string &mode)
 {
-	CUser heard(my, rpt1, rpt2, xlx, proto);
+	CUser heard(my, rpt1, rpt2, xlx, proto, mode);
 	if (IsHidden(my, heard.GetOnModule()))
 		return;
 	auto &wait = m_ReportWait[heard.GetOnModule()];
@@ -186,7 +186,7 @@ void CUsers::StationRenamed(char module, const CCallsign &from, const CCallsign 
 	}
 	else if (active != m_ActiveStations.end() && active->second.IsCallsign(from))
 	{
-		const CUser renamed(to, active->second.GetRpt1(), active->second.GetRpt2(), active->second.GetXlx(), active->second.GetProtocol());
+		const CUser renamed(to, active->second.GetRpt1(), active->second.GetRpt2(), active->second.GetXlx(), active->second.GetProtocol(), active->second.GetMode());
 		const std::string was = active->second.GetCallsign();
 		DispatchStationEvent("station_stopped", active->second);
 		active->second = renamed;
@@ -205,15 +205,15 @@ void CUsers::StationRenamed(char module, const CCallsign &from, const CCallsign 
 			const CUser old(*it);
 			m_Users.erase(it);
 			DispatchStationEvent("user_removed", old);
-			Hearing(to, old.GetRpt1(), old.GetRpt2(), old.GetXlx(), old.GetProtocol());
+			Hearing(to, old.GetRpt1(), old.GetRpt2(), old.GetXlx(), old.GetProtocol(), old.GetMode());
 			break;
 		}
 	}
 }
 
-void CUsers::Hearing(const CCallsign &my, const CCallsign &rpt1, const CCallsign &rpt2, const CCallsign &xlx, const std::string &proto)
+void CUsers::Hearing(const CCallsign &my, const CCallsign &rpt1, const CCallsign &rpt2, const CCallsign &xlx, const std::string &proto, const std::string &mode)
 {
-	CUser heard(my, rpt1, rpt2, xlx, proto);
+	CUser heard(my, rpt1, rpt2, xlx, proto, mode);
 	if (IsHidden(my, heard.GetOnModule()))
 		return;
 

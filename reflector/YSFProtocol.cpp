@@ -257,6 +257,8 @@ void CYsfProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header, 
 		CCallsign my(Header->GetMyCallsign());
 		CCallsign rpt1(Header->GetRpt1Callsign());
 		CCallsign rpt2(Header->GetRpt2Callsign());
+		// how the station talks, for the last heard list: VW (IMBE, as P25) or DN (V/D mode 1 too)
+		const std::string mode((Header->GetCodecIn() == ECodecType::p25) ? "VW" : "DN");
 
 		// find this client
 		std::shared_ptr<CClient>client = g_Reflector.GetClients()->FindClient(Ip, EProtocol::ysf);
@@ -292,7 +294,7 @@ void CYsfProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header, 
 		// update last heard
 		if ( g_Reflector.IsValidModule(rpt2.GetCSModule()) && (stream || g_Reflector.ShowsHeard(rpt2.GetCSModule(), client)) )
 		{
-			g_Reflector.GetUsers()->Hearing(my, rpt1, rpt2, "YSF");
+			g_Reflector.GetUsers()->Hearing(my, rpt1, rpt2, "YSF", mode);
 			g_Reflector.ReleaseUsers();
 		}
 	}
@@ -327,8 +329,15 @@ void CYsfProtocol::HandleQueue(void)
 			cache.m_uiVwFrames = 0;
 			cache.m_uiVwCounter = 1;
 
-			// an IMBE stream (VW, P25) on a module without transcoder goes out as VW, else DN
-			cache.m_bVW = !g_Reflector.IsTranscoded(mod) && (packet->GetCodecIn() == ECodecType::p25);
+			// IMBE goes out as VW on a module without transcoder (VW, P25), and on a
+			// transcoded one of [YSF] VWModules when it came in as YSF VW; else DN.
+			// The note is read once, with the stream's header: a later stream that gets
+			// the same id (another protocol's) must not find it
+			const uint16_t sid = cache.m_dvHeader.GetStreamId();
+			const bool imbe = (packet->GetCodecIn() == ECodecType::p25);
+			const bool vwIn = (nullptr != m_VwIn.Find(sid));
+			m_VwIn.Erase(sid);
+			cache.m_bVW = imbe && (!g_Reflector.IsTranscoded(mod) || (vwIn && g_Reflector.YsfKeepsVW(mod)));
 			buffers.emplace_back();
 			if ( cache.m_bVW )
 				EncodeVWHeaderPacket(cache.m_dvHeader, YSF_FI_HEADER, 0, &buffers.back());
@@ -564,7 +573,10 @@ bool CYsfProtocol::IsValidDvHeaderPacket(const CIp &Ip, const CYSFFICH &Fich, co
 			// a new transmission: its position (GPS in the data channel) is read again
 			m_Gps.Of(uiStreamId).Reset();
 			if ( Fich.getDT() == YSF_DT_VOICE_FR_MODE )
+			{
 				header->SetCodecIn(ECodecType::p25);	// VW: IMBE, the codec of P25
+				m_VwIn.Of(uint16_t(uiStreamId)) = true;	// to YSF as VW on a module of [YSF] VWModules
+			}
 		}
 		// and 2 DV Frames
 		{
@@ -617,7 +629,10 @@ bool CYsfProtocol::IsValidDvFramePacket(const CIp &Ip, const CYSFFICH &Fich, con
 			// late entry is a new transmission too: its position is read again
 			m_Gps.Of(uiStreamId).Reset();
 			if ( Fich.getDT() == YSF_DT_VOICE_FR_MODE )
+			{
 				header->SetCodecIn(ECodecType::p25);	// VW: IMBE, the codec of P25
+				m_VwIn.Of(uint16_t(uiStreamId)) = true;	// to YSF as VW on a module of [YSF] VWModules
+			}
 
 			if ( g_GateKeeper.MayTransmit(header->GetMyCallsign(), Ip, EProtocol::ysf, header->GetRpt2Module())  )
 			{

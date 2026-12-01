@@ -75,9 +75,10 @@ struct SJsonKeys {
 	nxdn { "NXDNPort", "NXDNAutolinkMod", "NXDNReflectorID", "NXDNEnable", "NXDNFallbackNxdnId", "NXDNModuleDstIdBase" };
 
 	struct YSF { const std::string port, autolinkmod, enabledgid, defaulttxfreq, defaultrxfreq, enable;
-		struct YSLREG { const std::string id, name, description; } ysfreflectordb; }
+		struct YSLREG { const std::string id, name, description; } ysfreflectordb;
+		const std::string vwmodules; }
 	ysf { "YSFPort", "YSFAutoLinkMod", "YSFEnableDGID", "YSFDefaultTxFreq", "YSFDefaultRxFreq", "YSFEnable",
-		{ "ysfrefdbid", "ysfrefdbname", "ysfrefdbdesc" } };
+		{ "ysfrefdbid", "ysfrefdbname", "ysfrefdbdesc" }, "YSFVWModules" };
 
 	struct DB { const std::string url, mode, refreshmin, filepath; }
 	dmriddb   {  "dmrIdDbUrl",  "dmrIdDbMode",  "dmrIdDbRefresh",  "dmrIdDbFilePath" },
