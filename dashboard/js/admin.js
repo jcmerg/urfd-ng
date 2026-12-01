@@ -65,7 +65,7 @@ function showLogin() {
 }
 
 // the user field first, the password field when a user is already filled in
-function focusLogin() { q(val('admin-user') ? 'admin-password' : 'admin-user').focus(); }
+function focusLogin() { var e = q(val('admin-user') ? 'admin-password' : 'admin-user'); if (e) e.focus(); }
 
 function stopRefresh() { if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; } }
 
