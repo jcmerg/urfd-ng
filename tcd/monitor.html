@@ -80,7 +80,8 @@ h3 { font-size: var(--fs-m); }
 .link-state.bad { color: var(--tx); font-weight: 600; }
 .link-state.bad::before { background: var(--tx); }
 .theme-btn { font: inherit; font-size: var(--fs-xs); color: var(--graphite); background: none; border: 1px solid var(--rule);
-             border-radius: 3px; padding: 0.2rem 0.55rem; cursor: pointer; min-width: 4.6rem; }
+             border-radius: 3px; padding: 0.2rem 0.55rem; cursor: pointer; min-width: 4.6rem; text-align: center;
+             display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem; }
 .theme-btn:hover { color: var(--ink); border-color: var(--graphite); }
 
 main .wrap { padding-block: 1.5rem 3rem; display: grid; gap: 2.25rem; }
@@ -322,7 +323,7 @@ table.measure tr.grp { display: none; }
     <div class="right">
       <span class="ver" id="ver"></span>
       <span class="link-state" id="conn">Connecting</span>
-      <button class="theme-btn" id="theme-btn" type="button" aria-label="Theme: system" title="Theme: system. Click to switch">System</button>
+      <button class="theme-btn" id="theme-btn" type="button" aria-label="Theme: system" title="Theme: system. Click to switch"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg>System</button>
       <button class="theme-btn" id="logout-btn" type="button" hidden>Log out</button>
     </div>
   </div>
@@ -498,7 +499,8 @@ function applyTheme() {
   if (mode === 'system') document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme', mode);
   var b = $('theme-btn');
-  b.textContent = mode.charAt(0).toUpperCase() + mode.slice(1);
+  // a half-lit circle says what the button is for, the word which theme is set
+  b.innerHTML = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg>' + (mode.charAt(0).toUpperCase() + mode.slice(1));
   b.setAttribute('aria-label', 'Theme: ' + mode);
   b.title = 'Theme: ' + mode + '. Click to switch';
 }
