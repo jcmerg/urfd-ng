@@ -359,8 +359,12 @@ td > .btn.small.danger:hover, td > .btn.small.danger:focus-visible { color: #fff
 .log-out mark { background: #E3A23F; color: #2A1905; border-radius: 2px; }
 #sec-log header .field { margin-left: auto; margin-right: 0.5rem; }
 .blocks { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-.login { max-width: 24rem; margin: 3rem auto; display: grid; gap: 0.9rem; }
-.login .field { width: 100%; }
+.login-card { display: grid; gap: 0.75rem; width: min(100%, 22rem); box-sizing: border-box; margin: 3rem auto 0; padding: 1.5rem;
+              border: 1px solid var(--rule); border-radius: 8px; background: var(--panel-raised); }
+.login-card .lede { font-size: var(--fs-s); }
+.login-card label { display: grid; gap: 0.2rem; font-size: var(--fs-xs); color: var(--graphite); }
+.login-card .field { width: 100%; box-sizing: border-box; }
+.login-card .btn { width: 100%; }
 
 @media (max-width: 860px) {
   .deck { grid-template-columns: minmax(0, 1fr); }

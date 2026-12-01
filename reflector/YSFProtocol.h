@@ -155,9 +155,6 @@ protected:
 	// kept after the stream closed: its VW terminator to the other clients may still
 	// be on its way out (CPerStream keeps those of streams closed lately)
 	CPerStream<std::array<uint8_t, 20>> m_VwRadioId { [this](uint16_t id) { return StreamIdLive(id); } };
-	// VW: the streams that came in as YSF VW (by stream id), for HandleQueue's choice of
-	// VW or DN out; the protocol's thread alone (the receive path and HandleQueue)
-	CPerStream<bool> m_VwIn { [this](uint16_t id) { return StreamIdLive(id); } };
 
 	// for wires-x
 	CWiresxCmdHandler   m_WiresxCmdHandler;

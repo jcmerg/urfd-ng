@@ -287,10 +287,6 @@ void CYsfProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header, 
 			{
 				// keep the handle
 				m_Streams[stream->GetStreamId()] = stream;
-				// to YSF as VW on a module of [YSF] VWModules: noted for a stream that opened
-				// only (OpenStream took the header), HandleQueue reads it with the header
-				if ( vw )
-					m_VwIn.Of(stream->GetStreamId()) = true;
 			}
 		}
 		// release
@@ -335,14 +331,10 @@ void CYsfProtocol::HandleQueue(void)
 			cache.m_uiVwCounter = 1;
 
 			// IMBE goes out as VW on a module without transcoder (VW, P25), and on a
-			// transcoded one of [YSF] VWModules when it came in as YSF VW; else DN.
-			// The note is read once, with the stream's header: a later stream that gets
-			// the same id (another protocol's) must not find it
-			const uint16_t sid = cache.m_dvHeader.GetStreamId();
+			// transcoded one of [YSF] VWModules when it came in as YSF VW (the header
+			// says so, the echo's playback of it too); else DN
 			const bool imbe = (packet->GetCodecIn() == ECodecType::p25);
-			const bool vwIn = (nullptr != m_VwIn.Find(sid));
-			m_VwIn.Erase(sid);
-			cache.m_bVW = imbe && (!g_Reflector.IsTranscoded(mod) || (vwIn && g_Reflector.YsfKeepsVW(mod)));
+			cache.m_bVW = imbe && (!g_Reflector.IsTranscoded(mod) || (packet->IsYsfVW() && g_Reflector.YsfKeepsVW(mod)));
 			buffers.emplace_back();
 			if ( cache.m_bVW )
 				EncodeVWHeaderPacket(cache.m_dvHeader, YSF_FI_HEADER, 0, &buffers.back());
@@ -578,7 +570,10 @@ bool CYsfProtocol::IsValidDvHeaderPacket(const CIp &Ip, const CYSFFICH &Fich, co
 			// a new transmission: its position (GPS in the data channel) is read again
 			m_Gps.Of(uiStreamId).Reset();
 			if ( Fich.getDT() == YSF_DT_VOICE_FR_MODE )
+			{
 				header->SetCodecIn(ECodecType::p25);	// VW: IMBE, the codec of P25
+				header->SetYsfVW(true);
+			}
 		}
 		// and 2 DV Frames
 		{
@@ -631,7 +626,10 @@ bool CYsfProtocol::IsValidDvFramePacket(const CIp &Ip, const CYSFFICH &Fich, con
 			// late entry is a new transmission too: its position is read again
 			m_Gps.Of(uiStreamId).Reset();
 			if ( Fich.getDT() == YSF_DT_VOICE_FR_MODE )
+			{
 				header->SetCodecIn(ECodecType::p25);	// VW: IMBE, the codec of P25
+				header->SetYsfVW(true);
+			}
 
 			if ( g_GateKeeper.MayTransmit(header->GetMyCallsign(), Ip, EProtocol::ysf, header->GetRpt2Module())  )
 			{
@@ -984,7 +982,6 @@ bool CYsfProtocol::EncodeLastYSFPacket(const CDvHeaderPacket &Header, uint8_t la
 void CYsfProtocol::StreamClosed(uint16_t streamid)
 {
 	m_Gps.Erase(streamid);	// the VW radio id stays a while (m_VwRadioId)
-	m_VwIn.Erase(streamid);	// read by then: CheckStreamsTimeout runs HandleQueue first
 	CProtocol::StreamClosed(streamid);
 }
 

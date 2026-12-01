@@ -80,7 +80,8 @@ h3 { font-size: var(--fs-m); }
 .link-state.bad { color: var(--tx); font-weight: 600; }
 .link-state.bad::before { background: var(--tx); }
 .theme-btn { font: inherit; font-size: var(--fs-xs); color: var(--graphite); background: none; border: 1px solid var(--rule);
-             border-radius: 3px; padding: 0.2rem 0.55rem; cursor: pointer; min-width: 4.6rem; }
+             border-radius: 3px; padding: 0.2rem 0.55rem; cursor: pointer; min-width: 4.6rem; text-align: center;
+             display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem; }
 .theme-btn:hover { color: var(--ink); border-color: var(--graphite); }
 
 main .wrap { padding-block: 1.5rem 3rem; display: grid; gap: 2.25rem; }
@@ -263,11 +264,14 @@ tr.grp th span { font-weight: 500; }
 
 /* login, with MonitorPassword */
 .login { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; background: var(--panel); padding: 16px; }
-.login-box { display: grid; gap: 0.75rem; width: min(100%, 22rem); padding: 1.5rem; border: 1px solid var(--rule); border-radius: 8px; background: var(--panel-raised); }
+.login-box { display: grid; gap: 0.75rem; box-sizing: border-box; width: min(100%, 22rem); padding: 1.5rem; border: 1px solid var(--rule); border-radius: 8px; background: var(--panel-raised); }
 .login-box h2 { margin: 0; }
-.login-box p { margin: 0; font-size: var(--fs-s); color: var(--graphite); }
-.login-box input { font: inherit; padding: 0.45rem 0.6rem; border: 1px solid var(--rule); border-radius: 3px; background: var(--panel); color: var(--ink); }
-.login-msg { min-height: 1.2em; color: var(--tx) !important; }
+.login-box p { margin: 0.35rem 0 0; font-size: var(--fs-s); color: var(--graphite); }
+.login-box label { display: grid; gap: 0.2rem; font-size: var(--fs-xs); color: var(--graphite); }
+.login-box input { font: inherit; font-size: var(--fs-s); color: var(--ink); width: 100%; box-sizing: border-box; padding: 0.3rem 0.6rem; line-height: 1.2; border: 1px solid var(--rule); border-radius: 3px; background: var(--panel-raised); }
+.login-box .btn { width: 100%; line-height: 1.2; }
+.alert { border-radius: 3px; padding: 0.55rem 0.8rem; font-size: var(--fs-s); color: var(--ink); border: 1px solid var(--rule); border-left-width: 4px; background: var(--panel-raised); }
+.alert.bad { border-left-color: var(--tx); }
 
 footer { border-top: 1px solid var(--rule); }
 footer .wrap { padding-block: 1rem; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.6rem 2rem;
@@ -319,7 +323,7 @@ table.measure tr.grp { display: none; }
     <div class="right">
       <span class="ver" id="ver"></span>
       <span class="link-state" id="conn">Connecting</span>
-      <button class="theme-btn" id="theme-btn" type="button" aria-label="Theme: system" title="Theme: system. Click to switch">System</button>
+      <button class="theme-btn" id="theme-btn" type="button" aria-label="Theme: system" title="Theme: system. Click to switch"><svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg>System</button>
       <button class="theme-btn" id="logout-btn" type="button" hidden>Log out</button>
     </div>
   </div>
@@ -327,12 +331,11 @@ table.measure tr.grp { display: none; }
 
 <div class="login" id="login" hidden>
   <form class="login-box" id="login-form">
-    <h2>TCD monitor</h2>
-    <p>This monitor is protected by MonitorPassword in tcd.ini, and by MonitorUser when it is set.</p>
-    <input type="text" id="login-user" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="User">
-    <input type="password" id="login-pw" autocomplete="current-password" placeholder="Password" required>
-    <button class="btn" type="submit">Log in</button>
-    <p class="login-msg" id="login-msg" aria-live="polite"></p>
+    <div><h2>TCD monitor</h2><p>Sign in with MonitorPassword from tcd.ini, and MonitorUser when it is set.</p></div>
+    <div class="alert bad" id="login-msg" role="alert" hidden></div>
+    <label>User <input type="text" id="login-user" autocomplete="username" autocapitalize="off" spellcheck="false"></label>
+    <label>Password <input type="password" id="login-pw" autocomplete="current-password" required></label>
+    <button class="btn" type="submit">Sign in</button>
   </form>
 </div>
 
@@ -492,11 +495,13 @@ function ago(s) { return s < 120 ? Math.round(s) + ' s ago' : s < 7200 ? Math.ro
 // theme: system, light, dark
 var modes = ['system', 'light', 'dark'], mode = 'system';
 try { mode = localStorage.getItem('tcd-theme') || 'system'; } catch (e) {}
+if (modes.indexOf(mode) < 0) mode = 'system';
 function applyTheme() {
   if (mode === 'system') document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme', mode);
   var b = $('theme-btn');
-  b.textContent = mode.charAt(0).toUpperCase() + mode.slice(1);
+  // a half-lit circle says what the button is for, the word which theme is set
+  b.innerHTML = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5a6.5 6.5 0 0 1 0 13z" fill="currentColor"/></svg>' + (mode.charAt(0).toUpperCase() + mode.slice(1));
   b.setAttribute('aria-label', 'Theme: ' + mode);
   b.title = 'Theme: ' + mode + '. Click to switch';
 }
@@ -849,6 +854,7 @@ var authRequired = false, wsWanted = false;
 function showLogin(msg) {
   $('login').hidden = false;
   $('login-msg').textContent = msg || '';
+  $('login-msg').hidden = !msg;
   $('login-pw').value = '';
   ($('login-user').value ? $('login-pw') : $('login-user')).focus();
 }
@@ -867,8 +873,8 @@ $('login-form').addEventListener('submit', function (e) {
     .then(function (r) { return r.json().then(function (j) { return { status: r.status, j: j }; }); })
     .then(function (x) {
       if (x.status === 200) { $('login').hidden = true; if (!ws || ws.readyState > 1) connect(); }
-      else showLogin(x.j.message || 'Login failed');
-    }).catch(function () { showLogin('No answer from tcd'); });
+      else { showLogin(x.j.message || 'Login failed'); $('login-pw').focus(); }
+    }).catch(function () { showLogin('No answer from tcd'); $('login-pw').focus(); });
 });
 $('logout-btn').addEventListener('click', function () {
   fetch('api/logout', { method: 'POST' }).then(function () { if (ws) ws.close(); showLogin(); });

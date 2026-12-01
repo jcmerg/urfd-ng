@@ -61,7 +61,11 @@ function showLogin() {
     stopRefresh();
     display('admin-content', false);
     display('admin-login', true);
+    focusLogin();
 }
+
+// the user field first, the password field when a user is already filled in
+function focusLogin() { var e = q(val('admin-user') ? 'admin-password' : 'admin-user'); if (e) e.focus(); }
 
 function stopRefresh() { if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; } }
 
@@ -126,6 +130,8 @@ function doLogin() {
         } else {
             q('login-error').textContent = resp.message || 'Not accepted. Use [Admin] User and Password from urfd.ini.';
             display('login-error', true);
+            setVal('admin-password', '');
+            q('admin-password').focus();
         }
     });
 }
@@ -917,12 +923,12 @@ function formatSeconds(s) {
 function syncTimeslot() { display('ts-group', String(val('add-protocol')).indexOf('mmdvmclient') === 0); }
 
 var MARKUP = '' +
-'<div id="admin-login" class="login" style="display:none;">' +
-'    <div><h1>Admin</h1><p class="lede">Sign in with [Admin] User and Password from urfd.ini. The dashboard keeps no copy of them.</p></div>' +
-'    <div id="login-error" class="alert bad" style="display:none;"></div>' +
-'    <form class="form-row" id="login-form">' +
-'        <label style="flex:1 1 10rem">User <input type="text" class="field" id="admin-user" autocomplete="username" autocapitalize="off" spellcheck="false"></label>' +
-'        <label style="flex:1 1 12rem">Password <input type="password" class="field" id="admin-password" autocomplete="current-password" required></label>' +
+'<div id="admin-login" style="display:none;">' +
+'    <form class="login-card" id="login-form">' +
+'        <div><h1>Admin</h1><p class="lede">Sign in with [Admin] User and Password from urfd.ini. The dashboard keeps no copy of them.</p></div>' +
+'        <div id="login-error" class="alert bad" role="alert" style="display:none;"></div>' +
+'        <label>User <input type="text" class="field" id="admin-user" autocomplete="username" autocapitalize="off" spellcheck="false"></label>' +
+'        <label>Password <input type="password" class="field" id="admin-password" autocomplete="current-password" required></label>' +
 '        <button type="submit" class="btn primary">Sign in</button>' +
 '    </form>' +
 '</div>' +

@@ -63,6 +63,7 @@ public:
 	char         GetPacketModule(void) const     { return m_cModule; }
 	bool         IsLocalOrigin(void) const       { return (m_eOrigin == EOrigin::local); }
 	ECodecType   GetCodecIn(void) const          { return m_eCodecIn; }
+	bool         IsYsfVW(void) const             { return m_bYsfVW; }
 
 	// set
 	void UpdatePids(const uint32_t);
@@ -71,6 +72,7 @@ public:
 	void SetStreamId(uint16_t id)   { m_uiStreamId = id; }
 	void SetLocalOrigin(void)       { m_eOrigin = EOrigin::local; }
 	void SetCodecIn(ECodecType c)   { m_eCodecIn = c; }	// a YSF header: DN (AMBE+2) or VW (IMBE, as P25)
+	void SetYsfVW(bool vw)          { m_bYsfVW = vw; }	// a header that came in as YSF VW
 	void SetRemotePeerOrigin(void)  { m_eOrigin = EOrigin::peer; }
 
 protected:
@@ -96,4 +98,7 @@ protected:
 	uint8_t    m_uiYsfPacketSubId;
 	uint8_t    m_uiYsfPacketFrameId;
 	uint8_t    m_uiNXDNPacketId;
+	// a header that came in as YSF VW, for YSF's choice of VW or DN out; every copy
+	// keeps it (the echo's recording too), interlinks do not carry it
+	bool       m_bYsfVW = false;
 };

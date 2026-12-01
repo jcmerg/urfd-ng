@@ -6,7 +6,7 @@
 (function () {
 'use strict';
 
-var DASHBOARD_VERSION = '3.4.1';
+var DASHBOARD_VERSION = '3.4.2';
 var REPO_URL = 'https://github.com/jcmerg/urfd-ng';
 
 var $ = function (id) { return document.getElementById(id); };
@@ -1050,6 +1050,7 @@ window.addEventListener('popstate', route);
 // theme toggle: system, light, dark
 var modes = ['system', 'light', 'dark'], mode = 'system';
 try { mode = localStorage.getItem('urf-theme') || 'system'; } catch (e) {}
+if (modes.indexOf(mode) < 0) mode = 'system';
 function applyTheme() {
     if (mode === 'system') document.documentElement.removeAttribute('data-theme');
     else document.documentElement.setAttribute('data-theme', mode);

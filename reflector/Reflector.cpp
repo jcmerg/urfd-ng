@@ -1272,6 +1272,13 @@ void CReflector::EchoThread(void)
 				new CDvHeaderPacket(echoCs, header.GetMyCallsign(), rpt1, rpt2, echoStreamId, (uint8_t)0)
 			);
 			echoHeader->SetPacketModule(m_EchoModule);
+			// an IMBE recording (P25, YSF VW) says so, and whether it came in as YSF VW:
+			// YSF plays it back as VW where a live VW stream goes out as VW
+			if (ECodecType::p25 == header.GetCodecIn())
+			{
+				echoHeader->SetCodecIn(ECodecType::p25);
+				echoHeader->SetYsfVW(header.IsYsfVW());
+			}
 
 			// open the module's stream for the playback, once a current stream has
 			// finished: no one talks into it meanwhile. The recording was made after
