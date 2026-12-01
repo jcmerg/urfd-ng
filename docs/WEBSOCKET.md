@@ -118,7 +118,7 @@ This includes the current dynamic state of the reflector:
 - `current_time`: Unix timestamp at the moment the snapshot was built
 - `uptime_seconds`: elapsed time since start
 - `transcoded`: the modules transcoded right now, e.g. `"AD"` (with `[Transcoder] Modules = auto` they follow tcd)
-- `ysf_vw`: the modules that send a VW transmission out as VW (in `[YSF] VWModules`, or not transcoded), e.g. `"AB"`
+- `ysf_vw`: the modules that send a VW transmission out as VW (in `[YSF] VWModules`, or not transcoded), e.g. `"AB"`: a string of module letters like `transcoded`, where each of `initial_connect`'s `modules` has a bool
 - `links`: the nodes linked to the reflector, as `client_added` has them: not the pseudo clients of the connectors and bridges (MMDVMClient, OpenBridge, SvxReflector, DCS/DExtra/DPlus/YSF clients, USRP; those are in the module's `mappings`) and not the clients of interlinked peers (those are in `peers`); `client_added` and `client_removed` cover the same nodes
 - `last_heard`: recent heard stations, newest first, as `user_heard` has them
 - `open_channels`: active streams currently transmitting on a module, with the operator's `name`
@@ -184,7 +184,7 @@ Sent when a peer node is removed, with the payload of `peer_added` (its clients 
 
 ### `station_started`
 
-Sent when a stream opens on a module: `callsign` is the talking station, `suffix` the one a D-Star radio sends, `name` the operator's name from the DMR/NXDN ID database, `via_node` the client it came through, `via_peer` the reflector it came from (this one when local), `on_module` the module, `last_heard_time` the start. `suffix`, `name` and the position (`locator`, `latitude`, `longitude`: the middle of the locator's field) only when known. `ysf_mode` (`"DN"` or `"VW"`) only for YSF stations (V/D mode 1 counts as DN); `last_heard` and `open_channels` carry it as well.
+Sent when a stream opens on a module: `callsign` is the talking station, `suffix` the one a D-Star radio sends, `name` the operator's name from the DMR/NXDN ID database, `via_node` the client it came through, `via_peer` the reflector it came from (this one when local), `on_module` the module, `last_heard_time` the start. `suffix`, `name` and the position (`locator`, `latitude`, `longitude`: the middle of the locator's field) only when known. `ysf_mode` (`"DN"` or `"VW"`) only for YSF stations (V/D mode 1 counts as DN); every event with these fields carries it (`station_started`, `station_stopped`, `user_heard`, `user_removed`, `user_report`), and so do the snapshot's `last_heard` and `open_channels`.
 
 Example payload:
 
@@ -201,6 +201,20 @@ Example payload:
   "locator": "JO40fd",
   "latitude": 50.14583,
   "longitude": 8.375
+}
+```
+
+A YSF station in VW:
+
+```json
+{
+  "callsign": "N0CALL  ",
+  "via_node": "N0CALL  ",
+  "via_peer": "URF123  ",
+  "on_module": "B",
+  "protocol": "YSF",
+  "last_heard_time": 1730000000,
+  "ysf_mode": "VW"
 }
 ```
 
