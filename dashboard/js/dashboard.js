@@ -722,7 +722,7 @@ URF.pages.modules = {
             out += '<tr><td class="nw"><span class="mod' + (nodes.length ? ' on' : '') + '">' + h(m) + '</span>' + (air ? ' <span class="txtag" title="' + h(air.cs) + ' is transmitting">TX</span>' : '') + '</td>'
                 + '<td>' + (info.description ? h(info.description) : missing()) + (info.echo ? ' <span class="muted">(echo test)</span>' : '') + '</td>'
                 + '<td class="r">' + nodes.length + '</td>'
-                + (showDmrPlus ? '<td>' + val(info.DMRplus) + '</td>' : '') + (showYsf ? '<td>' + val(info.YSFDGID) + (info.ysf_vw ? ' <span class="tag" title="VW transmissions go out as VW; everything else as DN">VW</span>' : '') + '</td>' : '')
+                + (showDmrPlus ? '<td>' + val(info.DMRplus) + '</td>' : '') + (showYsf ? '<td>' + val(info.YSFDGID) + (info.ysf_vw ? ' <span class="tag" title="' + (info.transcoded ? 'VW transmissions go out as VW; everything else as DN' : 'No transcoder: VW and P25 transmissions go out as VW') + '">VW</span>' : '') + '</td>' : '')
                 + (showRan ? '<td>' + val(info.NXDNRAN) + '</td>' : '') + (showDst ? '<td>' + val(info.NXDNDstId) + '</td>' : '')
                 + '<td>' + (info.transcoded ? 'Yes' : '<span class="muted">No</span>') + '</td>'
                 + '<td>' + ((info.mappings || []).length ? info.mappings.map(mappingLabel).join('') : missing()) + '</td></tr>';

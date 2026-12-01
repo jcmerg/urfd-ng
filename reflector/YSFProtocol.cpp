@@ -258,7 +258,8 @@ void CYsfProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header, 
 		CCallsign rpt1(Header->GetRpt1Callsign());
 		CCallsign rpt2(Header->GetRpt2Callsign());
 		// how the station talks, for the last heard list: VW (IMBE, as P25) or DN (V/D mode 1 too)
-		const std::string mode((Header->GetCodecIn() == ECodecType::p25) ? "VW" : "DN");
+		const bool vw = (Header->GetCodecIn() == ECodecType::p25);
+		const std::string mode(vw ? "VW" : "DN");
 
 		// find this client
 		std::shared_ptr<CClient>client = g_Reflector.GetClients()->FindClient(Ip, EProtocol::ysf);
@@ -286,6 +287,10 @@ void CYsfProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header, 
 			{
 				// keep the handle
 				m_Streams[stream->GetStreamId()] = stream;
+				// to YSF as VW on a module of [YSF] VWModules: noted for a stream that opened
+				// only (OpenStream took the header), HandleQueue reads it with the header
+				if ( vw )
+					m_VwIn.Of(stream->GetStreamId()) = true;
 			}
 		}
 		// release
@@ -573,10 +578,7 @@ bool CYsfProtocol::IsValidDvHeaderPacket(const CIp &Ip, const CYSFFICH &Fich, co
 			// a new transmission: its position (GPS in the data channel) is read again
 			m_Gps.Of(uiStreamId).Reset();
 			if ( Fich.getDT() == YSF_DT_VOICE_FR_MODE )
-			{
 				header->SetCodecIn(ECodecType::p25);	// VW: IMBE, the codec of P25
-				m_VwIn.Of(uint16_t(uiStreamId)) = true;	// to YSF as VW on a module of [YSF] VWModules
-			}
 		}
 		// and 2 DV Frames
 		{
@@ -629,10 +631,7 @@ bool CYsfProtocol::IsValidDvFramePacket(const CIp &Ip, const CYSFFICH &Fich, con
 			// late entry is a new transmission too: its position is read again
 			m_Gps.Of(uiStreamId).Reset();
 			if ( Fich.getDT() == YSF_DT_VOICE_FR_MODE )
-			{
 				header->SetCodecIn(ECodecType::p25);	// VW: IMBE, the codec of P25
-				m_VwIn.Of(uint16_t(uiStreamId)) = true;	// to YSF as VW on a module of [YSF] VWModules
-			}
 
 			if ( g_GateKeeper.MayTransmit(header->GetMyCallsign(), Ip, EProtocol::ysf, header->GetRpt2Module())  )
 			{
@@ -985,6 +984,7 @@ bool CYsfProtocol::EncodeLastYSFPacket(const CDvHeaderPacket &Header, uint8_t la
 void CYsfProtocol::StreamClosed(uint16_t streamid)
 {
 	m_Gps.Erase(streamid);	// the VW radio id stays a while (m_VwRadioId)
+	m_VwIn.Erase(streamid);	// read by then: CheckStreamsTimeout runs HandleQueue first
 	CProtocol::StreamClosed(streamid);
 }
 
