@@ -52,10 +52,11 @@ public:
 	std::list<CUser>::const_iterator cend()         { return m_Users.cend(); }
 
 	// operation
-	void   Hearing(const CCallsign &, const CCallsign &, const CCallsign &, const std::string &proto = "");
-	void   Hearing(const CCallsign &, const CCallsign &, const CCallsign &, const CCallsign &, const std::string &proto = "");
+	// mode: a YSF station's, "VW" or "DN" (CUser::GetMode), empty for the other protocols
+	void   Hearing(const CCallsign &, const CCallsign &, const CCallsign &, const std::string &proto = "", const std::string &mode = "");
+	void   Hearing(const CCallsign &, const CCallsign &, const CCallsign &, const CCallsign &, const std::string &proto = "", const std::string &mode = "");
 	// WebSocket station_started/station_stopped, from OpenStream and CloseStream
-	void   StationStarted(const CCallsign &, const CCallsign &, const CCallsign &, const CCallsign &, const std::string &proto = "", uint16_t streamid = 0);
+	void   StationStarted(const CCallsign &, const CCallsign &, const CCallsign &, const CCallsign &, const std::string &proto = "", uint16_t streamid = 0, const std::string &mode = "");
 	// tcd's report of the audio of a stream (STCReport), after it: to the stream's last
 	// heard entry, and a user_report to the WebSocket clients
 	void   Report(char module, uint16_t streamid, const STCReport &report);

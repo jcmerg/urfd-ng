@@ -115,6 +115,9 @@ public:
 	// transcoded now: a configured module, with Modules = auto only while tcd is connected for it
 	bool IsTranscoded(char module) const;
 	std::string GetTranscodedModules(void) const;
+	// a VW talker reaches YSF as VW: on a module without transcoder, and on a transcoded
+	// one of [YSF] VWModules; read from the configuration each time (a reload counts)
+	bool YsfKeepsVW(char module) const;
 	const std::string &GetConfigPath(void) const    { return m_ConfigPath; }
 	// the external addresses as known now: IPv4External / IPv6External, else what the
 	// services of IPCheckUrl tell, followed while urfd runs (IPCheckInterval); empty

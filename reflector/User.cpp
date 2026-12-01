@@ -29,13 +29,14 @@ CUser::CUser()
 	m_LastHeardTime = std::time(nullptr);
 }
 
-CUser::CUser(const CCallsign &my, const CCallsign &rpt1, const CCallsign &rpt2, const CCallsign &xlx, const std::string &proto)
+CUser::CUser(const CCallsign &my, const CCallsign &rpt1, const CCallsign &rpt2, const CCallsign &xlx, const std::string &proto, const std::string &mode)
 {
 	m_My = my;
 	m_Rpt1 = rpt1;
 	m_Rpt2 = rpt2;
 	m_Xlx = xlx;
 	m_Protocol = proto;
+	m_Mode = mode;
 	m_LastHeardTime = std::time(nullptr);
 }
 
@@ -46,6 +47,7 @@ CUser::CUser(const CUser &user)
 	m_Rpt2 = user.m_Rpt2;
 	m_Xlx = user.m_Xlx;
 	m_Protocol = user.m_Protocol;
+	m_Mode = user.m_Mode;
 	m_LastHeardTime = user.m_LastHeardTime;
 	SetLocation(user);
 	m_Audio = user.m_Audio;
@@ -113,6 +115,8 @@ nlohmann::json CUser::ToJson(void) const
 		{ "via_peer", m_Xlx.GetCS() },
 		{ "protocol", m_Protocol },
 		{ "last_heard_time", m_LastHeardTime } };
+	if (!m_Mode.empty())
+		j["ysf_mode"] = m_Mode;
 	// "N0CALL / ECHO": the suffix a D-Star radio sends
 	const auto log = m_My.GetLogString();
 	const auto slash = log.find(" / ");

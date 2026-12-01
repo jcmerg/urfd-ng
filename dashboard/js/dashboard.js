@@ -6,7 +6,7 @@
 (function () {
 'use strict';
 
-var DASHBOARD_VERSION = '3.4.0';
+var DASHBOARD_VERSION = '3.4.1';
 var REPO_URL = 'https://github.com/jcmerg/urfd-ng';
 
 var $ = function (id) { return document.getElementById(id); };
@@ -92,6 +92,9 @@ function countryTag(cs) {
     return c[0] ? '<span class="cc" title="' + h(c[1]) + '">' + h(c[0]) + '</span>' : '';
 }
 
+// a station's protocol, with its mode when urfd names one (YSF VW, YSF DN)
+function modeLabel(st) { return st.protocol + (st.mode ? ' ' + st.mode : ''); }
+
 // a station of the last heard list, ready to show
 function station(u) {
     var my = csParts(u.callsign), node = csParts(u.via_node), peer = csParts(u.via_peer);
@@ -101,7 +104,7 @@ function station(u) {
     if (peer.base && peer.base !== refl && peer.base !== reflectorName()) via += (via ? ' / ' : '') + peer.base + (peer.mod ? ' ' + peer.mod : '');
     return {
         cs: my.base, suffix: u.suffix || '', name: u.name || '', module: u.on_module || '',
-        protocol: u.protocol || '', via: via, time: u.last_heard_time | 0,
+        protocol: u.protocol || '', mode: u.ysf_mode || '', via: via, time: u.last_heard_time | 0,
         locator: u.locator || '', lat: u.latitude, lon: u.longitude,
         audio: u.audio || null, verdict: u.audio ? audioVerdict(u.audio) : null,
         duration: u.duration_ms | 0,	// the stream's length once it ended (urfd 4.40.6), on every module
@@ -133,7 +136,7 @@ function setOnAirFromChannels(channels) {
             var st = S.lastHeard[i];
             if (st.module === c.module && st.cs === user) { found = st; break; }
         }
-        S.onAir[c.module] = found || station({ callsign: c.user, name: c.name, on_module: c.module, protocol: c.protocol, via_node: c.callsign, last_heard_time: now() });
+        S.onAir[c.module] = found || station({ callsign: c.user, name: c.name, on_module: c.module, protocol: c.protocol, ysf_mode: c.ysf_mode, via_node: c.callsign, last_heard_time: now() });
     });
 }
 
@@ -155,6 +158,7 @@ var handlers = {
         S.lastHeard = (p.last_heard || []).map(station);
         setOnAirFromChannels(p.open_channels);
         // transcoding follows tcd while urfd runs
+        if (typeof p.ysf_vw === 'string') Object.keys(S.modules).forEach(function (m) { S.modules[m].ysf_vw = p.ysf_vw.indexOf(m) >= 0; });
         if (typeof p.transcoded === 'string') Object.keys(S.modules).forEach(function (m) { S.modules[m].transcoded = p.transcoded.indexOf(m) >= 0; });
     },
     client_added: function (p) {
@@ -337,7 +341,7 @@ function strip(show) {
         el.className = 'strip';
         el.setAttribute('aria-live', 'polite');
         el.innerHTML = '<div class="strip-in"><span class="ann">TX</span><b>' + h(air.cs) + '</b>' + (air.name ? '<span>' + h(air.name) + '</span>' : '')
-            + '<span>Module ' + h(air.module) + '</span>' + (air.protocol ? '<span>' + h(air.protocol) + '</span>' : '')
+            + '<span>Module ' + h(air.module) + '</span>' + (air.protocol ? '<span>' + h(modeLabel(air)) + '</span>' : '')
             + (air.via ? '<span>via ' + h(air.via) + '</span>' : '') + alsoOnAir(otherOnAir(air.module))
             + '<span class="t" data-since="' + air.time + '"></span></div>';
         return;
@@ -346,7 +350,7 @@ function strip(show) {
     var st = visibleHeard()[0];
     el.innerHTML = st
         ? '<div class="strip-in"><span>Last heard</span><b>' + h(st.cs) + '</b>' + (st.name ? '<span>' + h(st.name) + '</span>' : '')
-            + '<span>Module ' + h(st.module) + '</span>' + (st.protocol ? '<span>' + h(st.protocol) + '</span>' : '')
+            + '<span>Module ' + h(st.module) + '</span>' + (st.protocol ? '<span>' + h(modeLabel(st)) + '</span>' : '')
             + '<span class="t">' + formatAgo(st.time) + '</span></div>'
         : '<div class="strip-in"><span>' + (onlyShort('') ? 'Kerchunks hidden' : 'Nobody heard yet') + '</span></div>';
 }
@@ -529,7 +533,7 @@ function lcdPanel(key, air, last, hidden) {
         out += '<p class="lcd-call">' + h(st.cs) + (st.suffix ? '<small>/' + h(st.suffix) + '</small>' : '')
             + (st.name ? '<span class="lcd-name">' + h(st.name) + '</span>' : '') + '</p>'
             + '<div class="lcd-ch"><span>Module</span><b>' + h(mod) + '</b></div><dl class="lcd-fields">'
-            + '<div><dt>Mode</dt><dd>' + (st.protocol ? h(st.protocol) : 'unknown') + '</dd></div>'
+            + '<div><dt>Mode</dt><dd>' + (st.protocol ? h(modeLabel(st)) : 'unknown') + '</dd></div>'
             + '<div><dt>Via</dt><dd>' + h(st.via) + '</dd></div>'
             + (st.locator ? '<div><dt>Locator</dt><dd>' + h(st.locator) + '</dd></div>' : '')
             + (!air && st.audio ? '<div title="' + h(audioDetails(st.audio)) + '"><dt>Audio</dt><dd>' + st.verdict.w + (audioLevel(st.audio, st.verdict) ? ', ' + audioLevel(st.audio, st.verdict) : '') + '</dd></div>'
@@ -607,8 +611,8 @@ URF.pages.users = {
                 + '<td class="cs"><a href="https://www.qrz.com/db/' + encodeURIComponent(st.cs) + '" target="_blank" rel="noopener">' + h(st.cs) + '</a>'
                 + (st.suffix ? '<span class="sfx">/' + h(st.suffix) + '</span>' : '') + (st.name ? '<span class="op">' + h(st.name) + '</span>' : '') + countryTag(st.cs) + '</td>'
                 + '<td class="m"><span class="mod' + (linkedNodes(st.module).length ? ' on' : '') + '">' + h(st.module) + '</span></td>'
-                + '<td class="p">' + h(st.protocol) + '</td><td class="v">' + h(st.via) + '</td>'
-                + '<td class="meta">' + h((st.protocol + (st.via ? ' via ' + st.via : '')).trim())
+                + '<td class="p">' + h(modeLabel(st)) + '</td><td class="v">' + h(st.via) + '</td>'
+                + '<td class="meta">' + h((modeLabel(st) + (st.via ? ' via ' + st.via : '')).trim())
                 + (st.audio && !isLive ? ' \u00b7 <span class="lvl-m' + (st.verdict.short ? ' short' : SEV[st.verdict.sev]) + '">' + st.verdict.w + (audioLevel(st.audio, st.verdict) ? ', ' + audioLevel(st.audio, st.verdict) : '') + '</span>'
                     : !isLive && shortUnreported(st) ? ' \u00b7 <span class="lvl-m short">Short</span>' : '') + '</td><td class="opt">';
             if (st.locator) {
@@ -718,7 +722,7 @@ URF.pages.modules = {
             out += '<tr><td class="nw"><span class="mod' + (nodes.length ? ' on' : '') + '">' + h(m) + '</span>' + (air ? ' <span class="txtag" title="' + h(air.cs) + ' is transmitting">TX</span>' : '') + '</td>'
                 + '<td>' + (info.description ? h(info.description) : missing()) + (info.echo ? ' <span class="muted">(echo test)</span>' : '') + '</td>'
                 + '<td class="r">' + nodes.length + '</td>'
-                + (showDmrPlus ? '<td>' + val(info.DMRplus) + '</td>' : '') + (showYsf ? '<td>' + val(info.YSFDGID) + '</td>' : '')
+                + (showDmrPlus ? '<td>' + val(info.DMRplus) + '</td>' : '') + (showYsf ? '<td>' + val(info.YSFDGID) + (info.ysf_vw ? ' <span class="tag" title="' + (info.transcoded ? 'VW transmissions go out as VW; everything else as DN' : 'No transcoder: VW and P25 transmissions go out as VW') + '">VW</span>' : '') + '</td>' : '')
                 + (showRan ? '<td>' + val(info.NXDNRAN) + '</td>' : '') + (showDst ? '<td>' + val(info.NXDNDstId) + '</td>' : '')
                 + '<td>' + (info.transcoded ? 'Yes' : '<span class="muted">No</span>') + '</td>'
                 + '<td>' + ((info.mappings || []).length ? info.mappings.map(mappingLabel).join('') : missing()) + '</td></tr>';

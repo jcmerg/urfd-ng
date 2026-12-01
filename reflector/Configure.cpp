@@ -714,6 +714,13 @@ bool CConfigure::ReadData(const std::string &path)
 				}
 				else if (0 == key.compare(JENABLE))
 					data[g_Keys.ysf.enable] = IS_TRUE(value[0]);
+				else if (0 == key.compare("VWModules"))
+				{
+					// the transcoded modules a VW talker reaches YSF on as VW; checked at the end
+					std::string m(value);
+					checkModules(m);
+					data[g_Keys.ysf.vwmodules] = m;
+				}
 				else
 					badParam(key);
 				break;
@@ -2049,6 +2056,22 @@ bool CConfigure::ReadData(const std::string &path)
 	isDefined(ErrorLevel::mild, JYSF, JREGISTRATIONID, g_Keys.ysf.ysfreflectordb.id, rval);
 	isDefined(ErrorLevel::mild, JYSF, JREGISTRATIONNAME, g_Keys.ysf.ysfreflectordb.name, rval);
 	isDefined(ErrorLevel::mild, JYSF, JREGISTRATIONDESCRIPTION, g_Keys.ysf.ysfreflectordb.description, rval);
+	// VWModules: configured modules only, each once; empty when not set, so readers need no Contains
+	{
+		const std::string mods(data.contains(g_Keys.modules.modules) ? data[g_Keys.modules.modules].get<std::string>() : std::string());
+		std::string kept;
+		if (data.contains(g_Keys.ysf.vwmodules))
+		{
+			for (char m : data[g_Keys.ysf.vwmodules].get<std::string>())
+			{
+				if (std::string::npos == mods.find(m))
+					std::cout << "WARNING: [" << JYSF << "] VWModules: " << m << " is no configured module, ignored" << std::endl;
+				else if (std::string::npos == kept.find(m))
+					kept += m;
+			}
+		}
+		data[g_Keys.ysf.vwmodules] = kept;
+	}
 
 	// Databases
 	std::list<std::pair<const std::string, const struct SJsonKeys::DB *>> dbs = {

@@ -73,6 +73,8 @@ public:
 	uint32_t         GetLostFrames(void) const      { return m_uiLostFrames; }	// voice frames lost on the way and filled in, of the stream so far
 	char             GetModule(void) const          { return m_PSModule; }
 	CCallsign        GetUserCallsign(void) const    { std::lock_guard<std::mutex> lock(m_UserMutex); return m_DvHeader.GetMyCallsign(); }
+	// the header's codec (a YSF header: p25 for VW), for the threads that do not open the stream
+	ECodecType       GetCodecIn(void) const         { std::lock_guard<std::mutex> lock(m_UserMutex); return m_DvHeader.GetCodecIn(); }
 	// the talker turned out to be someone else (a DMR ID learned from its talker
 	// alias): what the dashboard shows, the modes got the header already
 	void             SetUserCallsign(const CCallsign &cs) { std::lock_guard<std::mutex> lock(m_UserMutex); m_DvHeader.SetMyCallsign(cs); }

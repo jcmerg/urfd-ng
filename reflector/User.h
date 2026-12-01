@@ -28,7 +28,7 @@ class CUser
 public:
 	// constructor
 	CUser();
-	CUser(const CCallsign &, const CCallsign &, const CCallsign &, const CCallsign &, const std::string &proto = "");
+	CUser(const CCallsign &, const CCallsign &, const CCallsign &, const CCallsign &, const std::string &proto = "", const std::string &mode = "");
 	CUser(const CUser &);
 
 	// destructor
@@ -43,6 +43,7 @@ public:
 	std::time_t GetLastHeardTime(void)  const { return m_LastHeardTime; }
 	const std::string &GetProtocol(void) const { return m_Protocol; }
 	const std::string &GetLocator(void) const  { return m_Locator; }
+	const std::string &GetMode(void) const     { return m_Mode; }
 	const CCallsign &GetRpt1(void) const       { return m_Rpt1; }
 	const CCallsign &GetRpt2(void) const       { return m_Rpt2; }
 	const CCallsign &GetXlx(void) const        { return m_Xlx; }
@@ -76,6 +77,8 @@ protected:
 	CCallsign   m_Xlx;
 	time_t      m_LastHeardTime;
 	std::string m_Protocol;
+	// a YSF station's mode: "VW" or "DN" (V/D mode 1 too), empty for the other protocols
+	std::string m_Mode;
 	// from M17 GNSS META, D-Star DPRS or YSF GPS, empty if unknown
 	std::string m_Locator;
 	double      m_Latitude = 0.0;
