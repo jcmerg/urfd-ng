@@ -488,6 +488,7 @@ URF ist ein YSF-Master mit Wires-X-Räumen, einem je Modul. Hotspot-Software (Pi
 Port = 42000
 AutoLinkModule = A             # module YSF clients land on at connect
 EnableDGID = false             # module switching via DG-ID 10-35 (10 = A, 11 = B, ... 35 = Z)
+# VWModules = AB               # transcoded modules that keep VW (default: none, all DN)
 DefaultTxFreq = 446500000
 DefaultRxFreq = 446500000
 RegistrationID = 12345
@@ -497,6 +498,14 @@ RegistrationDescription = URF Reflector  # max 16 characters
 
 - **DG-ID**: Mit `EnableDGID = true` wechseln Benutzer das Modul per DG-ID, und der Reflektor sendet jedes Modul mit seiner DG-ID, so hören Geräte, die darauf filtern, das Modul.
 - **DN und VW**: DN und V/D-Modus 1 werden wie DMRs AMBE+2 angenommen. VW (Voice Wide, IMBE Full Rate) ist der Codec von P25: Der Transcoder macht daraus die anderen Betriebsarten wie aus P25, P25-Hörer bekommen genau diese Frames, YSF-Hörer auf einem transcodierten Modul DN. Auf einem Modul ohne Transcoder geht ein IMBE-Stream (VW oder P25) als VW an YSF. VW-Sprache erreicht die anderen Betriebsarten etwa 85 ms später als DN. Die YSF-Client-Anbindung trägt kein VW.
+- **VW auf transcodierten Modulen**: Mit `VWModules = <Module>` (Standard keines) sprechen zwei Stationen auf einem transcodierten Modul in VW und hören sich in VW mit dem Originalton; Geräte mit AMS folgen der Betriebsart des Senders, und wer in DN antwortet, wird in DN gehört. Die anderen Betriebsarten bekommen weiter den transcodierten Ton. Was YSF-Hörer auf so einem Modul bekommen:
+
+  | Quelle | YSF-Hörer |
+  |---|---|
+  | YSF VW | VW |
+  | alles andere, auch P25 | DN |
+
+  Ein transcodiertes Modul außerhalb von `VWModules` sendet wie bisher DN; ein Modul ohne Transcoder sendet IMBE als VW. Buchstaben von Modulen, die der Reflektor nicht hat, werden mit einer Warnung verworfen; ein Reload gilt ab dem nächsten Stream. Hörer, die kein VW können (Brücken, manche Software-Clients), hören von einer VW-Aussendung auf so einem Modul nichts, darum ist es standardmäßig aus. Eine VW-Aussendung, die über einen URF-Interlink von einem anderen Reflektor kommt, geht als DN hinaus, ebenso die Echo-Wiedergabe einer VW-Aussendung. Die YSF-Client-Anbindung bleibt bei DN.
 - **Positionen**: Die GPS-Position, die Yaesu-Geräte im Datenkanal senden, erscheint als Locator in Last heard, wie D-Star- und M17-Positionen.
 
 ### YSF-Client-Anbindung

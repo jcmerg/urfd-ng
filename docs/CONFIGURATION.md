@@ -488,6 +488,7 @@ URF is a YSF master providing Wires-X rooms, one per module. Hotspot software (P
 Port = 42000
 AutoLinkModule = A             # module YSF clients land on at connect
 EnableDGID = false             # module switching via DG-ID 10-35 (10 = A, 11 = B, ... 35 = Z)
+# VWModules = AB               # transcoded modules that keep VW (default: none, all DN)
 DefaultTxFreq = 446500000
 DefaultRxFreq = 446500000
 RegistrationID = 12345
@@ -497,6 +498,14 @@ RegistrationDescription = URF Reflector  # max 16 characters
 
 - **DG-ID**: with `EnableDGID = true` users switch modules by DG-ID, and the reflector sends each module with its DG-ID, so radios that filter on it hear the module.
 - **DN and VW**: DN and V/D mode 1 are taken like DMR's AMBE+2. VW (Voice Wide, IMBE full rate) is P25's codec: the transcoder makes the other modes from it as from P25, P25 listeners get the very frames, YSF listeners on a transcoded module get DN. On a module without transcoder an IMBE stream (VW or P25) goes to YSF as VW. VW speech reaches the other modes about 85 ms later than DN. The YSF client connector carries no VW.
+- **VW on transcoded modules**: `VWModules = <modules>` (default none) lets two stations talk in VW on a transcoded module and hear each other in VW with the original audio; radios with AMS follow the sender's mode, and a station answering in DN is heard in DN. The other modes keep getting the transcoded audio. What YSF listeners get on such a module:
+
+  | Source | YSF listeners |
+  |---|---|
+  | YSF VW | VW |
+  | anything else, P25 too | DN |
+
+  A transcoded module outside `VWModules` sends DN as before; a module without transcoder sends IMBE as VW. Letters of modules the reflector does not have are dropped with a warning; a reload takes effect at the next stream. Listeners that cannot do VW (bridges, some software clients) hear nothing of a VW transmission on such a module, which is why it is off by default. A VW transmission that comes over a URF interlink from another reflector goes out as DN, and so does the echo playback of a VW transmission. The YSF client connector stays DN.
 - **Positions**: the GPS position Yaesu radios send in the data channel shows up as a locator in last heard, like D-Star and M17 positions.
 
 ### YSF client connector

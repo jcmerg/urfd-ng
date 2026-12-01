@@ -68,6 +68,7 @@ Every message from the server is a JSON object with the following shape:
         "linked_nodes": 1,
         "on_air": "N0CALL",
         "transcoded": false,
+        "ysf_vw": true,
         "YSFDGID": 10
       }
     ],
@@ -99,7 +100,7 @@ This contains static descriptor data for the reflector and the startup timing me
 - `version`: urfd's version, e.g. `4.38.0`
 - `reflector`: callsign, and country, sponsor, dashboard URL and `email` (`[Names] SysopEmail`) when configured
 - `dashboard`: what the dashboard shows, from `[Dashboard]`: `motd`, `last_heard_rows`, `links_rows`, `peers_rows` (rows), `filter`, `links_ip` / `peers_ip` (whether IP addresses are shown at all) and `admin` (`[Admin] Enable` and `[Dashboard] Admin`: the admin page can log in)
-- `modules`: the configured module list, including description, echo flag, linked node count, on-air user (`on_air`, with `on_air_name`), transcoded flag, per-module protocol IDs, and `mappings`: the module's bridges, see `module_mappings`
+- `modules`: the configured module list, including description, echo flag, linked node count, on-air user (`on_air`, with `on_air_name`), transcoded flag, `ysf_vw` (the module sends a VW transmission out as VW: it is in `[YSF] VWModules` or not transcoded), per-module protocol IDs, and `mappings`: the module's bridges, see `module_mappings`
 - `protocols`: the enabled protocol list and their configured ports; a plugin's with its `description`
 - `server_started`: Unix timestamp when the reflector process started
 - `current_time`: Unix timestamp at the moment the initial packet was built
@@ -117,6 +118,7 @@ This includes the current dynamic state of the reflector:
 - `current_time`: Unix timestamp at the moment the snapshot was built
 - `uptime_seconds`: elapsed time since start
 - `transcoded`: the modules transcoded right now, e.g. `"AD"` (with `[Transcoder] Modules = auto` they follow tcd)
+- `ysf_vw`: the transcoded modules in `[YSF] VWModules`, e.g. `"A"`
 - `links`: the nodes linked to the reflector, as `client_added` has them: not the pseudo clients of the connectors and bridges (MMDVMClient, OpenBridge, SvxReflector, DCS/DExtra/DPlus/YSF clients, USRP; those are in the module's `mappings`) and not the clients of interlinked peers (those are in `peers`); `client_added` and `client_removed` cover the same nodes
 - `last_heard`: recent heard stations, newest first, as `user_heard` has them
 - `open_channels`: active streams currently transmitting on a module, with the operator's `name`
@@ -182,7 +184,7 @@ Sent when a peer node is removed, with the payload of `peer_added` (its clients 
 
 ### `station_started`
 
-Sent when a stream opens on a module: `callsign` is the talking station, `suffix` the one a D-Star radio sends, `name` the operator's name from the DMR/NXDN ID database, `via_node` the client it came through, `via_peer` the reflector it came from (this one when local), `on_module` the module, `last_heard_time` the start. `suffix`, `name` and the position (`locator`, `latitude`, `longitude`: the middle of the locator's field) only when known.
+Sent when a stream opens on a module: `callsign` is the talking station, `suffix` the one a D-Star radio sends, `name` the operator's name from the DMR/NXDN ID database, `via_node` the client it came through, `via_peer` the reflector it came from (this one when local), `on_module` the module, `last_heard_time` the start. `suffix`, `name` and the position (`locator`, `latitude`, `longitude`: the middle of the locator's field) only when known. `ysf_mode` (`"DN"` or `"VW"`) only for YSF stations (V/D mode 1 counts as DN); `last_heard` and `open_channels` carry it as well.
 
 Example payload:
 
