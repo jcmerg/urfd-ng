@@ -263,11 +263,14 @@ tr.grp th span { font-weight: 500; }
 
 /* login, with MonitorPassword */
 .login { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; background: var(--panel); padding: 16px; }
-.login-box { display: grid; gap: 0.75rem; width: min(100%, 22rem); padding: 1.5rem; border: 1px solid var(--rule); border-radius: 8px; background: var(--panel-raised); }
+.login-box { display: grid; gap: 0.75rem; box-sizing: border-box; width: min(100%, 22rem); padding: 1.5rem; border: 1px solid var(--rule); border-radius: 8px; background: var(--panel-raised); }
 .login-box h2 { margin: 0; }
-.login-box p { margin: 0; font-size: var(--fs-s); color: var(--graphite); }
-.login-box input { font: inherit; padding: 0.45rem 0.6rem; border: 1px solid var(--rule); border-radius: 3px; background: var(--panel); color: var(--ink); }
-.login-msg { min-height: 1.2em; color: var(--tx) !important; }
+.login-box p { margin: 0.35rem 0 0; font-size: var(--fs-s); color: var(--graphite); }
+.login-box label { display: grid; gap: 0.2rem; font-size: var(--fs-xs); color: var(--graphite); }
+.login-box input { font: inherit; font-size: var(--fs-s); color: var(--ink); width: 100%; box-sizing: border-box; padding: 0.3rem 0.6rem; line-height: 1.2; border: 1px solid var(--rule); border-radius: 3px; background: var(--panel-raised); }
+.login-box .btn { width: 100%; line-height: 1.2; }
+.alert { border-radius: 3px; padding: 0.55rem 0.8rem; font-size: var(--fs-s); color: var(--ink); border: 1px solid var(--rule); border-left-width: 4px; background: var(--panel-raised); }
+.alert.bad { border-left-color: var(--tx); }
 
 footer { border-top: 1px solid var(--rule); }
 footer .wrap { padding-block: 1rem; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.6rem 2rem;
@@ -327,12 +330,11 @@ table.measure tr.grp { display: none; }
 
 <div class="login" id="login" hidden>
   <form class="login-box" id="login-form">
-    <h2>TCD monitor</h2>
-    <p>This monitor is protected by MonitorPassword in tcd.ini, and by MonitorUser when it is set.</p>
-    <input type="text" id="login-user" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="User">
-    <input type="password" id="login-pw" autocomplete="current-password" placeholder="Password" required>
-    <button class="btn" type="submit">Log in</button>
-    <p class="login-msg" id="login-msg" aria-live="polite"></p>
+    <div><h2>TCD monitor</h2><p>Sign in with MonitorPassword from tcd.ini, and MonitorUser when it is set.</p></div>
+    <div class="alert bad" id="login-msg" role="alert" hidden></div>
+    <label>User <input type="text" id="login-user" autocomplete="username" autocapitalize="off" spellcheck="false"></label>
+    <label>Password <input type="password" id="login-pw" autocomplete="current-password" required></label>
+    <button class="btn" type="submit">Sign in</button>
   </form>
 </div>
 
@@ -849,6 +851,7 @@ var authRequired = false, wsWanted = false;
 function showLogin(msg) {
   $('login').hidden = false;
   $('login-msg').textContent = msg || '';
+  $('login-msg').hidden = !msg;
   $('login-pw').value = '';
   ($('login-user').value ? $('login-pw') : $('login-user')).focus();
 }
@@ -867,8 +870,8 @@ $('login-form').addEventListener('submit', function (e) {
     .then(function (r) { return r.json().then(function (j) { return { status: r.status, j: j }; }); })
     .then(function (x) {
       if (x.status === 200) { $('login').hidden = true; if (!ws || ws.readyState > 1) connect(); }
-      else showLogin(x.j.message || 'Login failed');
-    }).catch(function () { showLogin('No answer from tcd'); });
+      else { showLogin(x.j.message || 'Login failed'); $('login-pw').focus(); }
+    }).catch(function () { showLogin('No answer from tcd'); $('login-pw').focus(); });
 });
 $('logout-btn').addEventListener('click', function () {
   fetch('api/logout', { method: 'POST' }).then(function () { if (ws) ws.close(); showLogin(); });
