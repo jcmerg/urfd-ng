@@ -506,6 +506,7 @@ RegistrationDescription = URF Reflector  # max 16 characters
   | anything else, P25 too | DN |
 
   A transcoded module outside `VWModules` sends DN as before; a module without transcoder sends IMBE as VW. Letters of modules the reflector does not have are dropped with a warning; a reload takes effect at the next stream. Listeners that cannot do VW (bridges, some software clients) hear nothing of a VW transmission on such a module, which is why it is off by default. A VW transmission that comes over a URF interlink from another reflector goes out as DN; the echo plays a VW transmission back as VW on such a module, without the sender's radio id. The YSF client connector stays DN. The VW frames on such a module go through the transcoder too, so when tcd goes away during a transmission YSF listeners lose the rest of it, as every other mode does.
+  The dashboard's Modules page marks these modules with a `VW` tag next to the YSF DG-ID, those in `VWModules` and those without transcoder: VW is on there as well, DN works as on every module.
 - **Positions**: the GPS position Yaesu radios send in the data channel shows up as a locator in last heard, like D-Star and M17 positions.
 
 ### YSF client connector
