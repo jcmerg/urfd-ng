@@ -136,7 +136,7 @@ DeviceSerial = DKB7FXGE # DV3003
 
 ### Single DV3003 in mixed mode
 
-`mixed` after the serial of a DV3003 that is the only device sets its channels up as in mixed mode: channel 0 D-Star, channels 1 and 2 DMR/YSF. The first module (with the [pool](#channel-pool-devicechannels--pool): the first stream) is transcoded on the device in both directions, a second one gets its DMR on channel 2 and its D-Star on the codec plugin, the other modules go to the codec plugins (one for D-Star and DMR is needed). Without `mixed` a DV3003 alone does D-Star for three modules. `mixed` is only for a DV3003 alone with `CodecDStar`/`CodecDMR` on `dvsi`; anywhere else tcd warns and ignores it.
+`mixed` after the serial of a DV3003 that is the only device sets its channels up as in mixed mode: channel 0 D-Star, channels 1 and 2 DMR/YSF. The first module (with the [pool](#channel-pool-devicechannels--pool): the first stream) is transcoded on the device in both directions, a second one gets its DMR on channel 2 and its D-Star on the codec plugin (with balance a lane of its own, `DV3003/1/3`), the other modules go to the codec plugins (one for D-Star and DMR is needed). Without `mixed` a DV3003 alone does D-Star for three modules. `mixed` is only for a DV3003 alone with `CodecDStar`/`CodecDMR` on `dvsi`; anywhere else tcd warns and ignores it.
 
 ```ini
 Modules = FSA
@@ -159,7 +159,7 @@ With `DeviceChannels = balance` new streams go round the **lanes** in turn inste
 - an **AMBE pair**: channel *i* of D-Star and channel *i* of DMR. With more channels of one mode than of the other, the extra channels are lanes of their own (a DV3000 next to two DV3003: its mode on the device, the other mode in a plugin);
 - a **codec plugin** with D-Star and DMR.
 
-With DV3000 + DV3003 and one plugin the round is pair 1 → pair 2 → plugin → pair 1 … A pair whose channel is in use is passed over, a plugin always takes the stream. Every lane counts the same, a plugin like a pair. The monitor names a pair as type/stick/channels, the D-Star channel first, channels counted from 1 (the log counts from 0): `DV3003/1/1+2` (stick 1, channels 1 and 2), `DV3003/1/3+2/1` (stick 1 channel 3, stick 2 channel 1), `DV3000`.
+With DV3000 + DV3003 and one plugin the round is pair 1 → pair 2 → plugin → pair 1 … A pair whose channel is in use is passed over, a plugin always takes the stream. Every lane counts the same, a plugin like a pair. The monitor names the pairs as described under [Lane names](#lane-names).
 
 A stream codes on its lane whatever the lane has, from its first frame to its last:
 
@@ -172,6 +172,24 @@ A device that is phased out or lost: its mode goes to a codec plugin on the pair
 `DeviceSticky = 10` (seconds, 0 to 300) keeps a QSO together: a module keeps its lane for its next transmission while it pauses less than this after its last frame, and the round passes the lane over for the other modules meanwhile. `0` sends every transmission round anew.
 
 Balance needs a codec plugin with D-Star and DMR; without one tcd warns and uses the pool. The [web dashboard](#web-dashboard) switches to balance and sets the time at run time for new streams (`POST /api/pool` with `{"channels": "balance", "sticky": 10}`), shows each lane with the module on it now and its streams in the last hour, and each module's lane; Save writes both to `tcd.ini`.
+
+#### Lane names
+
+The monitor and `tcdmon` name a pair as **type/stick/channels**:
+
+- **type**: `DV3003` or `DV3000`;
+- **stick**: its number among the devices of its type, in the order of the device table (which shows `DV3003/1`, `DV3003/2`); every DV3003 is numbered, a DV3000 only when there are several;
+- **channels**: counted from 1, the D-Star channel first, then the DMR channel; a DV3000 has one channel and no number for it (the log counts channels from 0).
+
+| Name | D-Star | DMR |
+|---|---|---|
+| `DV3003/1/1+2` | stick 1 channel 1 | stick 1 channel 2 |
+| `DV3003/1/3+2/1` | stick 1 channel 3 | stick 2 channel 1 |
+| `DV3003/1/3+DV3000` | stick 1 channel 3 | the DV3000 |
+| `DV3000` | a plugin | the DV3000 (a channel alone) |
+| `DV3000/1+2` | DV3000 1 | DV3000 2 |
+
+A plugin lane has the plugin's name. The tooltip of a lane gives its devices by serial, e.g. `DKB7FXGE ch3 + DT04RWX5 ch1`.
 
 ### Lost answers (`DeviceCompand`)
 
@@ -471,7 +489,7 @@ tcdmon                      # this machine, the MonitorStatsPort of its tcd.ini 
 tcdmon 192.0.2.20 8081      # another machine
 ```
 
-Without a port tcdmon takes `MonitorStatsPort` from this machine's `tcd.ini` (`$TCD_INI`, `/usr/local/etc/tcd/tcd.ini` in the Docker image, or `/usr/local/etc/tcd.ini`), else 8081. It shows a card with level bars and signal flow for each module on the air and the others in one line, the AGC state, the AMBE devices and the codec plugins, the module workers with their load and longest wait, and the output gains. `q` quits.
+Without a port tcdmon takes `MonitorStatsPort` from this machine's `tcd.ini` (`$TCD_INI`, `/usr/local/etc/tcd/tcd.ini` in the Docker image, or `/usr/local/etc/tcd.ini`), else 8081. It shows a card with level bars and signal flow for each module on the air and the others in one line, the AGC state, the AMBE devices (numbered as in the [lane names](#lane-names)) and the codec plugins, with balance the lanes (the module on each now, its streams in the last hour, `out` for a pair out of the round), the module workers with their load and longest wait, and the output gains. `q` quits.
 
 ### Stats CSV and agc-analyze
 
