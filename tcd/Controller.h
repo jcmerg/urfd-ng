@@ -239,8 +239,13 @@ protected:
 	// AMBE pairs (pair i: channel i of D-Star and of DMR, as far as a codec has
 	// channels), then each codec plugin with D-Star and DMR (plugin: its D-Star
 	// codec, for SamePlugin). A stream codes on its lane whatever the lane has (a
-	// pair D-Star and DMR, a plugin also P25 and M17 when it has them), the rest by
-	// the choice for new streams. Under hw_mux, set at start
+	// pair the codecs set to the devices for new streams, a plugin D-Star, DMR and
+	// P25 and M17 when it has them), the rest by the choice for new streams; with
+	// neither D-Star nor DMR on the devices the round leaves the pairs out. The
+	// choice is read once in LaneOf and once in Pick: a switch in between can count
+	// a stream on a pair that codes it on a plugin (the lane's counts, its module
+	// and the module keeping it are off, the coding is right).
+	// Under hw_mux, set at start
 	struct SLane { int pair; const class CSoftCodec *plugin; };
 	std::vector<SLane> lanes;
 	size_t lane_next = 0;
@@ -255,6 +260,12 @@ protected:
 	bool LaneFree(size_t c, char module, std::chrono::steady_clock::time_point now) const;
 	// the index into choices[k] a stream on lane gets
 	int LaneChoice(int k, int lane) const;
+	// pair i by the types of its devices for the monitor ("DV3003/1+2 ch1"), and
+	// in detail by their serials
+	std::string PairLabel(int i, std::string *detail) const;
+	// whether new streams of codec k (D-Star, DMR) go to the devices: it has
+	// channels and its choice for new streams ("Vocoder") is the device
+	bool OnDevice(int k) const;
 	// takes channel i of codec k for the stream when it may (as FindChannel would), -1 if not
 	int TakeChannelAt(int k, int i, char module, uint16_t streamid);
 	bool ChannelFreeFor(int k, int i, char module, std::chrono::steady_clock::time_point now) const;

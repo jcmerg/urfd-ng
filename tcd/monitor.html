@@ -104,6 +104,15 @@ section > header { display: flex; flex-wrap: wrap; justify-content: space-betwee
 .key.pinned { box-shadow: inset 0 0 0 2px var(--lcd); }
 .key.on.pinned { box-shadow: inset 0 0 0 2px var(--lcd-ink); }
 .key.standby, .mod.standby .lcd { opacity: 0.55; }
+/* balance lanes: a key per lane, lit with the module on it; the bar its last hour against the busiest lane */
+td.lanes-cell { padding: 0.55rem 0.7rem 0.7rem; }
+.lanes { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.key.lane { cursor: default; min-width: 9.5rem; max-width: 18rem; }
+.key.lane b { min-width: 1.1rem; text-align: center; }
+.key.lane .kn { font-variant-numeric: tabular-nums; }
+.key.lane .kload { display: flex; align-items: center; gap: 0.45rem; }
+.key.lane .kload .kbar { flex: 1; }
+.key.lane.out { opacity: 0.55; }
 
 /* module LCDs */
 .mods { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); gap: 1.25rem; }
@@ -288,7 +297,7 @@ table.narrow td.slot .cnt { display: block; }
 table.narrow td.slot .cnt + .cnt { margin-left: 0; }
 /* fitTable() measures the width the table needs in columns, without wrapping */
 table.measure { width: max-content; }
-table.measure tr.grp { display: none; }
+table.measure tr.grp, table.measure tr.lanes-row { display: none; }
 @media (max-width: 520px) {
   .bar .ver { display: none; }
   footer .wrap { flex-direction: column; align-items: flex-start; }
@@ -552,6 +561,11 @@ var CODECS = { dstar: 'D-Star', dmr: 'DMR/YSF DN', p25: 'P25/YSF VW', m17: 'M17'
 function codecName(k) { return CODECS[k] || k; }
 // a stream's codec as the stats name it, by the same names
 function sourceName(c) { return c === 'DMR/YSF' ? 'DMR/YSF DN' : c.indexOf('P25') >= 0 ? 'P25/YSF VW' : c; }
+// a lane's short name ("DV3003/1+2 ch1" for a pair, the plugin's name) from its full one
+function laneLabel(name) {
+  var l = ((data && data.lanes) || []).filter(function (x) { return x.name === name; })[0];
+  return l && l.label ? l.label : name;
+}
 // the stats' list of directly coded targets (tcd's names) in the monitor's names
 function directNames(d) { return d.split(', ').map(function (n) { return n === 'DMR/YSF/NXDN' ? 'DMR/YSF DN' : n === 'P25' ? 'P25/YSF VW' : n; }).join(', '); }
 function pos(v) { return Math.max(0, Math.min(100, (v + 60) / 60 * 100)); }
@@ -690,7 +704,7 @@ function render() {
         (m.direct ? ' <span class="arr">|</span> <b>' + esc(sourceName(m.codec_in)) + '</b><span class="arr">→</span>frames ' +
           (cfg.agc_enabled ? 'AGC ' + signed(m.agc_gain) + ' dB' : 'no AGC') + ' + output gains<span class="arr">→</span>' + esc(directNames(m.direct)) : '')
       : '<span>No signal path while idle</span>';
-    if (active && cfg.device_pool === 2 && m.lane) flow += ' <span class="arr">|</span> lane <b>' + esc(m.lane) + '</b>';
+    if (active && cfg.device_pool === 2 && m.lane) flow += ' <span class="arr">|</span> lane <b>' + esc(laneLabel(m.lane)) + '</b>';
     p.flow.innerHTML = flow + '<span class="pkts">' + thousands(m.pkts_in) + ' in, ' + thousands(m.pkts_out) + ' out</span>';
   });
   $('mods-quiet').hidden = !compact || shown > 0 || !mods.length;
@@ -740,9 +754,25 @@ function render() {
     rows += '<tr class="grp"><th colspan="' + ncol + '">Hardware <span>- AMBE channels: D-Star ' + use(hw.dstar) + ', DMR/YSF DN ' + use(hw.dmr) +
       (data.config.device_pool === 2 ? ' (balance: round the lanes, a QSO keeps its lane ' + data.config.device_sticky + ' s)' : data.config.device_pool ? ' (pool: any module)' : ' (fixed: one per module, in the order ' + esc(data.config.device_modules || '') + ')') + '</span></th></tr>';
   if (data.devices.length && data.config.device_pool === 2 && (data.lanes || []).length)
-    rows += '<tr class="grp"><th colspan="' + ncol + '">Lanes <span>- ' + data.lanes.map(function (l) {
-      return esc(l.name) + ': ' + thousands(l.streams) + (l.streams === 1 ? ' stream' : ' streams') + (l.module ? ' (' + esc(l.module) + ')' : '');
-    }).join(', ') + '</span></th></tr>';
+  {
+    // a key per lane: lit with the module on it or keeping it; the bar its streams
+    // of the last hour against the busiest lane, the number those streams
+    var laneMax = Math.max.apply(null, data.lanes.map(function (l) { return l.hour || 0; }).concat([1]));
+    // with neither D-Star nor DMR on the devices the round leaves the pairs out
+    var cs = data.codecs || {}, pairsOut = (cs.dstar || {}).use !== 'dvsi' && (cs.dmr || {}).use !== 'dvsi';
+    rows += '<tr class="grp"><th colspan="' + ncol + '">Lanes <span>- the module on each lane now, and the streams each took in the last hour</span></th></tr>' +
+      '<tr class="lanes-row"><td class="lanes-cell" colspan="' + ncol + '"><div class="lanes">' + data.lanes.map(function (l) {
+        var n = l.hour || 0, out = pairsOut && l.pair, mod = l.module;
+        // out of the round: only a module still talking on it, not one keeping it
+        if (out) mod = Object.keys(data.modules || {}).filter(function (k) {
+          var m = data.modules[k]; return m.lane === l.name && m.codec_in !== 'none' && m.idle < 2;
+        })[0] || '';
+        return '<div class="key lane' + (mod ? ' on' : '') + (out ? ' out' : '') + '" title="' + esc(l.detail || l.name) +
+          (out ? ': out of the round, D-Star and DMR are on a plugin' : mod ? ': module ' + esc(mod) : ': free') + ', ' + n + ' in the last hour">' +
+          '<b>' + (mod ? esc(mod) : '–') + '</b><span>' + esc(l.label || l.name) + '</span>' +
+          '<span class="kload"><span class="kbar"><i style="width:' + Math.round(n / laneMax * 100) + '%"></i></span><span class="kn">' + thousands(n) + '</span></span></div>';
+      }).join('') + '</div></td></tr>';
+  }
   data.devices.forEach(function (d, i) {
     var used = d.channels ? d.channels.filter(function (c) { return c.module; }).map(function (c) { return c.module; }) : [];
     var total = d.type === 'DV3003' ? 3 : 1;
@@ -753,7 +783,10 @@ function render() {
     var act = d.can_out ? '<button type="button" class="dev-btn" data-dev="' + i + '" data-out="' + (d.want_out ? 0 : 1) + '" title="' +
       (d.want_out ? 'Open the device again for new streams' : 'No new streams; closed when the ones on it are done, then it can be unplugged') + '">' +
       (d.want_out ? 'Take back' : 'Phase out') + '</button>' : '';
-    rows += '<tr><td><b>' + esc(d.serial) + '</b></td><td class="opt">' + esc(d.type) + (d.role ? ' <span class="muted">' + esc(codecName(d.role)) + '</span>' : '') + '</td>' +
+    // DV3003/1, DV3003/2 when a type is there more than once, as the lanes name them
+    var same = data.devices.filter(function (x) { return x.type === d.type; });
+    var typeName = d.type + (same.length > 1 ? '/' + (same.indexOf(d) + 1) : '');
+    rows += '<tr><td><b>' + esc(d.serial) + '</b></td><td class="opt">' + esc(typeName) + (d.role ? ' <span class="muted">' + esc(codecName(d.role)) + '</span>' : '') + '</td>' +
       '<td>' + state + '</td><td class="nowrap">' + used.map(function (u) { return '<span class="mod-tag">' + esc(u) + '</span>'; }).join('') +
       '<span class="muted" title="' + (d.buf_depth || 0) + ' frame' + (d.buf_depth === 1 ? '' : 's') + ' on the device, not answered yet">' + used.length + ' of ' + total + '</span></td>' +
       // its frames, and how they came out by their FEC (AmbeFrameCheck.h)

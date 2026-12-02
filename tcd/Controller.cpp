@@ -2400,17 +2400,21 @@ void CController::BuildLanes(void)
 		pairs = std::min(hw_channels[kChoiceDStar].size(), hw_channels[kChoiceDMR].size());
 	else
 		pairs = std::max(hw_channels[kChoiceDStar].size(), hw_channels[kChoiceDMR].size());
-	for (size_t i = 0; i < pairs; i++)
-		lanes.push_back({ int(i), nullptr });
-	// the plugins with D-Star and DMR (tcd's own vocoders have neither)
+	// the plugins with D-Star and DMR (tcd's own vocoders have neither), kept when
+	// MAX_LANES cuts: the pairs make room for them
+	std::vector<const CSoftCodec *> plugin_lanes;
 	for (const auto *sw : choices[kChoiceDStar])
 		if (sw && !sw->IsBuiltin() && std::any_of(choices[kChoiceDMR].begin(), choices[kChoiceDMR].end(), [sw](const CSoftCodec *d) { return d && d->SamePlugin(sw); }))
-			lanes.push_back({ -1, sw });
-	const bool plugins = lanes.size() > pairs;
-	g_Stats.balance_available.store(g_Stats.pool_available.load() && plugins);
-	const int n = int(std::min(lanes.size(), size_t(CTcdStats::MAX_LANES)));
-	if (lanes.size() > size_t(n))
-		lanes.resize(n);
+			plugin_lanes.push_back(sw);
+	if (plugin_lanes.size() > size_t(CTcdStats::MAX_LANES))
+		plugin_lanes.resize(CTcdStats::MAX_LANES);
+	pairs = std::min(pairs, size_t(CTcdStats::MAX_LANES) - plugin_lanes.size());
+	for (size_t i = 0; i < pairs; i++)
+		lanes.push_back({ int(i), nullptr });
+	for (const auto *sw : plugin_lanes)
+		lanes.push_back({ -1, sw });
+	g_Stats.balance_available.store(g_Stats.pool_available.load() && !plugin_lanes.empty());
+	const int n = int(lanes.size());
 	for (int i = 0; i < n; i++)
 	{
 		std::string name;
@@ -2424,6 +2428,8 @@ void CController::BuildLanes(void)
 		else
 			name = lanes[i].plugin->GetName();
 		g_Stats.lanes[i].name = name;
+		g_Stats.lanes[i].pair = lanes[i].pair >= 0;
+		g_Stats.lanes[i].label = lanes[i].pair >= 0 ? PairLabel(lanes[i].pair, &g_Stats.lanes[i].detail) : name;
 	}
 	g_Stats.num_lanes = n;
 	if (g_Conf.GetDeviceChannels() == 2 && !g_Stats.balance_available.load() && g_Stats.pool_available.load())
@@ -2437,17 +2443,26 @@ void CController::BuildLanes(void)
 		for (int i = 0; i < n; i++)
 			std::cout << (i ? ", " : "") << g_Stats.lanes[i].name;
 		std::cout << ")" << (Balance() ? ", new streams go round them" : "") << std::endl;
+		if (Balance() && n > 0 && lanes[0].pair >= 0 && !OnDevice(kChoiceDStar) && !OnDevice(kChoiceDMR))
+			std::cout << "Balance: D-Star and DMR are on a plugin, the pairs take no stream until a mode with AMBE channels is set to dvsi" << std::endl;
 	}
 }
 
 bool CController::LaneFree(size_t c, char module, std::chrono::steady_clock::time_point now) const
 {
 	const auto &lane = lanes[c];
-	// a plugin takes as many streams as the CPU does; a pair while its channels are free
+	// a plugin takes as many streams as the CPU does; a pair while the channels of
+	// the codecs set to the devices are free (a codec set to a plugin does not use
+	// its channel, its device may be lost), and not at all with neither D-Star nor
+	// DMR set to them
 	if (lane.pair >= 0)
+	{
+		if (!OnDevice(kChoiceDStar) && !OnDevice(kChoiceDMR))
+			return false;
 		for (int k : { kChoiceDStar, kChoiceDMR })
-			if (HwAny(k) && !ChannelFreeFor(k, lane.pair, module, now))
+			if (OnDevice(k) && !ChannelFreeFor(k, lane.pair, module, now))
 				return false;
+	}
 	// kept by another module for its next transmission (a plugin lane too, so the
 	// round goes on to the others; LaneOf takes a plugin anyway when all are kept)
 	const auto sticky = std::chrono::seconds(g_Stats.config.device_sticky.load(std::memory_order_relaxed));
@@ -2498,7 +2513,7 @@ int CController::LaneOf(char module, uint16_t streamid, std::chrono::steady_cloc
 	ml.last = now;
 	if (take < g_Stats.num_lanes)
 	{
-		g_Stats.lanes[take].streams.fetch_add(1, std::memory_order_relaxed);
+		g_Stats.lanes[take].Count(CTcdStats::LaneMinute());
 		g_Stats.lanes[take].module.store(module, std::memory_order_relaxed);
 	}
 	if (slot < kModuleSlots && slot >= 0 && slot < int(sizeof(g_Stats.modules) / sizeof(g_Stats.modules[0])))
@@ -2510,19 +2525,16 @@ int CController::LaneChoice(int k, int lane) const
 {
 	const auto &list = choices[k];
 	const auto &l = lanes[lane];
-	if (l.pair >= 0)
-	{
-		// the device of a codec with channels (its entry, nullptr, is the first)
-		if ((k == kChoiceDStar || k == kChoiceDMR) && HwAny(k) && !list.empty() && !list[0])
-			return 0;
-	}
-	else
-		for (size_t i = 0; i < list.size(); i++)
-			if (list[i] && list[i]->SamePlugin(l.plugin))
-				return int(i);
+	// read once: on a pair the device for a codec set to it (its entry, nullptr, is
+	// the first), else that choice's plugin
 	int c = g_Stats.config.codec_choice[k].load(std::memory_order_relaxed);
 	if (c < 0 || c >= int(list.size()))
 		c = 0;
+	if (l.pair >= 0)
+		return c;
+	for (size_t i = 0; i < list.size(); i++)
+		if (list[i] && list[i]->SamePlugin(l.plugin))
+			return int(i);
 	// a plugin lane without codec k: not the devices either, they are for their lanes
 	if (l.pair < 0 && !list.empty() && !list[c])
 		for (size_t i = 0; i < list.size(); i++)
@@ -2531,12 +2543,83 @@ int CController::LaneChoice(int k, int lane) const
 	return c;
 }
 
+bool CController::OnDevice(int k) const
+{
+	if ((k != kChoiceDStar && k != kChoiceDMR) || !HwAny(k) || choices[k].empty() || choices[k][0])
+		return false;
+	// clamped as LaneChoice does: an index out of range is the device's
+	const int c = g_Stats.config.codec_choice[k].load(std::memory_order_relaxed);
+	return c <= 0 || c >= int(choices[k].size());
+}
+
 bool CController::HasChannel(int k, int hw, char module, uint16_t streamid) const
 {
 	if (hw < 0 || hw >= int(hw_channels[k].size()))
 		return false;
 	const auto &c = hw_channels[k][hw];
 	return slots[c.slot]->up && c.busy && c.module == module && c.streamid == streamid;
+}
+
+// a pair by the types of its devices (D-Star device first) and their channels,
+// counted from 1: devices of a type found more than once numbered in their order.
+// "DV3003/1+2 ch1" for channel 1 of two DV3003, "DV3003 ch1+2" for a mixed DV3003,
+// "DV3000/1+2", "DV3003 ch3+DV3000"; detail: by serial, "DKB7FXGE ch1 + DT04RWX5 ch1".
+// Before the workers run (BuildLanes)
+std::string CController::PairLabel(int i, std::string *detail) const
+{
+	auto type = [](const SDeviceSlot &s) { return std::string(Edvtype::dv3000 == s.type ? "DV3000" : "DV3003"); };
+	auto name = [&](size_t slot) {
+		int nth = 0, of = 0;
+		for (size_t x = 0; x < slots.size(); x++)
+			if (type(*slots[x]) == type(*slots[slot]))
+			{
+				of++;
+				if (x <= slot)
+					nth = of;
+			}
+		return type(*slots[slot]) + (of > 1 ? "/" + std::to_string(nth) : "");
+	};
+	// the pair's devices, D-Star first, each with its channels (1 on, 0 for a DV3000)
+	std::vector<std::pair<size_t, std::vector<int>>> devs;
+	for (int k : { kChoiceDStar, kChoiceDMR })
+		if (i < int(hw_channels[k].size()))
+		{
+			const auto &h = hw_channels[k][i];
+			const int ch = Edvtype::dv3000 == slots[h.slot]->type ? 0 : h.ch + 1;
+			auto it = std::find_if(devs.begin(), devs.end(), [&](const auto &d) { return d.first == size_t(h.slot); });
+			if (it == devs.end())
+				devs.push_back({ size_t(h.slot), { ch } });
+			else if (std::find(it->second.begin(), it->second.end(), ch) == it->second.end())
+				it->second.push_back(ch);
+		}
+	auto chs = [](const std::vector<int> &c) {
+		std::string t;
+		for (int n : c)
+			if (n > 0)
+				t += (t.empty() ? " ch" : "+") + std::to_string(n);
+		return t;
+	};
+	if (detail)
+	{
+		detail->clear();
+		for (const auto &d : devs)
+		{
+			const auto &s = *slots[d.first];
+			*detail += (detail->empty() ? "" : " + ") + (s.stats >= 0 ? g_Stats.devices[s.stats].serial : s.node) + chs(d.second);
+		}
+	}
+	// two devices of one type on the same channel: "DV3003/1+2 ch1"
+	if (devs.size() == 2 && devs[0].second == devs[1].second && devs[0].second.size() == 1 && type(*slots[devs[0].first]) == type(*slots[devs[1].first]))
+	{
+		const std::string a = name(devs[0].first), b = name(devs[1].first);
+		const auto slash = b.find('/');
+		if (a.find('/') != std::string::npos && slash != std::string::npos)
+			return a + "+" + b.substr(slash + 1) + chs(devs[0].second);
+	}
+	std::string label;
+	for (const auto &d : devs)
+		label += (label.empty() ? "" : "+") + name(d.first) + chs(d.second);
+	return label;
 }
 
 // with hw_mux, or before the workers run: the slot's node changes when the device

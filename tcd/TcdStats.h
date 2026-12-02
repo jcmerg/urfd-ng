@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cmath>
 #include <cstring>
@@ -131,10 +132,42 @@ public:
 	std::atomic<bool> pool_available{false};	// AMBE channels, so DeviceChannels means something
 	std::atomic<bool> balance_available{false};	// and a codec plugin with D-Star and DMR, so balance has lanes to go round
 	// DeviceChannels = balance: the lanes new streams go round, an AMBE pair or a codec
-	// plugin (names set at start); streams: taken so far, module: the one on it or
-	// keeping it, ' ' for none
+	// plugin (name: its channels or plugin, label: "DV3003/1+2 ch1" or the plugin, set at
+	// start); streams: taken so far, module: the one on it or keeping it, ' ' for
+	// none; per_min: the streams taken in each minute of the last hour (Count
+	// under hw_mux, LastHour from the monitor)
 	static constexpr int MAX_LANES = 40;
-	struct LaneStats { std::string name; std::atomic<uint32_t> streams{0}; std::atomic<char> module{' '}; };
+	struct LaneStats
+	{
+		std::string name, label, detail;	// detail: a pair's devices by serial
+		bool pair = false;			// an AMBE pair, not a plugin
+		std::atomic<uint32_t> streams{0};
+		std::atomic<char> module{' '};
+		// per minute slot: the minute << 24 | the streams in it, written and read whole
+		std::atomic<uint64_t> per_min[60] {};
+		void Count(int64_t minute)
+		{
+			auto &slot = per_min[minute % 60];
+			const uint64_t v = slot.load(std::memory_order_relaxed);
+			const uint64_t mine = uint64_t(minute) << 24;
+			slot.store((v >> 24) == uint64_t(minute) && (v & 0xFFFFFF) < 0xFFFFFF ? v + 1 : (v >> 24) == uint64_t(minute) ? v : mine | 1, std::memory_order_relaxed);
+			streams.fetch_add(1, std::memory_order_relaxed);
+		}
+		uint32_t LastHour(int64_t minute) const
+		{
+			uint32_t n = 0;
+			for (const auto &slot : per_min)
+			{
+				const uint64_t v = slot.load(std::memory_order_relaxed);
+				const int64_t m = int64_t(v >> 24);
+				if (v && m > minute - 60 && m <= minute)
+					n += uint32_t(v & 0xFFFFFF);
+			}
+			return n;
+		}
+	};
+	// the minute LaneStats count in
+	static int64_t LaneMinute() { return std::chrono::duration_cast<std::chrono::minutes>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 	LaneStats lanes[MAX_LANES];
 	int num_lanes{0};
 	// the hardware (AMBE) channels of D-Star and DMR (kChoiceDStar, kChoiceDMR):

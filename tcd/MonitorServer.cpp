@@ -220,11 +220,13 @@ std::string CMonitorServer::BuildStatsJson()
 	js << ",\"pool_available\":" << (g_Stats.pool_available.load(std::memory_order_relaxed) ? "true" : "false");
 	js << ",\"balance_available\":" << (g_Stats.balance_available.load(std::memory_order_relaxed) ? "true" : "false");
 	js << ",\"lanes\":[";
+	const int64_t minute = CTcdStats::LaneMinute();
 	for (int i = 0; i < g_Stats.num_lanes; i++)
 	{
 		const auto &l = g_Stats.lanes[i];
 		const char mod = l.module.load(std::memory_order_relaxed);
-		js << (i ? "," : "") << "{\"name\":\"" << jstr(l.name) << "\",\"streams\":" << l.streams.load(std::memory_order_relaxed)
+		js << (i ? "," : "") << "{\"name\":\"" << jstr(l.name) << "\",\"label\":\"" << jstr(l.label) << "\",\"detail\":\"" << jstr(l.detail) << "\",\"pair\":" << (l.pair ? "true" : "false") << ",\"hour\":" << l.LastHour(minute)
+		   << ",\"streams\":" << l.streams.load(std::memory_order_relaxed)
 		   << ",\"module\":\"" << (mod != ' ' ? std::string(1, mod) : "") << "\"}";
 	}
 	js << "]";
@@ -338,6 +340,16 @@ static bool json_get_bool(const char *json, size_t /*len*/, const char *key, boo
 	val = (*p == 't' || *p == 'T' || *p == '1');
 	return true;
 }
+
+// whether new streams of codec d (D-Star, DMR) go to the DVSI devices
+static bool OnDvsi(int d)
+{
+	const auto &o = g_Stats.codec_options[d];
+	const int c = g_Stats.config.codec_choice[d].load();
+	return c >= 0 && c < int(o.size()) && o[c] == "dvsi";
+}
+
+static const char *kPairsIdle = "Monitor: balance: D-Star and DMR are on a plugin, the pairs take no stream until a mode with AMBE channels is set to dvsi";
 
 // a request to /api/..., the answer is JSON; the HTTP status
 int CMonitorServer::HandleRest(const std::string &uri, const std::string &body, std::string &reply)
@@ -453,8 +465,18 @@ int CMonitorServer::HandleRest(const std::string &uri, const std::string &body, 
 		}
 		else
 		{
+			// balance: the pairs take streams only with D-Star or DMR on the devices
+			const bool pairs_before = OnDvsi(kChoiceDStar) || OnDvsi(kChoiceDMR);
 			g_Stats.config.codec_choice[k].store(found);
 			std::cout << "Monitor: new " << g_CodecChoices[k].label << " streams go to " << use << std::endl;
+			if (g_Stats.config.device_pool.load() == 2 && (k == kChoiceDStar || k == kChoiceDMR))
+			{
+				const bool pairs_now = OnDvsi(kChoiceDStar) || OnDvsi(kChoiceDMR);
+				if (pairs_before && !pairs_now)
+					std::cout << kPairsIdle << std::endl;
+				else if (!pairs_before && pairs_now)
+					std::cout << "Monitor: balance: the pairs take streams again" << std::endl;
+			}
 			reply = "{\"status\":\"ok\"}";
 			return 200;
 		}
@@ -503,11 +525,16 @@ int CMonitorServer::HandleRest(const std::string &uri, const std::string &body, 
 		}
 		if (has_sticky)
 			g_Stats.config.device_sticky.store(sticky);
+		const int was = g_Stats.config.device_pool.load();
 		if (channels >= 0)
 			g_Stats.config.device_pool.store(channels);
 		const int now = g_Stats.config.device_pool.load();
 		if (now == 2)
+		{
 			std::cout << "Monitor: new streams go round the lanes (balance, sticky " << g_Stats.config.device_sticky.load() << " s)" << std::endl;
+			if (was != 2 && !OnDvsi(kChoiceDStar) && !OnDvsi(kChoiceDMR))
+				std::cout << kPairsIdle << std::endl;
+		}
 		else if (channels >= 0)
 			std::cout << "Monitor: new streams take " << (now ? "any free AMBE channel (pool)" : "the AMBE channels of their module (fixed)") << std::endl;
 		reply = "{\"status\":\"ok\"}";

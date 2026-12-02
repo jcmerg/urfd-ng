@@ -685,14 +685,37 @@ int main(int argc, char *argv[])
 				printw("  no AMBE device");
 		}
 		row++;
-		// balance: the lanes with their streams so far and the module on each
+		// balance: the module on each lane now and the streams it took in the last hour
 		if (json_int(cfg_json, "device_pool") == 2 && row < rows - 1)
 		{
-			std::string line = "  Lanes (a QSO keeps its lane " + std::to_string(json_int(cfg_json, "device_sticky")) + " s):";
+			std::string line = "  Lanes (a QSO keeps its lane " + std::to_string(json_int(cfg_json, "device_sticky")) + " s; module now, streams in the last hour):";
+			// with neither D-Star nor DMR on the devices the round leaves the pairs out
+			const auto lcodecs = json_obj(last_json, "codecs");
+			const bool pairs_out = json_str(json_obj(lcodecs, "dstar"), "use") != "dvsi" && json_str(json_obj(lcodecs, "dmr"), "use") != "dvsi";
 			for (const auto &lj : json_arr_items(json_arr(last_json, "lanes")))
 			{
 				const std::string mod = json_str(lj, "module");
-				line += " " + json_str(lj, "name") + " " + std::to_string(json_int(lj, "streams")) + (mod.empty() ? "" : " (" + mod + ")") + ",";
+				std::string label = json_str(lj, "label");
+				if (label.empty())
+					label = json_str(lj, "name");
+				// a tcd before 0.23.20 has no hour: its streams so far
+				const bool hour = lj.find("\"hour\":") != std::string::npos;
+				// a tcd before 0.23.20 still sent streams to the pairs with both on a plugin
+				const bool out = hour && pairs_out && json_bool(lj, "pair");
+				// out of the round: only a module still talking on it, not one keeping it
+				std::string on = mod;
+				if (out)
+				{
+					on.clear();
+					const auto mods = json_obj(last_json, "modules");
+					for (char c = 'A'; c <= 'Z' && on.empty(); c++)
+					{
+						const auto mj = json_obj(mods, std::string(1, c));
+						if (!mj.empty() && json_str(mj, "lane") == json_str(lj, "name") && json_str(mj, "codec_in") != "none" && json_int(mj, "idle") < 2)
+							on = std::string(1, c);
+					}
+				}
+				line += " " + label + " " + (on.empty() ? "-" : on) + " " + std::to_string(json_int(lj, hour ? "hour" : "streams")) + (hour ? "/h" : "") + (out ? " out," : ",");
 			}
 			if (line.back() == ',')
 				line.pop_back();
@@ -721,6 +744,19 @@ int main(int argc, char *argv[])
 				if (!m.empty()) { active_count++; if (!active_mods.empty()) active_mods += ","; active_mods += m; }
 			}
 			int total_ch = (type == "DV3003") ? 3 : 1;
+			// DV3003/1, DV3003/2 when a type is there more than once, as the lanes name them
+			{
+				int nth = 0, of = 0;
+				for (auto &oj : dev_items)
+					if (json_str(oj, "type") == type)
+					{
+						of++;
+						if (&oj <= &dj)
+							nth = of;
+					}
+				if (of > 1)
+					type += "/" + std::to_string(nth);
+			}
 
 			// phased out from the monitor: going (no new streams) or out (closed)
 			const int phase = json_int(dj, "phase");
