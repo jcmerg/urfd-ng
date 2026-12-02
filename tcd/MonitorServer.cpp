@@ -149,7 +149,9 @@ std::string CMonitorServer::BuildStatsJson()
 		   << ",\"pkts_out\":" << m.packets_out.load(std::memory_order_relaxed)
 		   << ",\"idle\":" << m.last_activity.load(std::memory_order_relaxed)
 		   << ",\"linked\":" << (m.linked.load(std::memory_order_relaxed) ? "true" : "false")
-		   << ",\"standby\":" << (m.standby ? "true" : "false")
+		   << ",\"standby\":" << (m.standby ? "true" : "false");
+		const int lane = m.lane.load(std::memory_order_relaxed);
+		js << ",\"lane\":\"" << (lane >= 0 && lane < g_Stats.num_lanes ? jstr(g_Stats.lanes[lane].name) : std::string()) << "\""
 		   << "}";
 	}
 	js << "},\"devices\":[";
@@ -216,6 +218,16 @@ std::string CMonitorServer::BuildStatsJson()
 	}
 	js << "},\"transcode_available\":" << (g_Stats.transcode_available.load(std::memory_order_relaxed) ? "true" : "false");
 	js << ",\"pool_available\":" << (g_Stats.pool_available.load(std::memory_order_relaxed) ? "true" : "false");
+	js << ",\"balance_available\":" << (g_Stats.balance_available.load(std::memory_order_relaxed) ? "true" : "false");
+	js << ",\"lanes\":[";
+	for (int i = 0; i < g_Stats.num_lanes; i++)
+	{
+		const auto &l = g_Stats.lanes[i];
+		const char mod = l.module.load(std::memory_order_relaxed);
+		js << (i ? "," : "") << "{\"name\":\"" << jstr(l.name) << "\",\"streams\":" << l.streams.load(std::memory_order_relaxed)
+		   << ",\"module\":\"" << (mod != ' ' ? std::string(1, mod) : "") << "\"}";
+	}
+	js << "]";
 	js << ",\"hw_channels\":{\"dstar\":{\"total\":" << g_Stats.hw_total[kChoiceDStar].load() << ",\"busy\":" << g_Stats.hw_busy[kChoiceDStar].load()
 	   << "},\"dmr\":{\"total\":" << g_Stats.hw_total[kChoiceDMR].load() << ",\"busy\":" << g_Stats.hw_busy[kChoiceDMR].load() << "}}";
 	js << ",\"workers\":[";
@@ -264,6 +276,7 @@ std::string CMonitorServer::BuildStatsJson()
 	js
 	   << ",\"transcode_direct\":" << (g_Stats.config.transcode_direct.load() ? "true" : "false")
 	   << ",\"device_pool\":" << g_Stats.config.device_pool.load()
+	   << ",\"device_sticky\":" << g_Stats.config.device_sticky.load()
 	   << ",\"device_modules\":\"" << g_Stats.DeviceOrder(g_Conf.GetTCMods()) << "\""
 	   << ",\"device_compand\":" << g_Stats.config.device_compand.load()
 	   << "}}";
@@ -448,11 +461,34 @@ int CMonitorServer::HandleRest(const std::string &uri, const std::string &body, 
 	}
 	else if (uri == "/api/pool" && !body.empty())
 	{
-		// POST {"pool": true|false}: DeviceChannels for the streams that start from now on; Save keeps it
+		// POST {"pool": true|false} or {"channels": "fixed"|"pool"|"balance"} and/or
+		// {"sticky": 0..300}: DeviceChannels and DeviceSticky for the streams that start
+		// from now on; Save keeps them
 		bool on;
-		if (!json_get_bool(body.c_str(), body.size(), "pool", on))
+		int channels = -1, sticky = -1;
+		std::string name;
+		if (json_get_bool(body.c_str(), body.size(), "pool", on))
+			channels = on ? 1 : 0;
+		if (json_get_string(body, "channels", name))
 		{
-			reply = "{\"status\":\"error\",\"message\":\"pool: true or false expected\"}";
+			if (name == "fixed")        channels = 0;
+			else if (name == "pool")    channels = 1;
+			else if (name == "balance") channels = 2;
+			else
+			{
+				reply = "{\"status\":\"error\",\"message\":\"channels: fixed, pool or balance expected\"}";
+				return 400;
+			}
+		}
+		const bool has_sticky = json_get_int(body.c_str(), body.size(), "sticky", sticky);
+		if (has_sticky && (sticky < 0 || sticky > 300))
+		{
+			reply = "{\"status\":\"error\",\"message\":\"sticky: 0 to 300 seconds expected\"}";
+			return 400;
+		}
+		if (channels < 0 && !has_sticky)
+		{
+			reply = "{\"status\":\"error\",\"message\":\"pool, channels or sticky expected\"}";
 			return 400;
 		}
 		if (!g_Stats.pool_available.load())
@@ -460,8 +496,20 @@ int CMonitorServer::HandleRest(const std::string &uri, const std::string &body, 
 			reply = "{\"status\":\"error\",\"message\":\"no AMBE channels\"}";
 			return 400;
 		}
-		g_Stats.config.device_pool.store(on ? 1 : 0);
-		std::cout << "Monitor: new streams take " << (on ? "any free AMBE channel (pool)" : "the AMBE channels of their module (fixed)") << std::endl;
+		if (channels == 2 && !g_Stats.balance_available.load())
+		{
+			reply = "{\"status\":\"error\",\"message\":\"balance: no codec plugin with D-Star and DMR\"}";
+			return 400;
+		}
+		if (has_sticky)
+			g_Stats.config.device_sticky.store(sticky);
+		if (channels >= 0)
+			g_Stats.config.device_pool.store(channels);
+		const int now = g_Stats.config.device_pool.load();
+		if (now == 2)
+			std::cout << "Monitor: new streams go round the lanes (balance, sticky " << g_Stats.config.device_sticky.load() << " s)" << std::endl;
+		else if (channels >= 0)
+			std::cout << "Monitor: new streams take " << (now ? "any free AMBE channel (pool)" : "the AMBE channels of their module (fixed)") << std::endl;
 		reply = "{\"status\":\"ok\"}";
 		return 200;
 	}
@@ -1256,11 +1304,14 @@ bool CMonitorServer::SaveConfig(const std::string &ini_path)
 	bool codecWritten[kNumChoices] = {};
 	bool ownWritten = own_lines.empty();
 	auto codecLine = [](int k) { return g_Stats.codec_options[k][g_Stats.config.codec_choice[k].load()]; };
-	bool viewWritten = false, poolWritten = false, compandWritten = false, transcodeWritten = false, orderWritten = false;
+	bool viewWritten = false, poolWritten = false, stickyWritten = false, compandWritten = false, transcodeWritten = false, orderWritten = false;
 	// DeviceModules: the whole order; not written anew while it is that of Modules
 	const std::string order(g_Stats.DeviceOrder(g_Conf.GetTCMods()));
 	const bool direct = g_Stats.config.transcode_direct.load();
 	const int pool = g_Stats.config.device_pool.load();
+	static const char *channel_modes[] = { "fixed", "pool", "balance" };
+	const char *pool_name = channel_modes[std::clamp(pool, 0, 2)];
+	const int sticky = g_Stats.config.device_sticky.load();
 	const int compand = g_Stats.config.device_compand.load();
 	static const char *views[] = { "auto", "cards", "compact" };
 	const int view = std::clamp(g_Stats.config.monitor_view.load(), 0, 2);
@@ -1317,7 +1368,8 @@ bool CMonitorServer::SaveConfig(const std::string &ini_path)
 			if (key == "Transcode")        { out << key << " = " << (direct ? "direct" : "audio") << "\n"; transcodeWritten = true; continue; }
 			if (key == "MonitorView") { out << key << " = " << views[view] << "\n"; viewWritten = true; continue; }
 			// without devices at this start the setting is not in use: the line stays
-			if (key == "DeviceChannels" && g_Stats.pool_available.load()) { out << key << " = " << (pool ? "pool" : "fixed") << "\n"; poolWritten = true; continue; }
+			if (key == "DeviceChannels" && g_Stats.pool_available.load()) { out << key << " = " << pool_name << "\n"; poolWritten = true; continue; }
+			if (key == "DeviceSticky" && g_Stats.pool_available.load()) { out << key << " = " << sticky << "\n"; stickyWritten = true; continue; }
 			if (key == "DeviceModules" && g_Stats.pool_available.load()) { out << key << " = " << order << "\n"; orderWritten = true; continue; }
 			if (key == "DeviceCompand" && g_Stats.pool_available.load()) { out << key << " = " << CompandName(compand) << "\n"; compandWritten = true; continue; }
 			const int k = ChoiceOfIni(key);
@@ -1360,7 +1412,9 @@ bool CMonitorServer::SaveConfig(const std::string &ini_path)
 	if (!viewWritten && view != 0)
 		out << "MonitorView = " << views[view] << "\n";
 	if (!poolWritten && pool)
-		out << "DeviceChannels = pool\n";
+		out << "DeviceChannels = " << pool_name << "\n";
+	if (!stickyWritten && g_Stats.pool_available.load() && sticky != 10)
+		out << "DeviceSticky = " << sticky << "\n";
 	if (!orderWritten && g_Stats.pool_available.load() && order != g_Conf.GetTCMods())
 		out << "DeviceModules = " << order << "\n";
 	if (!compandWritten && compand)

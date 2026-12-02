@@ -56,9 +56,12 @@ public:
 	// the DeviceSerial lines with "mixed" after the serial: a DV3003 alone does D-Star
 	// and DMR for one module (channel 0 and 1) instead of D-Star for three
 	const std::vector<std::string> &GetMixedSerials(void) const { return mixed_serials; }
-	// DeviceChannels = pool: a stream takes any free AMBE channel, whatever its
-	// module, instead of the channels of the first modules
-	bool GetDevicePool(void) const { return device_pool; }
+	// DeviceChannels: 0 fixed, the channels of the first modules; 1 pool, a stream
+	// takes any free AMBE channel, whatever its module; 2 balance, new streams go
+	// round the lanes (a pair of AMBE channels or a codec plugin)
+	int GetDeviceChannels(void) const { return device_channels; }
+	// DeviceSticky: seconds a module keeps its lane between its transmissions (balance)
+	int GetDeviceSticky(void) const { return device_sticky; }
 	// DeviceModules: the modules that take the fixed AMBE channels first, in this
 	// order; the others follow in the order of GetTCMods. Empty: that order alone
 	const std::string &GetDeviceMods(void) const { return devicemods; }
@@ -146,7 +149,8 @@ private:
 	std::string tcmods, standbymods, devicemods, address, password, ini_path;
 	std::vector<std::string> device_serials, mixed_serials;
 	bool no_devices = false;
-	bool device_pool = false;
+	int device_channels = 0;
+	int device_sticky = 10;
 	int device_compand = 0;
 	std::vector<std::string> codec_plugins;
 	std::string codec_choice[kNumChoices];

@@ -2,7 +2,7 @@
 
 **English** | [Deutsch](README.de.md)
 
-**Version 0.23.18** — the transcoder of [urfd-ng](../README.md), in the `tcd/` folder of the same repository. Based on [n7tae/tcd](https://github.com/n7tae/tcd). What changed from version to version is in the [release notes](https://github.com/jcmerg/urfd-ng/releases).
+**Version 0.23.19** — the transcoder of [urfd-ng](../README.md), in the `tcd/` folder of the same repository. Based on [n7tae/tcd](https://github.com/n7tae/tcd). What changed from version to version is in the [release notes](https://github.com/jcmerg/urfd-ng/releases).
 
 tcd converts voice between the digital modes on a URF reflector, so a D-Star user hears a DMR user and the other way round. The reflector hands the audio of its transcoded modules to tcd over TCP and gets every other mode back.
 
@@ -146,11 +146,19 @@ CodecPlugin = /usr/local/lib/tcd/mbelib_neo_codec.so
 
 ### Channel pool (`DeviceChannels = pool`)
 
-By default the AMBE channels belong to the first modules of `Modules`; `DeviceModules = SF` names the modules that take them first instead, in this order (the others follow in the order of `Modules`), and the [web dashboard](#web-dashboard) changes that order at run time for new streams ("Channels go to", or `POST /api/devmods` with `{"modules": "SF"}`). The channels count only for a mode whose vocoder is the DVSI hardware (`CodecDStar`, `CodecDMR` = `dvsi`, "Vocoder" in the dashboard): a module without a channel then goes to a codec plugin, and a mode set to a plugin does not use the devices at all. With `DeviceChannels = pool` a stream takes any free channel when it starts, whatever its module, and keeps it until its last frame (or 1.5 s without one); a stream that finds no free channel goes to a codec plugin. D-Star and DMR are pools of their own. So the devices serve the modules that are busy right now: with DV3000 + DV3003 the first two streams on any modules run on the devices, a third at the same time in software. The same module can then sound different from one transmission to the next (device or plugin). The [web dashboard](#web-dashboard) switches between fixed and pool at run time for new streams; Save writes it to `tcd.ini`.
+By default the AMBE channels belong to the first modules of `Modules`; `DeviceModules = SF` names the modules that take them first instead, in this order (the others follow in the order of `Modules`), and the [web dashboard](#web-dashboard) changes that order at run time for new streams ("Channels go to", or `POST /api/devmods` with `{"modules": "SF"}`). The channels count only for a mode whose vocoder is the DVSI hardware (`CodecDStar`, `CodecDMR` = `dvsi`, "Vocoder" in the dashboard): a module without a channel then goes to a codec plugin, and a mode set to a plugin does not use the devices at all. With `DeviceChannels = pool` a stream takes any free channel when it starts, whatever its module, and keeps it until its last frame (or 1.5 s without one); a stream that finds no free channel goes to a codec plugin. D-Star and DMR are pools of their own. So the devices serve the modules that are busy right now: with DV3000 + DV3003 the first two streams on any modules run on the devices, a third at the same time in software. The same module can then sound different from one transmission to the next (device or plugin). The [web dashboard](#web-dashboard) switches between fixed, pool and [balance](#balance-devicechannels--balance) at run time for new streams; Save writes it to `tcd.ini`.
 
 ### A device lost while tcd runs
 
 A device that is unplugged, or that leaves a packet unanswered for 1 s (a hung chip), is taken out: the frames on it go on with silence, its streams, also the ones on the air, go to a codec plugin, and tcd opens the device again as soon as it is back (looked for after 2 s, then every 5 s, by its `/dev/serial/by-id` name, so a replug may give it another node). New streams use it again from then on. Without a plugin for one of the device's codecs tcd stops instead; systemd (or Docker) restarts it, or a [standby tcd](#standby-a-second-tcd-for-the-same-modules) takes the modules. A device missing at the start is only used after the next start of tcd.
+
+### Balance (`DeviceChannels = balance`)
+
+With `DeviceChannels = balance` new streams go round the **lanes** in turn instead of filling the devices first: each AMBE pair (a D-Star and a DMR channel, channel *i* of each) is a lane, and so is each codec plugin that has D-Star and DMR. With DV3000 + DV3003 and one plugin the round is pair 1 → pair 2 → plugin → pair 1 …; a pair that is in use (or whose device is lost or phased out) is passed over, a plugin always takes the stream. Every lane counts the same, a plugin like a pair.
+
+A stream codes on its lane whatever the lane has, from its first frame to its last: on a pair D-Star and DMR on the devices, on a plugin decode, encode and the direct transcoding in that plugin, P25 and M17 too when the plugin has them. What the lane lacks goes by the vocoder choice for new streams ("Vocoder" in the dashboard, `CodecP25`, `CodecM17`); for D-Star and DMR the lane overrides that choice. A device lost during a stream sends that codec to a plugin for the rest of the stream, as in the pool.
+
+`DeviceSticky = 10` (seconds, 0 to 300) keeps a QSO together: a module keeps its lane for its next transmission while it pauses less than this after its last frame, and the round passes the lane over for the other modules meanwhile. `0` sends every transmission round anew. Balance needs a codec plugin with D-Star and DMR; without one tcd warns and uses the pool. The [web dashboard](#web-dashboard) switches to balance and sets the time at run time for new streams (`POST /api/pool` with `{"channels": "balance", "sticky": 10}`), shows the lanes with their streams and each module's lane; Save writes both to `tcd.ini`.
 
 ### Lost answers (`DeviceCompand`)
 
@@ -291,7 +299,8 @@ A device that cannot be opened or does not answer is left out with a warning, an
 | `CodecDStar` / `CodecDMR` / `CodecP25` / `CodecM17` | — | the vocoder new streams get: `dvsi`, `op25`, `codec2` or a plugin's name; written by Save |
 | `Transcode` | `direct` | `direct`: D-Star, DMR/YSF and P25 coded into each other from the vocoder parameters where a plugin can; `audio`: every codec from the decoded audio (see [Codec plugins](#codec-plugins)) |
 | `Workers` | `auto` | the threads that code the modules, each module on one of them; `auto`: one per CPU core tcd may use (in Docker within `--cpus` / `--cpuset-cpus`), at most one per module; or 1 to 26 (see [Module workers](#module-workers)) |
-| `DeviceChannels` | — (default `fixed`) | `fixed`: the AMBE channels belong to the first modules; `pool`: a stream takes any free channel (see [Channel pool](#channel-pool-devicechannels--pool)) |
+| `DeviceChannels` | — (default `fixed`) | `fixed`: the AMBE channels belong to the first modules; `pool`: a stream takes any free channel (see [Channel pool](#channel-pool-devicechannels--pool)); `balance`: new streams go round the AMBE pairs and codec plugins (see [Balance](#balance-devicechannels--balance)) |
+| `DeviceSticky` | — (default `10`) | with `balance` the seconds a module keeps its lane between its transmissions, 0 to 300; `0`: each transmission goes round anew |
 | `DeviceModules` | — (default: the order of `Modules`) | with fixed channels the modules that take them first, in this order; the others follow in the order of `Modules` and `StandbyModules` |
 | `DeviceCompand` | — (default `linear`) | audio to and from the AMBE devices: `linear` (16 bits), `ulaw` or `alaw` (8-bit G.711, see [Lost answers](#lost-answers-devicecompand)); written by Save |
 
@@ -416,9 +425,9 @@ After every transmission tcd tells urfd how it sounded: the level and peak befor
 - an LCD card per module with the input codec, the targets, level meters before and after the AGC (with peak hold and the AGC target) and the signal path with the level at each stage; targets coded directly are marked "direct"
 - a compact view for many modules (from five on, or with "Compact"): a key per module, full cards only for the modules on the air and the ones pinned
 - AGC and gain controls that apply immediately (the DVSI gains of an AMBE device about 2 s after the last change: a mixed DV3003 at once, another once its streams are done), and Save to write them to `tcd.ini`
-- the vocoders: the AMBE channels in use (fixed or pool), each device with its serial, type, channels and modules, each codec plugin and tcd's own vocoders, with their frames and errors (`fec` corrected, `unc` uncorrectable, `bad` encoded frames failing their FEC, `rep`/`mute` repeated/muted by a plugin, `lost` answers lost on the serial line)
+- the vocoders: the AMBE channels in use (fixed, pool or balance, with the lanes), each device with its serial, type, channels and modules, each codec plugin and tcd's own vocoders, with their frames and errors (`fec` corrected, `unc` uncorrectable, `bad` encoded frames failing their FEC, `rep`/`mute` repeated/muted by a plugin, `lost` answers lost on the serial line)
 - "Phase out" takes a device out of service (the streams on it run to their end, then it can be unplugged), "Take back" opens it again; only for a device whose codecs a codec plugin covers
-- the vocoder for new D-Star, DMR, P25 and M17 streams, "AMBE channels" (fixed or pool) with the module order ("Channels go to", only with a mode on DVSI hardware), "AMBE speech" (`DeviceCompand`) and direct transcoding, switchable at run time
+- the vocoder for new D-Star, DMR, P25 and M17 streams, "AMBE channels" (fixed, pool or balance, with "QSO keeps its lane") with the module order ("Channels go to", only with a mode on DVSI hardware), "AMBE speech" (`DeviceCompand`) and direct transcoding, switchable at run time
 - the reflector connection with its packet counters; a standby module shows "standby" or "taken over"
 - the [module workers](#module-workers): each one's modules, the share of a CPU core it worked in the last second and the longest a frame waited for it (red from 70 % or 20 ms)
 - light and dark theme; the page loads nothing from outside

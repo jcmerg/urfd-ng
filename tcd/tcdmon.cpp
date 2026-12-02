@@ -670,7 +670,7 @@ int main(int argc, char *argv[])
 			row += 2;
 		}
 
-		// Hardware: the free AMBE channels of each codec, fixed or pool, then the devices
+		// Hardware: the free AMBE channels of each codec, fixed, pool or balance (then its lanes), then the devices
 		{
 			auto hw = json_obj(last_json, "hw_channels");
 			auto ds = json_obj(hw, "dstar"), dm = json_obj(hw, "dmr");
@@ -680,11 +680,24 @@ int main(int argc, char *argv[])
 			if (!dev_items.empty())
 				printw("  AMBE channels: D-Star %d of %d in use, DMR/YSF DN %d of %d in use, %s",
 					json_int(ds, "busy"), json_int(ds, "total"), json_int(dm, "busy"), json_int(dm, "total"),
-					json_int(cfg_json, "device_pool") ? "pool (any module)" : "fixed (one per module)");
+					json_int(cfg_json, "device_pool") == 2 ? "balance (round the lanes)" : json_int(cfg_json, "device_pool") ? "pool (any module)" : "fixed (one per module)");
 			else
 				printw("  no AMBE device");
 		}
 		row++;
+		// balance: the lanes with their streams so far and the module on each
+		if (json_int(cfg_json, "device_pool") == 2 && row < rows - 1)
+		{
+			std::string line = "  Lanes (a QSO keeps its lane " + std::to_string(json_int(cfg_json, "device_sticky")) + " s):";
+			for (const auto &lj : json_arr_items(json_arr(last_json, "lanes")))
+			{
+				const std::string mod = json_str(lj, "module");
+				line += " " + json_str(lj, "name") + " " + std::to_string(json_int(lj, "streams")) + (mod.empty() ? "" : " (" + mod + ")") + ",";
+			}
+			if (line.back() == ',')
+				line.pop_back();
+			mvprintw(row++, 0, "%.*s", cols, line.c_str());
+		}
 
 		for (auto &dj : dev_items)
 		{

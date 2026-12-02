@@ -214,7 +214,7 @@ table:not(.narrow) td.slot.first { padding-left: 1.4rem; }
 .row .lbl { color: var(--graphite); }
 /* the modules that have the fixed AMBE channels, in their order, and under them the ones on a codec plugin */
 /* the AMBE rows start on the left; the order and its notes stay in the left column and wrap there */
-#pool_row, #devmods_row, #devmods_msg, #ambe_note { grid-column: 1; }
+#pool_row, #sticky_row, #devmods_row, #devmods_msg, #ambe_note { grid-column: 1; }
 #devmods_row { align-items: start; }
 #devmods_row .lbl { padding-top: 0.45rem; }
 .order { grid-column: 2 / 4; display: grid; gap: 0.9rem; min-width: 0; padding: 0.2rem 0; }
@@ -380,14 +380,15 @@ table.measure tr.grp { display: none; }
       <div class="settings">
         <div class="group codecs" id="codec_group" hidden>
           <h3>Vocoder</h3>
-          <p>Who codes each mode for the streams that start from now on. With DVSI hardware the AMBE channels come first and a codec plugin takes the rest: fixed, the modules under AMBE have a channel each; pool, a stream takes any free channel. A mode on a plugin leaves the devices out</p>
+          <p>Who codes each mode for the streams that start from now on. With DVSI hardware the AMBE channels come first and a codec plugin takes the rest: fixed, the modules under AMBE have a channel each; pool, a stream takes any free channel. Balance: new streams go round the AMBE pairs and the codec plugins, and a module keeps its lane for the next transmission of its QSO. A mode on a plugin leaves the devices out</p>
           <div class="codec-rows">
             <div class="row" id="codec_dstar_row"><label for="codec_dstar">D-Star</label><select id="codec_dstar"></select></div>
             <div class="row" id="codec_dmr_row"><label for="codec_dmr">DMR/YSF DN</label><select id="codec_dmr"></select></div>
             <div class="row" id="codec_p25_row"><label for="codec_p25">P25/YSF VW</label><select id="codec_p25"></select></div>
             <div class="row" id="codec_m17_row"><label for="codec_m17">M17</label><select id="codec_m17"></select></div>
             <div class="row" id="transcode_row" hidden><label for="transcode_direct" title="Between D-Star, DMR/YSF DN and P25/YSF VW, with a codec plugin that can">Direct transcoding</label><select id="transcode_direct"><option value="direct">Transcode from the frames</option><option value="audio">Transcode from the audio</option></select></div>
-            <div class="row" id="pool_row" hidden><label for="device_pool">AMBE channels</label><select id="device_pool"><option value="0">Fixed: one per module, in the order below</option><option value="1">Pool: any module, first come</option></select></div>
+            <div class="row" id="pool_row" hidden><label for="device_pool">AMBE channels</label><select id="device_pool"><option value="0">Fixed: one per module, in the order below</option><option value="1">Pool: any module, first come</option><option value="2">Balance: round the devices and plugins</option></select></div>
+            <div class="row" id="sticky_row" hidden><label for="device_sticky" title="A module keeps its lane while it pauses less than this">QSO keeps its lane</label><select id="device_sticky"></select></div>
             <div class="row" id="compand_row" hidden><label for="device_compand">AMBE speech</label><select id="device_compand"><option value="0">Linear, 16 bits</option><option value="1">µ-law, 8 bits</option><option value="3">A-law, 8 bits</option></select></div>
             <div class="row" id="devmods_row" hidden><span class="lbl" id="devmods_lbl">Channels go to</span><div class="order" id="device_modules" role="group" aria-labelledby="devmods_lbl"></div></div>
             <p class="hint state-bad" id="devmods_msg" aria-live="polite"></p>
@@ -689,6 +690,7 @@ function render() {
         (m.direct ? ' <span class="arr">|</span> <b>' + esc(sourceName(m.codec_in)) + '</b><span class="arr">→</span>frames ' +
           (cfg.agc_enabled ? 'AGC ' + signed(m.agc_gain) + ' dB' : 'no AGC') + ' + output gains<span class="arr">→</span>' + esc(directNames(m.direct)) : '')
       : '<span>No signal path while idle</span>';
+    if (active && cfg.device_pool === 2 && m.lane) flow += ' <span class="arr">|</span> lane <b>' + esc(m.lane) + '</b>';
     p.flow.innerHTML = flow + '<span class="pkts">' + thousands(m.pkts_in) + ' in, ' + thousands(m.pkts_out) + ' out</span>';
   });
   $('mods-quiet').hidden = !compact || shown > 0 || !mods.length;
@@ -736,7 +738,11 @@ function render() {
   var use = function (c) { return c ? c.busy + ' of ' + c.total + ' in use' : '-'; };
   if (data.devices.length)
     rows += '<tr class="grp"><th colspan="' + ncol + '">Hardware <span>- AMBE channels: D-Star ' + use(hw.dstar) + ', DMR/YSF DN ' + use(hw.dmr) +
-      (data.config.device_pool ? ' (pool: any module)' : ' (fixed: one per module, in the order ' + esc(data.config.device_modules || '') + ')') + '</span></th></tr>';
+      (data.config.device_pool === 2 ? ' (balance: round the lanes, a QSO keeps its lane ' + data.config.device_sticky + ' s)' : data.config.device_pool ? ' (pool: any module)' : ' (fixed: one per module, in the order ' + esc(data.config.device_modules || '') + ')') + '</span></th></tr>';
+  if (data.devices.length && data.config.device_pool === 2 && (data.lanes || []).length)
+    rows += '<tr class="grp"><th colspan="' + ncol + '">Lanes <span>- ' + data.lanes.map(function (l) {
+      return esc(l.name) + ': ' + thousands(l.streams) + (l.streams === 1 ? ' stream' : ' streams') + (l.module ? ' (' + esc(l.module) + ')' : '');
+    }).join(', ') + '</span></th></tr>';
   data.devices.forEach(function (d, i) {
     var used = d.channels ? d.channels.filter(function (c) { return c.module; }).map(function (c) { return c.module; }) : [];
     var total = d.type === 'DV3003' ? 3 : 1;
@@ -775,6 +781,9 @@ function render() {
   if (rows !== lastDeviceRows) { $('devices').innerHTML = rows; lastDeviceRows = rows; fitTable(); }
   // the pool switch follows tcd (another browser, a refused request), not while it is used
   if (document.activeElement !== $('device_pool')) $('device_pool').value = String(data.config.device_pool || 0);
+  if (document.activeElement !== $('device_sticky')) stickyOptions(data.config.device_sticky);
+  $('sticky_row').hidden = data.config.device_pool !== 2;
+  $('device_pool').options[2].hidden = $('device_pool').options[2].disabled = !data.balance_available;
   // the order of the fixed channels: only with them, and with more than one module
   $('devmods_row').hidden = !data.pool_available || !!data.config.device_pool || (data.config.device_modules || '').length < 2;
   // as many tiles marked as the larger of the two kinds of channels has
@@ -893,6 +902,9 @@ function loadCodecs(codecs) {
   });
   $('pool_row').hidden = !data.pool_available;
   $('device_pool').value = String(data.config.device_pool || 0);
+  $('device_pool').options[2].hidden = $('device_pool').options[2].disabled = !data.balance_available;
+  stickyOptions(data.config.device_sticky);
+  $('sticky_row').hidden = data.config.device_pool !== 2;
   $('compand_row').hidden = !data.pool_available;
   $('device_compand').value = String(data.config.device_compand || 0);
   $('codec_group').hidden = !any && !data.pool_available && !data.transcode_available;
@@ -901,10 +913,19 @@ function loadCodecs(codecs) {
 // the AMBE rows (channels, order, speech) only count for a mode on the DVSI hardware: dimmed with a note otherwise
 function ambeNote() {
   var used = ['dstar', 'dmr'].some(function (k) { return $('codec_' + k).value === 'dvsi'; });
-  ['pool_row', 'devmods_row', 'compand_row'].forEach(function (id) { $(id).classList.toggle('idle', !used); });
+  ['pool_row', 'sticky_row', 'devmods_row', 'compand_row'].forEach(function (id) { $(id).classList.toggle('idle', !used); });
   $('ambe_note').hidden = used || !data.pool_available;
 }
-$('device_pool').addEventListener('change', function (e) { post('api/pool', { pool: e.target.value === '1' }); });
+$('device_pool').addEventListener('change', function (e) { post('api/pool', { channels: ['fixed', 'pool', 'balance'][+e.target.value] }); });
+$('device_sticky').addEventListener('change', function (e) { post('api/pool', { sticky: +e.target.value }); });
+// the sticky times offered, with tcd's own when it is another (from tcd.ini)
+function stickyOptions(cur) {
+  var v = [0, 5, 10, 20, 30, 60, 120, 300];
+  if (typeof cur === 'number' && v.indexOf(cur) < 0) { v.push(cur); v.sort(function (a, b) { return a - b; }); }
+  var html = v.map(function (s) { return '<option value="' + s + '"' + (s === cur ? ' selected' : '') + '>' + (s ? s + ' s' : 'no, each transmission anew') + '</option>'; }).join('');
+  if (html !== stickyShown) { $('device_sticky').innerHTML = html; stickyShown = html; }
+}
+var stickyShown = '';
 // the order of the fixed channels as tiles: the arrows move a module one place, drag and
 // drop any number; the first ones (marked) have an AMBE channel, the others a codec plugin
 var devmodsShown = '', devmodsHold = 0, devmodsFocus = null;
