@@ -225,7 +225,7 @@ std::string CMonitorServer::BuildStatsJson()
 	{
 		const auto &l = g_Stats.lanes[i];
 		const char mod = l.module.load(std::memory_order_relaxed);
-		js << (i ? "," : "") << "{\"name\":\"" << jstr(l.name) << "\",\"label\":\"" << jstr(l.label) << "\",\"detail\":\"" << jstr(l.detail) << "\",\"pair\":" << (l.pair ? "true" : "false") << ",\"out\":" << (l.out.load(std::memory_order_relaxed) ? "true" : "false") << ",\"hour\":" << l.LastHour(minute)
+		js << (i ? "," : "") << "{\"name\":\"" << jstr(l.name) << "\",\"label\":\"" << jstr(l.label) << "\",\"detail\":\"" << jstr(l.detail) << "\",\"cells\":" << (l.cells.empty() ? "[]" : l.cells) << ",\"pair\":" << (l.pair ? "true" : "false") << ",\"out\":" << (l.out.load(std::memory_order_relaxed) ? "true" : "false") << ",\"hour\":" << l.LastHour(minute)
 		   << ",\"streams\":" << l.streams.load(std::memory_order_relaxed)
 		   << ",\"module\":\"" << (mod != ' ' ? std::string(1, mod) : "") << "\"}";
 	}

@@ -686,15 +686,72 @@ int main(int argc, char *argv[])
 		}
 		row++;
 		// balance: the module on each lane now and the streams it took in the last hour
-		if (json_int(cfg_json, "device_pool") == 2 && row < rows - 1)
+		if (json_int(cfg_json, "device_pool") == 2 && row < rows - 2)
 		{
-			std::string line = "  Lanes (a QSO keeps its lane " + std::to_string(json_int(cfg_json, "device_sticky")) + " s; module now, streams in the last hour):";
+			mvprintw(row++, 0, "%.*s", cols, ("  Lanes (a QSO keeps its lane " + std::to_string(json_int(cfg_json, "device_sticky")) + " s; module now, streams in the last hour):").c_str());
+			// the lanes over two rows at most (a map grows with the devices), then "..."
+			// so the devices keep their rows
+			std::string line = "   ";
+			int lane_rows = 0;
+			bool cut = false;
+			auto put = [&](const std::string &item) {
+				if (cut)
+					return;
+				if (line.size() > 3 && int(line.size() + item.size()) > cols)
+				{
+					if (lane_rows == 1 || row >= rows - 2)
+					{
+						// within the width, so the mark shows
+						if (int(line.size()) > cols - 3)
+							line.resize(size_t(std::max(0, cols - 3)));
+						line += "...";
+						cut = true;
+						return;
+					}
+					mvprintw(row++, 0, "%.*s", cols, line.c_str());
+					lane_rows++;
+					line = "   ";
+				}
+				line += item;
+			};
 			for (const auto &lj : json_arr_items(json_arr(last_json, "lanes")))
 			{
 				const std::string mod = json_str(lj, "module");
 				std::string label = json_str(lj, "label");
 				if (label.empty())
 					label = json_str(lj, "name");
+				// a pair's map (tcd 0.23.23): each device's channels, the lane's D-Star
+				// 'D' and DMR 'M', the others '.', devices apart by '|': [DM.|...|.]
+				// ("cells": [[device, channel, 0 D-Star | 1 DMR], ...])
+				const std::string cells = json_arr(lj, "cells");
+				std::vector<std::pair<int, int>> lit;
+				std::vector<int> mode;
+				for (size_t p = 1; p < cells.size(); p++)
+				{
+					int dv = -1, ch = -1, md = 0, used = 0;
+					if (cells[p] == '[' && sscanf(cells.c_str() + p, "[%d,%d,%d]%n", &dv, &ch, &md, &used) == 3 && used > 0)
+					{
+						lit.push_back({ dv, ch });
+						mode.push_back(md);
+						p += size_t(used) - 1;
+					}
+				}
+				if (!lit.empty())
+				{
+					std::string map = "[";
+					for (size_t d = 0; d < dev_items.size(); d++)
+					{
+						const int n = json_str(dev_items[d], "type") == "DV3003" ? 3 : 1;
+						if (d)
+							map += "|";
+						for (int c = 0; c < n; c++)
+						{
+							const auto it = std::find(lit.begin(), lit.end(), std::make_pair(int(d), c));
+							map += it == lit.end() ? '.' : (mode[size_t(it - lit.begin())] == 1 ? 'M' : 'D');
+						}
+					}
+					label = map + "]";
+				}
 				// a tcd before 0.23.20 has no hour: its streams so far
 				const bool hour = lj.find("\"hour\":") != std::string::npos;
 				// a pair out of the round: tcd 0.23.21 says so per lane; 0.23.20 left the
@@ -718,11 +775,10 @@ int main(int argc, char *argv[])
 							on = std::string(1, c);
 					}
 				}
-				line += " " + label + " " + (on.empty() ? "-" : on) + " " + std::to_string(json_int(lj, hour ? "hour" : "streams")) + (hour ? "/h" : "") + (out ? " out," : ",");
+				put(" " + label + " " + (on.empty() ? "-" : on) + " " + std::to_string(json_int(lj, hour ? "hour" : "streams")) + (hour ? "/h" : "") + (out ? " out" : "") + "  ");
 			}
-			if (line.back() == ',')
-				line.pop_back();
-			mvprintw(row++, 0, "%.*s", cols, line.c_str());
+			if (line.size() > 3 && row < rows - 1)
+				mvprintw(row++, 0, "%.*s", cols, line.c_str());
 		}
 
 		for (auto &dj : dev_items)
@@ -747,7 +803,7 @@ int main(int argc, char *argv[])
 				if (!m.empty()) { active_count++; if (!active_mods.empty()) active_mods += ","; active_mods += m; }
 			}
 			int total_ch = (type == "DV3003") ? 3 : 1;
-			// numbered as the lanes name them: every DV3003, a DV3000 when there are several
+			// numbered as in the monitor's device table: every DV3003, a DV3000 when there are several
 			{
 				int nth = 0, of = 0;
 				for (auto &oj : dev_items)

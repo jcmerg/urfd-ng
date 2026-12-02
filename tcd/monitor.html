@@ -107,9 +107,17 @@ section > header { display: flex; flex-wrap: wrap; justify-content: space-betwee
 /* balance lanes: a key per lane, lit with the module on it; the bar its last hour against the busiest lane */
 td.lanes-cell { padding: 0.55rem 0.7rem 0.7rem; }
 .lanes { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-/* every key as wide as the longest name (--lane-ch, set with the row; the name is
-   set in --fs-xs, with room for its wider letters) plus the letter and the padding */
-.key.lane { cursor: default; flex: 0 0 auto; width: calc(var(--lane-ch, 12) * 0.95ch + 3.2rem); min-width: 0; max-width: 100%; }
+/* every key as wide as the widest map or plugin name (--lane-w, set with the row) */
+.key.lane { cursor: default; flex: 0 0 auto; width: calc(max(var(--lane-w, 90px), var(--lane-ch, 6) * 0.95ch) + 3.25rem); min-width: 0; max-width: 100%; }
+/* a pair's map: every AMBE device as a block of its channels, the lane's two lit */
+.key .lmap, .key .lmap .dv { overflow: visible; white-space: normal; }
+.lmap { display: flex; flex-wrap: wrap; gap: 3px 5px; align-items: center; min-height: 1.05rem; }
+.lmap .dv { display: flex; gap: 2px; padding: 2px; border-radius: 3px; box-shadow: inset 0 0 0 1px currentColor; }
+.lmap .c { width: 9px; height: 9px; border-radius: 1.5px; background: currentColor; opacity: 0.16; box-sizing: border-box; }
+/* the lane's channels: D-Star full, DMR a frame */
+.lmap .c.lit { opacity: 1; }
+.lmap .c.lit.m { background: none; box-shadow: inset 0 0 0 2px currentColor; }
+.inline-map { display: inline-block; vertical-align: middle; color: var(--ink); }
 .key.lane b { min-width: 1.1rem; text-align: center; }
 .key.lane .kn { font-variant-numeric: tabular-nums; }
 .key.lane .kload { display: flex; align-items: center; gap: 0.45rem; }
@@ -563,10 +571,38 @@ var CODECS = { dstar: 'D-Star', dmr: 'DMR/YSF DN', p25: 'P25/YSF VW', m17: 'M17'
 function codecName(k) { return CODECS[k] || k; }
 // a stream's codec as the stats name it, by the same names
 function sourceName(c) { return c === 'DMR/YSF' ? 'DMR/YSF DN' : c.indexOf('P25') >= 0 ? 'P25/YSF VW' : c; }
-// a lane's short name ("DV3003/1/1+2" for a pair, the plugin's name) from its full one
-function laneLabel(name) {
+// the channels of the AMBE devices (a DV3003 three, a DV3000 one)
+function devChannels(d) { return d.type === 'DV3003' ? 3 : 1; }
+// a pair's map: each device a block of its channels in the order of the device table,
+// the lane's channels ([device, channel, mode] in cells) lit
+function laneMap(cells, text) {
+  return '<span class="lmap" role="img" aria-label="' + esc(text || '') + '">' + (data.devices || []).map(function (d, i) {
+    var c = '';
+    for (var ch = 0; ch < devChannels(d); ch++)
+    {
+      // cells: [device, channel, 0 D-Star | 1 DMR]
+      var x = cells.filter(function (x) { return x[0] === i && x[1] === ch; })[0];
+      c += '<i class="c' + (!x ? '' : x[2] === 1 ? ' lit m' : ' lit') + '"></i>';
+    }
+    return '<span class="dv">' + c + '</span>';
+  }).join('') + '</span>';
+}
+// the lane keys' content: the map in px (9 a channel, 2 between, 4 a device's frame, 5
+// between devices) and the longest name in characters (a plugin, a pair without cells);
+// the CSS takes the larger and adds the letter and the padding
+function laneWidth() {
+  var devs = data.devices || [];
+  return Math.ceil(Math.max(90, devs.reduce(function (w, d) { var n = devChannels(d); return w + n * 9 + (n - 1) * 2 + 4; }, 0) + Math.max(0, devs.length - 1) * 5));
+}
+function laneNameCh() {
+  return Math.max.apply(null, (data.lanes || []).filter(function (l) { return !(l.pair && l.cells && l.cells.length); })
+    .map(function (l) { return (l.label || l.name).length; }).concat([6]));
+}
+// a lane under a module card: a pair's map, else its name (a plugin)
+function laneShown(name) {
   var l = ((data && data.lanes) || []).filter(function (x) { return x.name === name; })[0];
-  return l && l.label ? l.label : name;
+  if (l && l.pair && l.cells && l.cells.length) return '<span class="inline-map" title="' + esc(l.detail || name) + '">' + laneMap(l.cells, l.detail || l.label) + '</span>';
+  return '<b>' + esc(l && l.label ? l.label : name) + '</b>';
 }
 // the stats' list of directly coded targets (tcd's names) in the monitor's names
 function directNames(d) { return d.split(', ').map(function (n) { return n === 'DMR/YSF/NXDN' ? 'DMR/YSF DN' : n === 'P25' ? 'P25/YSF VW' : n; }).join(', '); }
@@ -706,7 +742,7 @@ function render() {
         (m.direct ? ' <span class="arr">|</span> <b>' + esc(sourceName(m.codec_in)) + '</b><span class="arr">→</span>frames ' +
           (cfg.agc_enabled ? 'AGC ' + signed(m.agc_gain) + ' dB' : 'no AGC') + ' + output gains<span class="arr">→</span>' + esc(directNames(m.direct)) : '')
       : '<span>No signal path while idle</span>';
-    if (active && cfg.device_pool === 2 && m.lane) flow += ' <span class="arr">|</span> lane <b>' + esc(laneLabel(m.lane)) + '</b>';
+    if (active && cfg.device_pool === 2 && m.lane) flow += ' <span class="arr">|</span> lane ' + laneShown(m.lane);
     p.flow.innerHTML = flow + '<span class="pkts">' + thousands(m.pkts_in) + ' in, ' + thousands(m.pkts_out) + ' out</span>';
   });
   $('mods-quiet').hidden = !compact || shown > 0 || !mods.length;
@@ -761,8 +797,7 @@ function render() {
     // of the last hour against the busiest lane, the number those streams
     var laneMax = Math.max.apply(null, data.lanes.map(function (l) { return l.hour || 0; }).concat([1]));
     rows += '<tr class="grp"><th colspan="' + ncol + '">Lanes <span>- the module on each lane now, and the streams each took in the last hour</span></th></tr>' +
-      '<tr class="lanes-row"><td class="lanes-cell" colspan="' + ncol + '"><div class="lanes" style="--lane-ch:' +
-      Math.max.apply(null, data.lanes.map(function (l) { return (l.label || l.name).length; }).concat([6])) + '">' + data.lanes.map(function (l) {
+      '<tr class="lanes-row"><td class="lanes-cell" colspan="' + ncol + '"><div class="lanes" style="--lane-w:' + laneWidth() + 'px;--lane-ch:' + laneNameCh() + '">' + data.lanes.map(function (l) {
         var n = l.hour || 0, out = !!l.out, mod = l.module;
         // out of the round: only a module still talking on it, not one keeping it
         if (out) mod = Object.keys(data.modules || {}).filter(function (k) {
@@ -770,7 +805,7 @@ function render() {
         })[0] || '';
         return '<div class="key lane' + (mod ? ' on' : '') + (out ? ' out' : '') + '" title="' + esc(l.detail || l.name) +
           (out ? ': out of the round' : mod ? ': module ' + esc(mod) : ': free') + ', ' + n + ' in the last hour">' +
-          '<b>' + (mod ? esc(mod) : '–') + '</b><span>' + esc(l.label || l.name) + '</span>' +
+          '<b>' + (mod ? esc(mod) : '–') + '</b>' + (l.pair && l.cells && l.cells.length ? laneMap(l.cells, l.detail || l.label) : '<span>' + esc(l.label || l.name) + '</span>') +
           '<span class="kload"><span class="kbar"><i style="width:' + Math.round(n / laneMax * 100) + '%"></i></span><span class="kn">' + thousands(n) + '</span></span></div>';
       }).join('') + '</div></td></tr>';
   }
@@ -784,7 +819,7 @@ function render() {
     var act = d.can_out ? '<button type="button" class="dev-btn" data-dev="' + i + '" data-out="' + (d.want_out ? 0 : 1) + '" title="' +
       (d.want_out ? 'Open the device again for new streams' : 'No new streams; closed when the ones on it are done, then it can be unplugged') + '">' +
       (d.want_out ? 'Take back' : 'Phase out') + '</button>' : '';
-    // numbered as the lanes name them: every DV3003, a DV3000 when there are several
+    // numbered: every DV3003, a DV3000 when there are several (the lane maps follow this order)
     var same = data.devices.filter(function (x) { return x.type === d.type; });
     var typeName = d.type + (same.length > 1 || d.type === 'DV3003' ? '/' + (same.indexOf(d) + 1) : '');
     rows += '<tr><td><b>' + esc(d.serial) + '</b></td><td class="opt">' + esc(typeName) + (d.role ? ' <span class="muted">' + esc(codecName(d.role)) + '</span>' : '') + '</td>' +

@@ -132,7 +132,8 @@ public:
 	std::atomic<bool> pool_available{false};	// AMBE channels, so DeviceChannels means something
 	std::atomic<bool> balance_available{false};	// and a codec plugin with D-Star and DMR, so balance has lanes to go round
 	// DeviceChannels = balance: the lanes new streams go round, an AMBE pair or a codec
-	// plugin (name: its channels or plugin, label: "DV3003/1/1+2" or the plugin, set at
+	// plugin (name: its channels or plugin; label: "DV3003/1/1+2" or the plugin, shown by
+	// an older tcdmon and for a pair without cells; set at
 	// start); streams: taken so far, module: the one on it or keeping it, ' ' for
 	// none; per_min: the streams taken in each minute of the last hour (Count
 	// under hw_mux, LastHour from the monitor)
@@ -140,6 +141,7 @@ public:
 	struct LaneStats
 	{
 		std::string name, label, detail;	// detail: a pair's devices by serial
+		std::string cells;			// a pair's channels as JSON, [[device, channel, 0 D-Star | 1 DMR], ...] (device: in devices)
 		bool pair = false;			// an AMBE pair, not a plugin
 		std::atomic<bool> out{false};		// a pair that takes no new stream (PairTakes)
 		std::atomic<uint32_t> streams{0};

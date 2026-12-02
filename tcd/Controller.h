@@ -285,7 +285,8 @@ protected:
 	bool LaneFree(size_t c, char module, std::chrono::steady_clock::time_point now) const;
 	// the index into choices[k] a stream on lane gets
 	int LaneChoice(int k, int lane) const;
-	// pair i as type/stick/channels for the monitor ("DV3003/1/1+2"), and
+	// pair i as type/stick/channels ("DV3003/1/1+2": an older tcdmon's label, the monitor
+	// draws the cells), and
 	// in detail by their serials
 	std::string PairLabel(int i, std::string *detail) const;
 	// whether a codec plugin has codec k
