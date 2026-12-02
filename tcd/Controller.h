@@ -175,6 +175,7 @@ protected:
 		bool told = false;		// the watch said why it cannot open it yet
 		SDeviceSettings opened;		// what it was opened with
 		std::atomic<bool> reopen{false};	// to be opened again for new settings
+		std::atomic<bool> reopening{false};	// closed for new settings until it opens again (or turns out lost)
 		bool has_dstar = false, has_dmr = false;	// the codecs of its channels
 	};
 	// the settings differ for this device: DeviceCompand, or a gain of one of its codecs
@@ -230,18 +231,42 @@ protected:
 	void ReleaseChannel(int k, const std::shared_ptr<CTranscoderPacket> &packet);
 	// a channel whose device is up and not phased out takes new streams
 	bool Usable(const SHwChannel &c) const { return slots[c.slot]->up && !slots[c.slot]->draining; }
+	// phased out or lost, not only reopening for new settings (back in a moment):
+	// draining for it (reopen) or closed for it (out, not asked from the monitor)
+	bool OutOfService(const SHwChannel &c) const
+	{
+		const auto &s = *slots[c.slot];
+		if (Usable(c))
+			return false;
+		// phased out from the monitor: out, also while a reopen was pending
+		if (s.stats >= 0 && g_Stats.devices[s.stats].want_out.load())
+			return true;
+		// lost (not open, not closed on purpose), also with a reopen pending
+		if (!s.up && !s.out && !s.reopening)
+			return true;
+		if (s.reopen || s.reopening)
+			return false;
+		return !(s.out && s.stats >= 0 && !g_Stats.devices[s.stats].want_out.load());
+	}
+	// whether pair i takes new streams at all (its channels' use aside): a codec on
+	// the devices with a channel it can use there, the others on a plugin
+	// (shown: a device reopening for new settings counts as taking them, it is back
+	// in a moment)
+	bool PairTakes(int i, bool shown = false) const;
 	bool HasChannel(int k, int hw, char module, uint16_t streamid) const;
 	bool HwAny(int k) const { return !hw_channels[k].empty(); }
 	// a name for channel c of codec k in the log: DV3003 ch1
 	std::string ChannelName(int k, size_t c) const;
 
 	// DeviceChannels = balance: the lanes new streams go round, in this order: the
-	// AMBE pairs (pair i: channel i of D-Star and of DMR, as far as a codec has
-	// channels), then each codec plugin with D-Star and DMR (plugin: its D-Star
+	// AMBE pairs (pair i: channel i of D-Star and of DMR, as many as the codec with
+	// more channels has: a pair may have one channel), then each codec plugin with D-Star and DMR (plugin: its D-Star
 	// codec, for SamePlugin). A stream codes on its lane whatever the lane has (a
 	// pair the codecs set to the devices for new streams, a plugin D-Star, DMR and
 	// P25 and M17 when it has them), the rest by the choice for new streams; with
-	// neither D-Star nor DMR on the devices the round leaves the pairs out. The
+	// neither D-Star nor DMR on the devices the round leaves the pairs out. A codec
+	// whose device on a pair is out of service (phased out, lost) goes
+	// to a plugin there while the pair takes streams for the other codec. The
 	// choice is read once in LaneOf and once in Pick: a switch in between can count
 	// a stream on a pair that codes it on a plugin (the lane's counts, its module
 	// and the module keeping it are off, the coding is right).
@@ -263,6 +288,11 @@ protected:
 	// pair i by the types of its devices for the monitor ("DV3003/1+2 ch1"), and
 	// in detail by their serials
 	std::string PairLabel(int i, std::string *detail) const;
+	// whether a codec plugin has codec k
+	bool PluginHas(int k) const;
+	// balance: codec k goes to a plugin on the pairs whose device is phased out or
+	// lost (PurgePinned logs the change); under hw_mux
+	bool pair_cover[kNumChoices] = {};
 	// whether new streams of codec k (D-Star, DMR) go to the devices: it has
 	// channels and its choice for new streams ("Vocoder") is the device
 	bool OnDevice(int k) const;

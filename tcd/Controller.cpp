@@ -523,7 +523,7 @@ CSoftCodec *CController::PluginChoice(uint32_t codec, const std::shared_ptr<CTra
 			std::lock_guard<std::mutex> hw(hw_mux);
 			if (FindChannel(k, packet->GetModule()) >= 0)
 				return nullptr;
-			if (std::none_of(list.begin(), list.end(), [](CSoftCodec *sw) { return sw != nullptr; }))
+			if (!PluginHas(k))
 				return nullptr;
 		}
 	}
@@ -1060,13 +1060,12 @@ bool CController::InitVocoders()
 	for (int k : { kChoiceDStar, kChoiceDMR })
 	{
 		const std::string &hw = hw_modules[k];
-		const auto &list = choices[k];
 		const char *label = g_CodecChoices[k].label;
 		std::string rest;
 		for (char m : modules)
 			if (std::string::npos == hw.find(m))
 				rest += m;
-		const bool plugin = std::count(list.begin(), list.end(), nullptr) < (long)list.size();
+		const bool plugin = PluginHas(k);
 		if (!hw.empty() && !rest.empty() && !Pool())
 			std::cout << label << ": modules " << hw << " on the devices, " << rest << (plugin ? " on a codec plugin" : "") << std::endl;
 		if (!hw.empty() && Pool() && !Balance() && plugin)
@@ -2204,8 +2203,13 @@ int CController::Pick(int k, size_t list_size, const std::shared_ptr<CTranscoder
 			if (Balance())
 			{
 				// the module does not keep a lane it lost: its next transmission goes round
+				// (kept while the stream still has the pair's channel of the other codec)
 				auto &ml = module_lane[ModuleSlot(module)];
-				if (ml.lane >= 0 && ml.streamid == streamid && !ml.given_up)
+				const int o = k == kChoiceDStar ? kChoiceDMR : kChoiceDStar;
+				const int p = ml.lane >= 0 && ml.lane < int(lanes.size()) ? lanes[ml.lane].pair : -1;
+				const bool still = (k == kChoiceDStar || k == kChoiceDMR) && p >= 0 && p < int(hw_channels[k].size())
+					&& OutOfService(hw_channels[k][p]) && HasChannel(o, p, module, streamid);
+				if (ml.lane >= 0 && ml.streamid == streamid && !ml.given_up && !still)
 				{
 					ml.given_up = true;
 					if (ml.lane < g_Stats.num_lanes)
@@ -2308,6 +2312,43 @@ void CController::PurgePinned(void)
 				char mine = char('A' + (&ml - module_lane));
 				m.compare_exchange_strong(mine, ' ');
 			}
+		// the pairs out of the round, for the monitor
+		for (size_t i = 0; i < lanes.size() && i < size_t(g_Stats.num_lanes); i++)
+			g_Stats.lanes[i].out.store(lanes[i].pair >= 0 && !PairTakes(lanes[i].pair, true), std::memory_order_relaxed);
+		// balance: a codec on the devices with channels of the pairs phased out or
+		// lost goes to a plugin there (LaneFree); said when it starts and ends
+		// (as LaneFree takes such a pair: the other codec still on a device it can use)
+		for (int k : { kChoiceDStar, kChoiceDMR })
+		{
+			if (!Balance() || !OnDevice(k) || !PluginHas(k))
+			{
+				// not balance or not on the devices any more: the switch itself is in
+				// the log ("Monitor: new ... streams go to"), nothing to add
+				pair_cover[k] = false;
+				continue;
+			}
+			const int o = k == kChoiceDStar ? kChoiceDMR : kChoiceDStar;
+			bool cover = false, all_up = true;
+			for (const auto &l : lanes)
+				if (l.pair >= 0 && l.pair < int(hw_channels[k].size()) && OutOfService(hw_channels[k][l.pair]))
+				{
+					all_up = false;
+					if (OnDevice(o) && l.pair < int(hw_channels[o].size()) && Usable(hw_channels[o][l.pair]))
+						cover = true;
+				}
+			// said once each: on, and off when all its channels are back (not while
+			// the pairs are out for another reason, the other device out too)
+			if (cover && !pair_cover[k])
+			{
+				lines.push_back(std::string("Balance: ") + g_CodecChoices[k].label + " on the pairs whose device is phased out or lost goes to a codec plugin");
+				pair_cover[k] = true;
+			}
+			else if (pair_cover[k] && all_up)
+			{
+				lines.push_back(std::string("Balance: ") + g_CodecChoices[k].label + " on the pairs is on the devices again");
+				pair_cover[k] = false;
+			}
+		}
 	}
 	PrintLines(lines);
 }
@@ -2394,12 +2435,10 @@ int CController::TakeChannelAt(int k, int i, char module, uint16_t streamid)
 void CController::BuildLanes(void)
 {
 	lanes.clear();
-	// pairs: as many as both codecs have channels, or the one codec with channels
-	size_t pairs = 0;
-	if (HwAny(kChoiceDStar) && HwAny(kChoiceDMR))
-		pairs = std::min(hw_channels[kChoiceDStar].size(), hw_channels[kChoiceDMR].size());
-	else
-		pairs = std::max(hw_channels[kChoiceDStar].size(), hw_channels[kChoiceDMR].size());
+	// pairs: as many as the codec with more channels has; a channel without a
+	// partner (a DV3000 next to two DV3003) is a pair of its own, the other codec
+	// goes to a plugin there (LaneFree, Pick)
+	size_t pairs = std::max(hw_channels[kChoiceDStar].size(), hw_channels[kChoiceDMR].size());
 	// the plugins with D-Star and DMR (tcd's own vocoders have neither), kept when
 	// MAX_LANES cuts: the pairs make room for them
 	std::vector<const CSoftCodec *> plugin_lanes;
@@ -2454,13 +2493,16 @@ bool CController::LaneFree(size_t c, char module, std::chrono::steady_clock::tim
 	// a plugin takes as many streams as the CPU does; a pair while the channels of
 	// the codecs set to the devices are free (a codec set to a plugin does not use
 	// its channel, its device may be lost), and not at all with neither D-Star nor
-	// DMR set to them
+	// DMR set to them. A codec without a channel here, or whose channel is phased
+	// out or lost, goes to a plugin on the pair (Pick does so) when one has it, as
+	// set to a plugin; the pair needs one codec still on a device it can use
 	if (lane.pair >= 0)
 	{
-		if (!OnDevice(kChoiceDStar) && !OnDevice(kChoiceDMR))
+		if (!PairTakes(lane.pair))
 			return false;
 		for (int k : { kChoiceDStar, kChoiceDMR })
-			if (OnDevice(k) && !ChannelFreeFor(k, lane.pair, module, now))
+			if (OnDevice(k) && lane.pair < int(hw_channels[k].size()) && Usable(hw_channels[k][lane.pair])
+				&& !ChannelFreeFor(k, lane.pair, module, now))
 				return false;
 	}
 	// kept by another module for its next transmission (a plugin lane too, so the
@@ -2541,6 +2583,32 @@ int CController::LaneChoice(int k, int lane) const
 			if (list[i])
 				return int(i);
 	return c;
+}
+
+bool CController::PairTakes(int i, bool shown) const
+{
+	bool device = false;
+	for (int k : { kChoiceDStar, kChoiceDMR })
+	{
+		if (!OnDevice(k))
+			continue;
+		// no channel here (a pair of one channel) or its device out of service: a plugin
+		if (i >= int(hw_channels[k].size()) || OutOfService(hw_channels[k][i]))
+		{
+			if (!PluginHas(k))
+				return false;
+			continue;
+		}
+		if (!Usable(hw_channels[k][i]) && !shown)
+			return false;	// reopening for new settings: back in a moment
+		device = true;
+	}
+	return device;
+}
+
+bool CController::PluginHas(int k) const
+{
+	return std::any_of(choices[k].begin(), choices[k].end(), [](const CSoftCodec *sw) { return sw != nullptr; });
 }
 
 bool CController::OnDevice(int k) const
@@ -2703,8 +2771,7 @@ int CController::UncoveredChoice(int i) const
 		bool uses = false;
 		for (const auto &c : hw_channels[k])
 			uses = uses || c.slot == i;
-		const auto &list = choices[k];
-		if (!uses || std::count(list.begin(), list.end(), nullptr) < (long)list.size())
+		if (!uses || PluginHas(k))
 			continue;	// a plugin does the codec
 		// without one: in the pool the channels of the other devices take its streams
 		// (with fixed channels its modules would go silent)
@@ -2770,6 +2837,8 @@ void CController::PhaseOut(int i)
 	if (want && !s.out)
 	{
 		// asked also while it drains for new settings
+		if (asked)
+			s.reopening = false;
 		if (asked && 0 == st.phase.load())
 		{
 			st.phase.store(1);
@@ -2808,8 +2877,18 @@ void CController::PhaseOut(int i)
 				std::cout << s.desc << " is closed and can be unplugged" << std::endl;
 			}
 			else
+			{
+				s.reopening = true;	// until it is open again: not lost (OutOfService)
 				std::cout << s.desc << " is closed, opening it again" << std::endl;
+			}
 		}
+	}
+	else if (asked && s.out && s.reopening)
+	{
+		// phased out while it was closed for new settings: it stays closed, out of service
+		s.reopening = false;
+		if (0 == st.phase.exchange(2))
+			std::cout << s.desc << " is phased out, it is closed and can be unplugged" << std::endl;
 	}
 	else if (!want && (s.draining || s.out))
 	{
@@ -2921,6 +3000,7 @@ void CController::DeviceWatchThread()
 				}
 			if (node.empty())
 			{
+				s.reopening = false;	// gone: lost, not reopening
 				if (!s.told)
 					std::cout << s.desc << " is not plugged in, waiting for it" << std::endl;
 				s.told = true;
@@ -2929,6 +3009,7 @@ void CController::DeviceWatchThread()
 			auto dev = OpenSlot(int(i), node);
 			if (!dev)
 			{
+				s.reopening = false;	// does not answer: lost, not reopening
 				if (!s.told)
 					std::cerr << s.desc << " (" << node << ") does not open or answer, trying again every 5 s" << std::endl;
 				s.told = true;
@@ -2942,6 +3023,7 @@ void CController::DeviceWatchThread()
 				s.closed = false;
 				s.told = false;
 				s.up = true;
+				s.reopening = false;
 			}
 			if (s.stats >= 0)
 				g_Stats.devices[s.stats].online.store(true);

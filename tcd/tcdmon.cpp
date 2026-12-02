@@ -689,9 +689,6 @@ int main(int argc, char *argv[])
 		if (json_int(cfg_json, "device_pool") == 2 && row < rows - 1)
 		{
 			std::string line = "  Lanes (a QSO keeps its lane " + std::to_string(json_int(cfg_json, "device_sticky")) + " s; module now, streams in the last hour):";
-			// with neither D-Star nor DMR on the devices the round leaves the pairs out
-			const auto lcodecs = json_obj(last_json, "codecs");
-			const bool pairs_out = json_str(json_obj(lcodecs, "dstar"), "use") != "dvsi" && json_str(json_obj(lcodecs, "dmr"), "use") != "dvsi";
 			for (const auto &lj : json_arr_items(json_arr(last_json, "lanes")))
 			{
 				const std::string mod = json_str(lj, "module");
@@ -700,8 +697,14 @@ int main(int argc, char *argv[])
 					label = json_str(lj, "name");
 				// a tcd before 0.23.20 has no hour: its streams so far
 				const bool hour = lj.find("\"hour\":") != std::string::npos;
-				// a tcd before 0.23.20 still sent streams to the pairs with both on a plugin
-				const bool out = hour && pairs_out && json_bool(lj, "pair");
+				// a pair out of the round: tcd 0.23.21 says so per lane; 0.23.20 left the
+				// pairs out with D-Star and DMR both on a plugin
+				bool out = json_bool(lj, "out");
+				if (lj.find("\"out\":") == std::string::npos)
+				{
+					const auto lcodecs = json_obj(last_json, "codecs");
+					out = hour && json_bool(lj, "pair") && json_str(json_obj(lcodecs, "dstar"), "use") != "dvsi" && json_str(json_obj(lcodecs, "dmr"), "use") != "dvsi";
+				}
 				// out of the round: only a module still talking on it, not one keeping it
 				std::string on = mod;
 				if (out)
