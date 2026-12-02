@@ -29,6 +29,9 @@ TCD_INI_NATIVE="/usr/local/etc/tcd.ini"
 TCD_INI_DOCKER="$DATA_DIR/tcd/tcd.ini"
 if [ -f "$TCD_INI_DOCKER" ]; then TCD_DOCKER=true; TCD_INI="$TCD_INI_DOCKER"; else TCD_DOCKER=false; TCD_INI="$TCD_INI_NATIVE"; fi
 LOG_FILE="/var/log/urfd-setup.log"
+# HTTPS for the dashboard with Caddy in Docker (ask_https)
+WITH_CADDY=false
+CADDY_HOST=""
 export URFD_DATA="$DATA_DIR"
 
 # ---------------------------------------------------------------------------
@@ -205,6 +208,7 @@ ask_reflector() {
     ask COUNTRY "Country code (2 letters, e.g. DE, AT, US)" "" '^[A-Z]{2}$' "Two capital letters, e.g. DE."
     ask SPONSOR "Sponsor or club (shown on the dashboard)" "$CALLSIGN"
     ask DASHURL "Dashboard address" "http://$(local_ip):8363"
+    ask_https
     echo
     echo "Modules are the 'rooms' of the reflector, letters A to Z."
     ask MODULES "Modules" "ADMSZ" '^[A-Z]{1,26}$' "Capital letters A-Z, e.g. ADMSZ."
@@ -237,6 +241,32 @@ ask_reflector() {
         ask CH_COMMENT "Short description for the directory" "$CALLSIGN reflector"
     else
         CALLHOME=false
+    fi
+}
+
+# HTTPS for the dashboard with Caddy in Docker (service caddy, docs/HTTPS.md).
+# Offered only for a host name, Let's Encrypt gives no certificate for an IP
+# address, and only with ports 80 and 443 free or held by our own Caddy
+ask_https() {
+    local host
+    host=$(printf '%s' "$DASHURL" | sed -E 's#^[a-zA-Z]+://##; s#[:/].*$##')
+    if [[ "$host" != *.* ]] || [[ "$host" =~ ^[0-9.]+$ ]]; then
+        return 0
+    fi
+    echo
+    echo "Over HTTPS the admin password does not cross the network in clear text."
+    echo "Caddy (in Docker) gets a Let's Encrypt certificate for $host by itself. It needs"
+    echo "$host to point at this machine and ports 80 and 443/tcp open from the internet."
+    if ! { command -v docker >/dev/null && docker ps -q -f name='^urfd-caddy$' | grep -q .; } \
+        && ss -Hltn '( sport = :80 or sport = :443 )' 2>/dev/null | grep -q .; then
+        echo "Port 80 or 443 is already in use here (another web server?), so HTTPS is up to"
+        echo "you: see docs/HTTPS.md."
+        return 0
+    fi
+    if ask_yn "Serve the dashboard over HTTPS at https://$host with Caddy?" n; then
+        WITH_CADDY=true
+        CADDY_HOST=$host
+        DASHURL="https://$host"
     fi
 }
 
@@ -408,6 +438,36 @@ write_urfd_config() {
     secure_files
 }
 
+# docker/build.sh starts Caddy when this file exists
+write_caddy_config() {
+    mkdir -p "$DATA_DIR/caddy"
+    cat >"$DATA_DIR/caddy/Caddyfile" <<EOF
+# written by setup.sh: HTTPS for the urfd dashboard (docs/HTTPS.md)
+$CADDY_HOST {
+    reverse_proxy 127.0.0.1:8363 {
+        header_up X-Real-IP {remote_host}
+    }
+}
+EOF
+}
+
+# the first certificate takes a few seconds; Caddy keeps trying when it fails
+check_https() {
+    local i
+    info "Waiting for the certificate of $CADDY_HOST"
+    for i in $(seq 1 20); do
+        if curl -fsS -o /dev/null --max-time 5 --resolve "$CADDY_HOST:443:127.0.0.1" "https://$CADDY_HOST/" 2>/dev/null; then
+            info "HTTPS works: https://$CADDY_HOST/"
+            return 0
+        fi
+        sleep 3
+    done
+    warn "no certificate for $CADDY_HOST yet"
+    echo "  Check that $CADDY_HOST points at this machine and that ports 80 and 443/tcp are"
+    echo "  open from the internet. Caddy keeps trying (docker logs urfd-caddy); until then"
+    echo "  the dashboard is at http://$(local_ip):8363/"
+}
+
 # urfd.ini holds the admin, hotspot and BrandMeister passwords, so only root
 # (urfd in the container) reads it
 secure_files() {
@@ -542,14 +602,23 @@ summary() {
     bold " Done"
     bold "========================================================================"
     if [ "$WITH_URFD" = true ]; then
+        local dashnote="(a TLS proxy in front must pass /ws as WebSocket)" webports="8363/tcp dashboard"
+        if [ "$WITH_CADDY" = true ]; then
+            dashnote="(Caddy: $DATA_DIR/caddy/Caddyfile, docker logs urfd-caddy)"
+            webports="80+443/tcp dashboard"
+        fi
         cat <<EOF
 
  Reflector $CALLSIGN
-   Dashboard:      $DASHURL   (a TLS proxy in front must pass /ws as WebSocket)
+   Dashboard:      $DASHURL   $dashnote
    Configuration:  $CFG_DIR/urfd.ini   (more protocols, BrandMeister, interlinks)
    After changes:  docker restart urfd
    Logs:           docker logs -f urfd
 EOF
+        if [ "$WITH_CADDY" != true ] && [ -f "$DATA_DIR/caddy/Caddyfile" ]; then
+            echo "   Note:           Caddy of an earlier setup still serves $DATA_DIR/caddy/Caddyfile;"
+            echo "                   without it: docker rm -f urfd-caddy, then remove $DATA_DIR/caddy"
+        fi
         [ -n "$ADMIN_PASSWORD" ] && echo "   Admin page:     π symbol in the dashboard footer, user admin, password: $ADMIN_PASSWORD"
         if [ -n "$ADMIN_PASSWORD" ] && [[ "$DASHURL" == http://* ]]; then
             echo "   WARNING:        over plain http the admin password and its login token cross the"
@@ -558,7 +627,7 @@ EOF
         cat <<EOF
 
  Open these ports in your router / firewall (UDP unless noted):
-   8363/tcp dashboard, 17000 M17, 42000 YSF, 8880 DMR+, 20001 DPlus,
+   $webports, 17000 M17, 42000 YSF, 8880 DMR+, 20001 DPlus,
    30001 DExtra, 30051 DCS, 41000 P25, 41400 NXDN, 10017 URF, 17171 DHT
    (62030 for DMR hotspots once you enable [MMDVM] in urfd.ini,
    62035 for a DMR network's server once you enable [OpenBridge])
@@ -906,6 +975,7 @@ main() {
     if [ "$WITH_URFD" = true ]; then
         install_docker
         write_urfd_config
+        [ "$WITH_CADDY" = true ] && write_caddy_config
         build_urfd
         check_urfd_config
     fi
@@ -917,6 +987,7 @@ main() {
     if [ "$WITH_URFD" = true ] || [ "$TCD_DOCKER" = true ]; then
         start_docker
     fi
+    [ "$WITH_CADDY" = true ] && check_https
     if [ "$WITH_TCD" = true ] && [ "$TCD_DOCKER" != true ]; then
         start_tcd
     fi

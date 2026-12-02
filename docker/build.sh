@@ -8,6 +8,8 @@
 #          tcd's own op25 and codec2) it uses AMBE sticks and the
 #          container gets them (docker-compose.tcd-sticks.yml), with
 #          DeviceSerial = none never
+#   caddy  caddy/Caddyfile: HTTPS for the dashboard (docs/HTTPS.md), the official
+#          caddy image, pulled instead of built
 #
 # So the same script serves a reflector, a reflector with tcd and a machine with
 # only tcd. Unchanged sources come from the build cache.
@@ -15,7 +17,7 @@
 # Usage:
 #   docker/build.sh               # rebuild, restart what runs
 #   docker/build.sh start         # rebuild and start
-#   docker/build.sh [start] urfd  # only urfd (or only tcd), the other one keeps running
+#   docker/build.sh [start] urfd  # only urfd (or only tcd or caddy), the others keep running
 #
 # APT_MIRROR=<url> docker/build.sh: the images' packages from another Ubuntu mirror
 # (see the Dockerfiles), when Ubuntu's own is down or slow
@@ -26,8 +28,8 @@ ONLY=
 for arg in "$@"; do
     case "$arg" in
         start) START=true ;;
-        urfd|tcd) ONLY=$arg ;;
-        *) echo "Usage: $0 [start] [urfd|tcd]"; exit 1 ;;
+        urfd|tcd|caddy) ONLY=$arg ;;
+        *) echo "Usage: $0 [start] [urfd|tcd|caddy]"; exit 1 ;;
     esac
 done
 
@@ -52,24 +54,36 @@ if [ -f "$TCD_INI" ]; then
     port=$(sed -n 's/^[[:space:]]*MonitorHttpPort[[:space:]]*=[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$TCD_INI" | tail -1)
     export TCD_MONITOR_PORT="${TCD_MONITOR_PORT:-${port:-8080}}"
 fi
+[ -f "$DATA/caddy/Caddyfile" ] && SERVICES+=(caddy)
 [ ${#SERVICES[@]} -gt 0 ] || { echo "Neither $DATA/config/urfd.ini nor $TCD_INI exists, nothing to build"; exit 1; }
 if [ -n "$ONLY" ]; then
     [[ " ${SERVICES[*]} " == *" $ONLY "* ]] || { echo "$ONLY has no configuration in $DATA, nothing to build"; exit 1; }
     SERVICES=("$ONLY")
 fi
 
-echo "=== Building ${SERVICES[*]} ==="
-docker compose "${FILES[@]}" --profile tcd build "${SERVICES[@]}"
+# caddy is the official image: pulled, not built
+BUILD=()
+for s in "${SERVICES[@]}"; do [ "$s" = caddy ] || BUILD+=("$s"); done
+if [ ${#BUILD[@]} -gt 0 ]; then
+    echo "=== Building ${BUILD[*]} ==="
+    docker compose "${FILES[@]}" --profile tcd build "${BUILD[@]}"
+fi
+if [[ " ${SERVICES[*]} " == *" caddy "* ]]; then
+    echo "=== Pulling caddy ==="
+    docker compose --profile caddy pull caddy
+fi
 
+# the containers' names: caddy runs as urfd-caddy, next to a Caddy of the machine's own
+NAMES=("${SERVICES[@]/#caddy/urfd-caddy}")
 running=false
-for s in "${SERVICES[@]}"; do
+for s in "${NAMES[@]}"; do
     docker ps -q -f name="^$s\$" | grep -q . && running=true
 done
 if [ "$running" = true ] || [ "$START" = true ]; then
     echo "=== (Re)starting ${SERVICES[*]} ==="
-    docker compose "${FILES[@]}" --profile tcd up -d --force-recreate "${SERVICES[@]}"
+    docker compose "${FILES[@]}" --profile tcd --profile caddy up -d --force-recreate "${SERVICES[@]}"
 else
     echo "Not running. Run '$0 start' to start ${SERVICES[*]}."
 fi
 
-docker ps --filter "name=^($(IFS='|'; echo "${SERVICES[*]}"))\$"
+docker ps --filter "name=^($(IFS='|'; echo "${NAMES[*]}"))\$"
