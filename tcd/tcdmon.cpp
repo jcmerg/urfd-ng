@@ -747,7 +747,7 @@ int main(int argc, char *argv[])
 				if (!m.empty()) { active_count++; if (!active_mods.empty()) active_mods += ","; active_mods += m; }
 			}
 			int total_ch = (type == "DV3003") ? 3 : 1;
-			// DV3003/1, DV3003/2 when a type is there more than once, as the lanes name them
+			// numbered as the lanes name them: every DV3003, a DV3000 when there are several
 			{
 				int nth = 0, of = 0;
 				for (auto &oj : dev_items)
@@ -757,7 +757,11 @@ int main(int argc, char *argv[])
 						if (&oj <= &dj)
 							nth = of;
 					}
-				if (of > 1)
+				// a DV3003 alone is numbered from tcd 0.23.22 on, as its lanes are
+				int ma = 0, mi = 0, pa = 0;
+				const bool numbered = sscanf(json_str(last_json, "version").c_str(), "%d.%d.%d", &ma, &mi, &pa) == 3
+					&& (ma > 0 || mi > 23 || (mi == 23 && pa >= 22));
+				if (of > 1 || (type == "DV3003" && numbered))
 					type += "/" + std::to_string(nth);
 			}
 

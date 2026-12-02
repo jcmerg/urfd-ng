@@ -107,7 +107,9 @@ section > header { display: flex; flex-wrap: wrap; justify-content: space-betwee
 /* balance lanes: a key per lane, lit with the module on it; the bar its last hour against the busiest lane */
 td.lanes-cell { padding: 0.55rem 0.7rem 0.7rem; }
 .lanes { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-.key.lane { cursor: default; min-width: 9.5rem; max-width: 18rem; }
+/* every key as wide as the longest name (--lane-ch, set with the row; the name is
+   set in --fs-xs, with room for its wider letters) plus the letter and the padding */
+.key.lane { cursor: default; flex: 0 0 auto; width: calc(var(--lane-ch, 12) * 0.95ch + 3.2rem); min-width: 0; max-width: 100%; }
 .key.lane b { min-width: 1.1rem; text-align: center; }
 .key.lane .kn { font-variant-numeric: tabular-nums; }
 .key.lane .kload { display: flex; align-items: center; gap: 0.45rem; }
@@ -561,7 +563,7 @@ var CODECS = { dstar: 'D-Star', dmr: 'DMR/YSF DN', p25: 'P25/YSF VW', m17: 'M17'
 function codecName(k) { return CODECS[k] || k; }
 // a stream's codec as the stats name it, by the same names
 function sourceName(c) { return c === 'DMR/YSF' ? 'DMR/YSF DN' : c.indexOf('P25') >= 0 ? 'P25/YSF VW' : c; }
-// a lane's short name ("DV3003/1+2 ch1" for a pair, the plugin's name) from its full one
+// a lane's short name ("DV3003/1/1+2" for a pair, the plugin's name) from its full one
 function laneLabel(name) {
   var l = ((data && data.lanes) || []).filter(function (x) { return x.name === name; })[0];
   return l && l.label ? l.label : name;
@@ -759,7 +761,8 @@ function render() {
     // of the last hour against the busiest lane, the number those streams
     var laneMax = Math.max.apply(null, data.lanes.map(function (l) { return l.hour || 0; }).concat([1]));
     rows += '<tr class="grp"><th colspan="' + ncol + '">Lanes <span>- the module on each lane now, and the streams each took in the last hour</span></th></tr>' +
-      '<tr class="lanes-row"><td class="lanes-cell" colspan="' + ncol + '"><div class="lanes">' + data.lanes.map(function (l) {
+      '<tr class="lanes-row"><td class="lanes-cell" colspan="' + ncol + '"><div class="lanes" style="--lane-ch:' +
+      Math.max.apply(null, data.lanes.map(function (l) { return (l.label || l.name).length; }).concat([6])) + '">' + data.lanes.map(function (l) {
         var n = l.hour || 0, out = !!l.out, mod = l.module;
         // out of the round: only a module still talking on it, not one keeping it
         if (out) mod = Object.keys(data.modules || {}).filter(function (k) {
@@ -781,9 +784,9 @@ function render() {
     var act = d.can_out ? '<button type="button" class="dev-btn" data-dev="' + i + '" data-out="' + (d.want_out ? 0 : 1) + '" title="' +
       (d.want_out ? 'Open the device again for new streams' : 'No new streams; closed when the ones on it are done, then it can be unplugged') + '">' +
       (d.want_out ? 'Take back' : 'Phase out') + '</button>' : '';
-    // DV3003/1, DV3003/2 when a type is there more than once, as the lanes name them
+    // numbered as the lanes name them: every DV3003, a DV3000 when there are several
     var same = data.devices.filter(function (x) { return x.type === d.type; });
-    var typeName = d.type + (same.length > 1 ? '/' + (same.indexOf(d) + 1) : '');
+    var typeName = d.type + (same.length > 1 || d.type === 'DV3003' ? '/' + (same.indexOf(d) + 1) : '');
     rows += '<tr><td><b>' + esc(d.serial) + '</b></td><td class="opt">' + esc(typeName) + (d.role ? ' <span class="muted">' + esc(codecName(d.role)) + '</span>' : '') + '</td>' +
       '<td>' + state + '</td><td class="nowrap">' + used.map(function (u) { return '<span class="mod-tag">' + esc(u) + '</span>'; }).join('') +
       '<span class="muted" title="' + (d.buf_depth || 0) + ' frame' + (d.buf_depth === 1 ? '' : 's') + ' on the device, not answered yet">' + used.length + ' of ' + total + '</span></td>' +
