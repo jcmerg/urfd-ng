@@ -2312,9 +2312,23 @@ void CController::PurgePinned(void)
 				char mine = char('A' + (&ml - module_lane));
 				m.compare_exchange_strong(mine, ' ');
 			}
-		// the pairs out of the round, for the monitor
+		// the pairs out of the round, and what a pair codes in a plugin (a mode set to
+		// one, without a channel there, or its device out of service), for the monitor
 		for (size_t i = 0; i < lanes.size() && i < size_t(g_Stats.num_lanes); i++)
-			g_Stats.lanes[i].out.store(lanes[i].pair >= 0 && !PairTakes(lanes[i].pair, true), std::memory_order_relaxed);
+		{
+			const int p = lanes[i].pair;
+			const bool takes = p >= 0 && PairTakes(p, true);
+			g_Stats.lanes[i].out.store(p >= 0 && !takes, std::memory_order_relaxed);
+			// (a pair out of the round shows no plugin block; a channel a stream still
+			// codes on stays lit until that stream ends)
+			int soft = 0;
+			if (takes)
+				for (int k : { kChoiceDStar, kChoiceDMR })
+					if (PluginHas(k) && (!OnDevice(k) || p >= int(hw_channels[k].size()) || OutOfService(hw_channels[k][p]))
+						&& !(p < int(hw_channels[k].size()) && hw_channels[k][p].busy))
+						soft |= k == kChoiceDStar ? 1 : 2;
+			g_Stats.lanes[i].soft.store(soft, std::memory_order_relaxed);
+		}
 		// balance: a codec on the devices with channels of the pairs phased out or
 		// lost goes to a plugin there (LaneFree); said when it starts and ends
 		// (as LaneFree takes such a pair: the other codec still on a device it can use)

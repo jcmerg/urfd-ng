@@ -2,7 +2,7 @@
 
 **English** | [Deutsch](README.de.md)
 
-**Version 0.23.23** — the transcoder of [urfd-ng](../README.md), in the `tcd/` folder of the same repository. Based on [n7tae/tcd](https://github.com/n7tae/tcd). What changed from version to version is in the [release notes](https://github.com/jcmerg/urfd-ng/releases).
+**Version 0.23.24** — the transcoder of [urfd-ng](../README.md), in the `tcd/` folder of the same repository. Based on [n7tae/tcd](https://github.com/n7tae/tcd). What changed from version to version is in the [release notes](https://github.com/jcmerg/urfd-ng/releases).
 
 tcd converts voice between the digital modes on a URF reflector, so a D-Star user hears a DMR user and the other way round. The reflector hands the audio of its transcoded modules to tcd over TCP and gets every other mode back.
 
@@ -175,7 +175,7 @@ Balance needs a codec plugin with D-Star and DMR; without one tcd warns and uses
 
 #### Lane map
 
-In the monitor a pair's key shows every AMBE device as a block of its channels, in the order of the device table (a DV3003 three, a DV3000 one), with the lane's two channels lit: D-Star full, DMR as a frame. The blocks follow the rows of the device table (with two DV3003: `DV3003/1`, then `DV3003/2`); a lane of a channel alone (a DV3000 next to two DV3003) has one lit. The same map stands under a module card on a pair. The tooltip gives the devices by serial and channel (counted from 1, the log counts from 0), e.g. `DKB7FXGE ch3 + DT04RWX5 ch1`; a plugin lane shows the plugin's name. Where there is no map (an older `tcdmon`, or a device beyond the first 16), a pair is named as type/stick.channel instead, e.g. `DV3003/1/1+2` (stick 1, channels 1 and 2) or `DV3003/1/3+2/1` (stick 1 channel 3, stick 2 channel 1). `tcdmon` draws the map as text: `[DM.|...|.]` (`D` and `M` the lane's D-Star and DMR channel, `|` between devices).
+In the monitor a pair's key shows every AMBE device as a block of its channels, in the order of the device table (a DV3003 three, a DV3000 one), with the lane's two channels lit: D-Star full, DMR as a frame. The blocks follow the rows of the device table (with two DV3003: `DV3003/1`, then `DV3003/2`); a lane of a channel alone (a DV3000 next to two DV3003) has one lit. The same map stands under a module card on a pair. The tooltip gives the devices by serial and channel (counted from 1, the log counts from 0), e.g. `DKB7FXGE ch3 + DT04RWX5 ch1`. A mode a pair codes in a plugin (set to one, without a channel there, or its device phased out or lost) shows as a dashed block after the devices (a pair without a map says so in its tooltip); a plugin lane, which takes any number of modules at once, shows each module on it now as a box, a solid frame when it is coded directly from the frames (the box's tooltip names to which modes), a dashed one over PCM (dimmed: a module keeping the lane for its next transmission), then the plugin's name. Where there is no map (an older `tcdmon`, or a device beyond the first 16), a pair is named as type/stick.channel instead, e.g. `DV3003/1/1+2` (stick 1, channels 1 and 2) or `DV3003/1/3+2/1` (stick 1 channel 3, stick 2 channel 1). `tcdmon` draws the map as text: `[DM.|...|.]` (`D` and `M` the lane's D-Star and DMR channel, `|` between devices), ` +D` / ` +M` after it for a mode in a plugin, and on a plugin lane its modules as `[A]` (direct) or `(C)` (PCM), `~B` for one keeping the lane.
 
 The device table numbers the devices of a type (`DV3003/1`, `DV3003/2`; a DV3000 when there are several).
 
