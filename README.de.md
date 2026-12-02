@@ -68,6 +68,7 @@ sudo ./setup.sh
 |-----------|--------|
 | [docs/INSTALL.de.md](docs/INSTALL.de.md) | Schritt für Schritt mit dem Setup-Script |
 | [docs/INSTALL-ADVANCED.de.md](docs/INSTALL-ADVANCED.de.md) | Von Hand: Reflektor in Docker oder ohne, Dashboard auf dem eigenen Webserver, Transcoder allein |
+| [docs/HTTPS.de.md](docs/HTTPS.de.md) | HTTPS für das Dashboard mit einem TLS-Proxy (Caddy oder nginx) |
 | [docker/README.md](docker/README.md) | Das Docker-Image und seine Container |
 | [tcd/README.de.md](tcd/README.de.md) | Der Transcoder: Hardware, Codec-Plugins, Pegel, Überwachung |
 
@@ -203,6 +204,7 @@ Nur ausgehend, nichts zu öffnen: SvxReflector (zum Port des SvxLink-Servers, me
 | Dokument | Inhalt |
 |----------|--------|
 | [docs/INSTALL.de.md](docs/INSTALL.de.md), [docs/INSTALL-ADVANCED.de.md](docs/INSTALL-ADVANCED.de.md) | Installation |
+| [docs/HTTPS.de.md](docs/HTTPS.de.md) | HTTPS für das Dashboard |
 | [docs/CONFIGURATION.de.md](docs/CONFIGURATION.de.md) | Jede Funktion mit ihren Einstellungen in der `urfd.ini` |
 | [docs/AUDIO.de.md](docs/AUDIO.de.md) | Was urfd mit Sprachstreams macht, Pegel, und die Messungen dahinter |
 | [docs/WEBSOCKET.md](docs/WEBSOCKET.md) | Nachrichten und Anfragen des WebSockets |

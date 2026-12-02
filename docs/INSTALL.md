@@ -58,7 +58,7 @@ The script asks its questions one after another. A value in `[brackets]` is the 
 | Modules | The "rooms" of the reflector, letters A to Z. `ADMSZ` is a good start |
 | Echo/parrot module | A module that plays back what you say, ideal for testing. Usually `Z` |
 | Transcoded modules | The modules whose audio is converted between modes, as many as your AMBE hardware allows; with a codec plugin as many as you like |
-| Admin page | Lets you manage talkgroups and see the live log in the dashboard. The script creates a password. Over plain `http://` the password crosses the network unencrypted: for use from outside put a TLS proxy (Caddy, nginx) in front of port 8363 |
+| Admin page | Lets you manage talkgroups and see the live log in the dashboard. The script creates a password. Over plain `http://` the password crosses the network unencrypted: for use from outside put a TLS proxy (Caddy, nginx) in front of port 8363, see [HTTPS.md](HTTPS.md) |
 | Register in the XLX directory | Lists the reflector in Pi-Star, WPSD and other hotspot software. Say **no** for now and register later, once the reflector works and is reachable from the internet |
 | Install Docker | Yes, if the script offers it |
 | Run the transcoder | 1 in Docker (the default), 2 natively with systemd |
@@ -94,7 +94,7 @@ Forward these ports from your router to the machine, or open them in the firewal
 
 ### 4. Test it
 
-1. Open the dashboard in a browser, e.g. `http://urf123.example.com:8363/`. It gets everything live from the reflector over a WebSocket at `/ws`; if you put the dashboard behind your own TLS proxy, it has to pass `/ws` on as a WebSocket (`Upgrade` headers) with the browser's address (`X-Real-IP` to port 8363, or `X-Forwarded-For` straight to port 10102), see [docs/WEBSOCKET.md](WEBSOCKET.md#setup).
+1. Open the dashboard in a browser, e.g. `http://urf123.example.com:8363/`. It gets everything live from the reflector over a WebSocket at `/ws`; if you put the dashboard behind your own TLS proxy, it has to pass `/ws` on as a WebSocket (`Upgrade` headers) with the browser's address (`X-Real-IP` to port 8363, or `X-Forwarded-For` straight to port 10102), see [HTTPS.md](HTTPS.md) and [docs/WEBSOCKET.md](WEBSOCKET.md#setup).
 2. Link a hotspot or radio to your reflector and module, e.g. `URF123 Z` for the echo module.
 3. Say something and let go: after 3 seconds you hear yourself.
 4. Test a transcoded module across modes, e.g. D-Star and DMR on module `A`.
