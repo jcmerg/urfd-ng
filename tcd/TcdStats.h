@@ -77,6 +77,11 @@ struct DeviceStats
 	// Per-channel activity: module letter + timestamp (ms since epoch)
 	std::atomic<char> ch_module[MAX_CHANNELS] = {' ', ' ', ' '};
 	std::atomic<uint64_t> ch_last_ms[MAX_CHANNELS] = {0, 0, 0};
+	// what each channel codes (-1 none, 0 D-Star, 1 DMR) and its place among that
+	// codec's channels (fixed: the module of that place in DeviceModules has it); set once
+	// at start, before the monitor runs (InitVocoders), so not atomic
+	int8_t ch_mode[MAX_CHANNELS] = {-1, -1, -1};
+	int8_t ch_place[MAX_CHANNELS] = {-1, -1, -1};
 };
 
 // a codec of a codec plugin (CodecPlugin.h), or one of tcd's own vocoders (OP25, Codec2)

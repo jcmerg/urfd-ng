@@ -155,6 +155,8 @@ std::string CMonitorServer::BuildStatsJson()
 		   << "}";
 	}
 	js << "},\"devices\":[";
+	const bool fixed = g_Stats.config.device_pool.load(std::memory_order_relaxed) == 0;
+	const std::string order(fixed ? g_Stats.DeviceOrder(g_Conf.GetTCMods()) : std::string());
 	for (int i = 0; i < g_Stats.num_devices; i++)
 	{
 		auto &d = g_Stats.devices[i];
@@ -177,8 +179,13 @@ std::string CMonitorServer::BuildStatsJson()
 		for (int ch = 0; ch < DeviceStats::MAX_CHANNELS; ch++)
 		{
 			char mod = d.ch_module[ch].load(std::memory_order_relaxed);
+			// fixed: the module the channel belongs to
+			const int place = d.ch_place[ch];
+			const char owner = fixed && place >= 0 && place < int(order.size()) ? order[place] : ' ';
 			if (ch > 0) js << ",";
-			js << "{\"module\":\"" << (mod != ' ' ? std::string(1, mod) : "") << "\"}";
+			js << "{\"module\":\"" << (mod != ' ' ? std::string(1, mod) : "") << "\""
+			   << ",\"mode\":" << int(d.ch_mode[ch])
+			   << ",\"owner\":\"" << (owner != ' ' ? std::string(1, owner) : "") << "\"}";
 		}
 		js << "]}";
 

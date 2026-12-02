@@ -956,6 +956,17 @@ bool CController::InitVocoders()
 		s.stats = int(i);
 		g_Stats.num_devices = int(i) + 1;
 	}
+	for (int k : { kChoiceDStar, kChoiceDMR })
+		for (size_t j = 0; j < hw_channels[k].size(); j++)
+		{
+			const auto &h = hw_channels[k][j];
+			const int st = slots[h.slot]->stats;
+			if (st >= 0 && h.ch < DeviceStats::MAX_CHANNELS)
+			{
+				g_Stats.devices[st].ch_mode[h.ch] = k == kChoiceDStar ? 0 : 1;
+				g_Stats.devices[st].ch_place[h.ch] = int8_t(std::min<size_t>(j, 127));
+			}
+		}
 	for (size_t i = 0; i < slots.size(); i++)
 	{
 		auto &s = *slots[i];
