@@ -141,6 +141,7 @@ public:
 	{
 		std::string name, label, detail;	// detail: a pair's devices by serial
 		bool pair = false;			// an AMBE pair, not a plugin
+		std::atomic<bool> out{false};		// a pair that takes no new stream (PairTakes)
 		std::atomic<uint32_t> streams{0};
 		std::atomic<char> module{' '};
 		// per minute slot: the minute << 24 | the streams in it, written and read whole

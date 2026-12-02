@@ -2,7 +2,7 @@
 
 **English** | [Deutsch](README.de.md)
 
-**Version 0.23.20** — the transcoder of [urfd-ng](../README.md), in the `tcd/` folder of the same repository. Based on [n7tae/tcd](https://github.com/n7tae/tcd). What changed from version to version is in the [release notes](https://github.com/jcmerg/urfd-ng/releases).
+**Version 0.23.21** — the transcoder of [urfd-ng](../README.md), in the `tcd/` folder of the same repository. Based on [n7tae/tcd](https://github.com/n7tae/tcd). What changed from version to version is in the [release notes](https://github.com/jcmerg/urfd-ng/releases).
 
 tcd converts voice between the digital modes on a URF reflector, so a D-Star user hears a DMR user and the other way round. The reflector hands the audio of its transcoded modules to tcd over TCP and gets every other mode back.
 
@@ -154,11 +154,24 @@ A device that is unplugged, or that leaves a packet unanswered for 1 s (a hung c
 
 ### Balance (`DeviceChannels = balance`)
 
-With `DeviceChannels = balance` new streams go round the **lanes** in turn instead of filling the devices first: each AMBE pair (a D-Star and a DMR channel, channel *i* of each) is a lane, and so is each codec plugin that has D-Star and DMR. With DV3000 + DV3003 and one plugin the round is pair 1 → pair 2 → plugin → pair 1 …; a pair whose channel of a mode set to DVSI hardware is in use (or whose device is lost or phased out) is passed over, a plugin always takes the stream. Every lane counts the same, a plugin like a pair (with one mode on a plugin that plugin also codes that mode for the streams on the pairs).
+With `DeviceChannels = balance` new streams go round the **lanes** in turn instead of filling the devices first. A lane is
 
-A stream codes on its lane whatever the lane has, from its first frame to its last: on a pair the modes set to DVSI hardware on the devices, on a plugin decode, encode and the direct transcoding in that plugin, P25 and M17 too when the plugin has them. What the lane lacks goes by the vocoder choice for new streams ("Vocoder" in the dashboard, `CodecDStar`, `CodecDMR`, `CodecP25`, `CodecM17`). A pair codes only the modes set to DVSI hardware there: with D-Star on DVSI and DMR on a plugin, DMR on a pair goes to that plugin; with neither on DVSI the round leaves the pairs out and goes round the plugins only, as a mode on a plugin leaves the devices out in fixed and pool too. There are as many pairs as the mode with fewer channels has, also when the other mode is on a plugin. The dashboard still lists the pairs as lanes; they take streams again once a mode is set back to DVSI. A device lost during a stream sends that codec to a plugin for the rest of the stream, as in the pool.
+- an **AMBE pair**: channel *i* of D-Star and channel *i* of DMR. With more channels of one mode than of the other, the extra channels are lanes of their own (a DV3000 next to two DV3003: its mode on the device, the other mode in a plugin);
+- a **codec plugin** with D-Star and DMR.
 
-`DeviceSticky = 10` (seconds, 0 to 300) keeps a QSO together: a module keeps its lane for its next transmission while it pauses less than this after its last frame, and the round passes the lane over for the other modules meanwhile. `0` sends every transmission round anew. Balance needs a codec plugin with D-Star and DMR; without one tcd warns and uses the pool. The [web dashboard](#web-dashboard) switches to balance and sets the time at run time for new streams (`POST /api/pool` with `{"channels": "balance", "sticky": 10}`), shows each lane with the module on it now and its streams in the last hour, and each module's lane; Save writes both to `tcd.ini`.
+With DV3000 + DV3003 and one plugin the round is pair 1 → pair 2 → plugin → pair 1 … A pair whose channel is in use is passed over, a plugin always takes the stream. Every lane counts the same, a plugin like a pair. The monitor names a pair by its devices, e.g. `DV3003/1+2 ch1` (channel 1 of the first and the second DV3003).
+
+A stream codes on its lane whatever the lane has, from its first frame to its last:
+
+- on a pair the modes set to DVSI hardware ("Vocoder" in the dashboard, `CodecDStar`, `CodecDMR`) on the devices; a mode set to a plugin goes to that plugin. With neither D-Star nor DMR on DVSI the round leaves the pairs out and goes round the plugins only, as fixed and pool leave the devices out for a mode on a plugin;
+- on a plugin decode, encode and the direct transcoding in that plugin, P25 and M17 too when it has them;
+- what the lane lacks goes by the vocoder choice for new streams (`CodecP25`, `CodecM17` and the others).
+
+A device that is phased out or lost: its mode goes to a codec plugin on the pairs while the other mode stays on its device, until the device is back; a pair with no device left is passed over. A device lost during a stream sends that codec to a plugin for the rest of the stream, as in the pool.
+
+`DeviceSticky = 10` (seconds, 0 to 300) keeps a QSO together: a module keeps its lane for its next transmission while it pauses less than this after its last frame, and the round passes the lane over for the other modules meanwhile. `0` sends every transmission round anew.
+
+Balance needs a codec plugin with D-Star and DMR; without one tcd warns and uses the pool. The [web dashboard](#web-dashboard) switches to balance and sets the time at run time for new streams (`POST /api/pool` with `{"channels": "balance", "sticky": 10}`), shows each lane with the module on it now and its streams in the last hour, and each module's lane; Save writes both to `tcd.ini`.
 
 ### Lost answers (`DeviceCompand`)
 
@@ -174,7 +187,7 @@ One module, D-Star on the DV3000 or DV3003 and DMR/YSF through a codec plugin. D
 
 ### Three devices and more
 
-With three devices or more (several DV3003, a DV3000 next to them, or boards with four AMBE3003 chips like the USB-3012, which show up as four DV3003) tcd uses every channel of every device and gives them D-Star and DMR in turn, so a pair mostly sits on one chip. Each transmission needs one channel of each codec, so the devices handle half as many transmissions at once as they have channels: 2× DV3003 three, a USB-3012 six. The DV3003s come first, ordered by name, so the modules keep their channels from start to start as long as the same devices answer. At most 16 devices are used. With `CodecDStar` or `CodecDMR` on a codec plugin every device does the other codec on all its channels. The log names the split at start (`4 AMBE devices, 12 channels: 6 for D-Star, 6 for DMR`).
+With three devices or more (several DV3003, a DV3000 next to them, or boards with four AMBE3003 chips like the USB-3012, which show up as four DV3003) tcd uses every channel of every device and gives them D-Star and DMR in turn, so a pair mostly sits on one chip. Each transmission needs one channel of each codec, so the devices handle half as many transmissions at once as they have channels: 2× DV3003 three, a USB-3012 six. The DV3003s come first, ordered by name, so the modules keep their channels from start to start as long as the same devices answer. At most 16 devices are used. With `CodecDStar` or `CodecDMR` on a codec plugin every device does the other codec on all its channels. The log names the split at start (`4 AMBE devices, 12 channels: 6 for D-Star, 6 for DMR`). With an odd number of channels DMR has one more; with balance it is a lane of its own.
 
 **Hardware and software channels**: the AMBE channels are a fixed number; codec plugins and tcd's own vocoders (OP25, Codec2) take as many streams as the CPU allows. The monitor shows both apart.
 
@@ -425,7 +438,7 @@ After every transmission tcd tells urfd how it sounded: the level and peak befor
 - an LCD card per module with the input codec, the targets, level meters before and after the AGC (with peak hold and the AGC target) and the signal path with the level at each stage; targets coded directly are marked "direct"
 - a compact view for many modules (from five on, or with "Compact"): a key per module, full cards only for the modules on the air and the ones pinned
 - AGC and gain controls that apply immediately (the DVSI gains of an AMBE device about 2 s after the last change: a mixed DV3003 at once, another once its streams are done), and Save to write them to `tcd.ini`
-- the vocoders: the AMBE channels in use (fixed, pool or balance, with the lanes), each device with its serial, type, channels and modules, each codec plugin and tcd's own vocoders, with their frames and errors (`fec` corrected, `unc` uncorrectable, `bad` encoded frames failing their FEC, `rep`/`mute` repeated/muted by a plugin, `lost` answers lost on the serial line)
+- the vocoders: the AMBE channels in use (fixed, pool or balance, with the lanes), each device with its serial, type (`DV3003/1`, `DV3003/2` when a type is there more than once), channels and modules, each codec plugin and tcd's own vocoders, with their frames and errors (`fec` corrected, `unc` uncorrectable, `bad` encoded frames failing their FEC, `rep`/`mute` repeated/muted by a plugin, `lost` answers lost on the serial line)
 - "Phase out" takes a device out of service (the streams on it run to their end, then it can be unplugged), "Take back" opens it again; only for a device whose codecs a codec plugin covers
 - the vocoder for new D-Star, DMR, P25 and M17 streams, "AMBE channels" (fixed, pool or balance, with "QSO keeps its lane") with the module order ("Channels go to", only with a mode on DVSI hardware), "AMBE speech" (`DeviceCompand`) and direct transcoding, switchable at run time
 - the reflector connection with its packet counters; a standby module shows "standby" or "taken over"

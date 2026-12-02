@@ -758,17 +758,15 @@ function render() {
     // a key per lane: lit with the module on it or keeping it; the bar its streams
     // of the last hour against the busiest lane, the number those streams
     var laneMax = Math.max.apply(null, data.lanes.map(function (l) { return l.hour || 0; }).concat([1]));
-    // with neither D-Star nor DMR on the devices the round leaves the pairs out
-    var cs = data.codecs || {}, pairsOut = (cs.dstar || {}).use !== 'dvsi' && (cs.dmr || {}).use !== 'dvsi';
     rows += '<tr class="grp"><th colspan="' + ncol + '">Lanes <span>- the module on each lane now, and the streams each took in the last hour</span></th></tr>' +
       '<tr class="lanes-row"><td class="lanes-cell" colspan="' + ncol + '"><div class="lanes">' + data.lanes.map(function (l) {
-        var n = l.hour || 0, out = pairsOut && l.pair, mod = l.module;
+        var n = l.hour || 0, out = !!l.out, mod = l.module;
         // out of the round: only a module still talking on it, not one keeping it
         if (out) mod = Object.keys(data.modules || {}).filter(function (k) {
           var m = data.modules[k]; return m.lane === l.name && m.codec_in !== 'none' && m.idle < 2;
         })[0] || '';
         return '<div class="key lane' + (mod ? ' on' : '') + (out ? ' out' : '') + '" title="' + esc(l.detail || l.name) +
-          (out ? ': out of the round, D-Star and DMR are on a plugin' : mod ? ': module ' + esc(mod) : ': free') + ', ' + n + ' in the last hour">' +
+          (out ? ': out of the round' : mod ? ': module ' + esc(mod) : ': free') + ', ' + n + ' in the last hour">' +
           '<b>' + (mod ? esc(mod) : '–') + '</b><span>' + esc(l.label || l.name) + '</span>' +
           '<span class="kload"><span class="kbar"><i style="width:' + Math.round(n / laneMax * 100) + '%"></i></span><span class="kn">' + thousands(n) + '</span></span></div>';
       }).join('') + '</div></td></tr>';
@@ -1031,10 +1029,37 @@ $('device_modules').addEventListener('drop', function (e) {
 });
 // the speech packets of the AMBE devices: each is opened again for it when its streams are done
 $('device_compand').addEventListener('change', function (e) { post('api/compand', { compand: { '0': 'linear', '1': 'ulaw', '3': 'alaw' }[e.target.value] }); });
-$('devices').addEventListener('click', function (e) {
-  var b = e.target.closest('.dev-btn'); if (!b) return;
-  post('api/device', { device: Number(b.dataset.dev), out: b.dataset.out === '1' });
-});
+// the table is built anew with every stats change (about each second with streams on
+// the air), and a button replaced between press and release never gets its click:
+// press and release on the same button (by its data, so also across a rebuild) count;
+// a scroll (pointercancel) or a modifier does not, a keyboard press comes as a click
+var devPress = null, devSent = false;	// the key and pointer of a press on a button
+function devSend(b) { post('api/device', { device: Number(b.dataset.dev), out: b.dataset.out === '1' }); }
+function devKey(b) { return b.dataset.dev + '/' + b.dataset.out; }
+if (window.PointerEvent) {
+  $('devices').addEventListener('pointerdown', function (e) {
+    if (!e.isPrimary) return;
+    var b = e.target.closest('.dev-btn');
+    devPress = b && e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey ? { key: devKey(b), id: e.pointerId } : null;
+    // a touch is captured by the button pressed: released, the release goes to the
+    // button under the finger, also a new one after a rebuild
+    if (b && b.hasPointerCapture && b.hasPointerCapture(e.pointerId)) b.releasePointerCapture(e.pointerId);
+  });
+  $('devices').addEventListener('pointerup', function (e) {
+    var b = e.target.closest('.dev-btn'), was = devPress;
+    if (!was || was.id !== e.pointerId) return;
+    devPress = null;
+    if (b && was.key === devKey(b)) { devSend(b); devSent = true; setTimeout(function () { devSent = false; }, 0); }
+  });
+  // a press let go anywhere else, or cancelled (a scroll), ends (after the table's handler)
+  ['pointerup', 'pointercancel'].forEach(function (t) {
+    document.addEventListener(t, function (e) { if (devPress && devPress.id === e.pointerId) devPress = null; });
+  });
+  // a click without that press (the keyboard, assistive tools); not the one after it
+  $('devices').addEventListener('click', function (e) { var b = e.target.closest('.dev-btn'); if (b && !devSent) devSend(b); });
+} else {
+  $('devices').addEventListener('click', function (e) { var b = e.target.closest('.dev-btn'); if (b) devSend(b); });
+}
 ['dstar', 'dmr', 'p25', 'm17'].forEach(function (k) {
   $('codec_' + k).addEventListener('change', function (e) { ambeNote(); post('api/codec', { codec: k, use: e.target.value }); });
 });

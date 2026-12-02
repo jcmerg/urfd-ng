@@ -2,7 +2,7 @@
 
 [English](README.md) | **Deutsch**
 
-**Version 0.23.20** — der Transcoder von [urfd-ng](../README.de.md), im Ordner `tcd/` desselben Repositorys. Basiert auf [n7tae/tcd](https://github.com/n7tae/tcd). Was sich von Version zu Version geändert hat, steht in den [Release Notes](https://github.com/jcmerg/urfd-ng/releases).
+**Version 0.23.21** — der Transcoder von [urfd-ng](../README.de.md), im Ordner `tcd/` desselben Repositorys. Basiert auf [n7tae/tcd](https://github.com/n7tae/tcd). Was sich von Version zu Version geändert hat, steht in den [Release Notes](https://github.com/jcmerg/urfd-ng/releases).
 
 tcd wandelt Sprache zwischen den digitalen Betriebsarten eines URF-Reflektors um, damit ein D-Star-Nutzer einen DMR-Nutzer hört und umgekehrt. Der Reflektor gibt das Audio seiner transcodierten Module über TCP an tcd und bekommt alle anderen Betriebsarten zurück.
 
@@ -154,11 +154,24 @@ Ein Gerät, das abgezogen wird oder ein Paket 1 s lang unbeantwortet lässt (ein
 
 ### Lastverteilung (`DeviceChannels = balance`)
 
-Mit `DeviceChannels = balance` gehen neue Streams reihum auf die **Wege**, statt zuerst die Geräte zu füllen: Jedes AMBE-Paar (ein D-Star- und ein DMR-Kanal, jeweils Kanal *i*) ist ein Weg, ebenso jedes Codec-Plugin mit D-Star und DMR. Mit DV3000 + DV3003 und einem Plugin geht die Reihe Paar 1 → Paar 2 → Plugin → Paar 1 …; ein Paar, dessen Kanal einer Betriebsart auf DVSI-Hardware belegt ist (oder eines, dessen Gerät ausgefallen oder ausgephast ist), wird übersprungen, ein Plugin nimmt den Stream immer. Jeder Weg zählt gleich, ein Plugin wie ein Paar (steht eine Betriebsart auf einem Plugin, codiert dieses Plugin sie auch für die Streams auf den Paaren).
+Mit `DeviceChannels = balance` gehen neue Streams reihum auf die **Wege**, statt zuerst die Geräte zu füllen. Ein Weg ist
 
-Ein Stream codiert auf seinem Weg alles, was der Weg kann, vom ersten bis zum letzten Frame: auf einem Paar die Betriebsarten, die auf DVSI-Hardware stehen, auf den Geräten, auf einem Plugin Decode, Encode und das direkte Transcodieren in diesem Plugin, auch P25 und M17, wenn das Plugin sie hat. Was dem Weg fehlt, geht nach der Vocoder-Wahl für neue Streams („Vocoder“ im Dashboard, `CodecDStar`, `CodecDMR`, `CodecP25`, `CodecM17`). Ein Paar codiert nur die Betriebsarten, die dort auf DVSI-Hardware stehen: Mit D-Star auf DVSI und DMR auf einem Plugin geht DMR auf einem Paar an dieses Plugin; steht keine der beiden auf DVSI, lässt die Reihe die Paare aus und geht nur über die Plugins, so wie eine Betriebsart auf einem Plugin auch bei fest und Pool die Geräte nicht nutzt. Es gibt so viele Paare, wie die Betriebsart mit weniger Kanälen hat, auch wenn die andere auf einem Plugin steht. Das Dashboard listet die Paare weiter als Wege; sie nehmen wieder Streams, sobald eine Betriebsart zurück auf DVSI steht. Fällt ein Gerät während eines Streams aus, geht dieser Codec für den Rest des Streams an ein Plugin, wie im Pool.
+- ein **AMBE-Paar**: Kanal *i* von D-Star und Kanal *i* von DMR. Hat eine Betriebsart mehr Kanäle als die andere, sind die übrigen Kanäle eigene Wege (ein DV3000 neben zwei DV3003: seine Betriebsart auf dem Gerät, die andere in einem Plugin);
+- ein **Codec-Plugin** mit D-Star und DMR.
 
-`DeviceSticky = 10` (Sekunden, 0 bis 300) hält ein QSO zusammen: Ein Modul behält seinen Weg für den nächsten Durchgang, solange es nach seinem letzten Frame kürzer als diese Zeit pausiert, und die Reihe überspringt den Weg so lange für die anderen Module. `0` verteilt jeden Durchgang neu. Die Lastverteilung braucht ein Codec-Plugin mit D-Star und DMR; ohne eines warnt tcd und nutzt den Pool. Das [Web-Dashboard](#web-dashboard) schaltet im Betrieb für neue Streams auf Lastverteilung und stellt die Zeit ein (`POST /api/pool` mit `{"channels": "balance", "sticky": 10}`), zeigt jeden Weg mit dem Modul darauf und seinen Streams der letzten Stunde, dazu den Weg jedes Moduls; „Save“ schreibt beides in die `tcd.ini`.
+Mit DV3000 + DV3003 und einem Plugin geht die Reihe Paar 1 → Paar 2 → Plugin → Paar 1 … Ein Paar mit belegtem Kanal wird übersprungen, ein Plugin nimmt den Stream immer. Jeder Weg zählt gleich, ein Plugin wie ein Paar. Der Monitor nennt ein Paar nach seinen Geräten, etwa `DV3003/1+2 ch1` (Kanal 1 des ersten und des zweiten DV3003).
+
+Ein Stream codiert auf seinem Weg alles, was der Weg kann, vom ersten bis zum letzten Frame:
+
+- auf einem Paar die Betriebsarten, die auf DVSI-Hardware stehen („Vocoder“ im Dashboard, `CodecDStar`, `CodecDMR`), auf den Geräten; eine Betriebsart auf einem Plugin geht an dieses Plugin. Steht weder D-Star noch DMR auf DVSI, lässt die Reihe die Paare aus und geht nur über die Plugins, so wie fest und Pool die Geräte für eine Betriebsart auf einem Plugin nicht nutzen;
+- auf einem Plugin Decode, Encode und das direkte Transcodieren in diesem Plugin, auch P25 und M17, wenn es sie hat;
+- was dem Weg fehlt, geht nach der Vocoder-Wahl für neue Streams (`CodecP25`, `CodecM17` und die anderen).
+
+Ein ausgephastes oder ausgefallenes Gerät: Seine Betriebsart geht auf den Paaren an ein Codec-Plugin, die andere bleibt auf ihrem Gerät, bis das Gerät zurück ist; ein Paar ganz ohne Gerät wird übersprungen. Fällt ein Gerät während eines Streams aus, geht dieser Codec für den Rest des Streams an ein Plugin, wie im Pool.
+
+`DeviceSticky = 10` (Sekunden, 0 bis 300) hält ein QSO zusammen: Ein Modul behält seinen Weg für den nächsten Durchgang, solange es nach seinem letzten Frame kürzer als diese Zeit pausiert, und die Reihe überspringt den Weg so lange für die anderen Module. `0` verteilt jeden Durchgang neu.
+
+Die Lastverteilung braucht ein Codec-Plugin mit D-Star und DMR; ohne eines warnt tcd und nutzt den Pool. Das [Web-Dashboard](#web-dashboard) schaltet im Betrieb für neue Streams auf Lastverteilung und stellt die Zeit ein (`POST /api/pool` mit `{"channels": "balance", "sticky": 10}`), zeigt jeden Weg mit dem Modul darauf und seinen Streams der letzten Stunde, dazu den Weg jedes Moduls; „Save“ schreibt beides in die `tcd.ini`.
 
 ### Verlorene Antworten (`DeviceCompand`)
 
@@ -174,7 +187,7 @@ Ein Modul, D-Star auf dem DV3000 oder DV3003 und DMR/YSF über ein Codec-Plugin.
 
 ### Ab drei Geräten
 
-Ab drei Geräten (mehrere DV3003, ein DV3000 daneben, oder Boards mit vier AMBE3003-Chips wie der USB-3012, die sich als vier DV3003 zeigen) nutzt tcd jeden Kanal jedes Geräts und gibt ihnen abwechselnd D-Star und DMR, so liegt ein Paar meist auf einem Chip. Jeder Durchgang braucht einen Kanal jedes Codecs, die Geräte schaffen also halb so viele Durchgänge gleichzeitig, wie sie Kanäle haben: 2× DV3003 drei, ein USB-3012 sechs. Die DV3003 kommen zuerst, nach Namen sortiert, so behalten die Module ihre Kanäle von Start zu Start, solange dieselben Geräte antworten. Höchstens 16 Geräte werden genutzt. Mit `CodecDStar` oder `CodecDMR` auf einem Codec-Plugin macht jedes Gerät auf allen Kanälen den anderen Codec. Das Log nennt die Aufteilung beim Start (`4 AMBE devices, 12 channels: 6 for D-Star, 6 for DMR`).
+Ab drei Geräten (mehrere DV3003, ein DV3000 daneben, oder Boards mit vier AMBE3003-Chips wie der USB-3012, die sich als vier DV3003 zeigen) nutzt tcd jeden Kanal jedes Geräts und gibt ihnen abwechselnd D-Star und DMR, so liegt ein Paar meist auf einem Chip. Jeder Durchgang braucht einen Kanal jedes Codecs, die Geräte schaffen also halb so viele Durchgänge gleichzeitig, wie sie Kanäle haben: 2× DV3003 drei, ein USB-3012 sechs. Die DV3003 kommen zuerst, nach Namen sortiert, so behalten die Module ihre Kanäle von Start zu Start, solange dieselben Geräte antworten. Höchstens 16 Geräte werden genutzt. Mit `CodecDStar` oder `CodecDMR` auf einem Codec-Plugin macht jedes Gerät auf allen Kanälen den anderen Codec. Das Log nennt die Aufteilung beim Start (`4 AMBE devices, 12 channels: 6 for D-Star, 6 for DMR`). Bei ungerader Kanalzahl hat DMR einen mehr; mit Lastverteilung ist er ein eigener Weg.
 
 **Hardware- und Software-Kanäle**: Die AMBE-Kanäle sind eine feste Anzahl; Codec-Plugins und die eigenen Vocoder von tcd (OP25, Codec2) nehmen so viele Streams, wie die CPU schafft. Der Monitor zeigt beides getrennt.
 
@@ -425,7 +438,7 @@ Nach jedem Durchgang sagt tcd urfd, wie er klang: Pegel und Spitze vor der AGC, 
 - eine LCD-Karte je Modul mit dem Eingangs-Codec, den Zielen, Pegelanzeigen vor und nach der AGC (mit Spitzenwert und markiertem AGC-Ziel) und dem Signalweg mit dem Pegel jeder Stufe; direkt codierte Ziele sind mit „direct“ markiert
 - eine kompakte Ansicht für viele Module (ab fünf oder per „Compact“): eine Taste je Modul, volle Karten nur für die Module auf Sendung und die angehefteten
 - AGC- und Verstärkungsregler, die sofort wirken (die DVSI-Gains eines AMBE-Geräts etwa 2 s nach der letzten Änderung: ein Mixed-DV3003 sofort, ein anderes, sobald seine Streams fertig sind), und „Save“, um sie in die `tcd.ini` zu schreiben
-- die Vocoder: die belegten AMBE-Kanäle (fest, Pool oder Lastverteilung, mit den Wegen), jedes Gerät mit Seriennummer, Typ, Kanälen und Modulen, jedes Codec-Plugin und die eigenen Vocoder von tcd, mit ihren Frames und Fehlern (`fec` korrigiert, `unc` unkorrigierbar, `bad` codierte Frames mit ungültiger FEC, `rep`/`mute` von einem Plugin wiederholt/stummgeschaltet, `lost` auf der seriellen Leitung verlorene Antworten)
+- die Vocoder: die belegten AMBE-Kanäle (fest, Pool oder Lastverteilung, mit den Wegen), jedes Gerät mit Seriennummer, Typ (`DV3003/1`, `DV3003/2`, wenn ein Typ mehrfach da ist), Kanälen und Modulen, jedes Codec-Plugin und die eigenen Vocoder von tcd, mit ihren Frames und Fehlern (`fec` korrigiert, `unc` unkorrigierbar, `bad` codierte Frames mit ungültiger FEC, `rep`/`mute` von einem Plugin wiederholt/stummgeschaltet, `lost` auf der seriellen Leitung verlorene Antworten)
 - „Phase out“ nimmt ein Gerät außer Betrieb (die Streams darauf laufen zu Ende, dann kann es abgezogen werden), „Take back“ öffnet es wieder; nur für ein Gerät, dessen Codecs ein Codec-Plugin abdeckt
 - der Vocoder für neue D-Star-, DMR-, P25- und M17-Streams, „AMBE channels“ (fest, Pool oder Lastverteilung, mit „QSO keeps its lane“) mit der Modul-Reihenfolge („Channels go to“, nur mit einer Betriebsart auf DVSI-Hardware), „AMBE speech“ (`DeviceCompand`) und die direkte Transcodierung, im Betrieb umschaltbar
 - die Verbindung zum Reflektor mit ihren Paketzählern; ein Standby-Modul zeigt „standby“ oder „taken over“
