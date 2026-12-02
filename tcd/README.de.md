@@ -2,7 +2,7 @@
 
 [English](README.md) | **Deutsch**
 
-**Version 0.23.22** — der Transcoder von [urfd-ng](../README.de.md), im Ordner `tcd/` desselben Repositorys. Basiert auf [n7tae/tcd](https://github.com/n7tae/tcd). Was sich von Version zu Version geändert hat, steht in den [Release Notes](https://github.com/jcmerg/urfd-ng/releases).
+**Version 0.23.23** — der Transcoder von [urfd-ng](../README.de.md), im Ordner `tcd/` desselben Repositorys. Basiert auf [n7tae/tcd](https://github.com/n7tae/tcd). Was sich von Version zu Version geändert hat, steht in den [Release Notes](https://github.com/jcmerg/urfd-ng/releases).
 
 tcd wandelt Sprache zwischen den digitalen Betriebsarten eines URF-Reflektors um, damit ein D-Star-Nutzer einen DMR-Nutzer hört und umgekehrt. Der Reflektor gibt das Audio seiner transcodierten Module über TCP an tcd und bekommt alle anderen Betriebsarten zurück.
 
@@ -136,7 +136,7 @@ DeviceSerial = DKB7FXGE # DV3003
 
 ### Einzelner DV3003 im Mischbetrieb
 
-`mixed` hinter der Seriennummer eines DV3003, der das einzige Gerät ist, richtet seine Kanäle wie im Mischbetrieb ein: Kanal 0 D-Star, Kanäle 1 und 2 DMR/YSF. Das erste Modul (mit dem [Pool](#kanal-pool-devicechannels--pool): der erste Stream) wird in beide Richtungen auf dem Gerät transcodiert, ein zweites bekommt sein DMR auf Kanal 2 und sein D-Star vom Codec-Plugin (mit Lastverteilung ein eigener Weg, `DV3003/1/3`), die übrigen Module gehen an die Codec-Plugins (eines für D-Star und DMR ist nötig). Ohne `mixed` macht ein DV3003 allein D-Star für drei Module. `mixed` gilt nur für einen DV3003 allein mit `CodecDStar`/`CodecDMR` auf `dvsi`; sonst warnt tcd und ignoriert es.
+`mixed` hinter der Seriennummer eines DV3003, der das einzige Gerät ist, richtet seine Kanäle wie im Mischbetrieb ein: Kanal 0 D-Star, Kanäle 1 und 2 DMR/YSF. Das erste Modul (mit dem [Pool](#kanal-pool-devicechannels--pool): der erste Stream) wird in beide Richtungen auf dem Gerät transcodiert, ein zweites bekommt sein DMR auf Kanal 2 und sein D-Star vom Codec-Plugin (mit Lastverteilung ein eigener Weg), die übrigen Module gehen an die Codec-Plugins (eines für D-Star und DMR ist nötig). Ohne `mixed` macht ein DV3003 allein D-Star für drei Module. `mixed` gilt nur für einen DV3003 allein mit `CodecDStar`/`CodecDMR` auf `dvsi`; sonst warnt tcd und ignoriert es.
 
 ```ini
 Modules = FSA
@@ -159,7 +159,7 @@ Mit `DeviceChannels = balance` gehen neue Streams reihum auf die **Wege**, statt
 - ein **AMBE-Paar**: Kanal *i* von D-Star und Kanal *i* von DMR. Hat eine Betriebsart mehr Kanäle als die andere, sind die übrigen Kanäle eigene Wege (ein DV3000 neben zwei DV3003: seine Betriebsart auf dem Gerät, die andere in einem Plugin);
 - ein **Codec-Plugin** mit D-Star und DMR.
 
-Mit DV3000 + DV3003 und einem Plugin geht die Reihe Paar 1 → Paar 2 → Plugin → Paar 1 … Ein Paar mit belegtem Kanal wird übersprungen, ein Plugin nimmt den Stream immer. Jeder Weg zählt gleich, ein Plugin wie ein Paar. Der Monitor nennt die Paare wie unter [Namen der Wege](#namen-der-wege) beschrieben.
+Mit DV3000 + DV3003 und einem Plugin geht die Reihe Paar 1 → Paar 2 → Plugin → Paar 1 … Ein Paar mit belegtem Kanal wird übersprungen, ein Plugin nimmt den Stream immer. Jeder Weg zählt gleich, ein Plugin wie ein Paar. Der Monitor zeigt jedes Paar als [Kanal-Karte](#kanal-karte-der-wege).
 
 Ein Stream codiert auf seinem Weg alles, was der Weg kann, vom ersten bis zum letzten Frame:
 
@@ -173,23 +173,11 @@ Ein ausgephastes oder ausgefallenes Gerät: Seine Betriebsart geht auf den Paare
 
 Die Lastverteilung braucht ein Codec-Plugin mit D-Star und DMR; ohne eines warnt tcd und nutzt den Pool. Das [Web-Dashboard](#web-dashboard) schaltet im Betrieb für neue Streams auf Lastverteilung und stellt die Zeit ein (`POST /api/pool` mit `{"channels": "balance", "sticky": 10}`), zeigt jeden Weg mit dem Modul darauf und seinen Streams der letzten Stunde, dazu den Weg jedes Moduls; „Save“ schreibt beides in die `tcd.ini`.
 
-#### Namen der Wege
+#### Kanal-Karte der Wege
 
-Monitor und `tcdmon` nennen ein Paar **Typ/Stick/Kanäle**:
+Im Monitor zeigt die Kachel eines Paares jedes AMBE-Gerät als Block seiner Kanäle, in der Reihenfolge der Gerätetabelle (ein DV3003 drei, ein DV3000 einen), mit den beiden Kanälen des Weges hervorgehoben: D-Star voll, DMR als Rahmen. Die Blöcke folgen den Zeilen der Gerätetabelle (mit zwei DV3003: `DV3003/1`, dann `DV3003/2`); ein Weg aus einem Kanal allein (ein DV3000 neben zwei DV3003) hat einen hervorgehoben. Dieselbe Karte steht unter einer Modulkarte auf einem Paar. Der Tooltip nennt die Geräte mit Seriennummer und Kanal (ab 1 gezählt, das Log zählt ab 0), etwa `DKB7FXGE ch3 + DT04RWX5 ch1`; ein Plugin-Weg zeigt den Namen des Plugins. Wo es keine Karte gibt (ein älteres `tcdmon` oder ein Gerät jenseits der ersten 16), heißt ein Paar stattdessen Typ/Stick/Kanäle, etwa `DV3003/1/1+2` (Stick 1, Kanäle 1 und 2) oder `DV3003/1/3+2/1` (Stick 1 Kanal 3, Stick 2 Kanal 1). `tcdmon` zeichnet die Karte als Text: `[DM.|...|.]` (`D` und `M` der D-Star- und der DMR-Kanal des Weges, `|` zwischen den Geräten).
 
-- **Typ**: `DV3003` oder `DV3000`;
-- **Stick**: seine Nummer unter den Geräten seines Typs, in der Reihenfolge der Gerätetabelle (die `DV3003/1`, `DV3003/2` zeigt); jeder DV3003 ist nummeriert, ein DV3000 nur, wenn es mehrere sind;
-- **Kanäle**: ab 1 gezählt, zuerst der D-Star-, dann der DMR-Kanal; ein DV3000 hat einen Kanal und dafür keine Nummer (das Log zählt die Kanäle ab 0).
-
-| Name | D-Star | DMR |
-|---|---|---|
-| `DV3003/1/1+2` | Stick 1 Kanal 1 | Stick 1 Kanal 2 |
-| `DV3003/1/3+2/1` | Stick 1 Kanal 3 | Stick 2 Kanal 1 |
-| `DV3003/1/3+DV3000` | Stick 1 Kanal 3 | der DV3000 |
-| `DV3000` | ein Plugin | der DV3000 (ein Kanal allein) |
-| `DV3000/1+2` | DV3000 1 | DV3000 2 |
-
-Ein Plugin-Weg heißt wie das Plugin. Der Tooltip eines Weges nennt seine Geräte mit Seriennummer, etwa `DKB7FXGE ch3 + DT04RWX5 ch1`.
+Die Gerätetabelle nummeriert die Geräte eines Typs (`DV3003/1`, `DV3003/2`; einen DV3000, wenn es mehrere sind).
 
 ### Verlorene Antworten (`DeviceCompand`)
 
@@ -489,7 +477,7 @@ tcdmon                      # dieser Rechner, der MonitorStatsPort seiner tcd.in
 tcdmon 192.0.2.20 8081      # ein anderer Rechner
 ```
 
-Ohne Port nimmt tcdmon den `MonitorStatsPort` aus der `tcd.ini` dieses Rechners (`$TCD_INI`, `/usr/local/etc/tcd/tcd.ini` im Docker-Image oder `/usr/local/etc/tcd.ini`), sonst 8081. Er zeigt für jedes Modul auf Sendung eine Karte mit Pegelbalken und Signalweg und die übrigen in einer Zeile, den Zustand der AGC, die AMBE-Geräte (nummeriert wie bei den [Namen der Wege](#namen-der-wege)) und die Codec-Plugins, mit Lastverteilung die Wege (das Modul darauf, seine Streams der letzten Stunde, `out` für ein Paar außerhalb der Reihe), die Modul-Worker mit Auslastung und längster Wartezeit sowie die Ausgangs-Gains. `q` beendet.
+Ohne Port nimmt tcdmon den `MonitorStatsPort` aus der `tcd.ini` dieses Rechners (`$TCD_INI`, `/usr/local/etc/tcd/tcd.ini` im Docker-Image oder `/usr/local/etc/tcd.ini`), sonst 8081. Er zeigt für jedes Modul auf Sendung eine Karte mit Pegelbalken und Signalweg und die übrigen in einer Zeile, den Zustand der AGC, die AMBE-Geräte (nummeriert wie in der Gerätetabelle) und die Codec-Plugins, mit Lastverteilung die Wege (jedes Paar als [Kanal-Karte](#kanal-karte-der-wege), das Modul darauf, seine Streams der letzten Stunde, `out` für ein Paar außerhalb der Reihe), die Modul-Worker mit Auslastung und längster Wartezeit sowie die Ausgangs-Gains. `q` beendet.
 
 ### Statistik-CSV und agc-analyze
 

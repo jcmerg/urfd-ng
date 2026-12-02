@@ -2469,6 +2469,20 @@ void CController::BuildLanes(void)
 		g_Stats.lanes[i].name = name;
 		g_Stats.lanes[i].pair = lanes[i].pair >= 0;
 		g_Stats.lanes[i].label = lanes[i].pair >= 0 ? PairLabel(lanes[i].pair, &g_Stats.lanes[i].detail) : name;
+		// a pair's channels for the monitor's map: [device, channel, 0 D-Star | 1 DMR]
+		// (none for a device beyond the monitor's devices: the label then)
+		std::string cells;
+		bool shown = true;
+		if (lanes[i].pair >= 0)
+			for (int k : { kChoiceDStar, kChoiceDMR })
+				if (lanes[i].pair < int(hw_channels[k].size()))
+				{
+					const auto &h = hw_channels[k][lanes[i].pair];
+					shown = shown && slots[h.slot]->stats >= 0;
+					cells += std::string(cells.empty() ? "" : ",") + "[" + std::to_string(slots[h.slot]->stats) + "," + std::to_string(h.ch) + ","
+						+ (k == kChoiceDStar ? "0" : "1") + "]";
+				}
+		g_Stats.lanes[i].cells = shown ? "[" + cells + "]" : "[]";
 	}
 	g_Stats.num_lanes = n;
 	if (g_Conf.GetDeviceChannels() == 2 && !g_Stats.balance_available.load() && g_Stats.pool_available.load())
@@ -2628,7 +2642,8 @@ bool CController::HasChannel(int k, int hw, char module, uint16_t streamid) cons
 	return slots[c.slot]->up && c.busy && c.module == module && c.streamid == streamid;
 }
 
-// a pair as type/stick/channels, the D-Star channel first, channels from 1; a
+// a pair as type/stick/channels (the label of an older tcdmon, and the monitor's when a
+// pair has no cells), the D-Star channel first, channels from 1; a
 // DV3003 always numbered among the DV3003s, a DV3000 (one channel) only when there
 // are several: "DV3003/1/1+2" (stick 1, channels 1 and 2), "DV3003/1/3+2/1" (stick
 // 1 channel 3, stick 2 channel 1), "DV3003/1/3+DV3000", "DV3000", "DV3000/1+2";
