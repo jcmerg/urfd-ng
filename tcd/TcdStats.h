@@ -132,7 +132,7 @@ public:
 	std::atomic<bool> pool_available{false};	// AMBE channels, so DeviceChannels means something
 	std::atomic<bool> balance_available{false};	// and a codec plugin with D-Star and DMR, so balance has lanes to go round
 	// DeviceChannels = balance: the lanes new streams go round, an AMBE pair or a codec
-	// plugin (name: its channels or plugin, label: "DV3003/1+2 ch1" or the plugin, set at
+	// plugin (name: its channels or plugin, label: "DV3003/1/1+2" or the plugin, set at
 	// start); streams: taken so far, module: the one on it or keeping it, ' ' for
 	// none; per_min: the streams taken in each minute of the last hour (Count
 	// under hw_mux, LastHour from the monitor)

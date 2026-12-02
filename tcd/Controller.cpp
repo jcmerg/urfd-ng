@@ -2628,15 +2628,17 @@ bool CController::HasChannel(int k, int hw, char module, uint16_t streamid) cons
 	return slots[c.slot]->up && c.busy && c.module == module && c.streamid == streamid;
 }
 
-// a pair by the types of its devices (D-Star device first) and their channels,
-// counted from 1: devices of a type found more than once numbered in their order.
-// "DV3003/1+2 ch1" for channel 1 of two DV3003, "DV3003 ch1+2" for a mixed DV3003,
-// "DV3000/1+2", "DV3003 ch3+DV3000"; detail: by serial, "DKB7FXGE ch1 + DT04RWX5 ch1".
-// Before the workers run (BuildLanes)
+// a pair as type/stick/channels, the D-Star channel first, channels from 1; a
+// DV3003 always numbered among the DV3003s, a DV3000 (one channel) only when there
+// are several: "DV3003/1/1+2" (stick 1, channels 1 and 2), "DV3003/1/3+2/1" (stick
+// 1 channel 3, stick 2 channel 1), "DV3003/1/3+DV3000", "DV3000", "DV3000/1+2";
+// detail: by serial, "DKB7FXGE ch1+2", "DKB7FXGE ch3 + DT04RWX5 ch1". Before the
+// workers run (BuildLanes)
 std::string CController::PairLabel(int i, std::string *detail) const
 {
 	auto type = [](const SDeviceSlot &s) { return std::string(Edvtype::dv3000 == s.type ? "DV3000" : "DV3003"); };
-	auto name = [&](size_t slot) {
+	// its number among the devices of its type ("" for a DV3000 alone)
+	auto number = [&](size_t slot) {
 		int nth = 0, of = 0;
 		for (size_t x = 0; x < slots.size(); x++)
 			if (type(*slots[x]) == type(*slots[slot]))
@@ -2645,7 +2647,7 @@ std::string CController::PairLabel(int i, std::string *detail) const
 				if (x <= slot)
 					nth = of;
 			}
-		return type(*slots[slot]) + (of > 1 ? "/" + std::to_string(nth) : "");
+		return (of > 1 || Edvtype::dv3000 != slots[slot]->type) ? std::to_string(nth) : std::string();
 	};
 	// the pair's devices, D-Star first, each with its channels (1 on, 0 for a DV3000)
 	std::vector<std::pair<size_t, std::vector<int>>> devs;
@@ -2660,11 +2662,12 @@ std::string CController::PairLabel(int i, std::string *detail) const
 			else if (std::find(it->second.begin(), it->second.end(), ch) == it->second.end())
 				it->second.push_back(ch);
 		}
+	// "1+2", "" for a DV3000
 	auto chs = [](const std::vector<int> &c) {
 		std::string t;
 		for (int n : c)
 			if (n > 0)
-				t += (t.empty() ? " ch" : "+") + std::to_string(n);
+				t += (t.empty() ? "" : "+") + std::to_string(n);
 		return t;
 	};
 	if (detail)
@@ -2673,20 +2676,25 @@ std::string CController::PairLabel(int i, std::string *detail) const
 		for (const auto &d : devs)
 		{
 			const auto &s = *slots[d.first];
-			*detail += (detail->empty() ? "" : " + ") + (s.stats >= 0 ? g_Stats.devices[s.stats].serial : s.node) + chs(d.second);
+			const std::string c = chs(d.second);
+			*detail += (detail->empty() ? "" : " + ") + (s.stats >= 0 ? g_Stats.devices[s.stats].serial : s.node) + (c.empty() ? "" : " ch" + c);
 		}
 	}
-	// two devices of one type on the same channel: "DV3003/1+2 ch1"
-	if (devs.size() == 2 && devs[0].second == devs[1].second && devs[0].second.size() == 1 && type(*slots[devs[0].first]) == type(*slots[devs[1].first]))
-	{
-		const std::string a = name(devs[0].first), b = name(devs[1].first);
-		const auto slash = b.find('/');
-		if (a.find('/') != std::string::npos && slash != std::string::npos)
-			return a + "+" + b.substr(slash + 1) + chs(devs[0].second);
-	}
+	// a device: "1/1+2", "1", "1/3" (number/channels, either part may be empty)
+	auto tail = [&](const std::pair<size_t, std::vector<int>> &d) {
+		const std::string n = number(d.first), c = chs(d.second);
+		return n + (!n.empty() && !c.empty() ? "/" : "") + c;
+	};
 	std::string label;
-	for (const auto &d : devs)
-		label += (label.empty() ? "" : "+") + name(d.first) + chs(d.second);
+	for (size_t d = 0; d < devs.size(); d++)
+	{
+		const std::string t = type(*slots[devs[d].first]), rest = tail(devs[d]);
+		// the second device of the first one's type adds only its number and channels
+		if (d > 0 && t == type(*slots[devs[0].first]) && !rest.empty())
+			label += "+" + rest;
+		else
+			label += (label.empty() ? "" : "+") + t + (rest.empty() ? "" : "/" + rest);
+	}
 	return label;
 }
 
