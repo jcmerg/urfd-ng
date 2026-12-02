@@ -84,7 +84,7 @@ h3 { font-size: var(--fs-m); }
              display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem; }
 .theme-btn:hover { color: var(--ink); border-color: var(--graphite); }
 
-main .wrap { padding-block: 1.5rem 3rem; display: grid; gap: 2.25rem; }
+main .wrap { padding-block: 1.5rem 3rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.25rem; }
 section > header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.5rem 1rem;
                    margin-bottom: 0.75rem; }
 .hint { font-size: var(--fs-xs); color: var(--graphite); margin: 0; }
@@ -188,29 +188,39 @@ td { padding: 0.5rem 0.7rem; border-bottom: 1px solid var(--rule); vertical-alig
 td b { font-weight: 650; font-stretch: 85%; }
 .mod-tag { display: inline-block; min-width: 1.5rem; text-align: center; font-style: normal; font-weight: 700; font-stretch: 75%;
            background: var(--lcd); color: var(--lcd-ink); border-radius: 2px; padding: 0 0.3rem; margin-right: 0.2rem; }
-/* a device's channels: D-Star full, DMR a frame (as on the lanes); lit with the module on it, fixed: its module dimmed */
+/* a device's channels, each in a frame: D-Star filled, DMR open; lit with the module on it, fixed: its module dimmed */
 .chs { display: inline-flex; gap: 3px; vertical-align: middle; margin-right: 0.35rem; }
 .chs .ch { display: inline-block; box-sizing: border-box; min-width: 1.5rem; height: 1.3rem; line-height: 1.3rem; text-align: center; font-style: normal; font-weight: 700; font-stretch: 75%;
-           border-radius: 2px; background: var(--panel-sunk); color: var(--graphite); }
-.chs .ch.m { background: none; box-shadow: inset 0 0 0 1.5px var(--rule); line-height: 1.3rem; }
-.chs .ch.on { background: var(--lcd); color: var(--lcd-ink); }
+           border-radius: 2px; background: var(--rule); color: var(--graphite); box-shadow: inset 0 0 0 1.5px var(--graphite); }
+.chs .ch.m { background: none; }
+.chs .ch.on { background: var(--lcd); color: var(--lcd-ink); box-shadow: inset 0 0 0 1.5px var(--lcd); }
 .chs .ch.m.on { background: none; color: var(--ink); box-shadow: inset 0 0 0 2px var(--lcd); }
 .chs .ch.no { opacity: 0.35; }
 .state-ok { color: var(--ok); font-weight: 600; }
 .state-use { color: var(--ink); font-weight: 600; }
 .state-bad { color: var(--tx); font-weight: 600; }
 /* counters of the vocoder table: a number with a small label, red when it counts trouble */
-.cnt { white-space: nowrap; display: inline-block; }
+.cnt { white-space: nowrap; display: inline-block; font-variant-numeric: tabular-nums; }
 .cnt + .cnt { margin-left: 0.55rem; }
 /* one column per counter (wide) or per two of them (narrow), so the numbers of all rows line up */
 td.slot { width: 1%; text-align: right; white-space: nowrap; padding-left: 0.25rem; padding-right: 0.25rem; }
 td.slot.first { padding-left: 0.7rem; }
 /* wide: the frames and the errors set apart from what stands left of them */
-table:not(.narrow) td.slot.first { padding-left: 1.4rem; }
+table:not(.narrow) td.slot.first { padding-left: 0.9rem; }
+/* the vocoder table a little tighter than other tables, so its counters fit side by side on a laptop
+   (below 960px all tables are tighter still) */
+@media (min-width: 961px) { #devices td:not(.slot), #devices th, #devices-head th { padding-left: 0.5rem; padding-right: 0.5rem; } }
+/* a device's codecs under its type: "DV3003/1 D-Star + DMR/YSF DN" in one line was the widest cell */
+td.type .muted { display: block; }
+/* wide: Vocoder, Type and State as narrow as their text, the room left over
+   goes to Channels; else every counter that changes its width (once a second)
+   moved State and Channels a little */
+table:not(.narrow) #devices-head th:nth-child(-n+3),
+table:not(.narrow) #devices tr:not(.grp):not(.lanes-row) > td:nth-child(-n+3):not([colspan]) { width: 1%; white-space: nowrap; }
 .nowrap { white-space: nowrap; }
 /* the one scroll box of the vocoder table, sideways only: overflow-x alone makes
    overflow-y auto as well, and a vertical scrollbar takes the width of the last column */
-.tbl { overflow-x: auto; overflow-y: hidden; }
+.tbl { overflow-x: auto; overflow-y: hidden; position: relative; }
 .legend { margin: 0.5rem 0 0; font-size: var(--fs-xs); color: var(--graphite); }
 .cnt .lbl { font-size: var(--fs-xs); color: var(--graphite); margin-left: 0.15rem; }
 .cnt.bad, .cnt.bad .lbl { color: var(--tx); font-weight: 600; }
@@ -223,9 +233,11 @@ table:not(.narrow) td.slot.first { padding-left: 1.4rem; }
 /* a label stays with its value when the line wraps */
 .kv.line > div { display: flex; align-items: baseline; gap: 0.6rem; margin-right: 0.8rem; }
 /* a worker as a small panel like the module keys: its modules and load, a bar of
-   the load, the longest wait; red from 70 % or 20 ms. Many modules (Workers = 1) wrap */
-.workers { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-.wk { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.35rem 0.9rem; min-width: 9.5rem; max-width: 100%;
+   the load, the longest wait; red from 70 % or 20 ms. The panels per row are set by
+   layoutWorkers: all in one row where they fit, else rows of the same length,
+   4 + 4 rather than 7 + 1. Many modules (Workers = 1) wrap inside the panel */
+.workers { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.5rem, 11rem)); gap: 0.5rem; }
+.wk { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.35rem 0.6rem; min-width: 0;
       box-sizing: border-box; padding: 0.45rem 0.65rem; border-radius: 8px; background: var(--bezel); color: var(--lcd); font-size: var(--fs-s); }
 .wk .wk-mods { display: flex; flex-wrap: wrap; gap: 0.2rem; min-width: 0; }
 .wk .mod-tag { margin: 0; }
@@ -295,7 +307,7 @@ table:not(.narrow) td.slot.first { padding-left: 1.4rem; }
        border-bottom-width: 2px; border-radius: 3px; padding: 0.35rem 0.9rem; cursor: pointer; }
 .btn:active { transform: translateY(1px); }
 .dev-btn { font: inherit; font-size: var(--fs-xs); color: var(--graphite); background: none; border: 1px solid var(--rule);
-           border-radius: 3px; padding: 0.1rem 0.55rem; cursor: pointer; white-space: nowrap; min-width: 5.6rem; }
+           border-radius: 3px; padding: 0.1rem 0.5rem; cursor: pointer; white-space: nowrap; min-width: 5rem; }
 .dev-btn:hover { color: var(--ink); border-color: var(--graphite); }
 .dev-btn[data-out="0"] { color: var(--panel); background: var(--ink); border-color: var(--ink); }
 td.act, th.act { width: 1%; text-align: right; white-space: nowrap; }
@@ -908,7 +920,7 @@ function render() {
     // numbered: every DV3003, a DV3000 when there are several (the lane maps follow this order)
     var same = data.devices.filter(function (x) { return x.type === d.type; });
     var typeName = d.type + (same.length > 1 || d.type === 'DV3003' ? '/' + (same.indexOf(d) + 1) : '');
-    rows += '<tr><td><b>' + esc(d.serial) + '</b></td><td class="opt">' + esc(typeName) + (d.role ? ' <span class="muted">' + esc(codecName(d.role)) + '</span>' : '') + '</td>' +
+    rows += '<tr><td><b>' + esc(d.serial) + '</b></td><td class="opt type">' + esc(typeName) + (d.role ? ' <span class="muted">' + esc(codecName(d.role)) + '</span>' : '') + '</td>' +
       '<td>' + state + '</td><td class="nowrap">' + chMap(d, total) + '</td>' +
       // its frames, and how they came out by their FEC (AmbeFrameCheck.h)
       group([[d.decodes, 'dec'], [d.encodes, 'enc']], nFrames, true) +
@@ -959,7 +971,10 @@ function render() {
       '<span class="wk-bar"><i style="width:' + Math.max(0, Math.min(100, w.busy)).toFixed(0) + '%"></i></span>' +
       '<span class="wk-n ms">' + w.wait_ms.toFixed(1) + ' ms</span></div>';
   }).join('');
-  if (wrk !== lastWorkers) { $('workers').innerHTML = wrk; lastWorkers = wrk; }
+  if (wrk !== lastWorkers) {
+    $('workers').innerHTML = wrk; lastWorkers = wrk;
+    layoutWorkers();
+  }
 
   var r = data.reflector;
   $('reflector').innerHTML =
@@ -969,6 +984,17 @@ function render() {
 
 // settings
 var lastDeviceRows = '', lastDeviceHead = '', lastWorkers = '';
+
+// worker panels per row: as many as fit at 7.5rem, spread over rows of the same
+// length; one worker takes the whole width
+function layoutWorkers() {
+  var el = $('workers'), n = el.children.length;
+  if (!n || !el.clientWidth) return;
+  var gap = parseFloat(getComputedStyle(el).columnGap) || 0, min = 7.5 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+  var per = Math.max(1, Math.floor((el.clientWidth + gap) / (min + gap)));
+  el.style.gridTemplateColumns = n === 1 ? 'minmax(0, 1fr)' : 'repeat(' + Math.ceil(n / Math.ceil(n / per)) + ', minmax(0, 11rem))';
+}
+if (window.ResizeObserver) new ResizeObserver(layoutWorkers).observe($('workers'));
 // the vocoder table has a column per counter when its box takes it in that
 // width, else the counters of a group in one cell (narrow)
 var tableWide = true, wideNeed = 0;
