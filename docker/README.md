@@ -21,7 +21,7 @@ docker compose -f docker-compose.yml -f docker-compose.tcd-sticks.yml --profile 
 
 The Dockerfiles keep apt's downloads in a BuildKit cache (`RUN --mount=type=cache`): they need BuildKit, which `docker compose` (Compose v2) and Docker Engine 23 and later use by default; the legacy builder (`DOCKER_BUILDKIT=0`, an older engine) stops at the `--mount` option.
 
-`build.sh` decides by the files in `$URFD_DATA`: `config/urfd.ini` builds urfd, `tcd/tcd.ini` builds tcd, both build both; on a transcoder machine it builds tcd alone. Which build script does what (`docker/build.sh`, `reflector/build.sh`, `tcd/build.sh`) and why each part runs one way only: [docs/INSTALL-ADVANCED.md](../docs/INSTALL-ADVANCED.md#what-gets-built).
+`build.sh` decides by the files in `$URFD_DATA`: `config/urfd.ini` builds urfd, `tcd/tcd.ini` builds tcd, both build both; on a transcoder machine it builds tcd alone; `caddy/Caddyfile` adds Caddy for HTTPS (pulled, not built). Which build script does what (`docker/build.sh`, `reflector/build.sh`, `tcd/build.sh`) and why each part runs one way only: [docs/INSTALL-ADVANCED.md](../docs/INSTALL-ADVANCED.md#what-gets-built).
 
 ## Configuration
 
@@ -31,6 +31,7 @@ The image is built from this checkout; configuration and state live outside it, 
 |---|---|---|
 | `$URFD_DATA/config/` | `/usr/local/etc/urfd` | `urfd.ini` (with the dashboard's `[Dashboard]`), interlink, black/whitelist, downloaded ID databases |
 | `$URFD_DATA/tcd/` | `/usr/local/etc/tcd` (tcd service) | `tcd.ini`, only with `--profile tcd` |
+| `$URFD_DATA/caddy/` | `/etc/caddy/Caddyfile`, `/data`, `/config` (caddy service, container `urfd-caddy`) | `Caddyfile` and the certificates, only with `--profile caddy`: HTTPS for the dashboard, see [docs/HTTPS.md](../docs/HTTPS.md) |
 
 `urfd.ini` must exist. See [docs/CONFIGURATION.md](../docs/CONFIGURATION.md) and the commented templates in [config/](../config/) for details.
 
@@ -49,7 +50,7 @@ defines no `unix_http_server` socket. Restart with `docker restart urfd`.
 | `docker-compose.yml` | Compose file, builds from this checkout, data in `$URFD_DATA` |
 | `Dockerfile.dockerignore` | Keeps `.git`, `tcd/`, `docs/` and build output out of the build context |
 | `Dockerfile.tcd`, `Dockerfile.tcd.dockerignore` | The tcd image (service `tcd`, profile `tcd`), see [tcd in Docker](../tcd/README.md#tcd-in-docker) |
-| `build.sh` | Build + restart helper for urfd and/or tcd, whichever has its configuration in `$URFD_DATA` |
+| `build.sh` | Build + restart helper for urfd, tcd and Caddy, whichever has its configuration in `$URFD_DATA` |
 | `docker-compose.tcd-sticks.yml` | Added by `build.sh` for tcd with AMBE sticks: `/dev` read only and the USB serial devices |
 | `supervisord.conf` | Process manager (urfd, nginx) |
 | `nginx-dashboard.conf` | Dashboard web server config: the static dashboard at `/`, urfd's WebSocket at `/ws`, the reflector list and QuadNet proxies, the monitor of the Docker tcd at `/tcd/` (`TCD_MONITOR_PORT`, default 8080) |

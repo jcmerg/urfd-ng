@@ -12,9 +12,15 @@ Der Proxy muss:
 
 Nötig sind ein DNS-Name, der auf den Server zeigt (z. B. `urf123.example.com`), und offene Ports 80 und 443/tcp. Let's Encrypt prüft den Namen über Port 80.
 
+## Mit setup.sh
+
+`setup.sh` richtet das selbst ein, wenn du als Dashboard-Adresse einen Hostnamen angibst (`urf123.example.com`, keine IP-Adresse) und die Ports 80 und 443 auf dem Rechner frei sind. Es fragt, ob das Dashboard über HTTPS laufen soll, und startet bei Ja Caddy in Docker neben urfd (Container `urfd-caddy`), schreibt dessen Konfiguration nach `$URFD_DATA/caddy/Caddyfile` und setzt `DashboardUrl` auf `https://`. Die Zertifikate bleiben in `$URFD_DATA/caddy/data`, und `setup.sh update` hält auch Caddy aktuell. Kommt das Zertifikat nicht sofort, versucht Caddy es weiter (`docker logs urfd-caddy`). Sobald es läuft, kann Port 8363 nach außen zu.
+
+Belegt schon nginx, Apache oder ein anderer Webserver Port 80 oder 443, richtest du es von Hand ein wie unten.
+
 ## Caddy
 
-Caddy holt und erneuert das Let's-Encrypt-Zertifikat selbst und reicht WebSockets und `X-Forwarded-Proto` ohne weitere Einstellungen durch. Die richtige Wahl, wenn auf den Ports 80 und 443 sonst nichts läuft.
+Caddy holt und erneuert das Let's-Encrypt-Zertifikat selbst und reicht WebSockets und `X-Forwarded-Proto` ohne weitere Einstellungen durch. Die richtige Wahl, wenn auf den Ports 80 und 443 sonst nichts läuft. Hier kommt es aus der Distribution; `setup.sh` (oben) nimmt stattdessen das Docker-Image.
 
 ```sh
 sudo apt install caddy

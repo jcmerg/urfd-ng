@@ -47,6 +47,7 @@ There are three build scripts, one per way of running things:
 | `config/urfd.ini` | urfd |
 | `tcd/tcd.ini` | tcd; with a `DeviceSerial` (other than `none`) or without a codec plugin (a `CodecPlugin` line other than tcd's own `op25` and `codec2`) it adds `docker-compose.tcd-sticks.yml`, so the container gets the AMBE sticks |
 | both | both |
+| `caddy/Caddyfile` | also Caddy (official image, pulled): HTTPS for the dashboard, see [HTTPS.md](HTTPS.md#with-setupsh) |
 
 So a reflector machine gets `config/urfd.ini` ([Reflector in Docker](#reflector-in-docker)), a transcoder machine only `tcd/tcd.ini` ([tcd in Docker](../tcd/README.md#tcd-in-docker)), and `docker/build.sh start` builds the right thing on each. Another data directory: `URFD_DATA=/srv/urfd docker/build.sh start`.
 
@@ -56,6 +57,7 @@ The same with `docker compose`, naming the service yourself (in `docker/`):
 sudo docker compose build urfd && sudo docker compose up -d urfd                     # urfd only
 sudo docker compose --profile tcd build tcd && sudo docker compose --profile tcd up -d tcd   # tcd in software
 sudo docker compose -f docker-compose.yml -f docker-compose.tcd-sticks.yml --profile tcd up -d tcd   # tcd with sticks
+sudo docker compose --profile caddy up -d caddy                                       # Caddy for HTTPS
 ```
 
 tcd sits behind the profile `tcd`, and the sticks file has to be named by hand. Next to tcd, give the urfd container `TCD_MONITOR_PORT=<MonitorHttpPort of tcd.ini>` for the dashboard's `/tcd/` (default 8080; `docker/build.sh` reads it from `tcd.ini`).
@@ -86,7 +88,7 @@ sudo docker exec urfd inicheck -q /usr/local/etc/urfd/urfd.ini
 sudo docker logs -f urfd
 ```
 
-Another data directory: `sudo URFD_DATA=/srv/urfd docker/build.sh start`, the same for `docker compose`. The container uses the host network, so the ports in `urfd.ini` are the ports on the host; the dashboard listens on 8363.
+Another data directory: `sudo URFD_DATA=/srv/urfd docker/build.sh start`, the same for `docker compose`. The container uses the host network, so the ports in `urfd.ini` are the ports on the host; the dashboard listens on 8363. For HTTPS see [HTTPS.md](HTTPS.md).
 
 Reload after changing mappings or lists (what a reload covers: [configuration guide](CONFIGURATION.md#sighup-configuration-reload)):
 
@@ -144,7 +146,7 @@ sudo ln -s /etc/nginx/sites-available/urfd-dashboard.conf /etc/nginx/sites-enabl
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
-The dashboard is then on port 8363; change `listen` in the configuration for another port, or put it behind your existing web server with the `/ws`, `/xlxapi/reflectorlist` and `/quadnet/ics` locations. Its settings are `[Dashboard]` in `urfd.ini` (banner, rows, IP addresses), see [WEBSOCKET.md](WEBSOCKET.md).
+The dashboard is then on port 8363; change `listen` in the configuration for another port, or put it behind your existing web server with the `/ws`, `/xlxapi/reflectorlist` and `/quadnet/ics` locations. Its settings are `[Dashboard]` in `urfd.ini` (banner, rows, IP addresses), see [WEBSOCKET.md](WEBSOCKET.md). HTTPS: [HTTPS.md](HTTPS.md#nginx-with-certbot).
 
 **Admin page**: `[Admin] Enable = true` and `[Dashboard] Admin = true` in `urfd.ini` (restart urfd). Log in with the `[Admin] Password`; the dashboard keeps no copy of it. The page is behind the π symbol in the footer.
 

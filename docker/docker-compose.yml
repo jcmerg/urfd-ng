@@ -11,6 +11,10 @@
 # tcd in Docker, software only with a codec plugin in tcd/plugins/<name>/ (see
 # "tcd in Docker" in tcd/README.md), with its tcd.ini in $URFD_DATA/tcd/:
 #   docker compose --profile tcd build && docker compose --profile tcd up -d
+#
+# HTTPS for the dashboard with Caddy (docs/HTTPS.md), its Caddyfile in
+# $URFD_DATA/caddy/:
+#   docker compose --profile caddy up -d caddy
 name: urfd
 
 services:
@@ -88,3 +92,23 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+
+  # HTTPS for the dashboard, only with --profile caddy: Caddy gets the Let's
+  # Encrypt certificate itself and passes everything on to port 8363 (docs/HTTPS.md).
+  # build.sh starts it when $URFD_DATA/caddy/Caddyfile exists (setup.sh writes it)
+  caddy:
+    profiles: [caddy]
+    image: caddy:2
+    container_name: urfd-caddy
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - ${URFD_DATA:-/opt/urfd}/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # the certificates, kept over a new container
+      - ${URFD_DATA:-/opt/urfd}/caddy/data:/data
+      - ${URFD_DATA:-/opt/urfd}/caddy/config:/config
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
