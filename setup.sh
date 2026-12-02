@@ -809,6 +809,19 @@ update() {
             ;;
     esac
 
+    # files of the checkout edited by hand (often the config templates) stop the
+    # pull; the running configuration is not in the checkout
+    local changed
+    changed=$(repo_git diff --name-only HEAD 2>/dev/null || true)
+    if [ -n "$changed" ]; then
+        die "files of the source checkout in $REPO_DIR were changed by hand:
+$(printf '    %s\n' $changed)
+The running configuration is not in the checkout (urfd's is in $DATA_DIR/config).
+Put the changes aside and run the update again:
+    cd $REPO_DIR && git stash && sudo ./setup.sh update
+('git stash show -p' shows them afterwards, nothing is lost)"
+    fi
+
     info "Updating the source in $REPO_DIR"
     repo_git pull --ff-only
     pull_plugins
