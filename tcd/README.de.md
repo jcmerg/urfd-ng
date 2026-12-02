@@ -159,7 +159,7 @@ Mit `DeviceChannels = balance` gehen neue Streams reihum auf die **Wege**, statt
 - ein **AMBE-Paar**: Kanal *i* von D-Star und Kanal *i* von DMR. Hat eine Betriebsart mehr Kanäle als die andere, sind die übrigen Kanäle eigene Wege (ein DV3000 neben zwei DV3003: seine Betriebsart auf dem Gerät, die andere in einem Plugin);
 - ein **Codec-Plugin** mit D-Star und DMR.
 
-Mit DV3000 + DV3003 und einem Plugin geht die Reihe Paar 1 → Paar 2 → Plugin → Paar 1 … Ein Paar mit belegtem Kanal wird übersprungen, ein Plugin nimmt den Stream immer. Jeder Weg zählt gleich, ein Plugin wie ein Paar. Der Monitor nennt ein Paar als Typ/Stick/Kanäle, den D-Star-Kanal zuerst, Kanäle ab 1 gezählt (das Log zählt ab 0): `DV3003/1/1+2` (Stick 1, Kanäle 1 und 2), `DV3003/1/3+2/1` (Stick 1 Kanal 3, Stick 2 Kanal 1), `DV3000`.
+Mit DV3000 + DV3003 und einem Plugin geht die Reihe Paar 1 → Paar 2 → Plugin → Paar 1 … Ein Paar mit belegtem Kanal wird übersprungen, ein Plugin nimmt den Stream immer. Jeder Weg zählt gleich, ein Plugin wie ein Paar. Der Monitor nennt die Paare wie unter [Namen der Wege](#namen-der-wege) beschrieben.
 
 Ein Stream codiert auf seinem Weg alles, was der Weg kann, vom ersten bis zum letzten Frame:
 
@@ -172,6 +172,24 @@ Ein ausgephastes oder ausgefallenes Gerät: Seine Betriebsart geht auf den Paare
 `DeviceSticky = 10` (Sekunden, 0 bis 300) hält ein QSO zusammen: Ein Modul behält seinen Weg für den nächsten Durchgang, solange es nach seinem letzten Frame kürzer als diese Zeit pausiert, und die Reihe überspringt den Weg so lange für die anderen Module. `0` verteilt jeden Durchgang neu.
 
 Die Lastverteilung braucht ein Codec-Plugin mit D-Star und DMR; ohne eines warnt tcd und nutzt den Pool. Das [Web-Dashboard](#web-dashboard) schaltet im Betrieb für neue Streams auf Lastverteilung und stellt die Zeit ein (`POST /api/pool` mit `{"channels": "balance", "sticky": 10}`), zeigt jeden Weg mit dem Modul darauf und seinen Streams der letzten Stunde, dazu den Weg jedes Moduls; „Save“ schreibt beides in die `tcd.ini`.
+
+#### Namen der Wege
+
+Monitor und `tcdmon` nennen ein Paar **Typ/Stick/Kanäle**:
+
+- **Typ**: `DV3003` oder `DV3000`;
+- **Stick**: seine Nummer unter den Geräten seines Typs, in der Reihenfolge der Gerätetabelle (die `DV3003/1`, `DV3003/2` zeigt); jeder DV3003 ist nummeriert, ein DV3000 nur, wenn es mehrere sind;
+- **Kanäle**: ab 1 gezählt, zuerst der D-Star-, dann der DMR-Kanal; ein DV3000 hat einen Kanal und dafür keine Nummer (das Log zählt die Kanäle ab 0).
+
+| Name | D-Star | DMR |
+|---|---|---|
+| `DV3003/1/1+2` | Stick 1 Kanal 1 | Stick 1 Kanal 2 |
+| `DV3003/1/3+2/1` | Stick 1 Kanal 3 | Stick 2 Kanal 1 |
+| `DV3003/1/3+DV3000` | Stick 1 Kanal 3 | der DV3000 |
+| `DV3000` | ein Plugin | der DV3000 (ein Kanal allein) |
+| `DV3000/1+2` | DV3000 1 | DV3000 2 |
+
+Ein Plugin-Weg heißt wie das Plugin. Der Tooltip eines Weges nennt seine Geräte mit Seriennummer, etwa `DKB7FXGE ch3 + DT04RWX5 ch1`.
 
 ### Verlorene Antworten (`DeviceCompand`)
 
