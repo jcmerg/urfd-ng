@@ -68,6 +68,7 @@ sudo ./setup.sh
 |-------|---------|
 | [docs/INSTALL.md](docs/INSTALL.md) | Step by step with the setup script |
 | [docs/INSTALL-ADVANCED.md](docs/INSTALL-ADVANCED.md) | By hand: reflector in Docker or without, dashboard on your own web server, transcoder alone |
+| [docs/HTTPS.md](docs/HTTPS.md) | HTTPS for the dashboard with a TLS proxy (Caddy or nginx) |
 | [docker/README.md](docker/README.md) | The Docker image and its containers |
 | [tcd/README.md](tcd/README.md) | The transcoder: hardware, codec plugins, levels, monitoring |
 
@@ -203,6 +204,7 @@ Outgoing only, nothing to open: SvxReflector (to the SvxLink server's port, usua
 | Document | Content |
 |----------|---------|
 | [docs/INSTALL.md](docs/INSTALL.md), [docs/INSTALL-ADVANCED.md](docs/INSTALL-ADVANCED.md) | Installation |
+| [docs/HTTPS.md](docs/HTTPS.md) | HTTPS for the dashboard |
 | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Every feature with its `urfd.ini` settings |
 | [docs/AUDIO.md](docs/AUDIO.md) | What urfd does to voice streams, levels, and the measurements behind it |
 | [docs/WEBSOCKET.md](docs/WEBSOCKET.md) | The WebSocket's messages and requests |

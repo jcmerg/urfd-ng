@@ -58,7 +58,7 @@ Das Script stellt seine Fragen nacheinander (auf Englisch). Ein Wert in `[eckige
 | Modules | Die "Räume" des Reflektors, Buchstaben A bis Z. `ADMSZ` ist ein guter Anfang |
 | Echo/parrot module | Ein Modul, das wiedergibt, was du sagst, ideal zum Testen. Meist `Z` |
 | Transcoded modules | Die Module, deren Audio zwischen den Betriebsarten umgewandelt wird, so viele, wie deine AMBE-Hardware schafft; mit einem Codec-Plugin beliebig viele |
-| Admin page | Damit verwaltest du Talkgroups und siehst das Live-Log im Dashboard. Das Script erzeugt ein Passwort. Über reines `http://` geht das Passwort unverschlüsselt übers Netz: für den Zugriff von außen einen TLS-Proxy (Caddy, nginx) vor Port 8363 setzen |
+| Admin page | Damit verwaltest du Talkgroups und siehst das Live-Log im Dashboard. Das Script erzeugt ein Passwort. Über reines `http://` geht das Passwort unverschlüsselt übers Netz: für den Zugriff von außen einen TLS-Proxy (Caddy, nginx) vor Port 8363 setzen, siehe [HTTPS.de.md](HTTPS.de.md) |
 | Register in the XLX directory | Trägt den Reflektor in Pi-Star, WPSD und andere Hotspot-Software ein. Antworte erst mal **no** und trage ihn später ein, wenn er läuft und aus dem Internet erreichbar ist |
 | Install Docker | Ja, wenn das Script es anbietet |
 | Run the transcoder | 1 in Docker (der Vorschlag), 2 nativ mit systemd |
@@ -94,7 +94,7 @@ Leite diese Ports in deinem Router auf den Rechner weiter, oder gib sie in der F
 
 ### 4. Ausprobieren
 
-1. Öffne das Dashboard im Browser, z.B. `http://urf123.example.com:8363/`. Es bekommt alles live vom Reflektor über einen WebSocket unter `/ws`; steht das Dashboard hinter einem eigenen TLS-Proxy, muss der `/ws` als WebSocket weiterreichen (`Upgrade`-Header), mit der Adresse des Browsers (`X-Real-IP` an Port 8363, oder `X-Forwarded-For` direkt an Port 10102), siehe [docs/WEBSOCKET.md](WEBSOCKET.md#setup).
+1. Öffne das Dashboard im Browser, z.B. `http://urf123.example.com:8363/`. Es bekommt alles live vom Reflektor über einen WebSocket unter `/ws`; steht das Dashboard hinter einem eigenen TLS-Proxy, muss der `/ws` als WebSocket weiterreichen (`Upgrade`-Header), mit der Adresse des Browsers (`X-Real-IP` an Port 8363, oder `X-Forwarded-For` direkt an Port 10102), siehe [HTTPS.de.md](HTTPS.de.md) und [docs/WEBSOCKET.md](WEBSOCKET.md#setup).
 2. Verbinde einen Hotspot oder ein Funkgerät mit deinem Reflektor und einem Modul, z.B. `URF123 Z` für das Echo-Modul.
 3. Sag etwas und lass los: Nach 3 Sekunden hörst du dich selbst.
 4. Teste ein transcodiertes Modul über Betriebsarten hinweg, z.B. D-Star und DMR auf Modul `A`.
