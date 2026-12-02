@@ -146,6 +146,10 @@ td.lanes-cell { padding: 0.55rem 0.7rem 0.7rem; }
        padding: 0.7rem 1rem 0.8rem; display: grid; grid-template-columns: minmax(0, 1fr) auto;
        grid-template-areas: "top ch" "codec ch" "meters meters"; gap: 0.2rem 1rem; }
 .lcd-top { grid-area: top; display: flex; align-items: center; gap: 0.55rem; font-size: var(--fs-s); font-weight: 600; min-height: 1.5rem; }
+/* the module's lane or AMBE channels, at the right of the top line */
+.lcd-lane { margin-left: auto; display: inline-flex; align-items: center; }
+.lcd-lane .inline-map { color: inherit; }
+.lcd-lane:empty { display: none; }
 .ann { background: var(--lcd-ink); color: var(--lcd); font-weight: 750; font-size: var(--fs-xs); line-height: 1; padding: 0.22rem 0.4rem 0.18rem; border-radius: 2px; }
 .ann.gate { background: transparent; color: var(--lcd-ink); box-shadow: inset 0 0 0 1.5px var(--lcd-ink); }
 .lcd-codec { grid-area: codec; margin: 0; font-size: clamp(2.2rem, 6vw, 3.25rem); font-weight: 650; font-stretch: 60%; line-height: 0.95; overflow-wrap: anywhere; }
@@ -182,8 +186,16 @@ th { text-align: left; font-weight: 500; font-size: var(--fs-xs); color: var(--g
 td { padding: 0.5rem 0.7rem; border-bottom: 1px solid var(--rule); vertical-align: baseline; }
 .r { text-align: right; white-space: nowrap; }
 td b { font-weight: 650; font-stretch: 85%; }
-.mod-tag { display: inline-block; min-width: 1.5rem; text-align: center; font-weight: 700; font-stretch: 75%;
+.mod-tag { display: inline-block; min-width: 1.5rem; text-align: center; font-style: normal; font-weight: 700; font-stretch: 75%;
            background: var(--lcd); color: var(--lcd-ink); border-radius: 2px; padding: 0 0.3rem; margin-right: 0.2rem; }
+/* a device's channels: D-Star full, DMR a frame (as on the lanes); lit with the module on it, fixed: its module dimmed */
+.chs { display: inline-flex; gap: 3px; vertical-align: middle; margin-right: 0.35rem; }
+.chs .ch { display: inline-block; box-sizing: border-box; min-width: 1.5rem; height: 1.3rem; line-height: 1.3rem; text-align: center; font-style: normal; font-weight: 700; font-stretch: 75%;
+           border-radius: 2px; background: var(--panel-sunk); color: var(--graphite); }
+.chs .ch.m { background: none; box-shadow: inset 0 0 0 1.5px var(--rule); line-height: 1.3rem; }
+.chs .ch.on { background: var(--lcd); color: var(--lcd-ink); }
+.chs .ch.m.on { background: none; color: var(--ink); box-shadow: inset 0 0 0 2px var(--lcd); }
+.chs .ch.no { opacity: 0.35; }
 .state-ok { color: var(--ok); font-weight: 600; }
 .state-use { color: var(--ink); font-weight: 600; }
 .state-bad { color: var(--tx); font-weight: 600; }
@@ -601,6 +613,31 @@ function laneMap(cells, text, soft) {
     return '<span class="dv">' + c + '</span>';
   }).join('') + swBlock(soft) + '</span>';
 }
+// the AMBE channels a module is on now, as a pair's map (none: '')
+function modMap(k) {
+  var cells = [];
+  (data.devices || []).forEach(function (d, i) {
+    (d.channels || []).forEach(function (c, ch) { if (c.module === k && c.mode >= 0) cells.push([i, ch, c.mode]); });
+  });
+  if (!cells.length) return '';
+  var t = cells.map(function (x) { var d = data.devices[x[0]]; return d.serial + ' ch' + (x[1] + 1); }).join(' + ');
+  return '<span class="inline-map" title="' + esc(t) + '">' + laneMap(cells, t, 0) + '</span>';
+}
+// a device's channels in the table: the module on each, fixed: the one it belongs to dimmed
+function chMap(d, total) {
+  var c = '', depth = ', ' + (d.buf_depth || 0) + ' frame' + (d.buf_depth === 1 ? '' : 's') + ' on the device';
+  for (var ch = 0; ch < total; ch++)
+  {
+    var x = (d.channels || [])[ch] || {}, mode = x.mode === undefined ? -1 : x.mode;
+    // the owner only while its mode is on the devices and the device takes streams
+    var use = (data.codecs || {})[mode === 1 ? 'dmr' : 'dstar'];
+    var owner = x.owner && d.online && !d.phase && (!use || use.use === 'dvsi') ? x.owner : '';
+    var mod = x.module || '', who = mod || owner;
+    c += '<i class="ch' + (mode === 1 ? ' m' : '') + (mod ? ' on' : '') + (mode < 0 ? ' no' : '') + '" title="ch' + (ch + 1) +
+      (mode < 0 ? '' : mode ? ' DMR' : ' D-Star') + (mod ? ': ' + esc(mod) : owner ? ': ' + esc(owner) + ', free' : ': free') + depth + '">' + (who ? esc(who) : '&nbsp;') + '</i>';
+  }
+  return '<span class="chs">' + c + '</span>';
+}
 // the same for a tooltip
 function softText(l) { return l && l.pair && l.soft ? ' + ' + [l.soft & 1 ? 'D-Star' : '', l.soft & 2 ? 'DMR' : ''].filter(Boolean).join(' and ') + ' in a plugin' : ''; }
 // what a lane codes in software (soft: 1 D-Star, 2 DMR) as a dashed block
@@ -626,7 +663,7 @@ function laneNameCh() {
 function laneShown(name) {
   var l = ((data && data.lanes) || []).filter(function (x) { return x.name === name; })[0];
   if (l && l.pair && l.cells && l.cells.length) return '<span class="inline-map" title="' + esc((l.detail || name) + softText(l)) + '">' + laneMap(l.cells, (l.detail || l.label) + softText(l), l.soft) + '</span>';
-  return '<b>' + esc(l && l.label ? l.label : name) + '</b>';
+  return '<b title="lane ' + esc(l && l.label ? l.label : name) + '">' + esc(l && l.label ? l.label : name) + '</b>';
 }
 // the stats' list of directly coded targets (tcd's names) in the monitor's names
 function directNames(d) { return d.split(', ').map(function (n) { return n === 'DMR/YSF/NXDN' ? 'DMR/YSF DN' : n === 'P25' ? 'P25/YSF VW' : n; }).join(', '); }
@@ -654,7 +691,7 @@ function makeCard(mod) {
   el.setAttribute('aria-label', 'Module ' + mod);
   el.innerHTML =
     '<div class="bezel"><div class="lcd idle">' +
-      '<div class="lcd-top"><span class="ann" data-k="ann"></span><span data-k="state"></span></div>' +
+      '<div class="lcd-top"><span class="ann" data-k="ann"></span><span data-k="state"></span><span class="lcd-lane" data-k="lane"></span></div>' +
       '<p class="lcd-codec"><span data-k="codec"></span><small data-k="to"></small></p>' +
       '<div class="lcd-ch"><span>Module</span><b>' + esc(mod) + '</b></div>' +
       '<div class="meters">' +
@@ -766,7 +803,9 @@ function render() {
         (m.direct ? ' <span class="arr">|</span> <b>' + esc(sourceName(m.codec_in)) + '</b><span class="arr">→</span>frames ' +
           (cfg.agc_enabled ? 'AGC ' + signed(m.agc_gain) + ' dB' : 'no AGC') + ' + output gains<span class="arr">→</span>' + esc(directNames(m.direct)) : '')
       : '<span>No signal path while idle</span>';
-    if (active && cfg.device_pool === 2 && m.lane) flow += ' <span class="arr">|</span> lane ' + laneShown(m.lane);
+    // its lane (balance), else the AMBE channels it is on (fixed, pool)
+    var lane = !active ? '' : cfg.device_pool === 2 ? (m.lane ? laneShown(m.lane) : '') : modMap(mod);
+    if (lane !== p.laneHtml) { p.lane.innerHTML = lane; p.laneHtml = lane; }
     p.flow.innerHTML = flow + '<span class="pkts">' + thousands(m.pkts_in) + ' in, ' + thousands(m.pkts_out) + ' out</span>';
   });
   $('mods-quiet').hidden = !compact || shown > 0 || !mods.length;
@@ -870,8 +909,7 @@ function render() {
     var same = data.devices.filter(function (x) { return x.type === d.type; });
     var typeName = d.type + (same.length > 1 || d.type === 'DV3003' ? '/' + (same.indexOf(d) + 1) : '');
     rows += '<tr><td><b>' + esc(d.serial) + '</b></td><td class="opt">' + esc(typeName) + (d.role ? ' <span class="muted">' + esc(codecName(d.role)) + '</span>' : '') + '</td>' +
-      '<td>' + state + '</td><td class="nowrap">' + used.map(function (u) { return '<span class="mod-tag">' + esc(u) + '</span>'; }).join('') +
-      '<span class="muted" title="' + (d.buf_depth || 0) + ' frame' + (d.buf_depth === 1 ? '' : 's') + ' on the device, not answered yet">' + used.length + ' of ' + total + '</span></td>' +
+      '<td>' + state + '</td><td class="nowrap">' + chMap(d, total) + '</td>' +
       // its frames, and how they came out by their FEC (AmbeFrameCheck.h)
       group([[d.decodes, 'dec'], [d.encodes, 'enc']], nFrames, true) +
       group([[d.error_frames, 'fec', true], [d.uncorrectable, 'unc', true], [d.bad_out, 'bad', true], [d.errors, 'lost', true]], nErrors, false) +
