@@ -746,12 +746,17 @@ int main(int argc, char *argv[])
 							map += "|";
 						for (int c = 0; c < n; c++)
 						{
+							// a mode the pair codes in a plugin now (soft) leaves its channel unused
 							const auto it = std::find(lit.begin(), lit.end(), std::make_pair(int(d), c));
-							map += it == lit.end() ? '.' : (mode[size_t(it - lit.begin())] == 1 ? 'M' : 'D');
+							const int md = it == lit.end() ? -1 : mode[size_t(it - lit.begin())];
+							map += md < 0 || (json_int(lj, "soft") & (md == 1 ? 2 : 1)) ? '.' : (md == 1 ? 'M' : 'D');
 						}
 					}
 					label = map + "]";
 				}
+				// what a pair codes in a plugin (tcd 0.23.24): " +D", " +M"
+				if (const int soft = json_int(lj, "soft"))
+					label += std::string(" +") + (soft & 1 ? "D" : "") + (soft & 2 ? "M" : "");
 				// a tcd before 0.23.20 has no hour: its streams so far
 				const bool hour = lj.find("\"hour\":") != std::string::npos;
 				// a pair out of the round: tcd 0.23.21 says so per lane; 0.23.20 left the
@@ -762,9 +767,33 @@ int main(int argc, char *argv[])
 					const auto lcodecs = json_obj(last_json, "codecs");
 					out = hour && json_bool(lj, "pair") && json_str(json_obj(lcodecs, "dstar"), "use") != "dvsi" && json_str(json_obj(lcodecs, "dmr"), "use") != "dvsi";
 				}
-				// out of the round: only a module still talking on it, not one keeping it
+				// out of the round: only a module still talking on it, not one keeping it;
+				// a plugin lane (any tcd that marks its pairs): every module on it now, coded directly as
+				// [A], over PCM as (C)
 				std::string on = mod;
-				if (out)
+				if (!json_bool(lj, "pair") && lj.find("\"pair\":") != std::string::npos)
+				{
+					on.clear();
+					const auto mods = json_obj(last_json, "modules");
+					for (char c = 'A'; c <= 'Z'; c++)
+					{
+						const auto mj = json_obj(mods, std::string(1, c));
+						if (!mj.empty() && json_str(mj, "lane") == json_str(lj, "name") && json_str(mj, "codec_in") != "none" && json_int(mj, "idle") < 2)
+							on += json_str(mj, "direct").empty() ? "(" + std::string(1, c) + ")" : "[" + std::string(1, c) + "]";
+					}
+					// modules keeping the lane for their next transmission (quiet less than
+					// DeviceSticky): ~B
+					const int sticky = json_int(cfg_json, "device_sticky");
+					for (char c = 'A'; c <= 'Z'; c++)
+					{
+						const auto mj = json_obj(mods, std::string(1, c));
+						if (!mj.empty() && json_str(mj, "lane") == json_str(lj, "name") && on.find(c) == std::string::npos && json_int(mj, "idle") < sticky)
+							on += "~" + std::string(1, c);
+					}
+					if (!mod.empty() && on.find(mod) == std::string::npos)
+						on += "~" + mod;
+				}
+				else if (out)
 				{
 					on.clear();
 					const auto mods = json_obj(last_json, "modules");

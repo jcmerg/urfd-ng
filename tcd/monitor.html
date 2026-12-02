@@ -108,7 +108,7 @@ section > header { display: flex; flex-wrap: wrap; justify-content: space-betwee
 td.lanes-cell { padding: 0.55rem 0.7rem 0.7rem; }
 .lanes { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 /* every key as wide as the widest map or plugin name (--lane-w, set with the row) */
-.key.lane { cursor: default; flex: 0 0 auto; width: calc(max(var(--lane-w, 90px), var(--lane-ch, 6) * 0.95ch) + 3.25rem); min-width: 0; max-width: 100%; }
+.key.lane { cursor: default; flex: 0 0 auto; width: calc(max(var(--lane-w, 90px), var(--lane-ch, 6) * 0.95ch + var(--lane-sw, 0px)) + 3.25rem); min-width: 0; max-width: 100%; }
 /* a pair's map: every AMBE device as a block of its channels, the lane's two lit */
 .key .lmap, .key .lmap .dv { overflow: visible; white-space: normal; }
 .lmap { display: flex; flex-wrap: wrap; gap: 3px 5px; align-items: center; min-height: 1.05rem; }
@@ -117,6 +117,19 @@ td.lanes-cell { padding: 0.55rem 0.7rem 0.7rem; }
 /* the lane's channels: D-Star full, DMR a frame */
 .lmap .c.lit { opacity: 1; }
 .lmap .c.lit.m { background: none; box-shadow: inset 0 0 0 2px currentColor; }
+/* software: a dashed block */
+.lmap .dv.sw { box-shadow: none; padding: 1px; border: 1px dashed currentColor; }
+.key.lane .lname { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 5px; min-width: 0; }
+.key.lane .lname > .lmods { flex: 0 1 auto; max-width: 100%; }
+/* a plugin lane: no big letter, the modules on it as boxes (solid: direct, dashed: PCM) */
+.key.lane.plug { grid-template-columns: 1fr; }
+.key .lname, .key .lmods { overflow: visible; white-space: normal; }
+.lmods { display: flex; flex-wrap: wrap; gap: 3px; }
+.mbox { font-style: normal; font-weight: 700; font-size: 0.78rem; line-height: 1; padding: 2px 4px; border: 1.5px solid currentColor; border-radius: 3px; }
+.mbox.pcm { border-style: dashed; }
+.mbox.none { border-color: transparent; }
+.mbox.keep { opacity: 0.5; }
+.key.lane .lname > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inline-map { display: inline-block; vertical-align: middle; color: var(--ink); }
 .key.lane b { min-width: 1.1rem; text-align: center; }
 .key.lane .kn { font-variant-numeric: tabular-nums; }
@@ -575,24 +588,35 @@ function sourceName(c) { return c === 'DMR/YSF' ? 'DMR/YSF DN' : c.indexOf('P25'
 function devChannels(d) { return d.type === 'DV3003' ? 3 : 1; }
 // a pair's map: each device a block of its channels in the order of the device table,
 // the lane's channels ([device, channel, mode] in cells) lit
-function laneMap(cells, text) {
+function laneMap(cells, text, soft) {
   return '<span class="lmap" role="img" aria-label="' + esc(text || '') + '">' + (data.devices || []).map(function (d, i) {
     var c = '';
     for (var ch = 0; ch < devChannels(d); ch++)
     {
       // cells: [device, channel, 0 D-Star | 1 DMR]
-      var x = cells.filter(function (x) { return x[0] === i && x[1] === ch; })[0];
+      // not lit: a mode the pair codes in a plugin now (soft), its channel unused
+      var x = cells.filter(function (x) { return x[0] === i && x[1] === ch && !(soft & (x[2] === 1 ? 2 : 1)); })[0];
       c += '<i class="c' + (!x ? '' : x[2] === 1 ? ' lit m' : ' lit') + '"></i>';
     }
     return '<span class="dv">' + c + '</span>';
-  }).join('') + '</span>';
+  }).join('') + swBlock(soft) + '</span>';
+}
+// the same for a tooltip
+function softText(l) { return l && l.pair && l.soft ? ' + ' + [l.soft & 1 ? 'D-Star' : '', l.soft & 2 ? 'DMR' : ''].filter(Boolean).join(' and ') + ' in a plugin' : ''; }
+// what a lane codes in software (soft: 1 D-Star, 2 DMR) as a dashed block
+function swBlock(soft) {
+  if (!soft) return '';
+  return '<span class="dv sw">' + (soft & 1 ? '<i class="c lit"></i>' : '') + (soft & 2 ? '<i class="c lit m"></i>' : '') + '</span>';
 }
 // the lane keys' content: the map in px (9 a channel, 2 between, 4 a device's frame, 5
 // between devices) and the longest name in characters (a plugin, a pair without cells);
 // the CSS takes the larger and adds the letter and the padding
 function laneWidth() {
   var devs = data.devices || [];
-  return Math.ceil(Math.max(90, devs.reduce(function (w, d) { var n = devChannels(d); return w + n * 9 + (n - 1) * 2 + 4; }, 0) + Math.max(0, devs.length - 1) * 5));
+  // room for a software block of one mode on every pair key, so the keys keep their width
+  // when a device goes out of service (a pair that takes streams has a device left)
+  var soft = (data.lanes || []).some(function (l) { return l.pair; }) ? 5 + 9 + 4 : 0;
+  return Math.ceil(Math.max(90, devs.reduce(function (w, d) { var n = devChannels(d); return w + n * 9 + (n - 1) * 2 + 4; }, 0) + Math.max(0, devs.length - 1) * 5 + soft));
 }
 function laneNameCh() {
   return Math.max.apply(null, (data.lanes || []).filter(function (l) { return !(l.pair && l.cells && l.cells.length); })
@@ -601,7 +625,7 @@ function laneNameCh() {
 // a lane under a module card: a pair's map, else its name (a plugin)
 function laneShown(name) {
   var l = ((data && data.lanes) || []).filter(function (x) { return x.name === name; })[0];
-  if (l && l.pair && l.cells && l.cells.length) return '<span class="inline-map" title="' + esc(l.detail || name) + '">' + laneMap(l.cells, l.detail || l.label) + '</span>';
+  if (l && l.pair && l.cells && l.cells.length) return '<span class="inline-map" title="' + esc((l.detail || name) + softText(l)) + '">' + laneMap(l.cells, (l.detail || l.label) + softText(l), l.soft) + '</span>';
   return '<b>' + esc(l && l.label ? l.label : name) + '</b>';
 }
 // the stats' list of directly coded targets (tcd's names) in the monitor's names
@@ -797,15 +821,38 @@ function render() {
     // of the last hour against the busiest lane, the number those streams
     var laneMax = Math.max.apply(null, data.lanes.map(function (l) { return l.hour || 0; }).concat([1]));
     rows += '<tr class="grp"><th colspan="' + ncol + '">Lanes <span>- the module on each lane now, and the streams each took in the last hour</span></th></tr>' +
-      '<tr class="lanes-row"><td class="lanes-cell" colspan="' + ncol + '"><div class="lanes" style="--lane-w:' + laneWidth() + 'px;--lane-ch:' + laneNameCh() + '">' + data.lanes.map(function (l) {
+      '<tr class="lanes-row"><td class="lanes-cell" colspan="' + ncol + '"><div class="lanes" style="--lane-w:' + laneWidth() + 'px;--lane-ch:' + laneNameCh() + ';--lane-sw:' +
+      (data.lanes.some(function (l) { return !l.pair; }) ? 44 : 0) + 'px">' + data.lanes.map(function (l) {
         var n = l.hour || 0, out = !!l.out, mod = l.module;
         // out of the round: only a module still talking on it, not one keeping it
         if (out) mod = Object.keys(data.modules || {}).filter(function (k) {
           var m = data.modules[k]; return m.lane === l.name && m.codec_in !== 'none' && m.idle < 2;
         })[0] || '';
-        return '<div class="key lane' + (mod ? ' on' : '') + (out ? ' out' : '') + '" title="' + esc(l.detail || l.name) +
+        var sw = softText(l);
+        if (!l.pair) {
+          // a plugin takes any number of modules at once: each one on it now as a box,
+          // a solid frame coded directly from the frames, a dashed one over PCM
+          var on = Object.keys(data.modules || {}).sort().filter(function (k) {
+            var m = data.modules[k]; return m.lane === l.name && m.codec_in !== 'none' && m.idle < 2;
+          });
+          var boxes = on.map(function (k) {
+            var d = data.modules[k].direct;
+            return '<i class="mbox' + (d ? '' : ' pcm') + '" title="' + esc(k) + (d ? ': coded directly to ' + esc(directNames(d)) : ': over PCM') + '">' + esc(k) + '</i>';
+          }).join('');
+          // modules keeping the lane for their next transmission (quiet less than DeviceSticky): dimmed
+          var keep = Object.keys(data.modules || {}).sort().filter(function (k) {
+            var m = data.modules[k]; return m.lane === l.name && on.indexOf(k) < 0 && m.idle < (data.config.device_sticky || 0);
+          });
+          if (l.module && on.indexOf(l.module) < 0 && keep.indexOf(l.module) < 0) keep.push(l.module);
+          boxes += keep.map(function (k) { return '<i class="mbox keep" title="' + esc(k) + ': keeps the lane">' + esc(k) + '</i>'; }).join('');
+          return '<div class="key lane plug' + (on.length || keep.length ? ' on' : '') + '" title="' + esc(l.label || l.name) + (on.length ? ': ' + on.join(', ') : keep.length ? ': kept by ' + keep.join(', ') : ': free') + ', ' + n + ' in the last hour">' +
+            '<span class="lname"><span class="lmods">' + (boxes || '<i class="mbox none">–</i>') + '</span><span>' + esc(l.label || l.name) + '</span></span>' +
+            '<span class="kload"><span class="kbar"><i style="width:' + Math.round(n / laneMax * 100) + '%"></i></span><span class="kn">' + thousands(n) + '</span></span></div>';
+        }
+        return '<div class="key lane' + (mod ? ' on' : '') + (out ? ' out' : '') + '" title="' + esc((l.detail || l.name) + sw) +
           (out ? ': out of the round' : mod ? ': module ' + esc(mod) : ': free') + ', ' + n + ' in the last hour">' +
-          '<b>' + (mod ? esc(mod) : '–') + '</b>' + (l.pair && l.cells && l.cells.length ? laneMap(l.cells, l.detail || l.label) : '<span>' + esc(l.label || l.name) + '</span>') +
+          '<b>' + (mod ? esc(mod) : '–') + '</b>' + (l.cells && l.cells.length ? laneMap(l.cells, (l.detail || l.label) + sw, l.soft)
+            : '<span class="lname"><span>' + esc(l.label || l.name) + '</span></span>') +
           '<span class="kload"><span class="kbar"><i style="width:' + Math.round(n / laneMax * 100) + '%"></i></span><span class="kn">' + thousands(n) + '</span></span></div>';
       }).join('') + '</div></td></tr>';
   }

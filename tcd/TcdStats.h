@@ -144,6 +144,7 @@ public:
 		std::string cells;			// a pair's channels as JSON, [[device, channel, 0 D-Star | 1 DMR], ...] (device: in devices)
 		bool pair = false;			// an AMBE pair, not a plugin
 		std::atomic<bool> out{false};		// a pair that takes no new stream (PairTakes)
+		std::atomic<int> soft{0};		// a pair's modes in a plugin: 1 D-Star, 2 DMR
 		std::atomic<uint32_t> streams{0};
 		std::atomic<char> module{' '};
 		// per minute slot: the minute << 24 | the streams in it, written and read whole
