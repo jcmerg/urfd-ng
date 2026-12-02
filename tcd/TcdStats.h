@@ -37,6 +37,7 @@ struct ModuleStats
 	std::atomic<uint8_t>  codec_in{0};        // ECodecType cast
 	std::atomic<uint8_t>  last_codec{0};      // codec_in of the last stream, kept while idle
 	std::atomic<uint8_t>  direct{0};          // TCD_CODEC_* bits: the codecs made from the stream's frames directly, not from its audio
+	std::atomic<int>      lane{-1};           // balance: the module's last lane (index into CTcdStats::lanes), -1 for none
 
 	// Packet counters
 	std::atomic<uint32_t> packets_in{0};      // from reflector
@@ -128,6 +129,14 @@ public:
 	std::vector<std::string> codec_options[kNumChoices];
 	std::atomic<bool> transcode_available{false};	// a codec plugin with transcode (API 4) for two of D-Star, DMR, P25
 	std::atomic<bool> pool_available{false};	// AMBE channels, so DeviceChannels means something
+	std::atomic<bool> balance_available{false};	// and a codec plugin with D-Star and DMR, so balance has lanes to go round
+	// DeviceChannels = balance: the lanes new streams go round, an AMBE pair or a codec
+	// plugin (names set at start); streams: taken so far, module: the one on it or
+	// keeping it, ' ' for none
+	static constexpr int MAX_LANES = 40;
+	struct LaneStats { std::string name; std::atomic<uint32_t> streams{0}; std::atomic<char> module{' '}; };
+	LaneStats lanes[MAX_LANES];
+	int num_lanes{0};
 	// the hardware (AMBE) channels of D-Star and DMR (kChoiceDStar, kChoiceDMR):
 	// in service, and of them in use by a stream
 	std::atomic<int> hw_total[kNumChoices] {}, hw_busy[kNumChoices] {};
@@ -170,7 +179,8 @@ public:
 		std::atomic<int>   codec_choice[kNumChoices]{};   // index into codec_options
 		std::atomic<int>   monitor_view{0};    // 0 auto, 1 cards, 2 compact
 		std::atomic<bool>  transcode_direct{true}; // Transcode: direct (true) or audio, for the frames from now on
-		std::atomic<int>   device_pool{0};     // DeviceChannels: 0 fixed, 1 pool, for the streams that start from now on
+		std::atomic<int>   device_pool{0};     // DeviceChannels: 0 fixed, 1 pool, 2 balance, for the streams that start from now on
+		std::atomic<int>   device_sticky{10};  // DeviceSticky: seconds a module keeps its lane (balance)
 		std::atomic<int>   device_compand{0};  // DeviceCompand: 0 linear, 1 µ-law, 3 A-law; a device takes it when it is opened again
 	} config;
 

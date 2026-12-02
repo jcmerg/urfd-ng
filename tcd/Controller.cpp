@@ -489,9 +489,26 @@ CSoftCodec *CController::PluginChoice(uint32_t codec, const std::shared_ptr<CTra
 		if (it != ms.pinned[k].end())
 			return (it->second.choice >= 0 && it->second.choice < int(list.size())) ? list[it->second.choice] : nullptr;
 		int c = g_Stats.config.codec_choice[k].load(std::memory_order_relaxed);
-		if (c < 0 || c >= int(list.size()))
+		if (Balance())
+		{
+			// the stream's lane: a plugin's codec is pinned below, a pair's channel
+			// is for the device path when it may be taken, else Pick pins a plugin
+			std::lock_guard<std::mutex> hw(hw_mux);
+			const auto now = std::chrono::steady_clock::now();
+			const int lane = LaneOf(packet->GetModule(), packet->GetStreamId(), now);
+			if (lane >= 0)
+			{
+				c = LaneChoice(k, lane);
+				if (c >= 0 && c < int(list.size()) && !list[c] && ChannelFreeFor(k, lanes[lane].pair, packet->GetModule(), now))
+					return nullptr;
+				c = -1;
+			}
+		}
+		if (c == -1)
+			;	// balance: pinned by Pick below
+		else if (c < 0 || c >= int(list.size()))
 			return nullptr;
-		if (!list[c])
+		else if (!list[c])
 		{
 			// a device for new streams: a stream a channel would be taken for now
 			// goes the device path (ToDStar, ToDmr take it); else, by the same rule
@@ -952,7 +969,8 @@ bool CController::InitVocoders()
 	for (int k : { kChoiceDStar, kChoiceDMR })
 		hw_modules[k] = order.substr(0, std::min(hw_channels[k].size(), order.size()));
 	g_Stats.pool_available.store(HwAny(kChoiceDStar) || HwAny(kChoiceDMR));
-	g_Stats.config.device_pool.store(g_Conf.GetDevicePool() && g_Stats.pool_available.load() ? 1 : 0);
+	g_Stats.config.device_pool.store(g_Stats.pool_available.load() ? g_Conf.GetDeviceChannels() : 0);
+	g_Stats.config.device_sticky.store(g_Conf.GetDeviceSticky());
 	if (Pool())
 	{
 		for (int k : { kChoiceDStar, kChoiceDMR })
@@ -1037,6 +1055,7 @@ bool CController::InitVocoders()
 		else if (sw && !sw1600)
 			std::cout << "M17: " << sw->GetName() << " has no Codec2 1600, its voice+data streams go to " << own1600->GetName() << std::endl;
 	}
+	BuildLanes();
 	// the modules beyond the devices' channels go to a plugin
 	for (int k : { kChoiceDStar, kChoiceDMR })
 	{
@@ -1050,7 +1069,7 @@ bool CController::InitVocoders()
 		const bool plugin = std::count(list.begin(), list.end(), nullptr) < (long)list.size();
 		if (!hw.empty() && !rest.empty() && !Pool())
 			std::cout << label << ": modules " << hw << " on the devices, " << rest << (plugin ? " on a codec plugin" : "") << std::endl;
-		if (!hw.empty() && Pool() && plugin)
+		if (!hw.empty() && Pool() && !Balance() && plugin)
 			std::cout << label << ": a stream that finds no free AMBE channel goes to a codec plugin" << std::endl;
 		if (!rest.empty() && !plugin)
 		{
@@ -2150,7 +2169,24 @@ int CController::Pick(int k, size_t list_size, const std::shared_ptr<CTranscoder
 			if (c < 0 || c >= int(list_size))
 				c = 0;
 			int hw = -1;
-			if (device(c))
+			int lane = -1;
+			if (Balance())
+			{
+				// the stream's lane decides for every codec: a pair's channels or a plugin
+				with_hw();
+				lane = LaneOf(module, streamid, now);
+				if (lane >= 0)
+				{
+					c = LaneChoice(k, lane);
+					if (device(c))
+					{
+						hw = TakeChannelAt(k, lanes[lane].pair, module, streamid);
+						if (hw < 0)
+							c = plugin(c);
+					}
+				}
+			}
+			if (lane < 0 && device(c))
 			{
 				with_hw();
 				hw = TakeChannel(k, module, streamid);
@@ -2162,14 +2198,37 @@ int CController::Pick(int k, size_t list_size, const std::shared_ptr<CTranscoder
 		else if (device(it->second.choice) && (with_hw(), !HasChannel(k, it->second.hw, module, streamid)))
 		{
 			// its channel is gone: the device was lost, or the channel went to another
-			// stream after a pause; another channel, else a plugin for the rest of the stream
-			it->second.hw = TakeChannel(k, module, streamid);
+			// stream after a pause; another channel, else a plugin for the rest of the
+			// stream (balance: a plugin, the other lanes are for new streams)
+			it->second.hw = Balance() ? -1 : TakeChannel(k, module, streamid);
+			if (Balance())
+			{
+				// the module does not keep a lane it lost: its next transmission goes round
+				auto &ml = module_lane[ModuleSlot(module)];
+				if (ml.lane >= 0 && ml.streamid == streamid && !ml.given_up)
+				{
+					ml.given_up = true;
+					if (ml.lane < g_Stats.num_lanes)
+					{
+						char mine = module;
+						g_Stats.lanes[ml.lane].module.compare_exchange_strong(mine, ' ');
+					}
+				}
+			}
 			if (it->second.hw < 0)
 				it->second.choice = plugin(it->second.choice);
 			moved = true;
 		}
 		auto &pin = it->second;
 		pin.last = now;
+		if (Balance())
+		{
+			// the module keeps its lane DeviceSticky from its last frame on
+			with_hw();
+			auto &ml = module_lane[ModuleSlot(module)];
+			if (ml.lane >= 0 && ml.streamid == streamid)
+				ml.last = now;
+		}
 		if (device(pin.choice) && pin.hw >= 0)
 		{
 			with_hw();
@@ -2240,6 +2299,15 @@ void CController::PurgePinned(void)
 			for (auto &c : list)
 				if (c.busy && now - c.last > std::chrono::milliseconds(1500))
 					c.busy = false;
+		// a lane's module: shown while it is on it or keeps it
+		const auto keep = std::max(std::chrono::milliseconds(1500), std::chrono::milliseconds(1000 * g_Stats.config.device_sticky.load(std::memory_order_relaxed)));
+		for (auto &ml : module_lane)
+			if (ml.lane >= 0 && ml.lane < g_Stats.num_lanes && now - ml.last > keep)
+			{
+				auto &m = g_Stats.lanes[ml.lane].module;
+				char mine = char('A' + (&ml - module_lane));
+				m.compare_exchange_strong(mine, ' ');
+			}
 	}
 	PrintLines(lines);
 }
@@ -2301,6 +2369,166 @@ int CController::TakeChannel(int k, char module, uint16_t streamid)
 		c.last = now;
 	}
 	return take;
+}
+
+bool CController::ChannelFreeFor(int k, int i, char module, std::chrono::steady_clock::time_point now) const
+{
+	if (i < 0 || i >= int(hw_channels[k].size()))
+		return false;
+	const auto &c = hw_channels[k][i];
+	return Usable(c) && (!c.busy || c.module == module || now - c.last > std::chrono::milliseconds(1500));
+}
+
+int CController::TakeChannelAt(int k, int i, char module, uint16_t streamid)
+{
+	if (!ChannelFreeFor(k, i, module, std::chrono::steady_clock::now()))
+		return -1;
+	auto &c = hw_channels[k][i];
+	c.busy = true;
+	c.module = module;
+	c.streamid = streamid;
+	c.last = std::chrono::steady_clock::now();
+	return i;
+}
+
+void CController::BuildLanes(void)
+{
+	lanes.clear();
+	// pairs: as many as both codecs have channels, or the one codec with channels
+	size_t pairs = 0;
+	if (HwAny(kChoiceDStar) && HwAny(kChoiceDMR))
+		pairs = std::min(hw_channels[kChoiceDStar].size(), hw_channels[kChoiceDMR].size());
+	else
+		pairs = std::max(hw_channels[kChoiceDStar].size(), hw_channels[kChoiceDMR].size());
+	for (size_t i = 0; i < pairs; i++)
+		lanes.push_back({ int(i), nullptr });
+	// the plugins with D-Star and DMR (tcd's own vocoders have neither)
+	for (const auto *sw : choices[kChoiceDStar])
+		if (sw && !sw->IsBuiltin() && std::any_of(choices[kChoiceDMR].begin(), choices[kChoiceDMR].end(), [sw](const CSoftCodec *d) { return d && d->SamePlugin(sw); }))
+			lanes.push_back({ -1, sw });
+	const bool plugins = lanes.size() > pairs;
+	g_Stats.balance_available.store(g_Stats.pool_available.load() && plugins);
+	const int n = int(std::min(lanes.size(), size_t(CTcdStats::MAX_LANES)));
+	if (lanes.size() > size_t(n))
+		lanes.resize(n);
+	for (int i = 0; i < n; i++)
+	{
+		std::string name;
+		if (lanes[i].pair >= 0)
+		{
+			name = "dvsi";
+			for (int k : { kChoiceDStar, kChoiceDMR })
+				if (lanes[i].pair < int(hw_channels[k].size()))
+					name += std::string(name == "dvsi" ? " " : "+") + ChannelName(k, lanes[i].pair);
+		}
+		else
+			name = lanes[i].plugin->GetName();
+		g_Stats.lanes[i].name = name;
+	}
+	g_Stats.num_lanes = n;
+	if (g_Conf.GetDeviceChannels() == 2 && !g_Stats.balance_available.load() && g_Stats.pool_available.load())
+	{
+		std::cout << "WARNING: DeviceChannels = balance needs a codec plugin with D-Star and DMR, using pool" << std::endl;
+		g_Stats.config.device_pool.store(1);
+	}
+	if (g_Stats.balance_available.load())
+	{
+		std::cout << "Balance: " << n << " lanes (";
+		for (int i = 0; i < n; i++)
+			std::cout << (i ? ", " : "") << g_Stats.lanes[i].name;
+		std::cout << ")" << (Balance() ? ", new streams go round them" : "") << std::endl;
+	}
+}
+
+bool CController::LaneFree(size_t c, char module, std::chrono::steady_clock::time_point now) const
+{
+	const auto &lane = lanes[c];
+	// a plugin takes as many streams as the CPU does; a pair while its channels are free
+	if (lane.pair >= 0)
+		for (int k : { kChoiceDStar, kChoiceDMR })
+			if (HwAny(k) && !ChannelFreeFor(k, lane.pair, module, now))
+				return false;
+	// kept by another module for its next transmission (a plugin lane too, so the
+	// round goes on to the others; LaneOf takes a plugin anyway when all are kept)
+	const auto sticky = std::chrono::seconds(g_Stats.config.device_sticky.load(std::memory_order_relaxed));
+	const int mine = ModuleSlot(module);
+	for (int m = 0; m < kModuleSlots; m++)
+		if (m != mine && module_lane[m].lane == int(c) && !module_lane[m].given_up && now - module_lane[m].last < sticky)
+			return false;
+	return true;
+}
+
+int CController::LaneOf(char module, uint16_t streamid, std::chrono::steady_clock::time_point now)
+{
+	if (lanes.empty())
+		return -1;
+	const int slot = ModuleSlot(module);
+	auto &ml = module_lane[slot];
+	if (ml.lane >= 0 && ml.any && ml.streamid == streamid)
+		return ml.lane;
+	const auto sticky = std::chrono::seconds(g_Stats.config.device_sticky.load(std::memory_order_relaxed));
+	int take = -1;
+	// the module's lane of its last transmission, while it paused less than DeviceSticky
+	if (ml.lane >= 0 && ml.lane < int(lanes.size()) && !ml.given_up && now - ml.last < sticky && LaneFree(ml.lane, module, now))
+		take = ml.lane;
+	else
+		for (int pass = 0; pass < 2 && take < 0; pass++)
+			for (size_t j = 0; j < lanes.size() && take < 0; j++)
+			{
+				// first the lanes no other module keeps, then any plugin
+				const size_t c = (lane_next + j) % lanes.size();
+				if (pass == 0 ? LaneFree(c, module, now) : lanes[c].pair < 0)
+				{
+					take = int(c);
+					lane_next = c + 1;
+				}
+			}
+	if (take < 0)
+		return -1;
+	// the lane it leaves no longer shows the module
+	if (ml.lane >= 0 && ml.lane != take && ml.lane < g_Stats.num_lanes)
+	{
+		char mine = module;
+		g_Stats.lanes[ml.lane].module.compare_exchange_strong(mine, ' ');
+	}
+	ml.lane = take;
+	ml.given_up = false;
+	ml.streamid = streamid;
+	ml.any = true;
+	ml.last = now;
+	if (take < g_Stats.num_lanes)
+	{
+		g_Stats.lanes[take].streams.fetch_add(1, std::memory_order_relaxed);
+		g_Stats.lanes[take].module.store(module, std::memory_order_relaxed);
+	}
+	if (slot < kModuleSlots && slot >= 0 && slot < int(sizeof(g_Stats.modules) / sizeof(g_Stats.modules[0])))
+		g_Stats.modules[slot].lane.store(take, std::memory_order_relaxed);
+	return take;
+}
+
+int CController::LaneChoice(int k, int lane) const
+{
+	const auto &list = choices[k];
+	const auto &l = lanes[lane];
+	if (l.pair >= 0)
+	{
+		// the device of a codec with channels (its entry, nullptr, is the first)
+		if ((k == kChoiceDStar || k == kChoiceDMR) && HwAny(k) && !list.empty() && !list[0])
+			return 0;
+	}
+	else
+		for (size_t i = 0; i < list.size(); i++)
+			if (list[i] && list[i]->SamePlugin(l.plugin))
+				return int(i);
+	int c = g_Stats.config.codec_choice[k].load(std::memory_order_relaxed);
+	if (c < 0 || c >= int(list.size()))
+		c = 0;
+	// a plugin lane without codec k: not the devices either, they are for their lanes
+	if (l.pair < 0 && !list.empty() && !list[c])
+		for (size_t i = 0; i < list.size(); i++)
+			if (list[i])
+				return int(i);
+	return c;
 }
 
 bool CController::HasChannel(int k, int hw, char module, uint16_t streamid) const

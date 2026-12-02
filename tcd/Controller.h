@@ -204,7 +204,9 @@ protected:
 	// DeviceChannels for the streams that start from now on (the monitor switches it)
 	// dB the DN frames to YSF differ from the DMR/YSF frame tcd makes: the reflector's part
 	static int YsfDifference(void) { return g_Stats.config.outgain_ysf_follows.load(std::memory_order_relaxed) ? 0 : std::clamp(g_Stats.config.outgain_ysf.load(std::memory_order_relaxed) - g_Stats.config.outgain_dmr.load(std::memory_order_relaxed), -24, 12); }
+	// pool and balance: a stream may take any channel (balance: its lane's, Pick)
 	static bool Pool(void) { return g_Stats.config.device_pool.load(std::memory_order_relaxed) != 0; }
+	static bool Balance(void) { return g_Stats.config.device_pool.load(std::memory_order_relaxed) == 2; }
 	std::future<void> watchFuture;
 	// the device nodes with "mixed" after their DeviceSerial
 	std::vector<std::string> mixed_nodes;
@@ -232,6 +234,31 @@ protected:
 	bool HwAny(int k) const { return !hw_channels[k].empty(); }
 	// a name for channel c of codec k in the log: DV3003 ch1
 	std::string ChannelName(int k, size_t c) const;
+
+	// DeviceChannels = balance: the lanes new streams go round, in this order: the
+	// AMBE pairs (pair i: channel i of D-Star and of DMR, as far as a codec has
+	// channels), then each codec plugin with D-Star and DMR (plugin: its D-Star
+	// codec, for SamePlugin). A stream codes on its lane whatever the lane has (a
+	// pair D-Star and DMR, a plugin also P25 and M17 when it has them), the rest by
+	// the choice for new streams. Under hw_mux, set at start
+	struct SLane { int pair; const class CSoftCodec *plugin; };
+	std::vector<SLane> lanes;
+	size_t lane_next = 0;
+	// a module's lane: of its stream streamid, kept for the next one while the
+	// module pauses less than DeviceSticky after last (its last frame); under hw_mux
+	// given_up: the stream lost its pair's channel (a device lost), the lane is not kept
+	struct SModuleLane { int lane = -1; uint16_t streamid = 0; bool any = false, given_up = false; std::chrono::steady_clock::time_point last; };
+	SModuleLane module_lane[kModuleSlots];
+	// the stream's lane, chosen at its first call (under hw_mux), -1 without lanes
+	int LaneOf(char module, uint16_t streamid, std::chrono::steady_clock::time_point now);
+	// whether lane c may take a new stream of module now
+	bool LaneFree(size_t c, char module, std::chrono::steady_clock::time_point now) const;
+	// the index into choices[k] a stream on lane gets
+	int LaneChoice(int k, int lane) const;
+	// takes channel i of codec k for the stream when it may (as FindChannel would), -1 if not
+	int TakeChannelAt(int k, int i, char module, uint16_t streamid);
+	bool ChannelFreeFor(int k, int i, char module, std::chrono::steady_clock::time_point now) const;
+	void BuildLanes(void);
 
 	// per vocoder choice (CodecChoice.h), what may do it: nullptr = the AMBE
 	// devices, else a codec of tcd's own vocoders (OP25, Codec2) or of a codec

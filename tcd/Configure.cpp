@@ -24,6 +24,7 @@
 #include <regex>
 #include <cerrno>
 #include <cmath>
+#include <cstdlib>
 #include "Configure.h"
 #include "G711.h"
 
@@ -49,6 +50,7 @@
 #define PORT           "Port"
 #define DEVICESERIAL   "DeviceSerial"
 #define DEVICECHANNELS "DeviceChannels"
+#define DEVICESTICKY "DeviceSticky"
 #define DEVICEMODULES  "DeviceModules"
 #define DEVICECOMPAND  "DeviceCompand"
 #define AGCENABLE      "AGC"
@@ -244,9 +246,18 @@ bool CConfigure::ReadData(const std::string &path)
 		}
 		else if (0 == key.compare(DEVICECHANNELS))
 		{
-			if (value == "pool")       device_pool = true;
-			else if (value == "fixed") device_pool = false;
+			if (value == "pool")         device_channels = 1;
+			else if (value == "balance") device_channels = 2;
+			else if (value == "fixed")   device_channels = 0;
 			else std::cerr << "Warning: unknown " << DEVICECHANNELS << " '" << value << "', using 'fixed'" << std::endl;
+		}
+		else if (0 == key.compare(DEVICESTICKY))
+		{
+			const int s = std::atoi(value.c_str());
+			if (value.empty() || s < 0 || s > 300 || value.find_first_not_of("0123456789") != std::string::npos)
+				std::cerr << "Warning: " << DEVICESTICKY << " '" << value << "' is not 0 to 300 seconds, using 10" << std::endl;
+			else
+				device_sticky = s;
 		}
 		else if (0 == key.compare(DEVICEMODULES))
 			devmodstmp.assign(value);
@@ -378,8 +389,10 @@ bool CConfigure::ReadData(const std::string &path)
 	std::cout << SERVERADDRESS << " = " << address << std::endl;
 	std::cout << PASSWORD << " = " << (password.empty() ? "(none)" : "(set)") << std::endl;
 	std::cout << PORT << " = " << port << std::endl;
-	if (device_pool)
+	if (device_channels == 1)
 		std::cout << DEVICECHANNELS << " = pool (a stream takes a free AMBE channel, whatever its module)" << std::endl;
+	if (device_channels == 2)
+		std::cout << DEVICECHANNELS << " = balance (new streams go round the AMBE pairs and codec plugins, " << DEVICESTICKY << " = " << device_sticky << " s)" << std::endl;
 	if (! devicemods.empty())
 		std::cout << DEVICEMODULES << " = " << devicemods << " (the fixed AMBE channels go to these modules first)" << std::endl;
 	if (device_compand != COMPAND_LINEAR)
