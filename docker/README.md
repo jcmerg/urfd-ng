@@ -42,6 +42,10 @@ The dashboard is static and has no PHP: nginx serves its files, passes `/ws` to 
 Note that `supervisorctl` is not usable inside the container — `supervisord.conf`
 defines no `unix_http_server` socket. Restart with `docker restart urfd`.
 
+### Health check
+
+Every 30 s `healthcheck.sh` connects to urfd's WebSocket (`[WebSocket]`, on by default) and waits for the state urfd sends. That state needs urfd's client list, so a hung reflector does not answer even though its process still runs. After three misses in a row the script stops urfd (KILL when TERM does not end it within 5 s), supervisord starts it again, and the container log shows `healthcheck: urfd did not answer on its WebSocket 3 times in a row, restarting it`. With `[WebSocket] Enable = false` the check only looks for the process.
+
 ## Files
 
 | File | Purpose |
@@ -53,6 +57,7 @@ defines no `unix_http_server` socket. Restart with `docker restart urfd`.
 | `build.sh` | Build + restart helper for urfd, tcd and Caddy, whichever has its configuration in `$URFD_DATA` |
 | `docker-compose.tcd-sticks.yml` | Added by `build.sh` for tcd with AMBE sticks: `/dev` read only and the USB serial devices |
 | `supervisord.conf` | Process manager (urfd, nginx) |
+| `healthcheck.sh` | Docker health check: urfd answers on its WebSocket, a hung urfd is restarted |
 | `nginx-dashboard.conf` | Dashboard web server config: the static dashboard at `/`, urfd's WebSocket at `/ws`, the reflector list and QuadNet proxies, the monitor of the Docker tcd at `/tcd/` (`TCD_MONITOR_PORT`, default 8080) |
 
 ## Synology NAS

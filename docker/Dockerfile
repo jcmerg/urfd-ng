@@ -110,10 +110,12 @@ COPY dashboard/ /var/www/urfd-dashboard/
 # Supervisord and nginx configs are injected at build time via --build-context
 COPY --from=optfiles supervisord.conf /etc/supervisor/conf.d/urfd.conf
 COPY --from=optfiles nginx-dashboard.conf /etc/nginx/sites-available/urfd-dashboard.conf
+COPY --from=optfiles --chmod=755 healthcheck.sh /usr/local/bin/urfd-healthcheck
 RUN rm -f /etc/nginx/sites-enabled/default \
     && ln -sf /etc/nginx/sites-available/urfd-dashboard.conf /etc/nginx/sites-enabled/urfd-dashboard.conf
 
-HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
-    CMD pgrep urfd > /dev/null && curl -sf http://127.0.0.1:8363/ > /dev/null
+# urfd answers on its WebSocket (restarted after 3 misses, see healthcheck.sh) and nginx serves the dashboard
+HEALTHCHECK --interval=30s --timeout=20s --retries=3 \
+    CMD /usr/local/bin/urfd-healthcheck && curl -sf http://127.0.0.1:8363/ > /dev/null
 
 CMD ["/usr/bin/supervisord", "-n", "-c", "/etc/supervisor/conf.d/urfd.conf"]
