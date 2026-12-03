@@ -55,10 +55,11 @@ services:
       options:
         max-size: "10m"
         max-file: "5"
+    # urfd answers on its WebSocket, a hung urfd is restarted (docker/healthcheck.sh)
     healthcheck:
-      test: ["CMD", "pgrep", "urfd"]
+      test: ["CMD", "/usr/local/bin/urfd-healthcheck"]
       interval: 30s
-      timeout: 5s
+      timeout: 20s
       retries: 3
 
   # the transcoder, only with --profile tcd; see "tcd in Docker" in tcd/README.md

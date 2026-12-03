@@ -248,9 +248,10 @@ void CDcsProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header, 
 		CCallsign rpt2(Header->GetRpt2Callsign());
 
 		// find this client (regular or peer)
-		std::shared_ptr<CClient>client = g_Reflector.GetClients()->FindClient(Ip, EProtocol::dcs);
+		CClients *clients = g_Reflector.GetClients();
+		std::shared_ptr<CClient>client = clients->FindClient(Ip, EProtocol::dcs);
 		if ( !client )
-			client = g_Reflector.GetClients()->FindClient(Ip, EProtocol::dcs, Header->GetRpt2Module());
+			client = clients->FindClient(Ip, EProtocol::dcs, Header->GetRpt2Module());
 		if ( client )
 		{
 			// get client callsign
