@@ -26,9 +26,9 @@ DBUTIL = dbutil
 include urfd.mk
 
 ifeq ($(debug), true)
-CFLAGS = -ggdb3 -DDEBUG -W -Werror -std=c++17 -MMD -MD
+CFLAGS = -ggdb3 -DDEBUG -W -Werror -std=c++17 -MMD
 else
-CFLAGS = -O2 -W -Werror -std=c++17 -MMD -MD
+CFLAGS = -O2 -W -Werror -std=c++17 -MMD
 endif
 
 LDFLAGS=-pthread -lcurl -lopus -lssl -lcrypto -lwebsockets
@@ -67,7 +67,7 @@ endif
 SRCS = $(wildcard *.cpp)
 OBJS = $(SRCS:.cpp=.o)
 DEPS = $(SRCS:.cpp=.d)
-DBUTILOBJS = Configure.o CurlGet.o ExternalIp.o Lookup.o LookupDmr.o LookupNxdn.o LookupYsf.o YSFNode.o Callsign.o
+DBUTILOBJS = Configure.o CurlGet.o ExternalIp.o Lookup.o LookupDmr.o LookupNxdn.o LookupYsf.o YSFNode.o Callsign.o Utils.o
 
 all : $(EXE) $(INICHECK) $(DBUTIL)
 

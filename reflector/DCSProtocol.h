@@ -24,6 +24,8 @@
 #include "DVHeaderPacket.h"
 #include "DVFramePacket.h"
 
+class CInterlinkMap;
+
 ////////////////////////////////////////////////////////////////////////////////////////
 // define
 
@@ -57,6 +59,10 @@ protected:
 
 	// peer link helpers
 	void HandlePeerLinks(void);
+	// the native DCS peer of urfd.interlink at this address: its callsign and modules
+	// (the interlink map locked by the caller); a DCS ACK names the asking side, not
+	// the answering one, so a peer is known by its address
+	bool FindInterlinkPeer(CInterlinkMap *, const CIp &, std::string *, std::string *) const;
 
 	// stream helpers
 	void OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &, const CIp &);

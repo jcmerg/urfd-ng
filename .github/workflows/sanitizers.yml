@@ -1,0 +1,62 @@
+name: Sanitizers
+
+# urfd built with ThreadSanitizer (data races, lock order inversions: deadlocks) and
+# with AddressSanitizer + UndefinedBehaviorSanitizer, then ci/smoke/run.sh: two
+# interlinked reflectors under load from clients of eight protocols, a peer that comes
+# and goes, garbage on every port. Any sanitizer report, a crash or a reflector that
+# no longer answers fails the job.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * 1"      # weekly, also without changes (new compilers, longer run)
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sanitizers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: smoke (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: thread
+            flags: -fsanitize=thread
+          - name: address,undefined
+            flags: -fsanitize=address,undefined -fsanitize-recover=all
+    steps:
+      - uses: actions/checkout@v4
+      - name: Packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends build-essential make pkg-config \
+            libcurl4-gnutls-dev libwebsockets-dev nlohmann-json3-dev libopus-dev libssl-dev
+      # TSan needs a smaller ASLR range than the runner's kernel default
+      - name: ASLR for the sanitizers
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
+      - name: Build
+        run: |
+          cp config/urfd.mk reflector/urfd.mk
+          make -C reflector -j"$(nproc)" urfd DHT=false CRED_SQLITE=false CRED_MYSQL=false CRED_PGSQL=false \
+            CXX="g++ ${{ matrix.flags }} -fno-omit-frame-pointer -g -O1 -Wno-maybe-uninitialized -Wno-error=maybe-uninitialized"
+      - name: Smoke test
+        env:
+          SMOKE_OUT: ${{ runner.temp }}/smoke
+        run: ci/smoke/run.sh reflector/urfd ${{ github.event_name == 'schedule' && 600 || 150 }}
+      - name: Logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-${{ matrix.name == 'thread' && 'tsan' || 'asan' }}
+          path: ${{ runner.temp }}/smoke
+          retention-days: 14

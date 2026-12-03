@@ -21,6 +21,7 @@
 #include <cctype>
 #include "Global.h"
 #include "Callsign.h"
+#include "Utils.h"
 
 // if a client is using special characters '.', '-' or '/', he's out of luck!
 #define M17CHARACTERS " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/."
@@ -544,7 +545,7 @@ void CCallsign::CodeIn(const uint8_t *in)
 	for (int i=1; i<6; i++)
 		m_coded = (m_coded << 8) | in[i];
 	if (m_coded > 0xee6b27ffffffu) {
-		std::cerr << "Callsign code is too large, 0x" << std::hex << m_coded << std::dec << std::endl;
+		std::cerr << "Callsign code is too large, " << CUtils::Hex(m_coded) << std::endl;
 		return;
 	}
 	auto c = m_coded;

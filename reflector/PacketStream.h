@@ -112,7 +112,7 @@ protected:
 	std::atomic<bool> m_bLastPushed { false };
 	std::atomic<bool> m_bLastRouted { false };
 	std::atomic<bool> m_bEcho { false };
-	uint32_t            m_uiSourceTG;
+	std::atomic<uint32_t> m_uiSourceTG { 0 };	// set by the protocol after the stream opened, read by the others
 	CDStarDprs          m_Dprs;
 
 private:
