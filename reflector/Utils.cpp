@@ -89,6 +89,13 @@ std::string CUtils::XmlEscape(const std::string &in)
 	return out;
 }
 
+std::string CUtils::Hex(uint64_t value, bool prefix)
+{
+	char buf[24];
+	::snprintf(buf, sizeof(buf), prefix ? "0x%llx" : "%llx", (unsigned long long)value);
+	return buf;
+}
+
 void CUtils::ApplyGain(int16_t *pcm, int count, int32_t gainNum)
 {
 	if (gainNum == 256)

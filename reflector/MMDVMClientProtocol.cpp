@@ -18,6 +18,7 @@
 #include "RS129.h"
 #include "Golay2087.h"
 #include "QR1676.h"
+#include "Utils.h"
 
 // DMR sync patterns
 static uint8_t g_DmrSyncBSVoice[] = { 0x07,0x55,0xFD,0x7D,0xF7,0x5F,0x70 };
@@ -708,7 +709,7 @@ void CMMDVMClientProtocol::SendKerchunk(uint32_t tg)
 		Send(buf, m_MasterIp);
 	}
 
-	std::cout << m_Name << ": kerchunk sent on TG" << tg << " srcId=" << srcId << " (stream 0x" << std::hex << streamId << std::dec << ")" << std::endl;
+	std::cout << m_Name << ": kerchunk sent on TG" << tg << " srcId=" << srcId << " (stream " << CUtils::Hex(streamId) << ")" << std::endl;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////
@@ -1045,7 +1046,7 @@ void CMMDVMClientProtocol::OnDMRDTerminatorIn(const CBuffer &/*Buffer*/, uint32_
 		const auto &in = ta->second.second;
 		std::cout << m_Name << ": call of unknown ID " << ta->second.first << " ended without a whole talker alias (" << in.LCs() << " embedded LCs";
 		if (in.Blocks())
-			std::cout << ", alias LCs mask 0x" << std::hex << unsigned(in.Blocks()) << std::dec;
+			std::cout << ", alias LCs mask " << CUtils::Hex(in.Blocks());
 		else
 			std::cout << ", none of them an alias";
 		std::cout << ")" << std::endl;

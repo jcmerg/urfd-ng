@@ -29,6 +29,10 @@ public:
 	// text for an XML element: &, < and > as entities
 	static std::string XmlEscape(const std::string &in);
 
+	// a number in hex for the log, 0x... with prefix: std::cout's format flags
+	// (std::hex, std::showbase) belong to every thread at once
+	static std::string Hex(uint64_t value, bool prefix = true);
+
 	// PCM gain as a linear numerator, 256 = 0 dB, clipped to int16; dB clamped to -40..+40
 	static void ApplyGain(int16_t *pcm, int count, int32_t gainNum);
 	static int32_t GainFromDb(int db);

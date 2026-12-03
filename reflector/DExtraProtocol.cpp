@@ -240,6 +240,10 @@ void CDextraProtocol::HandleKeepalives(void)
 	CBuffer keepalive;
 	EncodeKeepAlivePacket(&keepalive);
 
+	// the peers before the clients, the order of every other thread (CPeers::AddPeer,
+	// RemovePeer): the clients first and then the peers could deadlock with them
+	CPeers *peers = g_Reflector.GetPeers();
+
 	// iterate on clients
 	CClients *clients = g_Reflector.GetClients();
 	auto it = clients->begin();
@@ -258,7 +262,6 @@ void CDextraProtocol::HandleKeepalives(void)
 		// otherwise check if still with us
 		else if ( !client->IsAlive() )
 		{
-			CPeers *peers = g_Reflector.GetPeers();
 			std::shared_ptr<CPeer>peer = peers->FindPeer(client->GetCallsign(), client->GetIp(), EProtocol::dextra);
 			if ( peer != nullptr && peer->GetReflectorModules()[0] == client->GetReflectorModule() )
 			{
@@ -275,14 +278,12 @@ void CDextraProtocol::HandleKeepalives(void)
 				std::cout << "DExtra client " << client->GetCallsign() << " keepalive timeout" << std::endl;
 				clients->RemoveClient(client);
 			}
-			g_Reflector.ReleasePeers();
 		}
 
 	}
 	g_Reflector.ReleaseClients();
 
-	// iterate on peers
-	CPeers *peers = g_Reflector.GetPeers();
+	// iterate on peers (still locked)
 	auto pit = peers->begin();
 	std::shared_ptr<CPeer>peer = nullptr;
 	while ( (peer = peers->FindNextPeer(EProtocol::dextra, pit)) != nullptr )

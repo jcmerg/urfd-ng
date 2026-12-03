@@ -31,6 +31,8 @@
 #include <vector>
 #include <cstring>
 #include <shared_mutex>
+#include <mutex>
+#include <condition_variable>
 
 #include "WakeFd.h"
 
@@ -83,6 +85,9 @@ public:
 	virtual void Close(void);
 	// ends the task thread: out of its wait at once, then joined
 	void StopTask(void);
+	// lets the task thread run: Initialize starts it, but it waits for this until the
+	// Initialize of the derived class has set up what the task reads (CProtocols)
+	void Go(void);
 
 	// get
 	const CCallsign &GetReflectorCallsign(void)const { return m_ReflectorCallsign; }
@@ -227,6 +232,9 @@ protected:
 	// thread
 	std::atomic<bool> keep_running;
 	std::future<void> m_Future;
+	std::mutex m_GoMutex;
+	std::condition_variable m_GoCv;
+	bool m_Go = false;	// under m_GoMutex
 
 	// identity
 	CCallsign       m_ReflectorCallsign;

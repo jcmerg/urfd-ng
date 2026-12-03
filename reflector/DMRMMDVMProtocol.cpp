@@ -37,6 +37,7 @@
 #include "Golay2087.h"
 #include "QR1676.h"
 #include "SHA256.h"
+#include "Utils.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////
 // define
@@ -1144,7 +1145,7 @@ bool CDmrmmdvmProtocol::IsValidDvFramePacket(const CIp &Ip, const CBuffer &Buffe
 				if (uiStreamId != lastLateEntryId)
 				{
 					lastLateEntryId = uiStreamId;
-					std::cout << "MMDVM: late entry voice frame, stream " << std::hex << uiStreamId << std::dec << " on TS" << (int)uiSlot << " from " << Ip << std::endl;
+					std::cout << "MMDVM: late entry voice frame, stream " << CUtils::Hex(uiStreamId, false) << " on TS" << (int)uiSlot << " from " << Ip << std::endl;
 				}
 				uint8_t cmd;
 

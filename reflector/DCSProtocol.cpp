@@ -84,8 +84,25 @@ void CDcsProtocol::Task(void)
 		{
 			std::cout << "DCS connect packet for module " << ToLinkModule << " from " << Callsign << " at " << Ip << std::endl;
 
+			// a native DCS peer of urfd.interlink: acknowledged for its modules, without a
+			// client of its own (its CDcsPeer, added with its ACK to our connect, has them)
+			std::string peerCs, peerModules;
+			bool isPeer;
+			{
+				auto ilmap = g_GateKeeper.GetInterlinkMap();
+				isPeer = FindInterlinkPeer(ilmap, Ip, &peerCs, &peerModules);
+				g_GateKeeper.ReleaseInterlinkMap();
+			}
+			if ( isPeer )
+			{
+				if ( peerModules.find(ToLinkModule) != std::string::npos && g_Reflector.IsValidModule(ToLinkModule) )
+					EncodeConnectAckPacket(Callsign, ToLinkModule, &Buffer);
+				else
+					EncodeConnectNackPacket(Callsign, ToLinkModule, &Buffer);
+				Send(Buffer, Ip);
+			}
 			// callsign authorized?
-			if ( g_GateKeeper.MayLink(Callsign, Ip, EProtocol::dcs) && g_Reflector.MayLinkModule(ToLinkModule, EProtocol::dcs) )
+			else if ( g_GateKeeper.MayLink(Callsign, Ip, EProtocol::dcs) && g_Reflector.MayLinkModule(ToLinkModule, EProtocol::dcs) )
 			{
 				// valid module ?
 				if ( g_Reflector.MayLinkModule(ToLinkModule, EProtocol::dcs) )
@@ -119,34 +136,41 @@ void CDcsProtocol::Task(void)
 		{
 			std::cout << "DCS disconnect packet from " << Callsign << " at " << Ip << std::endl;
 
-			// find client
-			CClients *clients = g_Reflector.GetClients();
-			std::shared_ptr<CClient>client = clients->FindClient(Ip, EProtocol::dcs);
-			if ( client != nullptr )
+			// a DCS peer's: the peer goes, with its clients (it links again, HandlePeerLinks)
+			CPeers *peers = g_Reflector.GetPeers();
+			std::shared_ptr<CPeer>peer = peers->FindPeer(Ip, EProtocol::dcs);
+			if ( peer != nullptr )
+				peers->RemovePeer(peer);
+			g_Reflector.ReleasePeers();
+
+			if ( peer == nullptr )
 			{
-				// remove it
-				clients->RemoveClient(client);
-				// and acknowledge the disconnect
-				EncodeConnectNackPacket(Callsign, ' ', &Buffer);
-				Send(Buffer, Ip);
+				// find client
+				CClients *clients = g_Reflector.GetClients();
+				std::shared_ptr<CClient>client = clients->FindClient(Ip, EProtocol::dcs);
+				if ( client != nullptr )
+				{
+					// remove it
+					clients->RemoveClient(client);
+					// and acknowledge the disconnect
+					EncodeConnectNackPacket(Callsign, ' ', &Buffer);
+					Send(Buffer, Ip);
+				}
+				g_Reflector.ReleaseClients();
 			}
-			g_Reflector.ReleaseClients();
 		}
 		else if ( IsValidConnectAckPacket(Buffer, &Callsign, &ToLinkModule) )
 		{
-			std::cout << "DCS ACK for module " << ToLinkModule << " from " << Callsign << " at " << Ip << std::endl;
-
+			// the ACK names us (the asking side): the peer is the one of urfd.interlink at its address
 			auto ilmap = g_GateKeeper.GetInterlinkMap();
-			const std::string base(Callsign.GetBase());
-			auto *mapitem = ilmap->FindMapItem(base);
-			if ( mapitem != nullptr )
+			std::string peerCs, peerModules;
+			if ( FindInterlinkPeer(ilmap, Ip, &peerCs, &peerModules) )
 			{
+				std::cout << "DCS ACK for module " << ToLinkModule << " from DCS peer " << peerCs << " at " << Ip << std::endl;
+				const CCallsign peerCallsign(peerCs);
 				CPeers *peers = g_Reflector.GetPeers();
-				if ( peers->FindPeer(Callsign, Ip, EProtocol::dcs) == nullptr )
-				{
-					const char *modules = mapitem->GetModules().c_str();
-					peers->AddPeer(std::make_shared<CDcsPeer>(Callsign, Ip, modules, CVersion(0, 0, 0)));
-				}
+				if ( peers->FindPeer(peerCallsign, Ip, EProtocol::dcs) == nullptr )
+					peers->AddPeer(std::make_shared<CDcsPeer>(peerCallsign, Ip, peerModules.c_str(), CVersion(0, 0, 0)));
 				g_Reflector.ReleasePeers();
 			}
 			g_GateKeeper.ReleaseInterlinkMap();
@@ -247,11 +271,12 @@ void CDcsProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header, 
 		CCallsign rpt1(Header->GetRpt1Callsign());
 		CCallsign rpt2(Header->GetRpt2Callsign());
 
-		// find this client (regular or peer)
+		// find this client (regular or peer): a peer has one per module, the one of the
+		// header's module first
 		CClients *clients = g_Reflector.GetClients();
-		std::shared_ptr<CClient>client = clients->FindClient(Ip, EProtocol::dcs);
+		std::shared_ptr<CClient>client = clients->FindClient(Ip, EProtocol::dcs, Header->GetRpt2Module());
 		if ( !client )
-			client = clients->FindClient(Ip, EProtocol::dcs, Header->GetRpt2Module());
+			client = clients->FindClient(Ip, EProtocol::dcs);
 		if ( client )
 		{
 			// get client callsign
@@ -349,6 +374,10 @@ void CDcsProtocol::HandleKeepalives(void)
 	std::shared_ptr<CClient>client = nullptr;
 	while ( (client = clients->FindNextClient(EProtocol::dcs, it)) != nullptr )
 	{
+		// a peer's clients: its keepalive and its timeout below
+		if ( client->IsPeer() )
+			continue;
+
 		// encode client's specific keepalive packet
 		CBuffer keepalive2;
 		EncodeKeepAlivePacket(&keepalive2, client);
@@ -380,8 +409,10 @@ void CDcsProtocol::HandleKeepalives(void)
 	g_Reflector.ReleaseClients();
 
 	// iterate on peers
+	// under the callsign the peer knows us by ([DCS] Callsign): it keeps its clients
+	// of us alive by that
 	CBuffer peerkeepalive;
-	EncodeKeepAlivePacket(&peerkeepalive);
+	peerkeepalive.Set((const char *)m_PeerCallsign);
 
 	CPeers *peers = g_Reflector.GetPeers();
 	auto pit = peers->begin();
@@ -409,6 +440,21 @@ void CDcsProtocol::HandleKeepalives(void)
 
 ////////////////////////////////////////////////////////////////////////////////////////
 // Peers helpers
+
+bool CDcsProtocol::FindInterlinkPeer(CInterlinkMap *ilmap, const CIp &Ip, std::string *cs, std::string *modules) const
+{
+	const std::string address(Ip.GetAddress());
+	for ( auto it=ilmap->begin(); it!=ilmap->end(); it++ )
+	{
+		if ( (0 == it->first.compare(0, 3, "DCS")) && (it->second.GetProtocol() == "DCS") && (address == it->second.GetIp().GetAddress()) )
+		{
+			*cs = it->first;
+			*modules = it->second.GetModules();
+			return true;
+		}
+	}
+	return false;
+}
 
 void CDcsProtocol::HandlePeerLinks(void)
 {
@@ -502,10 +548,11 @@ bool CDcsProtocol::IsValidKeepAlivePacket(const CBuffer &Buffer, CCallsign *call
 bool CDcsProtocol::IsValidConnectAckPacket(const CBuffer &Buffer, CCallsign *callsign, char *reflectormodule)
 {
 	bool valid = false;
-	if ( (Buffer.size() == 14) && (0 == Buffer.Compare((uint8_t *)"ACK", 3, 11)) )
+	// callsign (7), ' ', module, reflector module, "ACK\0" (EncodeConnectAckPacket)
+	if ( (Buffer.size() == 14) && (0 == Buffer.Compare((uint8_t *)"ACK", 10, 3)) )
 	{
 		callsign->SetCallsign(Buffer.data(), 8);
-		*reflectormodule = Buffer.data()[10];
+		*reflectormodule = Buffer.data()[9];
 		valid = callsign->IsValid();
 	}
 	return valid;
@@ -514,10 +561,10 @@ bool CDcsProtocol::IsValidConnectAckPacket(const CBuffer &Buffer, CCallsign *cal
 bool CDcsProtocol::IsValidConnectNackPacket(const CBuffer &Buffer, CCallsign *callsign, char *reflectormodule)
 {
 	bool valid = false;
-	if ( (Buffer.size() == 14) && (0 == Buffer.Compare((uint8_t *)"NAK", 3, 11)) )
+	if ( (Buffer.size() == 14) && (0 == Buffer.Compare((uint8_t *)"NAK", 10, 3)) )
 	{
 		callsign->SetCallsign(Buffer.data(), 8);
-		*reflectormodule = Buffer.data()[10];
+		*reflectormodule = Buffer.data()[9];
 		valid = callsign->IsValid();
 	}
 	return valid;
@@ -610,7 +657,11 @@ void CDcsProtocol::EncodeConnectPacket(CBuffer *Buffer, char reflectormodule)
 {
 	uint8_t cs[CALLSIGN_LEN];
 	m_PeerCallsign.GetCallsign(cs);
+	// as a gateway links: callsign (7) and its module, the module, the reflector
+	// module, the rest of the 519 bytes (IsValidConnectPacket); it was one short
+	// and not taken
 	Buffer->Set(cs, CALLSIGN_LEN-1);
+	Buffer->Append((uint8_t)reflectormodule);
 	Buffer->Append((uint8_t)reflectormodule);
 	Buffer->Append((uint8_t)reflectormodule);
 	Buffer->Append((uint8_t)0x00, 509);

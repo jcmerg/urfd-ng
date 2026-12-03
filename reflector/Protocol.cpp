@@ -25,10 +25,12 @@
 #include "ThreadName.h"
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <sstream>
 #include <iostream>
 #include <poll.h>
 #include <unistd.h>
+#include "Utils.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////
 // constructor
@@ -159,15 +161,34 @@ void CProtocol::Thread()
 				}
 	}
 	SetThreadName("urfd-" + name);
+	// the derived class's Initialize first (Go): what it sets up after
+	// CProtocol::Initialize is read here
+	{
+		std::unique_lock<std::mutex> lock(m_GoMutex);
+		m_GoCv.wait(lock, [this] { return m_Go || !keep_running; });
+	}
 	while (keep_running)
 	{
 		Task();
 	}
 }
 
+void CProtocol::Go(void)
+{
+	{
+		std::lock_guard<std::mutex> lock(m_GoMutex);
+		m_Go = true;
+	}
+	m_GoCv.notify_all();
+}
+
 void CProtocol::StopTask(void)
 {
 	keep_running = false;
+	{
+		std::lock_guard<std::mutex> lock(m_GoMutex);	// a thread before Go: not between its check and its wait
+	}
+	m_GoCv.notify_all();
 	Wake();
 	if ( m_Future.valid() )
 	{
@@ -210,8 +231,7 @@ void CProtocol::OnDvFramePacketIn(std::unique_ptr<CDvFramePacket> &Frame, const 
 		const uint16_t thisId = Frame->GetStreamId();
 		if (!Ip || LogOnce(0, *Ip, thisId))
 		{
-			std::cout << std::showbase << std::hex;
-			std::cout << "Orphaned Frame with ID " << ntohs(thisId) << std::noshowbase << std::dec << " on " << (Ip ? *Ip : CIp()) << std::endl;
+			std::cout << "Orphaned Frame with ID " << CUtils::Hex(ntohs(thisId)) << " on " << (Ip ? *Ip : CIp()) << std::endl;
 		}
 		Frame.reset();
 	}
@@ -581,27 +601,25 @@ void CProtocol::Dump(const char *title, const uint8_t *data, int length)
 
 		unsigned int bytes = (length > 16) ? 16U : length;
 
+		// a line at a time, without std::cout's format flags (all threads share them)
+		std::string line;
+		char hex[4];
 		for (unsigned i = 0U; i < bytes; i++) {
-			if (i)
-				std::cout << " ";
-			std::cout << std::hex << std::setw(2) << std::right << std::setfill('0') << int(data[offset + i]);
+			::snprintf(hex, sizeof(hex), i ? " %02x" : "%02x", data[offset + i]);
+			line += hex;
 		}
 
 		for (unsigned int i = bytes; i < 16U; i++)
-			std::cout << "   ";
+			line += "   ";
 
-		std::cout << "   *";
+		line += "   *";
 
 		for (unsigned i = 0U; i < bytes; i++) {
 			unsigned char c = data[offset + i];
-
-			if (::isprint(c))
-				std::cout << c;
-			else
-				std::cout << '.';
+			line += ::isprint(c) ? char(c) : '.';
 		}
 
-		std::cout << '*' << std::endl;
+		std::cout << line << '*' << std::endl;
 
 		offset += 16U;
 
@@ -610,7 +628,6 @@ void CProtocol::Dump(const char *title, const uint8_t *data, int length)
 		else
 			length = 0;
 	}
-	std::cout << std::dec << std::setfill(' ');
 }
 #endif
 

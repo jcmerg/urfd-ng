@@ -66,6 +66,11 @@ bool CProtocols::Init(void)
 	for (auto &p : m_Protocols)
 		if (p->GetProtocolType() == EProtocol::mmdvmclient)
 			m_Mmdvm.push_back(static_cast<CMMDVMClientProtocol *>(p.get()));
+	// the threads run once every Initialize is done (CProtocol::Go); when one
+	// failed, Close() stops them where they wait
+	if (ok)
+		for (auto &p : m_Protocols)
+			p->Go();
 	return ok;
 }
 

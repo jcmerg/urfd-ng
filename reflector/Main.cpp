@@ -274,6 +274,9 @@ int main(int argc, char *argv[])
 		case Edb::ysf:
 		g_LYtr.Utility(action, source);
 		break;
+
+		case Edb::none:	// refused above
+		break;
 	}
 
 	return EXIT_SUCCESS;

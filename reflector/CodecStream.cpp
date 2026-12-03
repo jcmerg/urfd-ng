@@ -34,6 +34,7 @@
 #include "YSFClientPeer.h"
 #include "ThreadName.h"
 #include <cctype>
+#include <cstdio>
 
 ////////////////////////////////////////////////////////////////////////////////////////
 // constructor
@@ -230,10 +231,10 @@ void CCodecStream::PrintStats(const SStats &st)
 		double min = 1000.0 * st.rt_min;
 		double max = 1000.0 * st.rt_max;
 		double ave = 1000.0 * st.rt_avg;
-		auto prec = std::cout.precision();
-		std::cout.precision(1);
-		std::cout << std::fixed << "TC round-trip time(ms): " << min << '/' << ave << '/' << max << ", " << st.rt_count << " total packets" << std::endl;
-		std::cout.precision(prec);
+		// formatted here: std::cout's precision and std::fixed belong to every thread
+		char rtt[96];
+		::snprintf(rtt, sizeof(rtt), "%.1f/%.1f/%.1f", min, ave, max);
+		std::cout << "TC round-trip time(ms): " << rtt << ", " << st.rt_count << " total packets" << std::endl;
 	}
 }
 
