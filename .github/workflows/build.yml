@@ -1,0 +1,78 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  urfd:
+    name: urfd (${{ matrix.cxx }}, DHT=${{ matrix.dht }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [g++, clang++]
+        dht: [true, false]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends build-essential clang make pkg-config \
+            libcurl4-gnutls-dev libopendht-dev libwebsockets-dev nlohmann-json3-dev libopus-dev \
+            libssl-dev libsqlite3-dev libmariadb-dev libpq-dev
+      - name: Build (-Werror)
+        run: |
+          cp config/urfd.mk reflector/urfd.mk
+          make -C reflector -j"$(nproc)" CXX=${{ matrix.cxx }} DHT=${{ matrix.dht }}
+      # the example with a callsign for its placeholder, and an external address (no lookup)
+      - name: inicheck of the example configuration
+        run: |
+          sed -e 's/^Callsign = URF???/Callsign = URF001/' -e 's/^IPv4Binding = .*/&\nIPv4External = 192.0.2.1/' \
+            config/urfd.ini > "$RUNNER_TEMP/urfd.ini"
+          ./reflector/inicheck -q "$RUNNER_TEMP/urfd.ini"
+
+  tcd:
+    name: tcd (${{ matrix.cxx }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        cxx: [g++, clang++]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends build-essential clang make \
+            libspeexdsp-dev libwebsockets-dev libncurses-dev
+      # clang: the VLAs of codec2 (as the Makefile does on macOS)
+      - name: Build (-Werror)
+        run: make -C tcd -j"$(nproc)" GCC="${{ matrix.cxx }}${{ matrix.cxx == 'clang++' && ' -Wno-vla-cxx-extension' || '' }}"
+
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends php-cli shellcheck
+      - name: PHP syntax (dashboard)
+        run: |
+          rc=0
+          while IFS= read -r -d '' f; do php -l "$f" > /dev/null || rc=1; done < <(find dashboard -name '*.php' -print0)
+          exit $rc
+      - name: shellcheck (errors)
+        run: shellcheck -S error setup.sh docker/*.sh reflector/build.sh tcd/*.sh ci/smoke/run.sh
+      - name: Python syntax (smoke test)
+        run: python3 -m py_compile ci/smoke/stress.py
