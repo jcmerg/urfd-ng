@@ -554,11 +554,12 @@ void CTCServer::KeepVersion(size_t pos, uint32_t ver)
 	}
 	const uint32_t own = (uint32_t(URFD_VERSION_MAJOR) << 16) | (uint32_t(URFD_VERSION_MINOR) << 8) | uint32_t(URFD_VERSION_REVISION);
 	std::ostringstream line;
-	line << "Transcoder of module '" << m_Modules[pos] << "': ";
+	line << "Transcoder: ";
 	if (ver)
 		line << "tcd " << (ver >> 16) << '.' << ((ver >> 8) & 0xffu) << '.' << (ver & 0xffu);
 	else
 		line << "a tcd before 4.44.1";
+	line << " (first on module '" << m_Modules[pos] << "')";
 	if (ver != own)
 		line << ", this urfd is " << URFD_VERSION_MAJOR << '.' << URFD_VERSION_MINOR << '.' << URFD_VERSION_REVISION
 		     << ": transcoding works, but use the same release for both (what a newer side adds needs the other one too)";
