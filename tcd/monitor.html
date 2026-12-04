@@ -546,10 +546,12 @@ var numFmt = function (o) { try { return new Intl.NumberFormat(undefined, o); } 
 var fmtInt = numFmt({ maximumFractionDigits: 0 });
 var fmtDec1 = numFmt({ minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false });
 var fmtDec2 = numFmt({ minimumFractionDigits: 2, maximumFractionDigits: 2 });
-function db(v) { return v > -99 ? (fmtDec1 ? fmtDec1.format(v) : v.toFixed(1)) : '-∞'; }
+// numbers from tcd's JSON go into the page as numbers only, whatever came
+function num(v) { var n = Number(v); return isFinite(n) ? n : 0; }
+function db(v) { v = Number(v); return isFinite(v) && v > -99 ? (fmtDec1 ? fmtDec1.format(v) : v.toFixed(1)) : '-∞'; }
 // a count with its thousands grouped (134.853 / 134,853), every counter of the page
-function thousands(n) { return fmtInt ? fmtInt.format(n || 0) : String(n || 0); }
-function signed(v) { return (v >= 0 ? '+' : '−') + (fmtDec1 ? fmtDec1.format(Math.abs(v)) : Math.abs(v).toFixed(1)); }
+function thousands(n) { return fmtInt ? fmtInt.format(num(n)) : String(num(n)); }
+function signed(v) { v = num(v); return (v >= 0 ? '+' : '−') + (fmtDec1 ? fmtDec1.format(Math.abs(v)) : Math.abs(v).toFixed(1)); }
 function ago(s) { return s < 120 ? Math.round(s) + ' s ago' : s < 7200 ? Math.round(s / 60) + ' min ago' : Math.round(s / 3600) + ' h ago'; }
 
 // theme: system, light, dark
@@ -640,7 +642,7 @@ function modMap(k) {
 }
 // a device's channels in the table: the module on each, fixed: the one it belongs to dimmed
 function chMap(d, total) {
-  var c = '', depth = ', ' + (d.buf_depth || 0) + ' frame' + (d.buf_depth === 1 ? '' : 's') + ' on the device';
+  var c = '', depth = ', ' + num(d.buf_depth) + ' frame' + (num(d.buf_depth) === 1 ? '' : 's') + ' on the device';
   for (var ch = 0; ch < total; ch++)
   {
     var x = (d.channels || [])[ch] || {}, mode = x.mode === undefined ? -1 : x.mode;
@@ -865,19 +867,19 @@ function render() {
     '<th class="act"><span class="sr">Action</span></th></tr>';
   if (head !== lastDeviceHead) { $('devices-head').innerHTML = head; lastDeviceHead = head; }
   // in use, not free: with fixed channels a free one belongs to its module
-  var use = function (c) { return c ? c.busy + ' of ' + c.total + ' in use' : '-'; };
+  var use = function (c) { return c ? num(c.busy) + ' of ' + num(c.total) + ' in use' : '-'; };
   if (data.devices.length)
     rows += '<tr class="grp"><th colspan="' + ncol + '">Hardware <span>- AMBE channels: D-Star ' + use(hw.dstar) + ', DMR/YSF DN ' + use(hw.dmr) +
-      (data.config.device_pool === 2 ? ' (balance: round the lanes, a QSO keeps its lane ' + data.config.device_sticky + ' s)' : data.config.device_pool ? ' (pool: any module)' : ' (fixed: one per module, in the order ' + esc(data.config.device_modules || '') + ')') + '</span></th></tr>';
+      (data.config.device_pool === 2 ? ' (balance: round the lanes, a QSO keeps its lane ' + num(data.config.device_sticky) + ' s)' : data.config.device_pool ? ' (pool: any module)' : ' (fixed: one per module, in the order ' + esc(data.config.device_modules || '') + ')') + '</span></th></tr>';
   if (data.devices.length && data.config.device_pool === 2 && (data.lanes || []).length)
   {
     // a key per lane: lit with the module on it or keeping it; the bar its streams
     // of the last hour against the busiest lane, the number those streams
-    var laneMax = Math.max.apply(null, data.lanes.map(function (l) { return l.hour || 0; }).concat([1]));
+    var laneMax = Math.max.apply(null, data.lanes.map(function (l) { return num(l.hour); }).concat([1]));
     rows += '<tr class="grp"><th colspan="' + ncol + '">Lanes <span>- the module on each lane now, and the streams each took in the last hour</span></th></tr>' +
       '<tr class="lanes-row"><td class="lanes-cell" colspan="' + ncol + '"><div class="lanes" style="--lane-w:' + laneWidth() + 'px;--lane-ch:' + laneNameCh() + ';--lane-sw:' +
       (data.lanes.some(function (l) { return !l.pair; }) ? 44 : 0) + 'px">' + data.lanes.map(function (l) {
-        var n = l.hour || 0, out = !!l.out, mod = l.module;
+        var n = num(l.hour), out = !!l.out, mod = l.module;
         // out of the round: only a module still talking on it, not one keeping it
         if (out) mod = Object.keys(data.modules || {}).filter(function (k) {
           var m = data.modules[k]; return m.lane === l.name && m.codec_in !== 'none' && m.idle < 2;
@@ -930,7 +932,7 @@ function render() {
       group([[d.error_frames, 'fec', true], [d.uncorrectable, 'unc', true], [d.bad_out, 'bad', true], [d.errors, 'lost', true]], nErrors, false) +
       '<td class="act">' + act + '</td></tr>';
   });
-  var swStreams = (data.swvocoders || []).reduce(function (n, x) { return n + (x.builtin ? 0 : x.cached_streams); }, 0);
+  var swStreams = (data.swvocoders || []).reduce(function (n, x) { return n + (x.builtin ? 0 : num(x.cached_streams)); }, 0);
   if ((data.swvocoders || []).length)
     rows += '<tr class="grp"><th colspan="' + ncol + '">Software <span>- codec plugins and built-in vocoders, as many streams as the CPU takes; on codec plugins now: ' + swStreams + '</span></th></tr>';
   (data.swvocoders || []).forEach(function (x) {
@@ -939,7 +941,7 @@ function render() {
     rows += '<tr><td><b>' + esc(x.name) + '</b></td><td class="opt">' + (x.builtin ? 'Built in' : 'Plugin') + ' <span class="muted">' + esc(codecName(x.codec)) + '</span></td>' +
       '<td>' + (act ? '<span class="state-use">in use</span>' : '<span class="state-ok">ready</span>') + '</td>' +
       '<td class="nowrap">' + (act ? '<span class="mod-tag">' + esc(x.active_module) + '</span>' : '') +
-      '<span class="muted">' + (x.builtin ? 'every module' : x.cached_streams + ' stream' + (x.cached_streams === 1 ? '' : 's')) + '</span></td>' +
+      '<span class="muted">' + (x.builtin ? 'every module' : num(x.cached_streams) + ' stream' + (num(x.cached_streams) === 1 ? '' : 's')) + '</span></td>' +
       group(frames, nFrames, true) +
       // how the decoded frames came out (plugins of codec API 3 report it)
       group([[x.error_frames, 'fec', true], [x.repeats, 'rep', true], [x.mutes, 'mute', true]], nErrors, false) +

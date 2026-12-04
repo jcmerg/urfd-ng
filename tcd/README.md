@@ -2,7 +2,7 @@
 
 **English** | [Deutsch](README.de.md)
 
-**Version 4.44.1** — the transcoder of [urfd-ng](../README.md), in the `tcd/` folder of the same repository. Based on [n7tae/tcd](https://github.com/n7tae/tcd). What changed from version to version is in the [release notes](https://github.com/jcmerg/urfd-ng/releases).
+**Version 4.44.2** — the transcoder of [urfd-ng](../README.md), in the `tcd/` folder of the same repository. Based on [n7tae/tcd](https://github.com/n7tae/tcd). What changed from version to version is in the [release notes](https://github.com/jcmerg/urfd-ng/releases).
 
 tcd converts voice between the digital modes on a URF reflector, so a D-Star user hears a DMR user and the other way round. The reflector hands the audio of its transcoded modules to tcd over TCP and gets every other mode back.
 
@@ -393,7 +393,7 @@ Analog sources (SVX, USRP) have their own gate and limits for the FM noise in th
 | `MonitorUser` | (none) | with it the page and `tcdmon` ask for this user too (`tcdmon -u` or `TCD_MONITOR_USER`) |
 | `MonitorPassword` | (none) | the page asks for it and keeps a session cookie for 30 days (5 failed logins from one address pause logins from there for 60 s); also `tcdmon` from other hosts than 127.0.0.1 (it asks, or takes `TCD_MONITOR_PASSWORD`). Plain HTTP: from outside the LAN use a TLS proxy or an ssh tunnel |
 | `MonitorHttpPort` | `8080` | web dashboard |
-| `MonitorStatsPort` | `8081` | stats socket (JSON, for `tcdmon`) |
+| `MonitorStatsPort` | `8081` | stats socket (JSON, for `tcdmon`); plain TCP, `tcdmon`'s password too: from another host only through an ssh tunnel |
 | `StatsLog` | `false` | per-stream CSV files for AGC tuning |
 | `StatsLogDir` | `/tmp/tcd-stats` | where they go |
 | `StatsLogRetain` | `24` | hours before they are deleted (1 to 8760) |
