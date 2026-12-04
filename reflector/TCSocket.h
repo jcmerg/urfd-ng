@@ -19,6 +19,7 @@
 #include <string>
 #include <cstdint>
 #include <mutex>
+#include <set>
 #include <future>
 #include <vector>
 #include <functional>
@@ -83,8 +84,13 @@ protected:
 	std::vector<std::atomic<uint32_t>> m_Connections;	// per module, as m_Wake (made by Open)
 	// per module, as m_Connections: the settings its tcd sent on this connection
 	// (STCSettings), back to 0 with every change of the connection (setPos)
-	// the gain (low byte, int8_t) and the flags (TC_SETTINGS_*, high byte) in one value
+	// the gain (low byte, int8_t) and TC_SETTINGS_DMR_UNCHANGED (high byte) in one value
 	std::vector<std::atomic<uint16_t>> m_YsfGain;
+	// per module, as m_YsfGain: the release of its tcd from the settings (major,
+	// minor, revision a byte each; 0: a tcd before 4.44.1), TCD_VERSION_NONE until
+	// the first settings of a connection
+	static constexpr uint32_t TCD_VERSION_NONE = 0xffffffffu;
+	std::vector<std::atomic<uint32_t>> m_TcdVersion;
 	std::vector<std::unique_ptr<std::recursive_mutex>> m_Locks;
 	std::string m_Modules;
 	std::string m_Password;
@@ -136,6 +142,10 @@ private:
 	std::vector<SReport> m_Reports;
 	void KeepReport(const STCPacket &packet);
 	void KeepSettings(size_t pos, const STCPacket &packet);
+	void KeepVersion(size_t pos, uint32_t ver);
+	// the tcd releases said so far (KeepVersion), for all modules
+	std::mutex m_LoggedMutex;
+	std::set<uint32_t> m_LoggedVersions;
 	int m_ListenFd;
 	std::function<bool(char)> m_Accept;
 	std::vector<SPending> m_Pending;

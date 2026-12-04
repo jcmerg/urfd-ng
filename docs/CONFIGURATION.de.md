@@ -132,6 +132,8 @@ Wo urfd seine PID ablegt und seine Listen findet. White-, Blacklist und Interlin
 
 `[Modules] Protocols<M> = <Protokolle>` öffnet Modul M für die genannten Protokolle und schließt es für alle anderen, etwa ein Modul abseits des Amateurfunknetzes, das nur die Protokolle einer geschlossenen Benutzergruppe nutzen. Ein Modul ohne die Zeile ist für jedes Protokoll offen.
 
+DPlus hat im Login kein Modul: Das Gateway verlinkt ein Modul nur bei sich und sucht sich seine Streams selbst aus, deshalb schickt urfd jeden Stream jedes für DPlus offenen Moduls an jeden DPlus-Client. Auf einem Reflektor mit vielen Modulen und vielen DPlus-Clients ist das der Großteil dessen, was er sendet; wer die Module, die DPlus nicht brauchen, für DPlus schließt (`DPlus` in ihrem `Protocols<M>` weglassen), nimmt ihre Streams von jedem DPlus-Client.
+
 ```ini
 [Modules]
 Modules = ADP

@@ -510,6 +510,55 @@ bool CProtocol::ReceiveDS(CBuffer &buf, CIp &ip, int time_ms)
 ////////////////////////////////////////////////////////////////////////////////////////
 // dual stack senders
 
+std::vector<CIp> CProtocol::Listeners(EProtocol protocol, char module) const
+{
+	std::vector<CIp> out;
+	CClients *clients = g_Reflector.GetClients();
+	for ( const auto &client : clients->OfProtocol(protocol) )
+	{
+		if ( !client->IsAMaster() && (client->GetReflectorModule() == module) )
+			out.push_back(client->GetIp());
+	}
+	g_Reflector.ReleaseClients();
+	return out;
+}
+
+void CProtocol::Send(const std::vector<std::pair<const CBuffer *, CIp>> &out) const
+{
+	std::vector<std::pair<const CBuffer *, CIp>> v4, v6;
+	for ( const auto &o : out )
+	{
+		if ( AF_INET == o.second.GetFamily() )
+			v4.push_back(o);
+		else if ( AF_INET6 == o.second.GetFamily() )
+			v6.push_back(o);
+		else
+			std::cerr << "WrongFamily: " << o.second.GetFamily() << std::endl;
+	}
+	if ( !v4.empty() )
+		m_Socket4.SendMany(v4);
+	if ( !v6.empty() )
+		m_Socket6.SendMany(v6);
+}
+
+void CProtocol::Send(const std::vector<std::pair<CBuffer, CIp>> &out) const
+{
+	std::vector<std::pair<const CBuffer *, CIp>> refs;
+	refs.reserve(out.size());
+	for ( const auto &o : out )
+		refs.emplace_back(&o.first, o.second);
+	Send(refs);
+}
+
+void CProtocol::Send(const CBuffer &buf, const std::vector<CIp> &ips) const
+{
+	std::vector<std::pair<const CBuffer *, CIp>> out;
+	out.reserve(ips.size());
+	for ( const auto &ip : ips )
+		out.emplace_back(&buf, ip);
+	Send(out);
+}
+
 void CProtocol::Send(const CBuffer &buf, const CIp &Ip) const
 {
 	switch (Ip.GetFamily())

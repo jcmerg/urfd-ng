@@ -475,23 +475,9 @@ void CG3Protocol::HandleQueue(void)
 		if ( EncodeDvPacket(*packet, buffer) )
 		{
 			// and push it to all our clients linked to the module and who are not streaming in
-			CClients *clients = g_Reflector.GetClients();
-			auto it = clients->begin();
-			std::shared_ptr<CClient>client = nullptr;
-			while ( (client = clients->FindNextClient(EProtocol::g3, it)) != nullptr )
-			{
-				// is this client busy ?
-				if ( !client->IsAMaster() && (client->GetReflectorModule() == packet->GetPacketModule()) )
-				{
-					// not busy, send the packet
-					int n = packet->IsDvHeader() ? 5 : 1;
-					for ( int i = 0; i < n; i++ )
-					{
-						Send(buffer, client->GetIp());
-					}
-				}
-			}
-			g_Reflector.ReleaseClients();
+			const auto listeners = Listeners(EProtocol::g3, packet->GetPacketModule());
+			for ( int i = packet->IsDvHeader() ? 5 : 1; i > 0; i-- )
+				Send(buffer, listeners);
 		}
 	}
 }

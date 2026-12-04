@@ -19,6 +19,8 @@
 #pragma once
 
 #include "Client.h"
+#include <unordered_map>
+#include <vector>
 
 
 ////////////////////////////////////////////////////////////////////////////////////////
@@ -63,6 +65,9 @@ public:
 
 	// iterate on clients
 	std::shared_ptr<CClient> FindNextClient(const EProtocol, std::list<std::shared_ptr<CClient>>::iterator &);
+	// the clients of one protocol, in the order they came, under the lock: for the
+	// loops that run per packet, which would otherwise go through all clients
+	const std::vector<std::shared_ptr<CClient>> &OfProtocol(EProtocol) const;
 	std::shared_ptr<CClient> FindNextClient(const CIp &, const EProtocol, std::list<std::shared_ptr<CClient>>::iterator &);
 	std::shared_ptr<CClient> FindNextClient(const CCallsign &, const CIp &, const EProtocol, std::list<std::shared_ptr<CClient>>::iterator &);
 
@@ -70,4 +75,6 @@ protected:
 	// data
 	std::mutex           m_Mutex;
 	std::list<std::shared_ptr<CClient>> m_Clients;
+	// m_Clients by protocol (AddClient, RemoveClient)
+	std::unordered_map<EProtocol, std::vector<std::shared_ptr<CClient>>> m_ByProtocol;
 };

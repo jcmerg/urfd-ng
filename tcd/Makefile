@@ -16,6 +16,8 @@ CFLAGS = -O2 -W -Werror -Icodec2 -MMD -std=c++17
 endif
 
 CFLAGS += -Iimbe
+# the release tcd shares with urfd (Version.h)
+CFLAGS += -DURFD_VERSION_H='"$(URFD_DIR)/Version.h"'
 
 # a single DVSI device needs a codec plugin for DMR (CodecPlugin.h), loaded with dlopen
 LDFLAGS = -lspeexdsp -lwebsockets -pthread -latomic -ldl

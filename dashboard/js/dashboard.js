@@ -6,7 +6,7 @@
 (function () {
 'use strict';
 
-var DASHBOARD_VERSION = '3.4.2';
+var DASHBOARD_VERSION = '4.44.1';   // the urfd-ng release (urfd, tcd and dashboard share one version)
 var REPO_URL = 'https://github.com/jcmerg/urfd-ng';
 
 var $ = function (id) { return document.getElementById(id); };
@@ -297,7 +297,7 @@ function shell() {
     // the release this reflector runs, or the repository while the version is not known yet
     var ver = S.info && S.info.version ? String(S.info.version) : '';
     var url = ver ? REPO_URL + '/releases/tag/v' + encodeURIComponent(ver) : REPO_URL;
-    $('version').innerHTML = (ver ? '<a href="' + h(url) + '" target="_blank" rel="noopener">urfd-ng ' + h(ver) + '</a>, ' : '') + 'dashboard ' + DASHBOARD_VERSION;
+    $('version').innerHTML = ver ? '<a href="' + h(url) + '" target="_blank" rel="noopener">urfd-ng ' + h(ver) + '</a>' : 'urfd-ng ' + DASHBOARD_VERSION;
     // missing in an index.html of before 3.1.6 a cache may still hand out
     var link = $('source-link'), text = $('source-text');
     if (link) link.href = url;
@@ -1071,7 +1071,7 @@ applyTheme();
 setInterval(tick, 1000);
 setInterval(function () { if (!document.hidden) schedule(); }, 30000);
 
-$('version').textContent = 'dashboard ' + DASHBOARD_VERSION;
+$('version').textContent = 'urfd-ng ' + DASHBOARD_VERSION;
 document.addEventListener('DOMContentLoaded', function () { route(); connect(); });
 if (document.readyState !== 'loading') { route(); connect(); }
 

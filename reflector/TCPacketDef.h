@@ -82,10 +82,18 @@ struct STCSettings
 	int8_t   ysf_gain;		// dB, -24..12: OutputGainYSF less OutputGainDMR, what the module's DN frames to YSF get in b2
 	uint8_t  flags;			// TC_SETTINGS_* (0 from tcd 0.23.10, which sent this as reserved)
 	uint8_t  reserved;
+	// with TC_SETTINGS_VERSION (from 4.44.1): the urfd-ng release of the tcd
+	uint8_t  ver_major;
+	uint8_t  ver_minor;
+	uint8_t  ver_revision;
+	uint8_t  reserved2;
 };
 // DmrGainMode = off: tcd passes the frames of DMR, YSF DN and NXDN sources on as
 // they came, not at OutputGainDMR, so ysf_gain is not for them
 constexpr uint8_t TC_SETTINGS_DMR_UNCHANGED = 0x01u;
+// the ver_* fields hold tcd's version (urfd-ng 4.44.1 on; urfd and tcd share
+// one version since): a urfd before reads only the fields above
+constexpr uint8_t TC_SETTINGS_VERSION = 0x02u;
 
 // the settings in a packet from tcd, false if it has none
 inline bool GetTCSettings(const STCPacket &packet, STCSettings &settings)

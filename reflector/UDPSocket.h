@@ -29,6 +29,8 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include "IP.h"
 #include "Buffer.h"
@@ -62,6 +64,10 @@ public:
 	void Send(const CBuffer &, const CIp &, uint16_t) const;
 	void Send(const char    *, const CIp &, uint16_t) const;
 	void Send(const u_int8_t *, size_t size, const CIp &) const;
+	// several datagrams, each to its own address, in as few system calls as the
+	// system allows (sendmmsg on Linux); every one leaves from the source SendTo
+	// would pick. The addresses must be of this socket's family
+	void SendMany(const std::vector<std::pair<const CBuffer *, CIp>> &) const;
 
 	// the source address for a peer that has not sent us anything yet (a link
 	// we open), when the socket listens on the wildcard address: the address

@@ -410,11 +410,11 @@ void CNXDNProtocol::HandleQueue(void)
 			// one encoded buffer per distinct dstId, reused for all clients sharing it
 			std::unordered_map<uint16_t, CBuffer> buffers;
 
-			// and push it to all our clients linked to the module and who are not streaming in
+			// and push it to all our clients linked to the module and who are not streaming in,
+			// gathered under the clients lock and sent to after it
+			std::vector<std::pair<const CBuffer *, CIp>> outbox;
 			CClients *clients = g_Reflector.GetClients();
-			auto it = clients->begin();
-			std::shared_ptr<CClient>client = nullptr;
-			while ( (client = clients->FindNextClient(EProtocol::nxdn, it)) != nullptr )
+			for ( const auto &client : clients->OfProtocol(EProtocol::nxdn) )
 			{
 				// is this client busy ?
 				if ( !client->IsAMaster() && (client->GetReflectorModule() == packet->GetPacketModule()) )
@@ -442,11 +442,11 @@ void CNXDNProtocol::HandleQueue(void)
 							break;
 						}
 					}
-					// no, send the packet
-					Send(item.first->second, client->GetIp());
+					outbox.emplace_back(&item.first->second, client->GetIp());
 				}
 			}
 			g_Reflector.ReleaseClients();
+			Send(outbox);
 		}
 	}
 }
