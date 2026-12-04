@@ -6,7 +6,7 @@
 (function () {
 'use strict';
 
-var DASHBOARD_VERSION = '4.44.1';   // the urfd-ng release (urfd, tcd and dashboard share one version)
+var DASHBOARD_VERSION = '4.44.2';   // the urfd-ng release (urfd, tcd and dashboard share one version)
 var REPO_URL = 'https://github.com/jcmerg/urfd-ng';
 
 var $ = function (id) { return document.getElementById(id); };
@@ -21,13 +21,15 @@ function h(s) {
 // ---------------------------------------------------------------------------
 // state, as urfd sends it
 
+// the maps keyed by what urfd sends (module letters, reply ids) have no prototype,
+// so no key can reach Object.prototype (a module named __proto__)
 var S = {
     info: null,          // initial_connect: reflector, modules, protocols, dashboard options
-    modules: {},         // letter -> module of initial_connect, mappings kept up to date
+    modules: Object.create(null),   // letter -> module of initial_connect, mappings kept up to date
     links: [],           // linked nodes
     peers: [],           // peer reflectors
     lastHeard: [],       // newest first
-    onAir: {},           // module -> the station transmitting there
+    onAir: Object.create(null),     // module -> the station transmitting there
     started: 0,          // when urfd started, its clock
     skew: 0,             // our clock minus urfd's, in seconds
     connected: false
@@ -129,7 +131,7 @@ function onAirAll() {
 // events
 
 function setOnAirFromChannels(channels) {
-    S.onAir = {};
+    S.onAir = Object.create(null);
     (channels || []).forEach(function (c) {
         var user = csParts(c.user).base, found = null;
         for (var i = 0; i < S.lastHeard.length; i++) {
@@ -147,7 +149,7 @@ var handlers = {
         S.info = p;
         S.skew = Date.now() / 1000 - (p.current_time || Date.now() / 1000);
         S.started = p.server_started || 0;
-        S.modules = {};
+        S.modules = Object.create(null);
         (p.modules || []).forEach(function (m) { S.modules[m.name] = m; });
         shell();
     },
@@ -216,7 +218,7 @@ var handlers = {
 // ---------------------------------------------------------------------------
 // the WebSocket: events, and requests with an answer
 
-var ws = null, retry = 1000, nextId = 1, pending = {};
+var ws = null, retry = 1000, nextId = 1, pending = Object.create(null);
 var URF = window.URF = { request: request, onOpen: [], onClose: [], h: h, state: S, formatSpan: formatSpan, now: now, pages: {} };
 
 // a tab left open keeps the scripts of its load: after an update it reconnects to
@@ -249,13 +251,14 @@ function connect() {
             sendQueued();
             return;
         }
-        var fn = handlers[msg.event_type];
+        // only the page's own handlers, never an inherited method (toString, ...)
+        var fn = Object.prototype.hasOwnProperty.call(handlers, msg.event_type) ? handlers[msg.event_type] : null;
         if (fn) { fn(msg.payload || {}); schedule(); }
     };
     ws.onclose = function () {
         S.connected = false;
         Object.keys(pending).forEach(function (id) { clearTimeout(pending[id].timer); pending[id].resolve({ status: 'error', message: 'The connection to the reflector was lost' }); });
-        pending = {};
+        pending = Object.create(null);
         queued.splice(0).forEach(function (r) { r.resolve({ status: 'error', message: 'The connection to the reflector was lost' }); });
         URF.onClose.forEach(function (fn) { fn(); });
         schedule();
@@ -601,7 +604,7 @@ URF.pages.users = {
         while (n === 0 || n % cols) { out += '<span class="key blank" aria-hidden="true"></span>'; n++; }
         keys.innerHTML = out;
 
-        var rows = '', live = {}, list = logList();
+        var rows = '', live = Object.create(null), list = logList();
         list.forEach(function (st) {
             var on = S.onAir[st.module], isLive = !!on && on.cs === st.cs && !live[st.module];
             if (isLive) live[st.module] = true;

@@ -40,7 +40,7 @@ function pluginPost(name, command, args, callback) {
 }
 
 // the plugins of urfd by their protocol name in lower case, from the status
-var pluginNames = {};
+var pluginNames = Object.create(null);
 function pluginProtoName(p) { return pluginNames[p]; }
 
 function display(id, on) { var e = q(id); if (e) e.style.display = on ? '' : 'none'; }
@@ -702,7 +702,7 @@ function refreshStatus() {
         display('svxs-user-section', !!resp.svxs_active);
         display('svxs-peers-section', !!resp.svxs_active);
         if (resp.svxs_active) refreshSvxsPeerList();
-        pluginNames = {};
+        pluginNames = Object.create(null);
         (resp.plugins || []).forEach(function (p) { pluginNames[String(p.name).toLowerCase()] = p.name; });
         renderPluginSections(resp.plugins);
         display('mmdvm-user-section', !!resp.mmdvm_server_active);
