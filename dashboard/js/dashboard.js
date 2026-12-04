@@ -254,7 +254,7 @@ function connect() {
             return;
         }
         var fn = handlerMap.get(msg.event_type);
-        if (fn) { fn(msg.payload || {}); schedule(); }
+        if (typeof fn === 'function') { fn(msg.payload || {}); schedule(); }
     };
     ws.onclose = function () {
         S.connected = false;
