@@ -204,7 +204,9 @@ void CURFProtocol::HandleQueue(void)
 				if ( packet->IsDvHeader() )
 					static_cast<const CDvHeaderPacket &>(*packet).EncodeM17Extension(extended);
 
-				// and push it to all our clients linked to the module and who are not streaming in
+				// and push it to all our clients linked to the module and who are not streaming in,
+				// gathered under the clients lock and sent to after it
+				std::vector<std::pair<const CBuffer *, CIp>> outbox;
 				CClients *clients = g_Reflector.GetClients();
 				auto it = clients->begin();
 				std::shared_ptr<CClient>client = nullptr;
@@ -216,16 +218,13 @@ void CURFProtocol::HandleQueue(void)
 						// no, send the packet
 						// this is protocol revision dependent
 						if (EProtoRev::original == client->GetProtocolRevision())
-						{
-							Send(buffer, client->GetIp());
-						}
+							outbox.emplace_back(&buffer, client->GetIp());
 						else if (EProtoRev::revised == client->GetProtocolRevision())
-						{
-							Send(extended, client->GetIp());
-						}
+							outbox.emplace_back(&extended, client->GetIp());
 					}
 				}
 				g_Reflector.ReleaseClients();
+				Send(outbox);
 			}
 		}
 	}

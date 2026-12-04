@@ -352,20 +352,9 @@ void CYsfProtocol::HandleQueue(void)
 		if ( ! buffers.empty() )
 		{
 			// and push it to all our clients linked to the module and who are not streaming in
-			CClients *clients = g_Reflector.GetClients();
-			auto it = clients->begin();
-			std::shared_ptr<CClient>client = nullptr;
-			while ( (client = clients->FindNextClient(EProtocol::ysf, it)) != nullptr )
-			{
-				// is this client busy ?
-				if ( !client->IsAMaster() && (client->GetReflectorModule() == packet->GetPacketModule()) )
-				{
-					// no, send the packets
-					for ( const auto &buffer : buffers )
-						Send(buffer, client->GetIp());
-				}
-			}
-			g_Reflector.ReleaseClients();
+			const auto listeners = Listeners(EProtocol::ysf, packet->GetPacketModule());
+			for ( const auto &buffer : buffers )
+				Send(buffer, listeners);
 		}
 	}
 }

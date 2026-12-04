@@ -346,19 +346,7 @@ void CUSRPProtocol::HandleQueue(void)
 		if ( buffer.size() > 0 )
 		{
 			// and push it to all our clients linked to the module and who are not streaming in
-			CClients *clients = g_Reflector.GetClients();
-			auto it = clients->begin();
-			std::shared_ptr<CClient>client = nullptr;
-			while ( (client = clients->FindNextClient(EProtocol::usrp, it)) != nullptr )
-			{
-				// is this client busy ?
-				if ( !client->IsAMaster() && (client->GetReflectorModule() == module) )
-				{
-					// no, send the packet
-					Send(buffer, client->GetIp());
-				}
-			}
-			g_Reflector.ReleaseClients();
+			Send(buffer, Listeners(EProtocol::usrp, module));
 		}
 	}
 }

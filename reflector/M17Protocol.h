@@ -70,7 +70,7 @@ protected:
 	bool IsPeer(const CIp &);
 	bool IsPeerMastering(char);
 	bool IsInterlinkListed(const CCallsign &, const CIp &, const char *, bool &) const;
-	void SendToPeerClient(const SM17Frame &, const CClient &, char);
+	CBuffer PeerPacket(const SM17Frame &, const CClient &, char);
 
 	// stream helpers
 	void OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &, const CIp &, char peerModule = ' ');

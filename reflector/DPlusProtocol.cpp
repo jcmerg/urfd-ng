@@ -249,9 +249,11 @@ void CDplusProtocol::HandleQueue(void)
 		CBuffer buffer;
 		if ( EncodeDvPacket(*packet, buffer) )
 		{
-			// and push it to all our clients who are not streaming in
-			// note that for dplus protocol, all stream of all modules are push to all clients
-			// it's client who decide which stream he's interrrested in
+			// every stream of every module goes to every DPlus client (a gateway links a
+			// module only on its side and picks its streams itself); the clients are
+			// gathered under the clients lock and sent to after it, as sending this many
+			// with the lock held stalls all other protocols
+			std::vector<SDplusTarget> targets;
 			CClients *clients = g_Reflector.GetClients();
 			auto it = clients->begin();
 			std::shared_ptr<CClient>client = nullptr;
@@ -259,76 +261,68 @@ void CDplusProtocol::HandleQueue(void)
 			{
 				// is this client busy ?
 				if ( !client->IsAMaster() )
-				{
-					// check if client is a dextra dongle
-					// then replace RPT2 with XRF instead of REF
-					// if the client type is not yet known, send bothheaders
-					if ( packet->IsDvHeader() )
-					{
-						// sending header in Dplus is client specific
-						SendDvHeader((CDvHeaderPacket *)packet.get(), (CDplusClient *)client.get());
-					}
-					else if ( packet->IsDvFrame() )
-					{
-						// and send the DV frame
-						Send(buffer, client->GetIp());
-
-						// is it time to insert a DVheader copy ?
-						if ( (m_StreamsCache[mod].m_iSeqCounter++ % 21) == 20 )
-						{
-							// yes, clone it
-							CDvHeaderPacket packet2(m_StreamsCache[mod].m_dvHeader);
-							// and send it
-							SendDvHeader(&packet2, (CDplusClient *)client.get());
-						}
-					}
-					else
-					{
-						// otherwise, send the original packet
-						Send(buffer, client->GetIp());
-					}
-				}
+					targets.push_back({ client->GetIp(), client->IsDextraDongle(), client->HasModule() });
 			}
 			g_Reflector.ReleaseClients();
+			if ( targets.empty() )
+				continue;
+
+			SDplusHeader header;
+			std::vector<std::pair<const CBuffer *, CIp>> out;
+			if ( packet->IsDvHeader() )
+			{
+				// sending header in Dplus is client specific
+				if ( EncodeDplusHeader((const CDvHeaderPacket &)*packet, header, &buffer) )
+				{
+					for ( const auto &t : targets )
+						AddDvHeader(header, t, out);
+				}
+			}
+			else
+			{
+				// a copy of the header every 21 frames, to every client
+				auto &cache = m_StreamsCache[mod];
+				bool headerCopy = false;
+				if ( packet->IsDvFrame() && (++cache.m_iSeqCounter == 21) )
+				{
+					cache.m_iSeqCounter = 0;
+					headerCopy = EncodeDplusHeader(cache.m_dvHeader, header);
+				}
+				for ( const auto &t : targets )
+				{
+					out.emplace_back(&buffer, t.ip);
+					if ( headerCopy )
+						AddDvHeader(header, t, out);
+				}
+			}
+			Send(out);
 		}
 	}
 }
 
-void CDplusProtocol::SendDvHeader(CDvHeaderPacket *packet, CDplusClient *client)
+// a header as it is (RPT2 REF; ref: already encoded) and with RPT2 as XRF, for
+// DExtra dongles
+bool CDplusProtocol::EncodeDplusHeader(const CDvHeaderPacket &header, SDplusHeader &out, const CBuffer *ref) const
 {
-	// encode it
-	CBuffer buffer;
-	if ( EncodeDvPacket(*packet, buffer) )
-	{
-		if ( (client->IsDextraDongle() || !client->HasModule()) )
-		{
-			// clone the packet and patch it
-			CDvHeaderPacket packet2(*((CDvHeaderPacket *)packet));
-			CCallsign rpt2 = packet2.GetRpt2Callsign();
-			rpt2.PatchCallsign(0, "XRF", 3);
-			packet2.SetRpt2Callsign(rpt2);
+	CDvHeaderPacket xrf(header);
+	CCallsign rpt2 = xrf.GetRpt2Callsign();
+	rpt2.PatchCallsign(0, "XRF", 3);
+	xrf.SetRpt2Callsign(rpt2);
+	if ( ref )
+		out.ref = *ref;
+	else if ( !EncodeDvPacket(header, out.ref) )
+		return false;
+	return EncodeDvPacket(xrf, out.xrf);
+}
 
-			// encode it
-			CBuffer buffer2;
-			if ( EncodeDvPacket(packet2, buffer2) )
-			{
-				// and send it
-				Send(buffer2, client->GetIp());
-			}
-
-			// client type known ?
-			if ( !client->HasModule() )
-			{
-				// no, send also the genuine packet
-				Send(buffer, client->GetIp());
-			}
-		}
-		else
-		{
-			// otherwise, send the original packet
-			Send(buffer, client->GetIp());
-		}
-	}
+// a DExtra dongle gets the XRF header, a genuine DPlus node the REF one, a client
+// of a type not yet known (no module yet) both
+void CDplusProtocol::AddDvHeader(const SDplusHeader &header, const SDplusTarget &client, std::vector<std::pair<const CBuffer *, CIp>> &out) const
+{
+	if ( client.dongle || !client.known )
+		out.emplace_back(&header.xrf, client.ip);
+	if ( !client.dongle || !client.known )
+		out.emplace_back(&header.ref, client.ip);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////

@@ -654,7 +654,9 @@ void CDmrmmdvmProtocol::HandleQueue(void)
 				AddTalkerAlias(m_StreamsCache[cacheKey], m_StreamsCache[cacheKey].m_dvFrame0.GetDmrPacketId(), out);
 				m_StreamsCache[cacheKey].m_uiSeqId = (m_StreamsCache[cacheKey].m_uiSeqId + 1) & 0xFF;
 
-				// send voice to all linked clients, patching DstId and rptrId per-client
+				// send voice to all linked clients, patching DstId and rptrId per-client;
+				// gathered under the clients lock and sent after it
+				std::vector<std::pair<CBuffer, CIp>> outbox;
 				CClients *clients = g_Reflector.GetClients();
 				auto it = clients->begin();
 				std::shared_ptr<CClient>client = nullptr;
@@ -673,10 +675,11 @@ void CDmrmmdvmProtocol::HandleQueue(void)
 						out.data()[12] = (uint8_t)(rptrId >> 16);
 						out.data()[13] = (uint8_t)(rptrId >> 8);
 						out.data()[14] = (uint8_t)(rptrId);
-						Send(out, client->GetIp());
+						outbox.emplace_back(out, client->GetIp());
 					}
 				}
 				g_Reflector.ReleaseClients();
+				Send(outbox);
 				break;
 			}
 			default:
@@ -687,6 +690,7 @@ void CDmrmmdvmProtocol::HandleQueue(void)
 		// header and terminator: build per-client with correct DstId in LC payload
 		if ( isHeader || isTerminator )
 		{
+			std::vector<std::pair<CBuffer, CIp>> outbox;
 			CClients *clients = g_Reflector.GetClients();
 			auto it = clients->begin();
 			std::shared_ptr<CClient>client = nullptr;
@@ -721,10 +725,11 @@ void CDmrmmdvmProtocol::HandleQueue(void)
 					out.data()[12] = (uint8_t)(rptrId >> 16);
 					out.data()[13] = (uint8_t)(rptrId >> 8);
 					out.data()[14] = (uint8_t)(rptrId);
-					Send(out, client->GetIp());
+					outbox.emplace_back(std::move(out), client->GetIp());
 				}
 			}
 			g_Reflector.ReleaseClients();
+			Send(outbox);
 
 			if ( isHeader )
 				m_StreamsCache[cacheKey].m_uiSeqId = 1;

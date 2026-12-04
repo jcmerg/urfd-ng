@@ -214,7 +214,9 @@ void CXlxPeerProtocol::HandleQueue(void)
 				bufferLegacy.resize(27);
 			}
 
-			// and push it to all our clients linked to the module and who are not streaming in
+			// and push it to all our clients linked to the module and who are not streaming in,
+			// gathered under the clients lock and sent to after it
+			std::vector<std::pair<const CBuffer *, CIp>> outbox;
 			CClients *clients = g_Reflector.GetClients();
 			auto it = clients->begin();
 			std::shared_ptr<CClient>client = nullptr;
@@ -229,19 +231,17 @@ void CXlxPeerProtocol::HandleQueue(void)
 					{
 					case EProtoRev::original:
 					case EProtoRev::revised:
-						Send(bufferLegacy, client->GetIp());
+						outbox.emplace_back(&bufferLegacy, client->GetIp());
 						break;
 					case EProtoRev::ambe:
 					default:
-						if (m_HasTranscoder)
-							Send(buffer, client->GetIp());
-						else
-							Send(bufferLegacy, client->GetIp());
+						outbox.emplace_back(m_HasTranscoder ? &buffer : &bufferLegacy, client->GetIp());
 						break;
 					}
 				}
 			}
 			g_Reflector.ReleaseClients();
+			Send(outbox);
 		}
 	}
 }

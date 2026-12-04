@@ -338,7 +338,10 @@ void CM17Protocol::HandleQueue(void)
 
 				EncodeM17Packet(frame, m_StreamsCache[module].m_dvHeader, (CDvFramePacket *)packet.get(), m_StreamsCache[module].m_iSeqCounter);
 
-				// push it to all our clients linked to the module and who are not streaming in
+				// push it to all our clients linked to the module and who are not streaming in,
+				// gathered under the clients lock and sent to after it
+				std::vector<CIp> listeners;
+				std::vector<std::pair<CBuffer, CIp>> peers;
 				CClients *clients = g_Reflector.GetClients();
 				auto it = clients->begin();
 				std::shared_ptr<CClient>client = nullptr;
@@ -348,18 +351,21 @@ void CM17Protocol::HandleQueue(void)
 					if ( std::static_pointer_cast<CM17Client>(client)->IsReflector() )
 					{
 						if ( !client->IsAMaster() && (client->GetReflectorModule() == module) && !m_StreamsCache[module].m_bFromPeer )
-							SendToPeerClient(frame, *client, module);
+							peers.emplace_back(PeerPacket(frame, *client, module), client->GetIp());
 					}
 					// is this client busy ?
 					else if ( !client->IsAMaster() && ((client->GetReflectorModule() == module) || IsEchoPlaybackFor(*client, module)) )
-					{
-						// to @ALL, as mrefd does
-						memset(frame.lich.addr_dst, 0xFF, 6);
-						frame.crc = htons(m17crc.CalcCRC(frame.magic, sizeof(SM17Frame)-2));
-						Send(frame, client->GetIp());
-					}
+						listeners.push_back(client->GetIp());
 				}
 				g_Reflector.ReleaseClients();
+				Send(peers);
+				if ( !listeners.empty() )
+				{
+					// to @ALL, as mrefd does
+					memset(frame.lich.addr_dst, 0xFF, 6);
+					frame.crc = htons(m17crc.CalcCRC(frame.magic, sizeof(SM17Frame)-2));
+					Send(CBuffer(frame.magic, sizeof(SM17Frame)), listeners);
+				}
 			}
 			m_StreamsCache[module].m_iSeqCounter++;
 		}
@@ -620,8 +626,8 @@ void CM17Protocol::HandlePeerLinks(void)
 	g_GateKeeper.ReleaseInterlinkMap();
 }
 
-// stream data to an interlinked reflector, see above for the extra byte
-void CM17Protocol::SendToPeerClient(const SM17Frame &frame, const CClient &client, char module)
+// stream data for an interlinked reflector, see above for the extra byte
+CBuffer CM17Protocol::PeerPacket(const SM17Frame &frame, const CClient &client, char module)
 {
 	SM17Frame peerFrame(frame);
 	if ( EM17ClientType::legacy == static_cast<const CM17Client &>(client).GetType() )
@@ -639,7 +645,7 @@ void CM17Protocol::SendToPeerClient(const SM17Frame &frame, const CClient &clien
 
 	CBuffer buffer((uint8_t *)&peerFrame, sizeof(SM17Frame));
 	buffer.Append(uint8_t((EM17ClientType::legacy == static_cast<const CM17Client &>(client).GetType()) ? 1 : module));
-	Send(buffer, client.GetIp());
+	return buffer;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////

@@ -47,7 +47,11 @@ public:
 protected:
 	// queue helper
 	void HandleQueue(void);
-	void SendDvHeader(CDvHeaderPacket *, CDplusClient *);
+	// a client to send to, taken under the clients lock
+	struct SDplusTarget { CIp ip; bool dongle; bool known; };
+	struct SDplusHeader { CBuffer ref, xrf; };
+	bool EncodeDplusHeader(const CDvHeaderPacket &, SDplusHeader &, const CBuffer *ref = nullptr) const;
+	void AddDvHeader(const SDplusHeader &, const SDplusTarget &, std::vector<std::pair<const CBuffer *, CIp>> &) const;
 
 	// keepalive helpers
 	void HandleKeepalives(void);

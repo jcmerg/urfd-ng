@@ -214,6 +214,15 @@ protected:
 	void Send(const CBuffer &buf, const CIp &Ip, uint16_t port) const;
 	void Send(const char    *buf, const CIp &Ip, uint16_t port) const;
 	void Send(const SM17Frame &frame, const CIp &Ip) const;
+	// the addresses of a protocol's clients linked to a module and not streaming in,
+	// taken under the clients lock: send to them after it, as sending with the lock
+	// held stalls all other protocols
+	std::vector<CIp> Listeners(EProtocol protocol, char module) const;
+	// several datagrams, each to its address
+	void Send(const std::vector<std::pair<const CBuffer *, CIp>> &out) const;
+	// one datagram to several addresses
+	void Send(const CBuffer &buf, const std::vector<CIp> &ips) const;
+	void Send(const std::vector<std::pair<CBuffer, CIp>> &out) const;
 #ifdef DEBUG
 	void Dump(const char *title, const uint8_t *data, int length);
 #endif

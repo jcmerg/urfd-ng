@@ -299,19 +299,7 @@ void CDmrplusProtocol::SendBufferToClients(const CBuffer &buffer, uint8_t module
 	if ( buffer.size() > 0 )
 	{
 		// and push it to all our clients linked to the module and who are not streaming in
-		CClients *clients = g_Reflector.GetClients();
-		auto it = clients->begin();
-		std::shared_ptr<CClient>client = nullptr;
-		while ( (client = clients->FindNextClient(EProtocol::dmrplus, it)) != nullptr )
-		{
-			// is this client busy ?
-			if ( !client->IsAMaster() && (client->GetReflectorModule() == module) )
-			{
-				// no, send the packet
-				Send(buffer, client->GetIp());
-			}
-		}
-		g_Reflector.ReleaseClients();
+		Send(buffer, Listeners(EProtocol::dmrplus, module));
 
 		// debug
 		//buffer.DebugDump(g_Reflector.m_DebugFile);
