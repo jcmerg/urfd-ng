@@ -12,7 +12,23 @@ permissions:
   contents: read
 
 jobs:
+  # only docs and Markdown changed: the jobs below are skipped, which counts as
+  # passed, and the "ok" job at the end is the one check the main branch requires
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.changed.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: changed
+        uses: ./.github/actions/code-changed
+
   analyze:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -42,3 +58,20 @@ jobs:
       - uses: github/codeql-action/analyze@v3
         with:
           category: /language:${{ matrix.language }}
+
+  # the required check: every job passed or was skipped
+  ok:
+    name: CodeQL ok
+    if: always()
+    needs: [changes, analyze]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Results
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for r in $RESULTS; do
+            case "$r" in success|skipped) ;; *) exit 1 ;; esac
+          done
