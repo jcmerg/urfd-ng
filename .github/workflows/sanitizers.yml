@@ -22,7 +22,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # only docs and Markdown changed: the jobs below are skipped, which counts as
+  # passed, and the "ok" job at the end is the one check the main branch requires
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.changed.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: changed
+        uses: ./.github/actions/code-changed
+
   smoke:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: smoke (${{ matrix.name }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -60,3 +76,20 @@ jobs:
           name: smoke-${{ matrix.name == 'thread' && 'tsan' || 'asan' }}
           path: ${{ runner.temp }}/smoke
           retention-days: 14
+
+  # the required check: every job passed or was skipped
+  ok:
+    name: Sanitizers ok
+    if: always()
+    needs: [changes, smoke]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Results
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for r in $RESULTS; do
+            case "$r" in success|skipped) ;; *) exit 1 ;; esac
+          done
