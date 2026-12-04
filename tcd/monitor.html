@@ -901,7 +901,7 @@ function render() {
           });
           if (l.module && on.indexOf(l.module) < 0 && keep.indexOf(l.module) < 0) keep.push(l.module);
           boxes += keep.map(function (k) { return '<i class="mbox keep" title="' + esc(k) + ': keeps the lane">' + esc(k) + '</i>'; }).join('');
-          return '<div class="key lane plug' + (on.length || keep.length ? ' on' : '') + '" title="' + esc(l.label || l.name) + (on.length ? ': ' + on.join(', ') : keep.length ? ': kept by ' + keep.join(', ') : ': free') + ', ' + n + ' in the last hour">' +
+          return '<div class="key lane plug' + (on.length || keep.length ? ' on' : '') + '" title="' + esc(l.label || l.name) + (on.length ? ': ' + esc(on.join(', ')) : keep.length ? ': kept by ' + esc(keep.join(', ')) : ': free') + ', ' + n + ' in the last hour">' +
             '<span class="lname"><span class="lmods">' + (boxes || '<i class="mbox none">–</i>') + '</span><span>' + esc(l.label || l.name) + '</span></span>' +
             '<span class="kload"><span class="kbar"><i style="width:' + Math.round(n / laneMax * 100) + '%"></i></span><span class="kn">' + thousands(n) + '</span></span></div>';
         }
@@ -1106,8 +1106,8 @@ $('device_sticky').addEventListener('change', function (e) { post('api/pool', { 
 // the sticky times offered, with tcd's own when it is another (from tcd.ini)
 function stickyOptions(cur) {
   var v = [0, 5, 10, 20, 30, 60, 120, 300];
-  if (typeof cur === 'number' && v.indexOf(cur) < 0) { v.push(cur); v.sort(function (a, b) { return a - b; }); }
-  var html = v.map(function (s) { return '<option value="' + s + '"' + (s === cur ? ' selected' : '') + '>' + (s ? s + ' s' : 'no, each transmission anew') + '</option>'; }).join('');
+  if (typeof cur === 'number' && isFinite(cur) && v.indexOf(cur) < 0) { v.push(cur); v.sort(function (a, b) { return a - b; }); }
+  var html = v.map(function (s) { return '<option value="' + num(s) + '"' + (s === cur ? ' selected' : '') + '>' + (s ? num(s) + ' s' : 'no, each transmission anew') + '</option>'; }).join('');
   if (html !== stickyShown) { $('device_sticky').innerHTML = html; stickyShown = html; }
 }
 var stickyShown = '';
