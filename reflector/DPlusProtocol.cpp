@@ -255,9 +255,7 @@ void CDplusProtocol::HandleQueue(void)
 			// with the lock held stalls all other protocols
 			std::vector<SDplusTarget> targets;
 			CClients *clients = g_Reflector.GetClients();
-			auto it = clients->begin();
-			std::shared_ptr<CClient>client = nullptr;
-			while ( (client = clients->FindNextClient(EProtocol::dplus, it)) != nullptr )
+			for ( const auto &client : clients->OfProtocol(EProtocol::dplus) )
 			{
 				// is this client busy ?
 				if ( !client->IsAMaster() )

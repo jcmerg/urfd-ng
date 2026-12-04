@@ -658,9 +658,7 @@ void CDmrmmdvmProtocol::HandleQueue(void)
 				// gathered under the clients lock and sent after it
 				std::vector<std::pair<CBuffer, CIp>> outbox;
 				CClients *clients = g_Reflector.GetClients();
-				auto it = clients->begin();
-				std::shared_ptr<CClient>client = nullptr;
-				while ( (client = clients->FindNextClient(EProtocol::dmrmmdvm, it)) != nullptr )
+				for ( const auto &client : clients->OfProtocol(EProtocol::dmrmmdvm) )
 				{
 					auto *mmdvm = static_cast<CDmrmmdvmClient*>(client.get());
 					if ( const uint8_t clientSlot = TakeSlotFor(mmdvm, mod) )
@@ -692,9 +690,7 @@ void CDmrmmdvmProtocol::HandleQueue(void)
 		{
 			std::vector<std::pair<CBuffer, CIp>> outbox;
 			CClients *clients = g_Reflector.GetClients();
-			auto it = clients->begin();
-			std::shared_ptr<CClient>client = nullptr;
-			while ( (client = clients->FindNextClient(EProtocol::dmrmmdvm, it)) != nullptr )
+			for ( const auto &client : clients->OfProtocol(EProtocol::dmrmmdvm) )
 			{
 				auto *mmdvm = static_cast<CDmrmmdvmClient*>(client.get());
 				if ( const uint8_t clientSlot = TakeSlotFor(mmdvm, mod) )

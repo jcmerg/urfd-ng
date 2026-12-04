@@ -34,6 +34,7 @@
 #include <fstream>
 
 #include "TCSocket.h"
+#include "Version.h"
 #include "RejectLog.h"
 #include "SHA256.h"
 #include "ThreadName.h"
@@ -159,6 +160,8 @@ void CTCSocket::setPos(size_t pos, int fd)
 		m_Connections[pos]++;
 	if (pos < m_YsfGain.size())
 		m_YsfGain[pos] = 0;	// another tcd, or none: its settings come with its first ping
+	if (pos < m_TcdVersion.size())
+		m_TcdVersion[pos] = TCD_VERSION_NONE;
 	wakePos(pos);
 }
 
@@ -495,7 +498,8 @@ ETCReceive CTCServer::Receive(char module, STCPacket *packet, int ms, int *fd, u
 	if (packet->codec_in == ECodecType::ping)
 	{
 		KeepReport(*packet);
-		KeepSettings(pos, *packet);
+		if (EPeer::alive == peer)	// not of a connection just closed
+			KeepSettings(pos, *packet);
 		return done(ETCReceive::ping);
 	}
 	return done(ETCReceive::packet);
@@ -513,14 +517,53 @@ void CTCServer::KeepReport(const STCPacket &packet)
 
 void CTCServer::KeepSettings(size_t pos, const STCPacket &packet)
 {
-	STCSettings settings;
-	if (!GetTCSettings(packet, settings) || pos >= m_YsfGain.size())
+	if (pos >= m_YsfGain.size() || pos >= m_TcdVersion.size())
 		return;
+	STCSettings settings;
+	if (!GetTCSettings(packet, settings))
+	{
+		// a plain ping, without settings or a report of any version: a tcd before
+		// 0.23.10, which sends no settings
+		uint32_t magic;
+		memcpy(&magic, packet.usrp, sizeof(magic));
+		if (packet.codec_in == ECodecType::ping && magic != TC_SETTINGS_MAGIC && magic != TC_REPORT_MAGIC)
+			KeepVersion(pos, 0);
+		return;
+	}
 	const int8_t gain = int8_t(std::clamp(int(settings.ysf_gain), -24, 12));
-	const uint16_t both = uint16_t(uint8_t(gain)) | uint16_t(settings.flags << 8);
+	const uint8_t flags = settings.flags & TC_SETTINGS_DMR_UNCHANGED;
+	const uint16_t both = uint16_t(uint8_t(gain)) | uint16_t(flags << 8);
 	if (m_YsfGain[pos].exchange(both) != both)
 		std::cout << "Transcoder of module '" << m_Modules[pos] << "': YSF DN " << (gain > 0 ? "+" : "") << int(gain) << " dB to DMR"
-		          << ((settings.flags & TC_SETTINGS_DMR_UNCHANGED) ? ", not for DMR/YSF DN sources (passed on unchanged)" : "") << std::endl;
+		          << ((flags & TC_SETTINGS_DMR_UNCHANGED) ? ", not for DMR/YSF DN sources (passed on unchanged)" : "") << std::endl;
+	KeepVersion(pos, (settings.flags & TC_SETTINGS_VERSION)
+		? (uint32_t(settings.ver_major) << 16) | (uint32_t(settings.ver_minor) << 8) | uint32_t(settings.ver_revision) : 0);
+}
+
+// tcd's release (0: one before 4.44.1, which does not send it), said once per
+// release while urfd runs: a tcd serves many modules, each of them its own
+// connection, and several tcds of different releases reconnect in any order
+void CTCServer::KeepVersion(size_t pos, uint32_t ver)
+{
+	if (m_TcdVersion[pos].exchange(ver) == ver)
+		return;
+	{
+		std::lock_guard<std::mutex> lock(m_LoggedMutex);
+		if (!m_LoggedVersions.insert(ver).second)
+			return;
+	}
+	const uint32_t own = (uint32_t(URFD_VERSION_MAJOR) << 16) | (uint32_t(URFD_VERSION_MINOR) << 8) | uint32_t(URFD_VERSION_REVISION);
+	std::ostringstream line;
+	line << "Transcoder of module '" << m_Modules[pos] << "': ";
+	if (ver)
+		line << "tcd " << (ver >> 16) << '.' << ((ver >> 8) & 0xffu) << '.' << (ver & 0xffu);
+	else
+		line << "a tcd before 4.44.1";
+	if (ver != own)
+		line << ", this urfd is " << URFD_VERSION_MAJOR << '.' << URFD_VERSION_MINOR << '.' << URFD_VERSION_REVISION
+		     << ": transcoding works, but use the same release for both (what a newer side adds needs the other one too)";
+	line << '\n';
+	std::cout << line.str() << std::flush;
 }
 
 int CTCServer::GetYsfGain(char module, bool same_mode) const
@@ -555,6 +598,9 @@ bool CTCServer::Open(const std::string &address, const std::string &modules, uin
 	initLocks();
 	m_Connections = std::vector<std::atomic<uint32_t>>(m_Modules.size());
 	m_YsfGain = std::vector<std::atomic<uint16_t>>(m_Modules.size());
+	m_TcdVersion = std::vector<std::atomic<uint32_t>>(m_Modules.size());
+	for (auto &v : m_TcdVersion)
+		v = TCD_VERSION_NONE;
 	// the codec threads' wakes, before they start (a frame pushed, a connection's change)
 	m_Wake.clear();
 	for (size_t i = 0; i < m_Modules.size(); i++)
@@ -1133,7 +1179,10 @@ void CTCClient::ping(char module)
 	settings.magic = TC_SETTINGS_MAGIC;
 	settings.version = 1;
 	settings.ysf_gain = m_SendYsfGain.load();
-	settings.flags = m_SendFlags.load();
+	settings.flags = m_SendFlags.load() | TC_SETTINGS_VERSION;
+	settings.ver_major = URFD_VERSION_MAJOR;
+	settings.ver_minor = URFD_VERSION_MINOR;
+	settings.ver_revision = URFD_VERSION_REVISION;
 	memcpy(packet.usrp, &settings, sizeof(settings));
 	Send(&packet);
 }

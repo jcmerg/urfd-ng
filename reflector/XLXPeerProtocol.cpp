@@ -218,9 +218,7 @@ void CXlxPeerProtocol::HandleQueue(void)
 			// gathered under the clients lock and sent to after it
 			std::vector<std::pair<const CBuffer *, CIp>> outbox;
 			CClients *clients = g_Reflector.GetClients();
-			auto it = clients->begin();
-			std::shared_ptr<CClient>client = nullptr;
-			while ( (client = clients->FindNextClient(EProtocol::xlxpeer, it)) != nullptr )
+			for ( const auto &client : clients->OfProtocol(EProtocol::xlxpeer) )
 			{
 				// is this client busy ?
 				if ( !client->IsAMaster() && (client->GetReflectorModule() == packet->GetPacketModule()) )

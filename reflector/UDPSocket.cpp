@@ -304,6 +304,43 @@ bool CUdpSocket::ReceiveFrom(CBuffer &Buffer, CIp &ip)
 ////////////////////////////////////////////////////////////////////////////////////////
 // write
 
+// the control message that sets a datagram's source address (IP_PKTINFO or
+// IPV6_PKTINFO), for SendTo and SendMany
+union UPktControl
+{
+	struct cmsghdr align;
+	uint8_t space[CMSG_SPACE(sizeof(struct in6_pktinfo))];
+};
+
+static void SetSource(struct msghdr &msg, UPktControl &control, int family, const std::string &local)
+{
+	memset(&control, 0, sizeof(control));
+	msg.msg_control = control.space;
+	struct cmsghdr *cm = (struct cmsghdr *)control.space;
+	if (AF_INET6 == family)
+	{
+		struct in6_pktinfo pi;
+		memset(&pi, 0, sizeof(pi));
+		memcpy(&pi, local.data(), std::min(local.size(), sizeof(pi)));
+		msg.msg_controllen = CMSG_SPACE(sizeof(pi));
+		cm->cmsg_level = IPPROTO_IPV6;
+		cm->cmsg_type = IPV6_PKTINFO;
+		cm->cmsg_len = CMSG_LEN(sizeof(pi));
+		memcpy(CMSG_DATA(cm), &pi, sizeof(pi));
+	}
+	else
+	{
+		struct in_pktinfo pi;
+		memset(&pi, 0, sizeof(pi));
+		memcpy(&pi.ipi_spec_dst, local.data(), std::min(local.size(), sizeof(pi.ipi_spec_dst)));
+		msg.msg_controllen = CMSG_SPACE(sizeof(pi));
+		cm->cmsg_level = IPPROTO_IP;
+		cm->cmsg_type = IP_PKTINFO;
+		cm->cmsg_len = CMSG_LEN(sizeof(pi));
+		memcpy(CMSG_DATA(cm), &pi, sizeof(pi));
+	}
+}
+
 // from the local address the peer sent to (Remember), else the default source,
 // else the one the kernel picks
 void CUdpSocket::SendTo(const void *data, size_t size, const CIp &Ip) const
@@ -329,42 +366,14 @@ void CUdpSocket::SendTo(const void *data, size_t size, const CIp &Ip) const
 	}
 
 	struct iovec iov = { const_cast<void *>(data), size };
-	union
-	{
-		struct cmsghdr align;
-		uint8_t space[CMSG_SPACE(sizeof(struct in6_pktinfo))];
-	} control;
-	memset(&control, 0, sizeof(control));
+	UPktControl control;
 	struct msghdr msg;
 	memset(&msg, 0, sizeof(msg));
 	msg.msg_name = const_cast<struct sockaddr *>(Ip.GetCPointer());
 	msg.msg_namelen = Ip.GetSize();
 	msg.msg_iov = &iov;
 	msg.msg_iovlen = 1;
-	msg.msg_control = control.space;
-	struct cmsghdr *cm = (struct cmsghdr *)control.space;
-	if (AF_INET6 == Ip.GetFamily())
-	{
-		struct in6_pktinfo pi;
-		memset(&pi, 0, sizeof(pi));
-		memcpy(&pi, local.data(), std::min(local.size(), sizeof(pi)));
-		msg.msg_controllen = CMSG_SPACE(sizeof(pi));
-		cm->cmsg_level = IPPROTO_IPV6;
-		cm->cmsg_type = IPV6_PKTINFO;
-		cm->cmsg_len = CMSG_LEN(sizeof(pi));
-		memcpy(CMSG_DATA(cm), &pi, sizeof(pi));
-	}
-	else
-	{
-		struct in_pktinfo pi;
-		memset(&pi, 0, sizeof(pi));
-		memcpy(&pi.ipi_spec_dst, local.data(), std::min(local.size(), sizeof(pi.ipi_spec_dst)));
-		msg.msg_controllen = CMSG_SPACE(sizeof(pi));
-		cm->cmsg_level = IPPROTO_IP;
-		cm->cmsg_type = IP_PKTINFO;
-		cm->cmsg_len = CMSG_LEN(sizeof(pi));
-		memcpy(CMSG_DATA(cm), &pi, sizeof(pi));
-	}
+	SetSource(msg, control, Ip.GetFamily(), local);
 	if (0 <= sendmsg(m_fd, &msg, 0))
 		return;
 
@@ -393,6 +402,66 @@ void CUdpSocket::SendTo(const void *data, size_t size, const CIp &Ip) const
 		}
 		sendto(m_fd, data, size, 0, Ip.GetCPointer(), Ip.GetSize());
 	}
+}
+
+void CUdpSocket::SendMany(const std::vector<std::pair<const CBuffer *, CIp>> &out) const
+{
+#ifdef __linux__
+	// up to 64 datagrams a call, each with its source as SendTo sets it
+	constexpr size_t BATCH = 64;
+	struct mmsghdr msgs[BATCH];
+	struct iovec iovs[BATCH];
+	UPktControl controls[BATCH];
+	for (size_t base = 0; base < out.size(); )
+	{
+		const size_t n = std::min(BATCH, out.size() - base);
+		memset(msgs, 0, sizeof(struct mmsghdr) * n);
+		{
+			std::unique_lock<std::mutex> lock(m_LocalMutex, std::defer_lock);
+			if (m_Wildcard)
+				lock.lock();
+			for (size_t k = 0; k < n; k++)
+			{
+				const CBuffer &buf = *out[base + k].first;
+				const CIp &ip = out[base + k].second;
+				iovs[k] = { const_cast<uint8_t *>(buf.data()), buf.size() };
+				struct msghdr &msg = msgs[k].msg_hdr;
+				msg.msg_name = const_cast<struct sockaddr *>(ip.GetCPointer());
+				msg.msg_namelen = ip.GetSize();
+				msg.msg_iov = &iovs[k];
+				msg.msg_iovlen = 1;
+				if (!m_Wildcard)
+					continue;
+				auto it = m_Local.find(PeerKey(ip));
+				const std::string &local = (it != m_Local.end()) ? it->second : m_DefaultLocal;
+				if (local.empty())
+					continue;
+				SetSource(msg, controls[k], ip.GetFamily(), local);
+			}
+		}
+		const int sent = sendmmsg(m_fd, msgs, n, 0);
+		if (sent > 0)
+		{
+			base += sent;
+			continue;
+		}
+		// a full send buffer: the rest one by one, as before, so each datagram
+		// has its own chance as the buffer drains (a batch would only retry)
+		if (EAGAIN == errno || EWOULDBLOCK == errno || ENOBUFS == errno)
+		{
+			for (; base < out.size(); base++)
+				SendTo(out[base].first->data(), out[base].first->size(), out[base].second);
+			return;
+		}
+		// the first one failed otherwise: SendTo sends it and handles the error
+		// (a source address that is gone), then the rest goes on
+		SendTo(out[base].first->data(), out[base].first->size(), out[base].second);
+		base++;
+	}
+#else
+	for (const auto &o : out)
+		SendTo(o.first->data(), o.first->size(), o.second);
+#endif
 }
 
 void CUdpSocket::Send(const CBuffer &Buffer, const CIp &Ip) const

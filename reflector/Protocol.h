@@ -218,7 +218,7 @@ protected:
 	// taken under the clients lock: send to them after it, as sending with the lock
 	// held stalls all other protocols
 	std::vector<CIp> Listeners(EProtocol protocol, char module) const;
-	// several datagrams, each to its address
+	// several datagrams, each to its address, in few system calls (sendmmsg)
 	void Send(const std::vector<std::pair<const CBuffer *, CIp>> &out) const;
 	// one datagram to several addresses
 	void Send(const CBuffer &buf, const std::vector<CIp> &ips) const;

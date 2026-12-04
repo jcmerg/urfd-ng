@@ -19,6 +19,7 @@
 
 #include "Global.h"
 #include "Clients.h"
+#include <algorithm>
 #include "Notifier.h"
 #include <nlohmann/json.hpp>
 
@@ -36,6 +37,7 @@ CClients::~CClients()
 {
 	m_Mutex.lock();
 	m_Clients.clear();
+	m_ByProtocol.clear();
 	m_Mutex.unlock();
 }
 
@@ -59,6 +61,7 @@ void CClients::AddClient(std::shared_ptr<CClient> client)
 
 	// and append
 	m_Clients.push_back(client);
+	m_ByProtocol[client->GetProtocol()].push_back(client);
 	std::cout << "New client " << client->GetCallsign() << " at " << client->GetIp() << " added with protocol " << client->GetProtocolName();
 	if ( client->GetReflectorModule() != ' ' )
 	{
@@ -92,11 +95,20 @@ void CClients::RemoveClient(std::shared_ptr<CClient> client)
 				std::cout << std::endl;
 				if ((*it)->IsNode() && !(*it)->IsLink())
 					CNotifierManager::Instance().Dispatch("client_removed", [&]() -> nlohmann::json { return NodeJson(**it); });
+				auto &same = m_ByProtocol[client->GetProtocol()];
+				same.erase(std::remove(same.begin(), same.end(), client), same.end());
 				m_Clients.erase(it);
 				break;
 			}
 		}
 	}
+}
+
+const std::vector<std::shared_ptr<CClient>> &CClients::OfProtocol(EProtocol protocol) const
+{
+	static const std::vector<std::shared_ptr<CClient>> none;
+	const auto it = m_ByProtocol.find(protocol);
+	return it == m_ByProtocol.end() ? none : it->second;
 }
 
 bool CClients::IsClient(std::shared_ptr<CClient> client) const
