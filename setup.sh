@@ -876,10 +876,13 @@ cmd_status() {
         elif [ "$TCD_DOCKER" = true ]; then
             bold "Transcoder (Docker container tcd)"
             docker ps -a -f name='^tcd$' --format '{{.Status}}' | sed 's/^/  /'
+            # the release it runs: urfd and tcd share one version (urfd logs a mismatch)
+            docker logs tcd 2>&1 | grep 'Hybrid Transcoder version' | tail -1 | sed 's/^/  /' || true
             echo "  Configuration: $TCD_INI"
         else
             bold "Transcoder (systemd service tcd)"
             echo "  $(systemctl is-active tcd) since $(systemctl show -p ActiveEnterTimestamp --value tcd)"
+            journalctl -u tcd -b --no-pager -o cat 2>/dev/null | grep 'Hybrid Transcoder version' | tail -1 | sed 's/^/  /' || true
             echo "  Configuration: $TCD_INI"
         fi
     done
