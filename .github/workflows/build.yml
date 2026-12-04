@@ -17,6 +17,7 @@ jobs:
   urfd:
     name: urfd (${{ matrix.cxx }}, DHT=${{ matrix.dht }})
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -44,6 +45,7 @@ jobs:
   tcd:
     name: tcd (${{ matrix.cxx }})
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -61,6 +63,7 @@ jobs:
 
   lint:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Packages
