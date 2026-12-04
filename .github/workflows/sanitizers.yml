@@ -30,7 +30,7 @@ jobs:
     outputs:
       code: ${{ steps.changed.outputs.code }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - id: changed
@@ -51,7 +51,7 @@ jobs:
           - name: address,undefined
             flags: -fsanitize=address,undefined -fsanitize-recover=all
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Packages
         run: |
           sudo apt-get update -qq
@@ -71,7 +71,7 @@ jobs:
         run: ci/smoke/run.sh reflector/urfd ${{ github.event_name == 'schedule' && 600 || 150 }}
       - name: Logs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: smoke-${{ matrix.name == 'thread' && 'tsan' || 'asan' }}
           path: ${{ runner.temp }}/smoke
