@@ -218,7 +218,9 @@ var handlers = {
 // ---------------------------------------------------------------------------
 // the WebSocket: events, and requests with an answer
 
-var ws = null, retry = 1000, nextId = 1, pending = Object.create(null);
+// the events urfd sends, by name: only these, never an inherited method
+var handlerMap = new Map(Object.keys(handlers).map(function (k) { return [k, handlers[k]]; }));
+var ws = null, retry = 1000, nextId = 1, pending = new Map();   // reply id -> the request waiting for it
 var URF = window.URF = { request: request, onOpen: [], onClose: [], h: h, state: S, formatSpan: formatSpan, now: now, pages: {} };
 
 // a tab left open keeps the scripts of its load: after an update it reconnects to
@@ -246,19 +248,18 @@ function connect() {
         var msg;
         try { msg = JSON.parse(e.data); } catch (x) { return; }
         if (msg.event_type === 'reply') {
-            var p = pending[msg.id];
-            if (p) { delete pending[msg.id]; clearTimeout(p.timer); p.resolve(msg.payload || {}); }
+            var p = pending.get(msg.id);
+            if (p) { pending.delete(msg.id); clearTimeout(p.timer); p.resolve(msg.payload || {}); }
             sendQueued();
             return;
         }
-        // only the page's own handlers, never an inherited method (toString, ...)
-        var fn = Object.prototype.hasOwnProperty.call(handlers, msg.event_type) ? handlers[msg.event_type] : null;
+        var fn = handlerMap.get(msg.event_type);
         if (fn) { fn(msg.payload || {}); schedule(); }
     };
     ws.onclose = function () {
         S.connected = false;
-        Object.keys(pending).forEach(function (id) { clearTimeout(pending[id].timer); pending[id].resolve({ status: 'error', message: 'The connection to the reflector was lost' }); });
-        pending = Object.create(null);
+        pending.forEach(function (p) { clearTimeout(p.timer); p.resolve({ status: 'error', message: 'The connection to the reflector was lost' }); });
+        pending = new Map();
         queued.splice(0).forEach(function (r) { r.resolve({ status: 'error', message: 'The connection to the reflector was lost' }); });
         URF.onClose.forEach(function (fn) { fn(); });
         schedule();
@@ -280,12 +281,12 @@ function request(cmd, args) {
 }
 
 function sendQueued() {
-    while (queued.length && Object.keys(pending).length < MAX_INFLIGHT && ws && ws.readyState === 1) {
+    while (queued.length && pending.size < MAX_INFLIGHT && ws && ws.readyState === 1) {
         var r = queued.shift(), id = nextId++, msg = Object.assign({}, r.args || {}, { cmd: r.cmd, id: id });
-        pending[id] = { resolve: r.resolve, timer: setTimeout(function (id, resolve) {
-            delete pending[id]; resolve({ status: 'error', message: 'No answer from the reflector yet; it may still carry the command out, look again in a moment' });
+        pending.set(id, { resolve: r.resolve, timer: setTimeout(function (id, resolve) {
+            pending.delete(id); resolve({ status: 'error', message: 'No answer from the reflector yet; it may still carry the command out, look again in a moment' });
             sendQueued();
-        }, 20000, id, r.resolve) };
+        }, 20000, id, r.resolve) });
         ws.send(JSON.stringify(msg));
     }
 }
