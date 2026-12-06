@@ -292,7 +292,7 @@ Reflector = club  ref.example.org 10100 s3cret  AS
 
 - `name`: 1 to 8 letters or digits, unique. It names the reflector in the other keys, the log, the monitor, `tcdmon` and the stats CSV; the reflector does not see it.
 - `address` and `port` as `ServerAddress` and `Port`, `password` as `Password` (`-`: none), `modules` as `Modules` for this reflector.
-- `Reflector` cannot be mixed with `ServerAddress`, `Port`, `Password` and `Modules`: tcd refuses to start and names the line. A name used twice, an unknown name or module in another key, and a module that is both in a line and in `StandbyModules` are refused the same way.
+- `Reflector` cannot be mixed with `ServerAddress`, `Port`, `Password` and `Modules`: tcd refuses to start and names the line. A name used twice, an unqualified module or an unknown reflector name in `DeviceModules` or `StandbyModules`, a module in `DeviceModules` that no line has, and a module that is both in a line and in `StandbyModules` are refused the same way. A module in `StandbyModules` that a line does not list is a standby module of that reflector; with one reflector an unknown module in `DeviceModules` is ignored with a warning.
 - Both reflectors above have a module `A`; in tcd they are different modules. At most 26 modules per reflector and 64 in all, standby modules included; `Workers` takes 1 to 64.
 
 With several reflectors the other keys name a module as `name/Letter`:
@@ -310,7 +310,7 @@ With `DeviceChannels = fixed` the AMBE channels go in this order: `DeviceModules
 
 ### Labels, settings and monitor
 
-With several reflectors a module is `name/Letter` in the log, the [web dashboard](#web-dashboard), `tcdmon` and the stats CSV (its file names use `name-Letter`). `POST /api/devmods` takes an array of labels, e.g. `{"modules": ["main/S", "club/A"]}`; with one reflector it takes the string of letters. The dashboard and `tcdmon` group the modules by reflector and show the reflector's connection state. Save writes `DeviceModules` and `StandbyModules` in the form they were read and leaves the `Reflector` lines, passwords included, as they are.
+With several reflectors a module is `name/Letter` in the log, the [web dashboard](#web-dashboard), `tcdmon` and the stats CSV (its file names use `name-Letter`). `POST /api/devmods` takes an array of labels, e.g. `{"modules": ["main/S", "club/A"]}`; with one reflector it takes the string of letters. The dashboard and `tcdmon` group the modules by reflector and show the reflector's connection state. Save writes `DeviceModules` in the form it was read and leaves `StandbyModules` and the `Reflector` lines, passwords included, as they are.
 
 Settings (vocoders, AGC, gains), the monitor and its password belong to the tcd operator and apply to all reflectors; tcd knows no callsigns and shows nothing about who talks on a reflector.
 

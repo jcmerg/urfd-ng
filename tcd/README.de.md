@@ -292,7 +292,7 @@ Reflector = club  ref.example.org 10100 s3cret  AS
 
 - `Name`: 1 bis 8 Buchstaben oder Ziffern, eindeutig. Er benennt den Reflektor in den anderen Schlüsseln, im Log, im Monitor, in `tcdmon` und in der Statistik-CSV; der Reflektor sieht ihn nicht.
 - `Adresse` und `Port` wie `ServerAddress` und `Port`, `Passwort` wie `Password` (`-`: keines), `Module` wie `Modules` für diesen Reflektor.
-- `Reflector` lässt sich nicht mit `ServerAddress`, `Port`, `Password` und `Modules` mischen: tcd startet nicht und nennt die Zeile. Ein doppelter Name, ein unbekannter Name oder ein unbekanntes Modul in einem anderen Schlüssel und ein Modul, das in einer Zeile und in `StandbyModules` steht, werden genauso abgelehnt.
+- `Reflector` lässt sich nicht mit `ServerAddress`, `Port`, `Password` und `Modules` mischen: tcd startet nicht und nennt die Zeile. Ein doppelter Name, ein Modul ohne Reflektor-Namen oder ein unbekannter Reflektor-Name in `DeviceModules` oder `StandbyModules`, ein Modul in `DeviceModules`, das keine Zeile hat, und ein Modul, das in einer Zeile und in `StandbyModules` steht, werden genauso abgelehnt. Ein Modul in `StandbyModules`, das eine Zeile nicht aufführt, ist ein Standby-Modul dieses Reflektors; mit einem Reflektor wird ein unbekanntes Modul in `DeviceModules` mit einer Warnung ignoriert.
 - Beide Reflektoren oben haben ein Modul `A`; in tcd sind es verschiedene Module. Höchstens 26 Module je Reflektor und 64 insgesamt, Standby-Module eingerechnet; `Workers` nimmt 1 bis 64.
 
 Mit mehreren Reflektoren nennen die anderen Schlüssel ein Modul als `Name/Buchstabe`:
@@ -310,7 +310,7 @@ Mit `DeviceChannels = fixed` gehen die AMBE-Kanäle in dieser Reihenfolge: `Devi
 
 ### Bezeichnungen, Einstellungen und Monitor
 
-Mit mehreren Reflektoren heißt ein Modul im Log, im [Web-Dashboard](#web-dashboard), in `tcdmon` und in der Statistik-CSV `Name/Buchstabe` (deren Dateinamen nehmen `Name-Buchstabe`). `POST /api/devmods` nimmt ein Array solcher Bezeichnungen, etwa `{"modules": ["main/S", "club/A"]}`; mit einem Reflektor die Buchstabenfolge. Dashboard und `tcdmon` gruppieren die Module nach Reflektor und zeigen dessen Verbindungszustand. Speichern schreibt `DeviceModules` und `StandbyModules` in der gelesenen Form und lässt die `Reflector`-Zeilen samt Passwörtern, wie sie sind.
+Mit mehreren Reflektoren heißt ein Modul im Log, im [Web-Dashboard](#web-dashboard), in `tcdmon` und in der Statistik-CSV `Name/Buchstabe` (deren Dateinamen nehmen `Name-Buchstabe`). `POST /api/devmods` nimmt ein Array solcher Bezeichnungen, etwa `{"modules": ["main/S", "club/A"]}`; mit einem Reflektor die Buchstabenfolge. Dashboard und `tcdmon` gruppieren die Module nach Reflektor und zeigen dessen Verbindungszustand. Speichern schreibt `DeviceModules` in der gelesenen Form und lässt `StandbyModules` und die `Reflector`-Zeilen samt Passwörtern, wie sie sind.
 
 Einstellungen (Vocoder, AGC, Verstärkung), der Monitor und sein Passwort gehören dem tcd-Betreiber und gelten für alle Reflektoren; tcd kennt keine Rufzeichen und zeigt nichts darüber, wer auf einem Reflektor spricht.
 
