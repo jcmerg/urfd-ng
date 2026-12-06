@@ -102,10 +102,6 @@ static EPeer probePeer(int fd, bool keepData, bool *readable = nullptr)
 #define TC_PENDING_TIMEOUT 2	// seconds for the whole handshake
 #define TC_READY_TIMEOUT   (2 * TC_IO_TIMEOUT)	// seconds one through its handshake may wait for its module's lock
 #define TC_PING_TIMEOUT    20	// seconds without a packet from a tcd that pings (every 5 s)
-// ms a send of tcd to the reflector may block (SO_SNDTIMEO of its sockets, a
-// reflector that stopped reading): the connection is closed then, and tcd's other
-// reflectors are not held up by it
-#define TC_CLIENT_SEND_TIMEOUT_MS 200
 #define TC_IO_TIMEOUT      10	// seconds a send to or a receive from a tcd may block (it stopped reading, or
                           	// froze in the middle of a packet); a network stall shorter than that passes
 
@@ -1118,10 +1114,13 @@ bool CTCClient::Connect(char module, bool blocking, int *fd_out)
 		m_StandbyState[pos] = 0;
 	}
 
-	// a reflector that stopped reading holds a send for TC_CLIENT_SEND_TIMEOUT_MS at
-	// most, then the connection is closed (CTCSocket::Send)
-	struct timeval sndtv = { 0, TC_CLIENT_SEND_TIMEOUT_MS * 1000 };
-	setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &sndtv, sizeof(sndtv));
+	// with a send timeout (several reflectors): a reflector that stopped reading
+	// holds a send that long at most, then the connection is closed (CTCSocket::Send)
+	if (m_SendTimeoutMs > 0)
+	{
+		struct timeval sndtv = { m_SendTimeoutMs / 1000, (m_SendTimeoutMs % 1000) * 1000 };
+		setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &sndtv, sizeof(sndtv));
+	}
 
 	// Enable TCP keepalive to detect dead connections
 	int keepalive = 1;
@@ -1334,7 +1333,7 @@ void CTCClient::ReConnect() // and sometimes ping
 void CTCClient::onSendTimeout(size_t pos)
 {
 	// the client's sockets (SO_SNDTIMEO, Connect): a reflector that stopped reading
-	std::cerr << m_Prefix << "Reflector took no packet on module '" << m_Modules[pos] << "' for " << TC_CLIENT_SEND_TIMEOUT_MS << " ms (hung?): closing the connection" << std::endl;
+	std::cerr << m_Prefix << "Reflector took no packet on module '" << m_Modules[pos] << "' for " << m_SendTimeoutMs << " ms (hung?): closing its connections" << std::endl;
 	m_Hung = true;
 }
 

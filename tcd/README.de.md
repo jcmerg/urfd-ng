@@ -316,7 +316,7 @@ Einstellungen (Vocoder, AGC, Verstärkung), der Monitor und sein Passwort gehör
 
 ### Verbindungen
 
-Ein Reflektor, der ausgefallen ist, das Passwort ablehnt oder hängt, betrifft nur seine eigenen Module; die anderen laufen weiter. Jeder Reflektor hat sein eigenes Wiederverbinden. tcd schließt die Verbindung zu einem Reflektor, der 200 ms lang kein Paket annimmt, und verbindet neu; so verliert ein Reflektor über eine langsame Strecke höchstens ein Frame und hält keinen anderen auf.
+Ein Reflektor, der ausgefallen ist, das Passwort ablehnt oder hängt, betrifft nur seine eigenen Module; die anderen laufen weiter. Jeder Reflektor hat sein eigenes Wiederverbinden. Bei mehreren Reflektoren schließt ein Senden an einen Reflektor, das 500 ms lang blockiert (sein Socket-Puffer voll, der Reflektor liest nicht), die Verbindungen dieses Reflektors, und tcd verbindet neu; so hält er keinen anderen auf. Bei einem Reflektor gibt es diese Zeitgrenze nicht.
 
 ### Was der andere Reflektor braucht
 

@@ -607,7 +607,10 @@ bool CController::Start()
 		client->SetPassword(rc.password);
 		client->SetStandby(rc.standby);
 		if (g_Modules.Multi())
+		{
 			client->SetName(rc.name);
+			client->SetSendTimeout(CTCClient::kMultiSendTimeoutMs);
+		}
 		client->SetYsfGain(YsfDifference(), !g_Stats.config.same_mode[CConfigure::kSameDmr].load());	// in the first ping of every connection
 		tcClients.push_back(std::move(client));
 		if (int(r) < g_Stats.num_reflectors)

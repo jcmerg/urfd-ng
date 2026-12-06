@@ -316,7 +316,7 @@ Settings (vocoders, AGC, gains), the monitor and its password belong to the tcd 
 
 ### Connections
 
-A reflector that is down, refuses the password or hangs affects only its own modules; the others keep running. Each reflector has its own reconnect timing. tcd closes the connection to a reflector that takes no packet for 200 ms and connects again, so a reflector over a slow link loses a frame at worst and holds up no other.
+A reflector that is down, refuses the password or hangs affects only its own modules; the others keep running. Each reflector has its own reconnect timing. With several reflectors, a send to a reflector that stays blocked for 500 ms (its socket buffer full, the reflector not reading) closes that reflector's connections and tcd connects again, so it holds up no other. With one reflector there is no such timeout.
 
 ### What the other reflector needs
 

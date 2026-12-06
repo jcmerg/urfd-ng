@@ -193,6 +193,11 @@ public:
 	// taken only while no other tcd has them; set it before Open()
 	void SetStandby(const std::string &modules) { m_StandbyModules = modules; }
 	bool IsStandby(char module) const { return std::string::npos != m_StandbyModules.find(module); }
+	// ms a send to the reflector may block (SO_SNDTIMEO), then all its connections
+	// are closed and made again; 0: none (the default, one reflector). Set it before Open()
+	void SetSendTimeout(int ms) { m_SendTimeoutMs = ms; }
+	// tcd with several reflectors: one that stopped reading does not hold up the others
+	static constexpr int kMultiSendTimeoutMs = 500;
 	// what OutputGainYSF differs from OutputGainDMR (dB, -24..12), for the reflector with every ping (STCSettings);
 	// a change goes out with the next ReConnect()
 	// dmr_unchanged: DmrGainMode = off (TC_SETTINGS_DMR_UNCHANGED)
@@ -217,6 +222,7 @@ private:
 	std::string m_Address;
 	uint16_t m_Port;
 	std::string m_StandbyModules;
+	int m_SendTimeoutMs = 0;
 	std::vector<int> m_StandbyState;	// per module: 0 unknown, 1 another tcd has it, 2 refused (urfd too old?); the connect worker's
 	// the modules without a connection are tried on a thread of their own, as trying
 	// can take seconds (name lookup, connect, the reflector's answer) and must not hold
