@@ -48,3 +48,4 @@ tools/codectest
 tools/decode
 tools/dvsitest
 tools/ambecheck
+tools/moduletest

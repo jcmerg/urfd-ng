@@ -39,12 +39,13 @@ private:
 	{
 		std::ofstream file;
 		std::string path;
+		std::string label;	// the module, as the CSV shows it (ModuleMap.h)
 		uint32_t frame_count{0};
 		std::chrono::steady_clock::time_point last;	// the newest frame
 	};
 
-	// Key: module << 16 | streamId
-	uint32_t makeKey(char module, uint16_t sid) const { return ((uint32_t)module << 16) | sid; }
+	// Key: module << 16 | streamId (a module code of several reflectors is 0x80 and up)
+	uint32_t makeKey(char module, uint16_t sid) const { return ((uint32_t)(uint8_t)module << 16) | sid; }
 
 	void CleanupThread();
 	void CloseIdle();

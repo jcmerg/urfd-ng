@@ -106,7 +106,7 @@ struct SwVocoderStats
 // the reflector, an AMBE device's answer) waited in its queue then
 struct WorkerStats
 {
-	std::string modules;	// set once at start
+	std::string modules;	// codes (ModuleMap.h), set once at start
 	std::atomic<float> busy_pct{0.0f};
 	std::atomic<float> wait_ms{0.0f};
 };
@@ -118,10 +118,20 @@ struct ReflectorStats
 	std::atomic<uint32_t> packets_tx{0};
 };
 
+// one reflector of tcd.ini (a Reflector line, or today's keys without a name):
+// set once at start, but connected: its modules linked now. Both count the
+// regular modules only (Modules): a standby module is held by another tcd normally
+struct ReflectorLinkStats
+{
+	std::string name, address;
+	int modules{0};
+	std::atomic<int> connected{0};
+};
+
 class CTcdStats
 {
 public:
-	static constexpr int MAX_MODULES = 26;
+	static constexpr int MAX_MODULES = kMaxModules;
 	static constexpr int MAX_DEVICES = 16;	// boards of four DV3003 chips, more than one
 
 	ModuleStats    modules[MAX_MODULES];    // indexed by ModuleSlot
@@ -183,10 +193,13 @@ public:
 	// in service, and of them in use by a stream
 	std::atomic<int> hw_total[kNumChoices] {}, hw_busy[kNumChoices] {};
 	int            num_devices{0};
-	static constexpr int MAX_WORKERS = 26;
+	static constexpr int MAX_WORKERS = kMaxModules;	// a worker per module at most
 	WorkerStats    workers[MAX_WORKERS];
 	std::atomic<int> num_workers{0};	// set once the workers run
 	ReflectorStats reflector;
+	static constexpr int MAX_REFLECTORS = kMaxModules;	// a reflector has a module at least
+	ReflectorLinkStats reflectors[MAX_REFLECTORS];
+	int num_reflectors{0};	// set once at start
 
 	// Configuration (readable by monitor, writable by REST)
 	struct Config
@@ -229,19 +242,21 @@ public:
 	// YSF DN's output gain in effect: its own, or DMR's while it has none
 	int OutgainYsf(void) const { return config.outgain_ysf_follows.load(std::memory_order_relaxed) ? config.outgain_dmr.load(std::memory_order_relaxed) : config.outgain_ysf.load(std::memory_order_relaxed); }
 
-	// Module name list (set at startup)
-	std::string module_letters;
+	// the modules as codes (ModuleMap.h: the letters with one reflector), set at startup;
+	// shown by g_Modules.Label
+	std::string module_codes;
 
 	// DeviceModules: a module's place in the order the fixed AMBE channels are dealt
 	// out (channel i to the module of place i), 255 for a module tcd does not have;
 	// for the streams that start from now on
-	uint8_t device_rank[26] = {};	// under device_rank_mx
+	// by ModuleSlot (a letter, or a code of several reflectors); kModuleOther stays 255
+	uint8_t device_rank[kModuleSlots] = {};	// under device_rank_mx
 	mutable std::mutex device_rank_mx;
 	// the modules of mods (CConfigure::GetTCMods) in that order
 	std::string DeviceOrder(std::string mods) const
 	{
 		std::lock_guard<std::mutex> lock(device_rank_mx);
-		auto rank = [this](char m) { return (m >= 'A' && m <= 'Z') ? device_rank[m - 'A'] : uint8_t(255); };
+		auto rank = [this](char m) { return ModuleSlot(m) == kModuleOther ? uint8_t(255) : device_rank[ModuleSlot(m)]; };
 		std::stable_sort(mods.begin(), mods.end(), [&](char a, char b) { return rank(a) < rank(b); });
 		return mods;
 	}
@@ -255,18 +270,18 @@ public:
 					order += m;
 		// all at once: a stream that starts meanwhile sees the old order or the new one
 		std::lock_guard<std::mutex> lock(device_rank_mx);
-		for (char m = 'A'; m <= 'Z'; m++)
-		{
-			const auto place = order.find(m);
-			device_rank[m - 'A'] = std::string::npos == place ? 255 : uint8_t(place);
-		}
+		for (auto &r : device_rank)
+			r = 255;
+		for (size_t place = 0; place < order.size(); place++)
+			if (ModuleSlot(order[place]) != kModuleOther)
+				device_rank[ModuleSlot(order[place])] = uint8_t(place);
 	}
 	unsigned Rank(char m) const
 	{
-		if (m < 'A' || m > 'Z')
+		if (ModuleSlot(m) == kModuleOther)
 			return 255u;
 		std::lock_guard<std::mutex> lock(device_rank_mx);
-		return device_rank[m - 'A'];
+		return device_rank[ModuleSlot(m)];
 	}
 
 	// Helper: compute dBFS from PCM samples

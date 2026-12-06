@@ -94,6 +94,12 @@ protected:
 	std::vector<std::unique_ptr<std::recursive_mutex>> m_Locks;
 	std::string m_Modules;
 	std::string m_Password;
+	// before every log line of this socket (CTCClient::SetName), empty for none
+	std::string m_Prefix;
+	// a send that timed out (SO_SNDTIMEO): the connection is closed after this
+	virtual void onSendTimeout(size_t pos);
+	// true: Send() fails at once, without the socket (CTCClient: its reflector hung)
+	virtual bool sendBlocked() const { return false; }
 };
 
 class CTCServer : public CTCSocket
@@ -168,14 +174,30 @@ class CTCClient : public CTCSocket
 {
 public:
 	CTCClient() : CTCSocket(), m_Port(0) {}
-	~CTCClient() { if (m_StandbyWorker.valid()) m_StandbyWorker.wait(); for (auto &p : m_StandbyReady) close(p.second); }
+	~CTCClient() { if (m_ConnectWorker.valid()) m_ConnectWorker.wait(); for (auto &p : m_ConnectReady) close(p.second); }
 	bool Open(const std::string &address, const std::string &modules, uint16_t port);
+	// poll + ReadPolled, for one client on its own
 	void Receive(std::queue<std::unique_ptr<STCPacket>> &queue, int ms);
+	// appends a copy of this client's poll entries (one per module, revents 0), for a
+	// poll() over several clients; ReadPolled() then gets this client's slice of it
+	void PollFds(std::vector<struct pollfd> &out) const;
+	// reads what poll() found on this client's slice (as many entries as PollFds added)
+	void ReadPolled(const struct pollfd *pfds, std::queue<std::unique_ptr<STCPacket>> &queue);
+	// puts the connections the connect worker made in place, tries again the modules
+	// without one (on the worker: never blocks the caller on a host that does not
+	// answer), and pings now and then
 	void ReConnect();
+	// "<name>: " before this client's log lines, none for an empty name; set it before Open()
+	void SetName(const std::string &name) { m_Prefix = name.empty() ? std::string() : name + ": "; }
 	// the modules of modules given to Open() that are standby (StandbyModules in tcd.ini):
 	// taken only while no other tcd has them; set it before Open()
 	void SetStandby(const std::string &modules) { m_StandbyModules = modules; }
 	bool IsStandby(char module) const { return std::string::npos != m_StandbyModules.find(module); }
+	// ms a send to the reflector may block (SO_SNDTIMEO), then all its connections
+	// are closed and made again; 0: none (the default, one reflector). Set it before Open()
+	void SetSendTimeout(int ms) { m_SendTimeoutMs = ms; }
+	// tcd with several reflectors: one that stopped reading does not hold up the others
+	static constexpr int kMultiSendTimeoutMs = 500;
 	// what OutputGainYSF differs from OutputGainDMR (dB, -24..12), for the reflector with every ping (STCSettings);
 	// a change goes out with the next ReConnect()
 	// dmr_unchanged: DmrGainMode = off (TC_SETTINGS_DMR_UNCHANGED)
@@ -188,18 +210,33 @@ public:
 			m_SettingsChanged = true;
 	}
 
+protected:
+	// virtual (CTCSocket): the first send that timed out marks the reflector as hung
+	// (a hung process stops reading on all its connections): every Send() of this
+	// client then fails at once, and ReConnect() closes all its connections
+	void onSendTimeout(size_t pos);
+	bool sendBlocked() const { return m_Hung.load(std::memory_order_relaxed); }
+	std::atomic<bool> m_Hung { false };
+
 private:
 	std::string m_Address;
 	uint16_t m_Port;
 	std::string m_StandbyModules;
-	std::vector<int> m_StandbyState;	// per module: 0 unknown, 1 another tcd has it, 2 refused (urfd too old?); the standby worker's
-	// the standby modules are asked on a thread of their own, as asking can take
-	// seconds (name lookup, connect, the reflector's answer) and must not hold up
-	// the thread that reads the reflector; what it gets, the reader puts in place
-	std::future<void> m_StandbyWorker;
-	std::mutex m_StandbyMutex;
-	std::vector<std::pair<size_t, int>> m_StandbyReady;	// module position, its new socket
-	// fd: where the new socket goes instead of the module's entry (the standby worker)
+	int m_SendTimeoutMs = 0;
+	std::vector<int> m_StandbyState;	// per module: 0 unknown, 1 another tcd has it, 2 refused (urfd too old?); the connect worker's
+	// the modules without a connection are tried on a thread of their own, as trying
+	// can take seconds (name lookup, connect, the reflector's answer) and must not hold
+	// up the thread that reads the reflector; what it gets, ReConnect() puts in place
+	std::future<void> m_ConnectWorker;
+	std::mutex m_ConnectMutex;
+	std::vector<std::pair<size_t, int>> m_ConnectReady;	// module position, its new socket
+	// ReConnect()'s timing: the pings, the last round of the regular modules and of
+	// the standby ones, and the wait before the next regular round
+	std::chrono::steady_clock::time_point m_LastPing = std::chrono::steady_clock::now();	// not the wall clock: a step back stopped the pings
+	std::chrono::steady_clock::time_point m_LastAttempt {};
+	std::chrono::steady_clock::time_point m_LastStandby {};
+	double m_BackoffSecs = 0.0;
+	// fd: where the new socket goes instead of the module's entry (the connect worker)
 	bool Connect(char module, bool blocking = false, int *fd_out = nullptr);
 	bool authenticate(int fd, char module, bool quiet = false);
 	void ping(char module);	// on the module's connection, if it has one

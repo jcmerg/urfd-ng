@@ -22,6 +22,7 @@
 #include <cstdlib>
 #include <libgen.h>
 #include <cstring>
+#include <cerrno>
 #include <dirent.h>
 #include <sys/select.h>
 #include <iostream>
@@ -38,6 +39,7 @@
 #include "G711.h"
 #include "Controller.h"
 #include "Configure.h"
+#include "ModuleMap.h"
 #include "TcdStats.h"
 #include "StatsLogger.h"
 #include "AmbeGain.h"
@@ -596,12 +598,38 @@ bool CController::Start()
 	m_agcAnalog.Configure(g_Conf.GetAGCEnabled(), g_Conf.GetAGCTarget(), g_Conf.GetAGCAttack(), g_Conf.GetAGCRelease(), g_Conf.GetAGCAnalogMaxGainUp(), g_Conf.GetAGCMaxGainDown(), g_Conf.GetAGCAnalogNoiseGate(), g_Conf.GetAGCAnalogGateFloor());
 	m_nsAnalog.Configure(g_Conf.GetAGCAnalogNoiseSuppress());
 
-	tcClient.SetPassword(g_Conf.GetPassword());
-	tcClient.SetStandby(g_Conf.GetStandbyMods());
-	tcClient.SetYsfGain(YsfDifference(), !g_Stats.config.same_mode[CConfigure::kSameDmr].load());	// in the first ping of every connection
+	// a client per reflector; with one, unnamed: its log lines as they always were
+	g_Stats.num_reflectors = int(std::min<size_t>(g_Modules.Reflectors(), CTcdStats::MAX_REFLECTORS));
+	for (size_t r = 0; r < g_Modules.Reflectors(); r++)
+	{
+		const auto &rc = g_Modules.Reflector(r);
+		auto client = std::make_unique<CTCClient>();
+		client->SetPassword(rc.password);
+		client->SetStandby(rc.standby);
+		if (g_Modules.Multi())
+		{
+			client->SetName(rc.name);
+			client->SetSendTimeout(CTCClient::kMultiSendTimeoutMs);
+		}
+		client->SetYsfGain(YsfDifference(), !g_Stats.config.same_mode[CConfigure::kSameDmr].load());	// in the first ping of every connection
+		tcClients.push_back(std::move(client));
+		if (int(r) < g_Stats.num_reflectors)
+		{
+			auto &rs = g_Stats.reflectors[r];
+			rs.name = rc.name;
+			rs.address = rc.address;
+			rs.modules = int(rc.modules.size());	// the regular ones: a standby module is often another tcd's
+		}
+	}
 	// the workers first: the AMBE devices InitVocoders opens deliver to them
 	StartWorkers();
-	if (InitVocoders() || tcClient.Open(g_Conf.GetAddress(), g_Conf.GetTCMods(), g_Conf.GetPort()))
+	bool failed = InitVocoders();
+	for (size_t r = 0; !failed && r < tcClients.size(); r++)
+	{
+		const auto &rc = g_Modules.Reflector(r);
+		failed = tcClients[r]->Open(rc.address, rc.modules + rc.standby, rc.port);
+	}
+	if (failed)
 	{
 		keep_running = false;
 		StopWorkers();
@@ -662,7 +690,8 @@ void CController::Stop()
 			f->get();
 	StopWorkers();
 
-	tcClient.Close();
+	for (auto &c : tcClients)
+		c->Close();
 	// all closed before any is dropped: a reader still running routes to the others
 	for (auto &s : slots)
 		if (s->dev && !s->closed)
@@ -744,7 +773,7 @@ bool CController::InitVocoders()
 	for (unsigned int i=0; i<modules.size(); i++)
 	{
 		auto c = modules.at(i);
-		if (c < 'A' || c > 'Z') {
+		if (0 == g_Modules.LetterOf(c)) {	// a letter, or a code of several reflectors
 			std::cerr << "Transcoded modules[" << i << "] is not an uppercase letter!" << std::endl;
 			return true;
 		}
@@ -1002,7 +1031,7 @@ bool CController::InitVocoders()
 				if (m < hw_channels[k].size())
 					line += std::string(line.empty() ? "" : " + ") + g_CodecChoices[k].label + "(" + ChannelName(k, m) + ")";
 			if (!line.empty())
-				std::cout << "  Module " << order[m] << ": " << line << std::endl;
+				std::cout << "  Module " << g_Modules.Label(order[m]) << ": " << line << std::endl;
 		}
 	}
 
@@ -1078,12 +1107,12 @@ bool CController::InitVocoders()
 				rest += m;
 		const bool plugin = PluginHas(k);
 		if (!hw.empty() && !rest.empty() && !Pool())
-			std::cout << label << ": modules " << hw << " on the devices, " << rest << (plugin ? " on a codec plugin" : "") << std::endl;
+			std::cout << label << ": modules " << g_Modules.Labels(hw, ' ') << " on the devices, " << g_Modules.Labels(rest, ' ') << (plugin ? " on a codec plugin" : "") << std::endl;
 		if (!hw.empty() && Pool() && !Balance() && plugin)
 			std::cout << label << ": a stream that finds no free AMBE channel goes to a codec plugin" << std::endl;
 		if (!rest.empty() && !plugin)
 		{
-			std::cerr << "ERROR: the devices do " << label << " for " << (hw.empty() ? std::string("no module") : "modules " + hw) << " only; modules " << rest
+			std::cerr << "ERROR: the devices do " << label << " for " << (hw.empty() ? std::string("no module") : "modules " + g_Modules.Labels(hw, ' ')) << " only; modules " << g_Modules.Labels(rest, ' ')
 			          << " need a codec plugin for " << label << " (CodecPlugin = ...) or fewer Modules" << std::endl;
 			return true;
 		}
@@ -1120,18 +1149,30 @@ bool CController::InitVocoders()
 	return false;
 }
 
+CTCClient &CController::ClientOf(char code)
+{
+	const size_t r = g_Modules.ReflectorOf(code);
+	return *tcClients[r < tcClients.size() ? r : 0];
+}
+
 // Encapsulate the incoming STCPacket into a CTranscoderPacket and push it into the appropriate queue
 // based on packet's codec_in.
 void CController::ReadReflectorThread()
 {
 	SetThreadName("tcd-reflector");
 	uint32_t reconf_counter = 0;
+	std::vector<struct pollfd> pfds;
+	std::vector<size_t> first(tcClients.size());	// a client's slice of pfds
+	static std::atomic<int64_t> told_unknown{0};
 	while (keep_running)
 	{
-		// what OutputGainYSF differs from OutputGainDMR goes to the reflector with the pings, a change at once
-		tcClient.SetYsfGain(YsfDifference(), !g_Stats.config.same_mode[CConfigure::kSameDmr].load(std::memory_order_relaxed));
-		// preemptively check the connection(s)...
-		tcClient.ReConnect();
+		for (auto &client : tcClients)
+		{
+			// what OutputGainYSF differs from OutputGainDMR goes to the reflector with the pings, a change at once
+			client->SetYsfGain(YsfDifference(), !g_Stats.config.same_mode[CConfigure::kSameDmr].load(std::memory_order_relaxed));
+			// preemptively check the connection(s)... (never blocks: the connects run on the client's worker)
+			client->ReConnect();
+		}
 		WorkerStatsTick();
 
 		// Every ~1s: re-read config + age idle modules
@@ -1236,31 +1277,76 @@ void CController::ReadReflectorThread()
 			}
 		}
 
-		// Check if at least one module has an open FD
+		// Check if at least one module has an open FD, each on its reflector's client
 		{
 			bool conn = false;
+			int linked_of[CTcdStats::MAX_REFLECTORS] = {};
 			for (char m : g_Conf.GetTCMods())
 			{
-				const bool linked = tcClient.GetFD(m) >= 0;
+				const size_t r = g_Modules.ReflectorOf(m);
+				const bool linked = ClientOf(m).GetFD(g_Modules.LetterOf(m)) >= 0;
 				conn = conn || linked;
+				// the regular modules only, as in ReflectorLinkStats::modules
+				if (linked && r < size_t(g_Stats.num_reflectors) && !ClientOf(m).IsStandby(g_Modules.LetterOf(m)))
+					linked_of[r]++;
 				if (ModuleSlot(m) != kModuleOther)
 					g_Stats.modules[ModuleSlot(m)].linked.store(linked, std::memory_order_relaxed);
 			}
+			for (int r = 0; r < g_Stats.num_reflectors; r++)
+				g_Stats.reflectors[r].connected.store(linked_of[r], std::memory_order_relaxed);
 			g_Stats.reflector.connected.store(conn, std::memory_order_relaxed);
 		}
 
 		std::queue<std::unique_ptr<STCPacket>> queue;
-		// wait up to 100 ms to read something on the unix port
-		tcClient.Receive(queue, 100);
-		// the streams whose audio is through: their reports to the reflector
-		g_Reports.Flush([this](const STCPacket &report) { if (tcClient.GetFD(report.module) >= 0) tcClient.Send(&report); });
+		// wait up to 100 ms to read something on the unix port, of all reflectors at once
+		pfds.clear();
+		for (size_t r = 0; r < tcClients.size(); r++)
+		{
+			first[r] = pfds.size();
+			tcClients[r]->PollFds(pfds);
+		}
+		const int rv = poll(pfds.data(), pfds.size(), 100);
+		if (rv < 0)
+		{
+			const int err = errno;
+			std::cerr << "Receive poll: " << strerror(err) << std::endl;
+		}
+		else if (rv > 0)
+		{
+			for (size_t r = 0; r < tcClients.size(); r++)
+			{
+				std::queue<std::unique_ptr<STCPacket>> got;
+				tcClients[r]->ReadPolled(pfds.data() + first[r], got);
+				// the reflector's letter to tcd's code of the module
+				for (; ! got.empty(); got.pop())
+				{
+					auto &p = got.front();
+					const char code = g_Modules.Code(r, p->module);
+					if (0 == code)
+					{
+						if (OncePerSecond(told_unknown))
+							std::cerr << (g_Modules.Multi() ? g_Modules.Reflector(r).name + ": " : std::string()) << "Packet for module '" << p->module << "', not one of this reflector's in tcd.ini: dropped" << std::endl;
+						continue;
+					}
+					p->module = code;
+					queue.push(std::move(p));
+				}
+			}
+		}
+		// the streams whose audio is through: their reports to the reflector (a
+		// closed or hung connection fails at once, without a word)
+		g_Reports.Flush([this](const STCPacket &report) {
+			STCPacket out = report;
+			out.module = g_Modules.LetterOf(report.module);
+			ClientOf(report.module).Send(&out);
+		});
 		// If no module is connected, poll returns instantly (all FDs -1).
 		// Sleep to avoid busy-spinning the loop.
 		if (queue.empty())
 		{
 			bool any_connected = false;
 			for (char m : g_Conf.GetTCMods())
-				if (tcClient.GetFD(m) >= 0) { any_connected = true; break; }
+				if (ClientOf(m).GetFD(g_Modules.LetterOf(m)) >= 0) { any_connected = true; break; }
 			if (!any_connected)
 				std::this_thread::sleep_for(std::chrono::milliseconds(100));
 		}
@@ -1378,8 +1464,8 @@ void CController::StartWorkers(void)
 	int n = g_Conf.GetWorkers();
 	if (n <= 0)
 		n = UsableCores();
-	n = std::max(1, std::min(n, int(mods.size())));	// at most 26, a worker per module
-	static_assert(CTcdStats::MAX_WORKERS >= 26, "a worker per module at most, 26");
+	n = std::max(1, std::min(n, int(mods.size())));	// a worker per module at most
+	static_assert(CTcdStats::MAX_WORKERS >= kMaxModules, "a worker per module at most");
 	// the modules in turn, in the order of Modules and StandbyModules
 	std::vector<std::string> of(n);
 	for (size_t i = 0; i < mods.size(); i++)
@@ -1396,8 +1482,9 @@ void CController::StartWorkers(void)
 	for (int i = 0; i < n; i++)
 		workers[i]->thread = std::thread(&CController::WorkerThread, this, i);
 	std::cout << n << (n == 1 ? " module worker:" : " module workers:");
+	// several reflectors: a worker's labels with a comma between
 	for (const auto &m : of)
-		std::cout << " " << m;
+		std::cout << " " << g_Modules.Labels(m, ',');
 	std::cout << std::endl;
 }
 
@@ -1441,7 +1528,7 @@ void CController::WorkerThread(int i)
 		catch (const std::exception &e)
 		{
 			// one frame lost, not tcd: the other modules of the worker go on
-			std::cerr << "Worker " << i << ": a frame of module " << job.packet->GetModule() << " failed: " << e.what() << std::endl;
+			std::cerr << "Worker " << i << ": a frame of module " << g_Modules.Label(job.packet->GetModule()) << " failed: " << e.what() << std::endl;
 		}
 		job.packet.reset();
 		job.answer.reset();
@@ -1505,7 +1592,7 @@ bool CController::TooLate(const SJob &job, std::chrono::steady_clock::time_point
 		DroppedFrame(job.packet);
 		auto &w = *workers[worker_of[slot]];
 		if (OncePerSecond(w.told_late))
-			std::cerr << "Worker " << worker_of[slot] << " (modules " << g_Stats.workers[worker_of[slot]].modules << ") is behind: frames older than "
+			std::cerr << "Worker " << worker_of[slot] << " (modules " << g_Modules.Labels(g_Stats.workers[worker_of[slot]].modules, ',') << ") is behind: frames older than "
 			          << std::chrono::duration_cast<std::chrono::milliseconds>(WORKER_JOB_MAX_AGE).count() << " ms dropped" << std::endl;
 	}
 	return drop;
@@ -1563,7 +1650,7 @@ void CController::ToWorker(std::shared_ptr<CTranscoderPacket> packet, const SDev
 	if (!taken && keep_running)
 	{
 		if (OncePerSecond(wk.told_full))
-			std::cerr << "Worker " << w << " (modules " << g_Stats.workers[w].modules << ") is " << WORKER_QUEUE_MAX << " jobs behind: frames dropped" << std::endl;
+			std::cerr << "Worker " << w << " (modules " << g_Modules.Labels(g_Stats.workers[w].modules, ',') << ") is " << WORKER_QUEUE_MAX << " jobs behind: frames dropped" << std::endl;
 	}
 }
 
@@ -2029,8 +2116,8 @@ void CController::StreamLogFlush(SModuleState &ms, uint32_t key, LogLines &lines
 	for (const auto &p : log.parts)
 		frames = std::max(frames, p.frames);
 	const double secs = std::chrono::duration<double>(log.last - log.first).count() + 0.02;
-	char head[64];
-	snprintf(head, sizeof(head), "Stream 0x%04x module %c: %u frames in %.1f s", unsigned(key & 0xffffu), log.module, frames, secs);
+	char head[96];
+	snprintf(head, sizeof(head), "Stream 0x%04x module %s: %u frames in %.1f s", unsigned(key & 0xffffu), g_Modules.Label(log.module).c_str(), frames, secs);
 	std::ostringstream line;
 	line << head;
 	for (const auto &p : log.parts)
@@ -2320,7 +2407,7 @@ void CController::PurgePinned(void)
 			if (ml.lane >= 0 && ml.lane < g_Stats.num_lanes && now - ml.last > keep)
 			{
 				auto &m = g_Stats.lanes[ml.lane].module;
-				char mine = char('A' + (&ml - module_lane));
+				char mine = g_Modules.CodeOfSlot(int(&ml - module_lane));
 				m.compare_exchange_strong(mine, ' ');
 			}
 		// the pairs out of the round, and what a pair codes in a plugin (a mode set to
@@ -3086,7 +3173,7 @@ static void NoChannel(const char *codec, char module)
 {
 	static std::atomic<int> told{0};
 	if (told++ < 5)
-		std::cerr << "No AMBE channel and no codec plugin for " << codec << " on module " << module << ", frame dropped" << std::endl;
+		std::cerr << "No AMBE channel and no codec plugin for " << codec << " on module " << g_Modules.Label(module) << ", frame dropped" << std::endl;
 }
 
 void CController::ToDStar(std::shared_ptr<CTranscoderPacket> packet)
@@ -3237,7 +3324,10 @@ void CController::AnalogToAudio(std::shared_ptr<CTranscoderPacket> packet, const
 void CController::SendToReflector(std::shared_ptr<CTranscoderPacket> packet)
 {
 	packet->Sent();
-	const bool sent = !tcClient.Send(packet->GetTCPacket());
+	// on the module's reflector, by its letter there
+	STCPacket out = *packet->GetTCPacket();
+	out.module = g_Modules.LetterOf(out.module);
+	const bool sent = !ClientOf(packet->GetModule()).Send(&out);
 	// the stream's report goes once its last frame is through: after the send, so the
 	// report never comes before the frame (sent or not)
 	if (packet->IsLast())
@@ -3254,7 +3344,7 @@ void CController::SendToReflector(std::shared_ptr<CTranscoderPacket> packet)
 	// that late is of no use to urfd. Said once a second at most per module
 	static std::atomic<int64_t> told[kModuleSlots] = {};
 	if (OncePerSecond(told[ModuleSlot(packet->GetModule())]))
-		std::cerr << "SendToReflector: no connection for module " << packet->GetModule() << ", frame dropped (the reflector thread reconnects)" << std::endl;
+		std::cerr << "SendToReflector: no connection for module " << g_Modules.Label(packet->GetModule()) << ", frame dropped (the reflector thread reconnects)" << std::endl;
 }
 
 void CController::RouteDstPacket(std::shared_ptr<CTranscoderPacket> packet, CSoftCodec *from, bool decoded, int32_t dec_out_num, const SDeviceGains *dev)
@@ -3534,7 +3624,7 @@ void CController::OutputSplit(bool dstar, int32_t &pcm_num, int &bs) const
 void CController::Dump(const std::shared_ptr<CTranscoderPacket> p, const std::string &title) const
 {
 	std::stringstream line;
-	line << title << " Mod='" << p->GetModule() << "' SID=" << std::showbase << std::hex << ntohs(p->GetStreamId()) << std::noshowbase;
+	line << title << " Mod='" << g_Modules.Label(p->GetModule()) << "' SID=" << std::showbase << std::hex << ntohs(p->GetStreamId()) << std::noshowbase;
 
 	ECodecType in = p->GetCodecIn();
 	if (p->DStarIsSet())

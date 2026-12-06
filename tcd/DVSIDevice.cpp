@@ -38,6 +38,7 @@
 #include "DVSIDevice.h"
 #include "TcdStats.h"
 #include "Controller.h"
+#include "ModuleMap.h"
 #include "SteadyClock.h"
 
 // a device that leaves a packet unanswered for this long is taken as lost, like an
@@ -953,8 +954,8 @@ void CDVDevice::LostAnswer(uint8_t channel, const char *why)
 			std::cerr << description << line << std::endl;
 		return;
 	}
-	snprintf(line, sizeof(line), " channel %u: the answer for module %c stream 0x%04x frame %u was lost (%s), a silent frame instead",
-		unsigned(channel), packet->GetModule(), unsigned(packet->GetStreamId()), unsigned(packet->GetSequence()), why);
+	snprintf(line, sizeof(line), " channel %u: the answer for module %s stream 0x%04x frame %u was lost (%s), a silent frame instead",
+		unsigned(channel), g_Modules.Label(packet->GetModule()).c_str(), unsigned(packet->GetStreamId()), unsigned(packet->GetSequence()), why);
 	if (LogLost())
 		std::cerr << description << line << std::endl;
 	SDeviceAnswer answer = SilenceAnswer(channel, decode);

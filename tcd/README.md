@@ -2,7 +2,7 @@
 
 **English** | [Deutsch](README.de.md)
 
-**Version 4.44.2** — the transcoder of [urfd-ng](../README.md), in the `tcd/` folder of the same repository. Based on [n7tae/tcd](https://github.com/n7tae/tcd). What changed from version to version is in the [release notes](https://github.com/jcmerg/urfd-ng/releases).
+**Version 4.45.0** — the transcoder of [urfd-ng](../README.md), in the `tcd/` folder of the same repository. Based on [n7tae/tcd](https://github.com/n7tae/tcd). What changed from version to version is in the [release notes](https://github.com/jcmerg/urfd-ng/releases).
 
 tcd converts voice between the digital modes on a URF reflector, so a D-Star user hears a DMR user and the other way round. The reflector hands the audio of its transcoded modules to tcd over TCP and gets every other mode back.
 
@@ -25,6 +25,7 @@ tcd converts voice between the digital modes on a URF reflector, so a D-Star use
 - [Hardware](#hardware)
 - [Codec plugins](#codec-plugins)
 - [tcd in Docker](#tcd-in-docker)
+- [Several reflectors](#several-reflectors)
 - [Selecting the AMBE devices](#selecting-the-ambe-devices)
 - [Configuration (tcd.ini)](#configuration-tcdini)
 - [Audio levels](#audio-levels)
@@ -279,6 +280,64 @@ StandbyModules = FS      # the modules of the tcd with the sticks, while it is g
 
 The reflector gives a standby connection only a module without a tcd, and a normal connection replaces a standby one; the standby tcd asks again every 3 s. A tcd that stops or loses its link hands over within seconds; one that vanished without closing its connection (power, network) is noticed after about 25 s (TCP keepalive), one that froze after 20 s without its pings. A stream on the air while a module changes hands is not transcoded until its next transmission. urfd needs `[Transcoder] Modules = auto` (or the letters listed there).
 
+## Several reflectors
+
+One tcd can transcode for several urfd reflectors at the same time: its AMBE devices, codec plugins and module workers serve all of them, with one monitor and one `tcd.ini`. Every reflector gets its own `Reflector` line, repeatable:
+
+```ini
+# Reflector = <name> <address> <port> <password or -> <modules>
+Reflector = main  127.0.0.1       10100 -       AS
+Reflector = club  ref.example.org 10100 s3cret  AS
+```
+
+- `name`: 1 to 8 letters or digits, unique. It names the reflector in the other keys, the log, the monitor, `tcdmon` and the stats CSV; the reflector does not see it.
+- `address` and `port` as `ServerAddress` and `Port`, `password` as `Password` (`-`: none), `modules` as `Modules` for this reflector.
+- `Reflector` cannot be mixed with `ServerAddress`, `Port`, `Password` and `Modules`: tcd refuses to start and names the line. A name used twice, an unqualified module or an unknown reflector name in `DeviceModules` or `StandbyModules`, a module in `DeviceModules` that no line has, and a module that is both in a line and in `StandbyModules` are refused the same way. A module in `StandbyModules` that a line does not list is a standby module of that reflector; with one reflector an unknown module in `DeviceModules` is ignored with a warning.
+- Both reflectors above have a module `A`; in tcd they are different modules. At most 26 modules per reflector and 64 in all, standby modules included; `Workers` takes 1 to 64.
+
+With several reflectors the other keys name a module as `name/Letter`:
+
+```ini
+DeviceModules  = main/S club/A
+StandbyModules = club/S
+```
+
+With one reflector (the old keys, or a single `Reflector` line) plain letters are used as before, and the log, monitor, stats CSV and `/api/devmods` show plain letters.
+
+### Channels and workers
+
+With `DeviceChannels = fixed` the AMBE channels go in this order: `DeviceModules` as given, then the remaining modules of each `Reflector` line in the order of the lines, then `StandbyModules`. The [module workers](#module-workers) get the modules in the same order. `pool` and `balance` work as with one reflector: a stream takes a free channel or lane whatever its reflector.
+
+### Labels, settings and monitor
+
+With several reflectors a module is `name/Letter` in the log, the [web dashboard](#web-dashboard), `tcdmon` and the stats CSV (its file names use `name-Letter`). `POST /api/devmods` takes an array of labels, e.g. `{"modules": ["main/S", "club/A"]}`; with one reflector it takes the string of letters. The dashboard and `tcdmon` group the modules by reflector and show the reflector's connection state. Save writes `DeviceModules` in the form it was read and leaves `StandbyModules` and the `Reflector` lines, passwords included, as they are.
+
+Settings (vocoders, AGC, gains), the monitor and its password belong to the tcd operator and apply to all reflectors; tcd knows no callsigns and shows nothing about who talks on a reflector.
+
+### Connections
+
+A reflector that is down, refuses the password or hangs affects only its own modules; the others keep running. Each reflector has its own reconnect timing. With several reflectors, a send to a reflector that stays blocked for 500 ms (its socket buffer full, the reflector not reading) closes that reflector's connections and tcd connects again, so it holds up no other. With one reflector there is no such timeout.
+
+### What the other reflector needs
+
+In its `urfd.ini`:
+
+```ini
+[Transcoder]
+BindingAddress = 0.0.0.0
+Port = 10100
+Password = <a long password of letters and digits>
+Modules = auto
+```
+
+`BindingAddress = 0.0.0.0` opens the port to other hosts, so set a long `Password` and let the TCP port through from the tcd machine only (see [docs/CONFIGURATION.md](../docs/CONFIGURATION.md)). `Modules` lists the modules to transcode, or `auto` takes the ones tcd offers.
+
+### Standby
+
+Standby works per reflector: `StandbyModules = club/S` stands by for module S of `club` only. A central tcd is best guarded: each reflector can run a small local software tcd with `StandbyModules` for its modules (a plain one-reflector tcd, see [Standby](#standby-a-second-tcd-for-the-same-modules)), which takes over while the central one is gone. A central tcd can also stand by for reflectors that have their own tcd.
+
+`setup.sh` sets up one reflector; more are added by hand in `tcd.ini`.
+
 ## Selecting the AMBE devices
 
 ```bash
@@ -308,6 +367,7 @@ A device that cannot be opened or does not answer is left out with a warning, an
 
 | Key | Template | Meaning |
 |---|---|---|
+| `Reflector` | — | one reflector, repeatable: `<name> <address> <port> <password or -> <modules>`; replaces `ServerAddress`, `Port`, `Password` and `Modules`, see [Several reflectors](#several-reflectors) |
 | `ServerAddress` | `127.0.0.1` | IP address or host name of the urfd reflector (resolved again on every reconnect) |
 | `Port` | `10100` | the reflector's `[Transcoder] Port` (1025-49000) |
 | `Password` | — | the reflector's `[Transcoder] Password`, needed when it has one; the setup script generates it |
@@ -317,7 +377,7 @@ A device that cannot be opened or does not answer is left out with a warning, an
 | `CodecPlugin` | `op25`, `codec2` | codec plugin to load, one line each: the path of a shared object, or `op25` / `codec2` for tcd's own (see [Codec plugins](#codec-plugins)) |
 | `CodecDStar` / `CodecDMR` / `CodecP25` / `CodecM17` | — | the vocoder new streams get: `dvsi`, `op25`, `codec2` or a plugin's name; written by Save |
 | `Transcode` | `direct` | `direct`: D-Star, DMR/YSF and P25 coded into each other from the vocoder parameters where a plugin can; `audio`: every codec from the decoded audio (see [Codec plugins](#codec-plugins)) |
-| `Workers` | `auto` | the threads that code the modules, each module on one of them; `auto`: one per CPU core tcd may use (in Docker within `--cpus` / `--cpuset-cpus`), at most one per module; or 1 to 26 (see [Module workers](#module-workers)) |
+| `Workers` | `auto` | the threads that code the modules, each module on one of them; `auto`: one per CPU core tcd may use (in Docker within `--cpus` / `--cpuset-cpus`), at most one per module; or 1 to 64 (see [Module workers](#module-workers)) |
 | `DeviceChannels` | — (default `fixed`) | `fixed`: the AMBE channels belong to the first modules; `pool`: a stream takes any free channel (see [Channel pool](#channel-pool-devicechannels--pool)); `balance`: new streams go round the AMBE pairs and codec plugins (see [Balance](#balance-devicechannels--balance)) |
 | `DeviceSticky` | — (default `10`) | with `balance` the seconds a module keeps its lane between its transmissions, 0 to 300; `0`: each transmission goes round anew |
 | `DeviceModules` | — (default: the order of `Modules`) | with fixed channels the modules that take them first, in this order; the others follow in the order of `Modules` and `StandbyModules` |

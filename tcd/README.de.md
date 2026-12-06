@@ -2,7 +2,7 @@
 
 [English](README.md) | **Deutsch**
 
-**Version 4.44.2** — der Transcoder von [urfd-ng](../README.de.md), im Ordner `tcd/` desselben Repositorys. Basiert auf [n7tae/tcd](https://github.com/n7tae/tcd). Was sich von Version zu Version geändert hat, steht in den [Release Notes](https://github.com/jcmerg/urfd-ng/releases).
+**Version 4.45.0** — der Transcoder von [urfd-ng](../README.de.md), im Ordner `tcd/` desselben Repositorys. Basiert auf [n7tae/tcd](https://github.com/n7tae/tcd). Was sich von Version zu Version geändert hat, steht in den [Release Notes](https://github.com/jcmerg/urfd-ng/releases).
 
 tcd wandelt Sprache zwischen den digitalen Betriebsarten eines URF-Reflektors um, damit ein D-Star-Nutzer einen DMR-Nutzer hört und umgekehrt. Der Reflektor gibt das Audio seiner transcodierten Module über TCP an tcd und bekommt alle anderen Betriebsarten zurück.
 
@@ -25,6 +25,7 @@ tcd wandelt Sprache zwischen den digitalen Betriebsarten eines URF-Reflektors um
 - [Hardware](#hardware)
 - [Codec-Plugins](#codec-plugins)
 - [tcd in Docker](#tcd-in-docker)
+- [Mehrere Reflektoren](#mehrere-reflektoren)
 - [AMBE-Geräte auswählen](#ambe-geräte-auswählen)
 - [Konfiguration (tcd.ini)](#konfiguration-tcdini)
 - [Pegel](#pegel)
@@ -279,6 +280,64 @@ StandbyModules = FS      # die Module des tcd mit den Sticks, solange der weg is
 
 Der Reflektor gibt einer Standby-Verbindung nur ein Modul ohne tcd, und eine normale Verbindung ersetzt eine Standby-Verbindung; der Standby-tcd fragt alle 3 s neu. Ein tcd, der sich beendet oder seine Verbindung verliert, übergibt innerhalb von Sekunden; einer, der verschwindet, ohne seine Verbindung zu schließen (Strom, Netz), fällt nach etwa 25 s auf (TCP-Keepalive), einer, der eingefroren ist, nach 20 s ohne seine Pings. Ein Stream, der läuft, während ein Modul den Besitzer wechselt, wird erst ab seinem nächsten Durchgang transcodiert. urfd braucht `[Transcoder] Modules = auto` (oder die Buchstaben dort).
 
+## Mehrere Reflektoren
+
+Ein tcd kann für mehrere urfd-Reflektoren gleichzeitig transcodieren: Seine AMBE-Geräte, Codec-Plugins und Modul-Worker bedienen alle, mit einem Monitor und einer `tcd.ini`. Jeder Reflektor bekommt eine eigene `Reflector`-Zeile, wiederholbar:
+
+```ini
+# Reflector = <Name> <Adresse> <Port> <Passwort oder -> <Module>
+Reflector = main  127.0.0.1       10100 -       AS
+Reflector = club  ref.example.org 10100 s3cret  AS
+```
+
+- `Name`: 1 bis 8 Buchstaben oder Ziffern, eindeutig. Er benennt den Reflektor in den anderen Schlüsseln, im Log, im Monitor, in `tcdmon` und in der Statistik-CSV; der Reflektor sieht ihn nicht.
+- `Adresse` und `Port` wie `ServerAddress` und `Port`, `Passwort` wie `Password` (`-`: keines), `Module` wie `Modules` für diesen Reflektor.
+- `Reflector` lässt sich nicht mit `ServerAddress`, `Port`, `Password` und `Modules` mischen: tcd startet nicht und nennt die Zeile. Ein doppelter Name, ein Modul ohne Reflektor-Namen oder ein unbekannter Reflektor-Name in `DeviceModules` oder `StandbyModules`, ein Modul in `DeviceModules`, das keine Zeile hat, und ein Modul, das in einer Zeile und in `StandbyModules` steht, werden genauso abgelehnt. Ein Modul in `StandbyModules`, das eine Zeile nicht aufführt, ist ein Standby-Modul dieses Reflektors; mit einem Reflektor wird ein unbekanntes Modul in `DeviceModules` mit einer Warnung ignoriert.
+- Beide Reflektoren oben haben ein Modul `A`; in tcd sind es verschiedene Module. Höchstens 26 Module je Reflektor und 64 insgesamt, Standby-Module eingerechnet; `Workers` nimmt 1 bis 64.
+
+Mit mehreren Reflektoren nennen die anderen Schlüssel ein Modul als `Name/Buchstabe`:
+
+```ini
+DeviceModules  = main/S club/A
+StandbyModules = club/S
+```
+
+Mit einem Reflektor (die alten Schlüssel oder eine einzelne `Reflector`-Zeile) gelten wie bisher die einfachen Buchstaben, und Log, Monitor, Statistik-CSV und `/api/devmods` zeigen einfache Buchstaben.
+
+### Kanäle und Worker
+
+Mit `DeviceChannels = fixed` gehen die AMBE-Kanäle in dieser Reihenfolge: `DeviceModules` wie angegeben, dann die übrigen Module jeder `Reflector`-Zeile in der Reihenfolge der Zeilen, dann `StandbyModules`. Die [Modul-Worker](#modul-worker) bekommen die Module in derselben Reihenfolge. `pool` und `balance` arbeiten wie mit einem Reflektor: Ein Stream nimmt einen freien Kanal oder Weg, gleich von welchem Reflektor.
+
+### Bezeichnungen, Einstellungen und Monitor
+
+Mit mehreren Reflektoren heißt ein Modul im Log, im [Web-Dashboard](#web-dashboard), in `tcdmon` und in der Statistik-CSV `Name/Buchstabe` (deren Dateinamen nehmen `Name-Buchstabe`). `POST /api/devmods` nimmt ein Array solcher Bezeichnungen, etwa `{"modules": ["main/S", "club/A"]}`; mit einem Reflektor die Buchstabenfolge. Dashboard und `tcdmon` gruppieren die Module nach Reflektor und zeigen dessen Verbindungszustand. Speichern schreibt `DeviceModules` in der gelesenen Form und lässt `StandbyModules` und die `Reflector`-Zeilen samt Passwörtern, wie sie sind.
+
+Einstellungen (Vocoder, AGC, Verstärkung), der Monitor und sein Passwort gehören dem tcd-Betreiber und gelten für alle Reflektoren; tcd kennt keine Rufzeichen und zeigt nichts darüber, wer auf einem Reflektor spricht.
+
+### Verbindungen
+
+Ein Reflektor, der ausgefallen ist, das Passwort ablehnt oder hängt, betrifft nur seine eigenen Module; die anderen laufen weiter. Jeder Reflektor hat sein eigenes Wiederverbinden. Bei mehreren Reflektoren schließt ein Senden an einen Reflektor, das 500 ms lang blockiert (sein Socket-Puffer voll, der Reflektor liest nicht), die Verbindungen dieses Reflektors, und tcd verbindet neu; so hält er keinen anderen auf. Bei einem Reflektor gibt es diese Zeitgrenze nicht.
+
+### Was der andere Reflektor braucht
+
+In seiner `urfd.ini`:
+
+```ini
+[Transcoder]
+BindingAddress = 0.0.0.0
+Port = 10100
+Password = <ein langes Passwort aus Buchstaben und Ziffern>
+Modules = auto
+```
+
+`BindingAddress = 0.0.0.0` öffnet den Port für andere Rechner, also ein langes `Password` setzen und den TCP-Port nur vom tcd-Rechner aus durchlassen (siehe [docs/CONFIGURATION.de.md](../docs/CONFIGURATION.de.md)). `Modules` nennt die zu transcodierenden Module, oder `auto` nimmt die, die tcd anbietet.
+
+### Standby
+
+Standby gilt je Reflektor: `StandbyModules = club/S` hält nur für Modul S von `club` bereit. Einen zentralen tcd bewacht man am besten: Jeder Reflektor kann einen kleinen lokalen Software-tcd mit `StandbyModules` für seine Module laufen lassen (ein gewöhnlicher tcd für einen Reflektor, siehe [Standby](#standby-ein-zweiter-tcd-für-dieselben-module)), der übernimmt, solange der zentrale weg ist. Ein zentraler tcd kann auch für Reflektoren bereitstehen, die einen eigenen tcd haben.
+
+`setup.sh` richtet einen Reflektor ein; weitere kommen von Hand in die `tcd.ini`.
+
 ## AMBE-Geräte auswählen
 
 ```bash
@@ -308,6 +367,7 @@ Ein Gerät, das sich nicht öffnen lässt oder nicht antwortet, wird mit einer W
 
 | Schlüssel | Vorlage | Bedeutung |
 |---|---|---|
+| `Reflector` | — | ein Reflektor, wiederholbar: `<Name> <Adresse> <Port> <Passwort oder -> <Module>`; ersetzt `ServerAddress`, `Port`, `Password` und `Modules`, siehe [Mehrere Reflektoren](#mehrere-reflektoren) |
 | `ServerAddress` | `127.0.0.1` | IP-Adresse oder Hostname des urfd-Reflektors (bei jedem Neuverbinden neu aufgelöst) |
 | `Port` | `10100` | der `[Transcoder] Port` des Reflektors (1025-49000) |
 | `Password` | — | das `[Transcoder] Password` des Reflektors, nötig, wenn er eines hat; das Setup-Script erzeugt es |
@@ -317,7 +377,7 @@ Ein Gerät, das sich nicht öffnen lässt oder nicht antwortet, wird mit einer W
 | `CodecPlugin` | `op25`, `codec2` | zu ladendes Codec-Plugin, je eine Zeile: der Pfad eines Shared Objects, oder `op25` / `codec2` für die eigenen (siehe [Codec-Plugins](#codec-plugins)) |
 | `CodecDStar` / `CodecDMR` / `CodecP25` / `CodecM17` | — | der Vocoder für neue Streams: `dvsi`, `op25`, `codec2` oder der Name eines Plugins; von „Save“ gespeichert |
 | `Transcode` | `direct` | `direct`: D-Star, DMR/YSF und P25 werden, wo ein Plugin es kann, aus den Vocoder-Parametern ineinander codiert; `audio`: jeder Codec aus dem decodierten Audio (siehe [Codec-Plugins](#codec-plugins)) |
-| `Workers` | `auto` | die Threads, die die Module codieren, jedes Modul auf einem davon; `auto`: einer je CPU-Kern, den tcd nutzen darf (in Docker innerhalb von `--cpus` / `--cpuset-cpus`), höchstens einer je Modul; oder 1 bis 26 (siehe [Modul-Worker](#modul-worker)) |
+| `Workers` | `auto` | die Threads, die die Module codieren, jedes Modul auf einem davon; `auto`: einer je CPU-Kern, den tcd nutzen darf (in Docker innerhalb von `--cpus` / `--cpuset-cpus`), höchstens einer je Modul; oder 1 bis 64 (siehe [Modul-Worker](#modul-worker)) |
 | `DeviceChannels` | — (Standard `fixed`) | `fixed`: die AMBE-Kanäle gehören den ersten Modulen; `pool`: ein Stream nimmt einen beliebigen freien Kanal (siehe [Kanal-Pool](#kanal-pool-devicechannels--pool)); `balance`: neue Streams gehen reihum auf AMBE-Paare und Codec-Plugins (siehe [Lastverteilung](#lastverteilung-devicechannels--balance)) |
 | `DeviceSticky` | — (Standard `10`) | mit `balance` die Sekunden, die ein Modul seinen Weg zwischen seinen Durchgängen behält, 0 bis 300; `0`: jeder Durchgang wird neu verteilt |
 | `DeviceModules` | — (Standard: die Reihenfolge von `Modules`) | bei festen Kanälen die Module, die sie zuerst bekommen, in dieser Reihenfolge; die übrigen folgen in der Reihenfolge von `Modules` und `StandbyModules` |

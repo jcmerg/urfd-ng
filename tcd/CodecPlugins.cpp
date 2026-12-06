@@ -10,6 +10,7 @@
 
 #include "CodecPlugins.h"
 #include "BuiltinCodecs.h"
+#include "ModuleMap.h"
 
 CCodecPlugins g_Codecs;
 
@@ -70,7 +71,7 @@ CSoftCodec::SState *CSoftCodec::State(SShard &shard, uint32_t key, uint32_t sequ
 			if (shard.failed.size() >= STATE_MAX)
 				shard.failed.clear();
 			if (shard.failed.insert(key).second)
-				std::cerr << "Codec plugin " << m_Plugin->name << ": no state for stream " << streamid << " of module " << module
+				std::cerr << "Codec plugin " << m_Plugin->name << ": no state for stream " << streamid << " of module " << g_Modules.Label(module)
 				          << ((key & 0x40000000u) ? ", it is coded from the audio" : ", its frames stay empty") << std::endl;
 			return nullptr;
 		}

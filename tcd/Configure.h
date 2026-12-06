@@ -43,10 +43,12 @@ class CConfigure
 public:
 	bool ReadData(const std::string &path);
 	int GetGain(EGainType gt) const;
-	// Modules and then StandbyModules
+	// The modules as codes (ModuleMap.h: the letters with one reflector): those of
+	// Modules or the Reflector lines in line order, then the StandbyModules ones
 	std::string GetTCMods(void) const { return tcmods; }
-	// StandbyModules: modules taken only while no other tcd has them
+	// StandbyModules: modules taken only while no other tcd has them (codes)
 	const std::string &GetStandbyMods(void) const { return standbymods; }
+	// the one reflector of ServerAddress/Port/Password, or the first Reflector line
 	std::string GetAddress(void) const { return address; }
 	const std::string &GetPassword(void) const { return password; }
 	unsigned GetPort(void) const { return port; }
@@ -63,7 +65,7 @@ public:
 	// DeviceSticky: seconds a module keeps its lane between its transmissions (balance)
 	int GetDeviceSticky(void) const { return device_sticky; }
 	// DeviceModules: the modules that take the fixed AMBE channels first, in this
-	// order; the others follow in the order of GetTCMods. Empty: that order alone
+	// order; the others follow in the order of GetTCMods. Empty: that order alone (codes)
 	const std::string &GetDeviceMods(void) const { return devicemods; }
 	// DeviceCompand: the speech packets of the AMBE devices as 16-bit linear (0), 8-bit
 	// µ-law (1) or A-law (3), the values of PKT_COMPAND (G711.h)
@@ -87,7 +89,7 @@ public:
 	// DMR/YSF and P25 from each other's frames, skipping the decoded audio;
 	// audio: every codec is encoded from the audio, as before
 	bool GetTranscodeDirect(void) const { return transcode_direct; }
-	// Workers: the threads that code the modules, each module on one of them; 0 = auto
+	// Workers: the threads that code the modules, each module on one of them (1-64); 0 = auto
 	// (one per CPU core, at most one per module)
 	int GetWorkers(void) const { return workers; }
 

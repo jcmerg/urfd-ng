@@ -50,6 +50,8 @@ Mit `Modules = auto` wird ein Modul transcodiert, solange ein tcd dafür verbund
 
 Ein tcd auf einem anderen Rechner meldet sich mit `Password` an, so kann der Port zum Internet offen sein; `setup.sh` erzeugt eines. Ein zweiter tcd kann für Module bereitstehen (`StandbyModules` in seiner `tcd.ini`): Er übernimmt sie, solange ihr tcd weg ist, etwa ein Software-tcd in Docker neben urfd für den mit den AMBE-Sticks. Ein tcd, der 20 s nicht antwortet oder ein Senden oder Empfangen 10 s blockiert, wird getrennt, damit ein Bereitschafts-tcd übernehmen kann; siehe [tcd/README.de.md](../tcd/README.de.md).
 
+Ein tcd kann auch für mehrere Reflektoren transcodieren, jeder mit einer `Reflector`-Zeile in seiner `tcd.ini`; siehe [Mehrere Reflektoren](../tcd/README.de.md#mehrere-reflektoren). Der andere Reflektor braucht hier `BindingAddress = 0.0.0.0` und ein langes `Password`.
+
 ### Eingeschaltete Protokolle
 
 Jedes Protokoll lässt sich ein- und ausschalten. Ohne `Enable` sind DCS, DExtra, DPlus, DMRPlus, M17, YSF und URF an (NXDN und P25, wenn sie einen `Port` haben); MMDVM, OpenBridge, SvxReflector, SVXServer, Echo, Admin und die Client-Anbindungen sind aus; XLXPeer, G3 und USRP brauchen die Zeile. Ein abgeschaltetes Protokoll braucht trotzdem seinen `Port`.
