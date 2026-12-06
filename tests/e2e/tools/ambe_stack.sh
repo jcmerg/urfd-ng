@@ -22,7 +22,8 @@ chans=3; [ "$kind" = 3000 ] && chans=1
 case "$cmd" in
 up)
     mkdir -p "$dir"
-    { grep -v '^DeviceSerial' "out/stacks/$name/config/tcd-a/tcd.ini"
+    # D-Star and DMR on the sticks: a codec plugin's CodecDStar/CodecDMR lines left out
+    { grep -vE '^[[:space:]]*(DeviceSerial|CodecDStar|CodecDMR)[[:space:]]*=' "out/stacks/$name/config/tcd-a/tcd.ini"
       if [ "$count" = 1 ]; then
           echo "DeviceSerial = usb-FTDI_DVstick-33_FAKE3003-if00-port0 mixed"
       else

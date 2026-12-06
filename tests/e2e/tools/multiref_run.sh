@@ -109,7 +109,8 @@ docker unpause "$proj-urfd-b-1" >/dev/null
 stick="usb-FTDI_DVstick-33_FAKE3003-if00-port0"
 fake_ini() {   # <DeviceModules>
     mkdir -p "$dir/fake"
-    { cat "$dir/cfg/tcd.ini"
+    # D-Star and DMR on the stick: a codec plugin's CodecDStar/CodecDMR lines left out
+    { grep -vE '^[[:space:]]*(CodecDStar|CodecDMR)[[:space:]]*=' "$dir/cfg/tcd.ini"
       echo "DeviceSerial = $stick mixed"
       echo "DeviceChannels = fixed"
       echo "DeviceModules = $1"; } > "$dir/fake/tcd.ini"
