@@ -289,6 +289,55 @@ static void put_labels(Wrap &w, const std::vector<std::string> &labels)
 	}
 }
 
+// A line of items, each of pieces in their own attributes: an item that would pass
+// the width starts the next row at the indent, its leading blanks dropped. Nothing
+// is printed from row last on (the line ends in "..."). row ends on the last row printed.
+struct Piece
+{
+	std::string text;
+	attr_t attr;
+};
+using Item = std::vector<Piece>;
+
+static void put_items(int &row, int x, int cols, int indent, int last, const std::vector<Item> &items)
+{
+	int col = x;
+	for (const auto &it : items)
+	{
+		std::string all;
+		for (const auto &p : it)
+			all += p.text;
+		const size_t end = all.find_last_not_of(' ');
+		const int len = end == std::string::npos ? 0 : int(end) + 1;
+		bool lead = false;
+		if (col > indent && col > x && col + len > cols)
+		{
+			if (row + 1 >= last)
+			{
+				// no row left: "..." within the width, so the cut shows
+				mvprintw(row, std::max(0, std::min(col, cols - 3)), "...");
+				return;
+			}
+			row++;
+			col = indent;
+			lead = true;
+		}
+		for (const auto &p : it)
+		{
+			std::string t = p.text;
+			if (lead)
+			{
+				t.erase(0, t.find_first_not_of(' ') == std::string::npos ? t.size() : t.find_first_not_of(' '));
+				lead = t.empty();
+			}
+			attron(p.attr);
+			mvprintw(row, col, "%.*s", std::max(0, cols - col), t.c_str());
+			attroff(p.attr);
+			col += int(t.size());
+		}
+	}
+}
+
 struct ModuleData
 {
 	std::string codec_in;
@@ -315,8 +364,8 @@ static void handle_winch(int) { g_resize = 1; }
 static void draw_vu(int y, int x, int width, const char *label, double rms, double peak)
 {
 	// Scale: -60 dBFS = empty, 0 dBFS = full
-	int bar_w = width - 14;  // label(8) + value(6)
-	if (bar_w < 10) bar_w = 10;
+	// sized to the width, a narrow terminal gets a short bar
+	const int bar_w = std::max(0, width - 14);  // label(8) + value(6)
 
 	double frac = (rms + 60.0) / 60.0;
 	if (frac < 0) frac = 0;
@@ -362,101 +411,57 @@ static void draw_vu(int y, int x, int width, const char *label, double rms, doub
 	mvprintw(y, x + 8 + bar_w, "%s", val);
 }
 
-// Draw signal flow line
-static void draw_flow(int y, int x, int /*width*/, const ModuleData &m, const std::string &cfg_json)
+// Draw signal flow line; one that would pass the width goes on at the next row
+static void draw_flow(int &row, int x, int cols, int last, const ModuleData &m, const std::string &cfg_json)
 {
 	if (m.codec_in == "none" || m.idle > 2.0)
 	{
 		attron(COLOR_PAIR(5));
-		mvprintw(y, x, "%s", !m.standby ? "idle" : m.linked ? "idle (standby, taken over)" : "standby: another transcoder has this module");
+		mvprintw(row, x, "%s", !m.standby ? "idle" : m.linked ? "idle (standby, taken over)" : "standby: another transcoder has this module");
 		attroff(COLOR_PAIR(5));
 		return;
 	}
 
-	int col = x;
+	const Piece arrow { " > ", attr_t(COLOR_PAIR(5)) };
+	std::vector<Item> items;
+	char buf[32];
 
 	// Source codec
-	attron(COLOR_PAIR(1) | A_BOLD);
-	mvprintw(y, col, "%s", m.codec_in.c_str());
-	attroff(COLOR_PAIR(1) | A_BOLD);
-	col += m.codec_in.size();
-
-	attron(COLOR_PAIR(5));
-	mvprintw(y, col, " > ");
-	attroff(COLOR_PAIR(5));
-	col += 3;
+	items.push_back({ { m.codec_in, attr_t(COLOR_PAIR(1) | A_BOLD) }, arrow });
 
 	// Pre-AGC level
-	attron(COLOR_PAIR(2));
-	char buf[32];
 	snprintf(buf, sizeof(buf), "PCM %.0fdB", m.rms_in);
-	mvprintw(y, col, "%s", buf);
-	attroff(COLOR_PAIR(2));
-	col += strlen(buf);
-
-	attron(COLOR_PAIR(5));
-	mvprintw(y, col, " > ");
-	attroff(COLOR_PAIR(5));
-	col += 3;
+	items.push_back({ { buf, attr_t(COLOR_PAIR(2)) }, arrow });
 
 	// AGC
-	bool agc_on = json_bool(cfg_json, "agc_enabled");
-	if (agc_on)
+	if (json_bool(cfg_json, "agc_enabled"))
 	{
 		if (m.agc_gate)
-		{
-			attron(COLOR_PAIR(3) | A_BOLD);
-			mvprintw(y, col, "GATE");
-			attroff(COLOR_PAIR(3) | A_BOLD);
-			col += 4;
-		}
+			items.push_back({ { "GATE", attr_t(COLOR_PAIR(3) | A_BOLD) }, arrow });
 		else
 		{
-			attron(COLOR_PAIR(6) | A_BOLD);
 			snprintf(buf, sizeof(buf), "AGC %sdB", fraction("%+.1f", m.agc_gain).c_str());
-			mvprintw(y, col, "%s", buf);
-			attroff(COLOR_PAIR(6) | A_BOLD);
-			col += strlen(buf);
+			items.push_back({ { buf, attr_t(COLOR_PAIR(6) | A_BOLD) }, arrow });
 		}
 	}
 	else
-	{
-		attron(COLOR_PAIR(5));
-		mvprintw(y, col, "no AGC");
-		attroff(COLOR_PAIR(5));
-		col += 6;
-	}
-
-	attron(COLOR_PAIR(5));
-	mvprintw(y, col, " > ");
-	attroff(COLOR_PAIR(5));
-	col += 3;
+		items.push_back({ { "no AGC", attr_t(COLOR_PAIR(5)) }, arrow });
 
 	// Post-AGC level
-	attron(COLOR_PAIR(2));
 	snprintf(buf, sizeof(buf), "PCM %.0fdB", m.rms_out);
-	mvprintw(y, col, "%s", buf);
-	attroff(COLOR_PAIR(2));
-	col += strlen(buf);
+	items.push_back({ { buf, attr_t(COLOR_PAIR(2)) }, arrow });
 
-	attron(COLOR_PAIR(5));
-	mvprintw(y, col, " > ");
-	attroff(COLOR_PAIR(5));
-	col += 3;
-
-	// Target codecs
-	attron(COLOR_PAIR(3) | A_BOLD);
-	std::string targets;
+	// Target codecs, each an item
+	const attr_t t = COLOR_PAIR(3) | A_BOLD;
 	// a target coded from the stream's frames directly gets a '*'
-	auto mark = [&](const char *name, const char *shown = nullptr) { return std::string(shown ? shown : name) + (m.direct.find(name) != std::string::npos ? "* " : " "); };
-	if (m.codec_in.find("Star") == std::string::npos) targets += mark("D-Star");
-	if (m.codec_in.find("DMR") == std::string::npos) targets += mark("DMR/YSF/NXDN");
-	if (m.codec_in.find("Codec2") == std::string::npos) targets += "M17 ";
-	if (m.codec_in.find("P25") == std::string::npos) targets += mark("P25", "P25/YSF VW");
-	if (m.codec_in != "USRP") targets += "USRP ";
-	if (m.codec_in != "SVX") targets += "SVX";
-	mvprintw(y, col, "%s", targets.c_str());
-	attroff(COLOR_PAIR(3) | A_BOLD);
+	auto mark = [&](const char *name, const char *shown = nullptr) { return Item { { std::string(shown ? shown : name) + (m.direct.find(name) != std::string::npos ? "* " : " "), t } }; };
+	if (m.codec_in.find("Star") == std::string::npos) items.push_back(mark("D-Star"));
+	if (m.codec_in.find("DMR") == std::string::npos) items.push_back(mark("DMR/YSF/NXDN"));
+	if (m.codec_in.find("Codec2") == std::string::npos) items.push_back({ { "M17 ", t } });
+	if (m.codec_in.find("P25") == std::string::npos) items.push_back(mark("P25", "P25/YSF VW"));
+	if (m.codec_in != "USRP") items.push_back({ { "USRP ", t } });
+	if (m.codec_in != "SVX") items.push_back({ { "SVX", t } });
+	put_items(row, x, cols, x + 2, last, items);
 }
 
 // MonitorStatsPort of the tcd.ini at path, 0 without one
@@ -744,7 +749,7 @@ int main(int argc, char *argv[])
 			row++;
 
 			// Signal flow
-			draw_flow(row, 2, cols - 4, m, cfg_json);
+			draw_flow(row, 2, cols, rows - 1, m, cfg_json);
 			row++;
 
 			// VU meters
@@ -783,18 +788,26 @@ int main(int argc, char *argv[])
 		}
 
 		// Hardware: the free AMBE channels of each codec, fixed, pool or balance (then its lanes), then the devices
+		// (not on the last row, the key line's)
+		if (row < rows - 1)
 		{
 			auto hw = json_obj(last_json, "hw_channels");
 			auto ds = json_obj(hw, "dstar"), dm = json_obj(hw, "dmr");
-			attron(COLOR_PAIR(7) | A_BOLD);
-			mvprintw(row, 0, "Hardware");
-			attroff(COLOR_PAIR(7) | A_BOLD);
+			// wrapped after a comma where it would pass the width
+			const Piece head { "Hardware", attr_t(COLOR_PAIR(7) | A_BOLD) };
+			std::vector<Item> items;
 			if (!dev_items.empty())
-				printw("  AMBE channels: D-Star %d of %d in use, DMR/YSF DN %d of %d in use, %s",
-					json_int(ds, "busy"), json_int(ds, "total"), json_int(dm, "busy"), json_int(dm, "total"),
-					json_int(cfg_json, "device_pool") == 2 ? "balance (round the lanes)" : json_int(cfg_json, "device_pool") ? "pool (any module)" : "fixed (one per module)");
+			{
+				char buf[96];
+				snprintf(buf, sizeof(buf), "  AMBE channels: D-Star %d of %d in use, ", json_int(ds, "busy"), json_int(ds, "total"));
+				items.push_back({ head, { buf, A_NORMAL } });
+				snprintf(buf, sizeof(buf), "DMR/YSF DN %d of %d in use, ", json_int(dm, "busy"), json_int(dm, "total"));
+				items.push_back({ { buf, A_NORMAL } });
+				items.push_back({ { json_int(cfg_json, "device_pool") == 2 ? "balance (round the lanes)" : json_int(cfg_json, "device_pool") ? "pool (any module)" : "fixed (one per module)", A_NORMAL } });
+			}
 			else
-				printw("  no AMBE device");
+				items.push_back({ head, { "  no AMBE device", A_NORMAL } });
+			put_items(row, 0, cols, 2, rows - 1, items);
 		}
 		row++;
 		// balance: the module on each lane now and the streams it took in the last hour
@@ -944,50 +957,37 @@ int main(int argc, char *argv[])
 
 			// phased out from the monitor: going (no new streams) or out (closed)
 			const int phase = json_int(dj, "phase");
-			if (phase == 2) attron(COLOR_PAIR(5));
-			else if (online && active_count > 0) attron(COLOR_PAIR(7) | A_BOLD);
-			else if (online) attron(COLOR_PAIR(1));
-			else attron(COLOR_PAIR(3));
-			mvprintw(row, 2, "%s", phase == 2 ? "--" : phase == 1 ? "<-" : online ? (active_count > 0 ? ">>" : "OK") : "!!");
-			attroff(COLOR_PAIR(1) | COLOR_PAIR(3) | COLOR_PAIR(5) | COLOR_PAIR(7) | A_BOLD);
-
-			printw("  %s (%s) [%s]  slots:%d/%d  buf:%d",
+			const attr_t mark_attr = phase == 2 ? attr_t(COLOR_PAIR(5)) : online && active_count > 0 ? attr_t(COLOR_PAIR(7) | A_BOLD) : online ? attr_t(COLOR_PAIR(1)) : attr_t(COLOR_PAIR(3));
+			char head[160];
+			snprintf(head, sizeof(head), "  %s (%s) [%s]  slots:%d/%d  buf:%d",
 				serial.c_str(), type.c_str(), role.c_str(), active_count, total_ch, bufd);
+			std::vector<Item> items { { { phase == 2 ? "--" : phase == 1 ? "<-" : online ? (active_count > 0 ? ">>" : "OK") : "!!", mark_attr }, { head, A_NORMAL } } };
 			// the modules on its channels; when they would pass the width, on the
 			// following lines instead
 			bool mods_below = false;
 			if (!active_mods.empty())
 			{
-				int cy, cx;
-				getyx(stdscr, cy, cx);
-				(void)cy;
-				if (cx + 2 + int(active_mods.size()) > cols)
+				if (2 + 2 + int(strlen(head)) + 2 + int(active_mods.size()) > cols)
 					mods_below = true;
 				else
-				{
-					attron(COLOR_PAIR(7));
-					printw("  %s", active_mods.c_str());
-					attroff(COLOR_PAIR(7));
-				}
+					items.push_back({ { "  " + active_mods, attr_t(COLOR_PAIR(7)) } });
 			}
 			// answers lost on the serial line, a silent frame instead
-			if (errs > 0) { attron(COLOR_PAIR(3)); printw("  lost:%s", TS(errs)); attroff(COLOR_PAIR(3)); }
+			if (errs > 0)
+				items.push_back({ { std::string("  lost:") + TS(errs), attr_t(COLOR_PAIR(3)) } });
 			// its frames by their FEC, like the software rows: decoded with corrected
 			// errors / uncorrectable (repeated), encoded that fail their FEC
 			{
 				const int dec = json_int(dj, "decodes"), enc = json_int(dj, "encodes");
 				const int fec = json_int(dj, "error_frames"), unc = json_int(dj, "uncorrectable"), bad = json_int(dj, "bad_out");
-				attron(COLOR_PAIR(5));
-				printw("  dec:%s enc:%s", TS(dec), TS(enc));
-				attroff(COLOR_PAIR(5));
+				items.push_back({ { std::string("  dec:") + TS(dec) + " enc:" + TS(enc), attr_t(COLOR_PAIR(5)) } });
 				if (fec || unc || bad)
-				{
-					attron(COLOR_PAIR(3));
-					printw("  fec:%s unc:%s bad:%s", TS(fec), TS(unc), TS(bad));
-					attroff(COLOR_PAIR(3));
-				}
+					items.push_back({ { std::string("  fec:") + TS(fec) + " unc:" + TS(unc) + " bad:" + TS(bad), attr_t(COLOR_PAIR(3)) } });
 			}
-			if (phase) printw("  %s", phase == 2 ? "phased out" : "phasing out");
+			if (phase)
+				items.push_back({ { std::string("  ") + (phase == 2 ? "phased out" : "phasing out"), A_NORMAL } });
+			// the fields that would pass the width on the following rows
+			put_items(row, 2, cols, 6, rows - 1, items);
 			row++;
 			if (mods_below)
 			{
@@ -1019,36 +1019,23 @@ int main(int argc, char *argv[])
 			int dec = json_int(sw_json, "decodes");
 			int direct = json_int(sw_json, "transcodes");
 
-			if (active) attron(COLOR_PAIR(7) | A_BOLD);
-			else attron(COLOR_PAIR(1));
-			mvprintw(row, 2, "%s", active ? ">>" : "OK");
-			attroff(COLOR_PAIR(1) | COLOR_PAIR(7) | A_BOLD);
-
+			char head[160];
 			if (builtin)
-				printw("  %s (built in) [%s]", name.c_str(), codec.c_str());
+				snprintf(head, sizeof(head), "  %s (built in) [%s]", name.c_str(), codec.c_str());
 			else
-				printw("  %s (codec plugin) [%s]  active:%d", name.c_str(), codec.c_str(), cached);
+				snprintf(head, sizeof(head), "  %s (codec plugin) [%s]  active:%d", name.c_str(), codec.c_str(), cached);
+			std::vector<Item> items { { { active ? ">>" : "OK", active ? attr_t(COLOR_PAIR(7) | A_BOLD) : attr_t(COLOR_PAIR(1)) }, { head, A_NORMAL } } };
 			if (active)
-			{
-				attron(COLOR_PAIR(7));
-				printw("  %s", active_mod.c_str());
-				attroff(COLOR_PAIR(7));
-			}
-			attron(COLOR_PAIR(5));
-			printw("  dec:%s enc:%s", TS(dec), TS(enc));
-			if (direct)
-				printw(" direct:%s", TS(direct));
-			attroff(COLOR_PAIR(5));
+				items.push_back({ { "  " + active_mod, attr_t(COLOR_PAIR(7)) } });
+			items.push_back({ { std::string("  dec:") + TS(dec) + " enc:" + TS(enc) + (direct ? std::string(" direct:") + TS(direct) : std::string()), attr_t(COLOR_PAIR(5)) } });
 			// how the decoded frames came out (plugins of codec API 3 report it)
 			{
 				const int fec = json_int(sw_json, "error_frames"), rep = json_int(sw_json, "repeats"), mute = json_int(sw_json, "mutes");
 				if (fec || rep || mute)
-				{
-					attron(COLOR_PAIR(3));
-					printw("  fec:%s rep:%s mute:%s", TS(fec), TS(rep), TS(mute));
-					attroff(COLOR_PAIR(3));
-				}
+					items.push_back({ { std::string("  fec:") + TS(fec) + " rep:" + TS(rep) + " mute:" + TS(mute), attr_t(COLOR_PAIR(3)) } });
 			}
+			// the fields that would pass the width on the following rows
+			put_items(row, 2, cols, 6, rows - 1, items);
 			row++;
 		}
 
