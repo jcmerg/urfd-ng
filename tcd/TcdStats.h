@@ -192,7 +192,7 @@ public:
 	// in service, and of them in use by a stream
 	std::atomic<int> hw_total[kNumChoices] {}, hw_busy[kNumChoices] {};
 	int            num_devices{0};
-	static constexpr int MAX_WORKERS = 26;
+	static constexpr int MAX_WORKERS = kMaxModules;	// a worker per module at most
 	WorkerStats    workers[MAX_WORKERS];
 	std::atomic<int> num_workers{0};	// set once the workers run
 	ReflectorStats reflector;

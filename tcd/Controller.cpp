@@ -1460,8 +1460,8 @@ void CController::StartWorkers(void)
 	int n = g_Conf.GetWorkers();
 	if (n <= 0)
 		n = UsableCores();
-	n = std::max(1, std::min(n, int(mods.size())));	// at most 26, a worker per module
-	static_assert(CTcdStats::MAX_WORKERS >= 26, "a worker per module at most, 26");
+	n = std::max(1, std::min(n, int(mods.size())));	// a worker per module at most
+	static_assert(CTcdStats::MAX_WORKERS >= kMaxModules, "a worker per module at most");
 	// the modules in turn, in the order of Modules and StandbyModules
 	std::vector<std::string> of(n);
 	for (size_t i = 0; i < mods.size(); i++)
