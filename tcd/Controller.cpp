@@ -1104,12 +1104,12 @@ bool CController::InitVocoders()
 				rest += m;
 		const bool plugin = PluginHas(k);
 		if (!hw.empty() && !rest.empty() && !Pool())
-			std::cout << label << ": modules " << hw << " on the devices, " << rest << (plugin ? " on a codec plugin" : "") << std::endl;
+			std::cout << label << ": modules " << g_Modules.Labels(hw, ' ') << " on the devices, " << g_Modules.Labels(rest, ' ') << (plugin ? " on a codec plugin" : "") << std::endl;
 		if (!hw.empty() && Pool() && !Balance() && plugin)
 			std::cout << label << ": a stream that finds no free AMBE channel goes to a codec plugin" << std::endl;
 		if (!rest.empty() && !plugin)
 		{
-			std::cerr << "ERROR: the devices do " << label << " for " << (hw.empty() ? std::string("no module") : "modules " + hw) << " only; modules " << rest
+			std::cerr << "ERROR: the devices do " << label << " for " << (hw.empty() ? std::string("no module") : "modules " + g_Modules.Labels(hw, ' ')) << " only; modules " << g_Modules.Labels(rest, ' ')
 			          << " need a codec plugin for " << label << " (CodecPlugin = ...) or fewer Modules" << std::endl;
 			return true;
 		}
@@ -1478,8 +1478,9 @@ void CController::StartWorkers(void)
 	for (int i = 0; i < n; i++)
 		workers[i]->thread = std::thread(&CController::WorkerThread, this, i);
 	std::cout << n << (n == 1 ? " module worker:" : " module workers:");
+	// several reflectors: a worker's labels with a comma between
 	for (const auto &m : of)
-		std::cout << " " << m;
+		std::cout << " " << g_Modules.Labels(m, ',');
 	std::cout << std::endl;
 }
 
@@ -1523,7 +1524,7 @@ void CController::WorkerThread(int i)
 		catch (const std::exception &e)
 		{
 			// one frame lost, not tcd: the other modules of the worker go on
-			std::cerr << "Worker " << i << ": a frame of module " << job.packet->GetModule() << " failed: " << e.what() << std::endl;
+			std::cerr << "Worker " << i << ": a frame of module " << g_Modules.Label(job.packet->GetModule()) << " failed: " << e.what() << std::endl;
 		}
 		job.packet.reset();
 		job.answer.reset();
@@ -1587,7 +1588,7 @@ bool CController::TooLate(const SJob &job, std::chrono::steady_clock::time_point
 		DroppedFrame(job.packet);
 		auto &w = *workers[worker_of[slot]];
 		if (OncePerSecond(w.told_late))
-			std::cerr << "Worker " << worker_of[slot] << " (modules " << g_Stats.workers[worker_of[slot]].modules << ") is behind: frames older than "
+			std::cerr << "Worker " << worker_of[slot] << " (modules " << g_Modules.Labels(g_Stats.workers[worker_of[slot]].modules, ',') << ") is behind: frames older than "
 			          << std::chrono::duration_cast<std::chrono::milliseconds>(WORKER_JOB_MAX_AGE).count() << " ms dropped" << std::endl;
 	}
 	return drop;
@@ -1645,7 +1646,7 @@ void CController::ToWorker(std::shared_ptr<CTranscoderPacket> packet, const SDev
 	if (!taken && keep_running)
 	{
 		if (OncePerSecond(wk.told_full))
-			std::cerr << "Worker " << w << " (modules " << g_Stats.workers[w].modules << ") is " << WORKER_QUEUE_MAX << " jobs behind: frames dropped" << std::endl;
+			std::cerr << "Worker " << w << " (modules " << g_Modules.Labels(g_Stats.workers[w].modules, ',') << ") is " << WORKER_QUEUE_MAX << " jobs behind: frames dropped" << std::endl;
 	}
 }
 
@@ -2111,8 +2112,8 @@ void CController::StreamLogFlush(SModuleState &ms, uint32_t key, LogLines &lines
 	for (const auto &p : log.parts)
 		frames = std::max(frames, p.frames);
 	const double secs = std::chrono::duration<double>(log.last - log.first).count() + 0.02;
-	char head[64];
-	snprintf(head, sizeof(head), "Stream 0x%04x module %c: %u frames in %.1f s", unsigned(key & 0xffffu), log.module, frames, secs);
+	char head[96];
+	snprintf(head, sizeof(head), "Stream 0x%04x module %s: %u frames in %.1f s", unsigned(key & 0xffffu), g_Modules.Label(log.module).c_str(), frames, secs);
 	std::ostringstream line;
 	line << head;
 	for (const auto &p : log.parts)
@@ -3168,7 +3169,7 @@ static void NoChannel(const char *codec, char module)
 {
 	static std::atomic<int> told{0};
 	if (told++ < 5)
-		std::cerr << "No AMBE channel and no codec plugin for " << codec << " on module " << module << ", frame dropped" << std::endl;
+		std::cerr << "No AMBE channel and no codec plugin for " << codec << " on module " << g_Modules.Label(module) << ", frame dropped" << std::endl;
 }
 
 void CController::ToDStar(std::shared_ptr<CTranscoderPacket> packet)
@@ -3619,7 +3620,7 @@ void CController::OutputSplit(bool dstar, int32_t &pcm_num, int &bs) const
 void CController::Dump(const std::shared_ptr<CTranscoderPacket> p, const std::string &title) const
 {
 	std::stringstream line;
-	line << title << " Mod='" << p->GetModule() << "' SID=" << std::showbase << std::hex << ntohs(p->GetStreamId()) << std::noshowbase;
+	line << title << " Mod='" << g_Modules.Label(p->GetModule()) << "' SID=" << std::showbase << std::hex << ntohs(p->GetStreamId()) << std::noshowbase;
 
 	ECodecType in = p->GetCodecIn();
 	if (p->DStarIsSet())

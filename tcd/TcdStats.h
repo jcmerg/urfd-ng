@@ -106,7 +106,7 @@ struct SwVocoderStats
 // the reflector, an AMBE device's answer) waited in its queue then
 struct WorkerStats
 {
-	std::string modules;	// set once at start
+	std::string modules;	// codes (ModuleMap.h), set once at start
 	std::atomic<float> busy_pct{0.0f};
 	std::atomic<float> wait_ms{0.0f};
 };
@@ -241,8 +241,9 @@ public:
 	// YSF DN's output gain in effect: its own, or DMR's while it has none
 	int OutgainYsf(void) const { return config.outgain_ysf_follows.load(std::memory_order_relaxed) ? config.outgain_dmr.load(std::memory_order_relaxed) : config.outgain_ysf.load(std::memory_order_relaxed); }
 
-	// Module name list (set at startup)
-	std::string module_letters;
+	// the modules as codes (ModuleMap.h: the letters with one reflector), set at startup;
+	// shown by g_Modules.Label
+	std::string module_codes;
 
 	// DeviceModules: a module's place in the order the fixed AMBE channels are dealt
 	// out (channel i to the module of place i), 255 for a module tcd does not have;

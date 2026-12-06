@@ -118,6 +118,23 @@ static std::string direct_names(uint8_t bits)
 	return out;
 }
 
+// a module as people see it (ModuleMap.h): the letter with one reflector, "club/A" with several; "" for none
+static std::string jlabel(char code)
+{
+	return jstr(g_Modules.Label(code));
+}
+
+// DeviceModules for the JSON: a string of letters with one reflector, an array of labels with several
+static std::string DeviceModulesJson(const std::string &codes)
+{
+	if (!g_Modules.Multi())
+		return "\"" + jstr(codes) + "\"";
+	std::string out("[");
+	for (size_t i = 0; i < codes.size(); i++)
+		out += (i ? ",\"" : "\"") + jlabel(codes[i]) + "\"";
+	return out + "]";
+}
+
 std::string CMonitorServer::BuildStatsJson()
 {
 	std::ostringstream js;
@@ -126,7 +143,7 @@ std::string CMonitorServer::BuildStatsJson()
 
 	js << "{\"version\":\"" TCD_VERSION "\",\"modules\":{";
 	bool first = true;
-	for (char mod : g_Stats.module_letters)
+	for (char mod : g_Stats.module_codes)
 	{
 		const int idx = ModuleSlot(mod);
 		if (idx == kModuleOther) continue;
@@ -135,7 +152,7 @@ std::string CMonitorServer::BuildStatsJson()
 		if (!first) js << ",";
 		first = false;
 
-		js << "\"" << jstr(g_Modules.Label(mod)) << "\":{"	// the letter with one reflector
+		js << "\"" << jlabel(mod) << "\":{"
 		   << "\"codec_in\":\"" << codec_name(m.codec_in.load(std::memory_order_relaxed)) << "\""
 		   << ",\"last_codec\":\"" << codec_name(m.last_codec.load(std::memory_order_relaxed)) << "\""
 		   << ",\"stream_id\":" << m.stream_id.load(std::memory_order_relaxed)
@@ -184,9 +201,9 @@ std::string CMonitorServer::BuildStatsJson()
 			const int place = d.ch_place[ch];
 			const char owner = fixed && place >= 0 && place < int(order.size()) ? order[place] : ' ';
 			if (ch > 0) js << ",";
-			js << "{\"module\":\"" << (mod != ' ' ? std::string(1, mod) : "") << "\""
+			js << "{\"module\":\"" << jlabel(mod) << "\""
 			   << ",\"mode\":" << int(d.ch_mode[ch])
-			   << ",\"owner\":\"" << (owner != ' ' ? std::string(1, owner) : "") << "\"}";
+			   << ",\"owner\":\"" << jlabel(owner) << "\"}";
 		}
 		js << "]}";
 
@@ -209,7 +226,7 @@ std::string CMonitorServer::BuildStatsJson()
 			   << ",\"repeats\":" << sw->repeats.load(std::memory_order_relaxed)
 			   << ",\"mutes\":" << sw->mutes.load(std::memory_order_relaxed)
 			   << ",\"cached_streams\":" << sw->cached_streams.load(std::memory_order_relaxed)
-			   << ",\"active_module\":\"" << (mod != ' ' ? std::string(1, mod) : "") << "\"}";
+			   << ",\"active_module\":\"" << jlabel(mod) << "\"}";
 			first = false;
 		}
 	}
@@ -235,7 +252,7 @@ std::string CMonitorServer::BuildStatsJson()
 		const char mod = l.module.load(std::memory_order_relaxed);
 		js << (i ? "," : "") << "{\"name\":\"" << jstr(l.name) << "\",\"label\":\"" << jstr(l.label) << "\",\"detail\":\"" << jstr(l.detail) << "\",\"cells\":" << (l.cells.empty() ? "[]" : l.cells) << ",\"pair\":" << (l.pair ? "true" : "false") << ",\"out\":" << (l.out.load(std::memory_order_relaxed) ? "true" : "false") << ",\"soft\":" << l.soft.load(std::memory_order_relaxed) << ",\"hour\":" << l.LastHour(minute)
 		   << ",\"streams\":" << l.streams.load(std::memory_order_relaxed)
-		   << ",\"module\":\"" << (mod != ' ' ? std::string(1, mod) : "") << "\"}";
+		   << ",\"module\":\"" << jlabel(mod) << "\"}";
 	}
 	js << "]";
 	js << ",\"hw_channels\":{\"dstar\":{\"total\":" << g_Stats.hw_total[kChoiceDStar].load() << ",\"busy\":" << g_Stats.hw_busy[kChoiceDStar].load()
@@ -246,9 +263,23 @@ std::string CMonitorServer::BuildStatsJson()
 		const auto &w = g_Stats.workers[i];
 		char num[64];
 		snprintf(num, sizeof(num), "%.1f,\"wait_ms\":%.2f", w.busy_pct.load(std::memory_order_relaxed), w.wait_ms.load(std::memory_order_relaxed));
-		js << (i ? "," : "") << "{\"modules\":\"" << jstr(w.modules) << "\",\"busy\":" << num << "}";
+		// several reflectors: the labels with a space between
+		js << (i ? "," : "") << "{\"modules\":\"" << jstr(g_Modules.Labels(w.modules, ' ')) << "\",\"busy\":" << num << "}";
 	}
 	js << "]";
+	// several reflectors (Reflector lines): each with its modules linked now; with
+	// one there is no such key, the "reflector" object says it all
+	if (g_Modules.Multi())
+	{
+		js << ",\"reflectors\":[";
+		for (int r = 0; r < g_Stats.num_reflectors; r++)
+		{
+			const auto &rs = g_Stats.reflectors[r];
+			js << (r ? "," : "") << "{\"name\":\"" << jstr(rs.name) << "\",\"address\":\"" << jstr(rs.address) << "\""
+			   << ",\"linked\":" << rs.connected.load(std::memory_order_relaxed) << ",\"modules\":" << rs.modules << "}";
+		}
+		js << "]";
+	}
 	js << ",\"reflector\":{"
 	   << "\"connected\":" << (g_Stats.reflector.connected.load(std::memory_order_relaxed) ? "true" : "false")
 	   << ",\"pkts_rx\":" << g_Stats.reflector.packets_rx.load(std::memory_order_relaxed)
@@ -287,7 +318,7 @@ std::string CMonitorServer::BuildStatsJson()
 	   << ",\"transcode_direct\":" << (g_Stats.config.transcode_direct.load() ? "true" : "false")
 	   << ",\"device_pool\":" << g_Stats.config.device_pool.load()
 	   << ",\"device_sticky\":" << g_Stats.config.device_sticky.load()
-	   << ",\"device_modules\":\"" << g_Stats.DeviceOrder(g_Conf.GetTCMods()) << "\""
+	   << ",\"device_modules\":" << DeviceModulesJson(g_Stats.DeviceOrder(g_Conf.GetTCMods()))
 	   << ",\"device_compand\":" << g_Stats.config.device_compand.load()
 	   << "}}";
 
@@ -335,6 +366,40 @@ static bool json_get_string(const std::string &json, const char *key, std::strin
 		return false;
 	val = json.substr(p + 1, e - p - 1);
 	return true;
+}
+
+// an array of strings, joined with a space; false when it is missing, no array of
+// strings or not closed
+static bool json_get_string_list(const std::string &json, const char *key, std::string &val)
+{
+	const std::string k = std::string("\"") + key + "\"";
+	auto p = json.find(k);
+	if (p == std::string::npos || (p = json.find(':', p + k.size())) == std::string::npos)
+		return false;
+	p = json.find_first_not_of(" \t\r\n", p + 1);
+	if (p == std::string::npos || json[p] != '[')
+		return false;
+	val.clear();
+	for (p++;; p++)
+	{
+		p = json.find_first_not_of(" \t\r\n", p);
+		if (p == std::string::npos)
+			return false;
+		if (json[p] == ']')
+			return true;
+		if (!val.empty())
+		{
+			if (json[p] != ',' || (p = json.find_first_not_of(" \t\r\n", p + 1)) == std::string::npos)
+				return false;
+		}
+		if (json[p] != '"')
+			return false;
+		const auto e = json.find('"', p + 1);
+		if (e == std::string::npos || e == p + 1)
+			return false;
+		val += (val.empty() ? "" : " ") + json.substr(p + 1, e - p - 1);
+		p = e;
+	}
 }
 
 static bool json_get_bool(const char *json, size_t /*len*/, const char *key, bool &val)
@@ -550,20 +615,33 @@ int CMonitorServer::HandleRest(const std::string &uri, const std::string &body, 
 	}
 	else if (uri == "/api/devmods" && !body.empty())
 	{
-		// POST {"modules": "SF"}: DeviceModules, the modules that take the fixed AMBE
-		// channels first, in this order (the others follow in the order of Modules),
-		// for the streams that start from now on; Save keeps it
+		// POST {"modules": "SF"} (one reflector) or {"modules": ["main/S", "club/A"]}
+		// (several): DeviceModules, the modules that take the fixed AMBE channels
+		// first, in this order (the others follow in the order of Modules), for the
+		// streams that start from now on; Save keeps it
 		std::string first;
 		const std::string mods(g_Conf.GetTCMods());
-		bool ok = json_get_string(body, "modules", first);
-		for (size_t i = 0; ok && i < first.size(); i++)
+		bool ok;
+		if (g_Modules.Multi())
 		{
-			first[i] = char(toupper((unsigned char)first[i]));
-			ok = std::string::npos != mods.find(first[i]) && first.find(first[i]) == i;
+			std::string labels;
+			ok = json_get_string_list(body, "modules", labels) && g_Modules.ParseLabels(labels, first);
+		}
+		else
+		{
+			ok = json_get_string(body, "modules", first);
+			for (size_t i = 0; ok && i < first.size(); i++)
+			{
+				first[i] = char(toupper((unsigned char)first[i]));
+				ok = std::string::npos != mods.find(first[i]) && first.find(first[i]) == i;
+			}
 		}
 		if (!ok)
 		{
-			reply = "{\"status\":\"error\",\"message\":\"modules: letters of " + mods + " expected, each once\"}";
+			if (g_Modules.Multi())
+				reply = "{\"status\":\"error\",\"message\":\"modules: an array of " + jstr(g_Modules.Labels(mods, ' ')) + " expected, each once\"}";
+			else
+				reply = "{\"status\":\"error\",\"message\":\"modules: letters of " + mods + " expected, each once\"}";
 			return 400;
 		}
 		if (!g_Stats.pool_available.load())
@@ -575,8 +653,8 @@ int CMonitorServer::HandleRest(const std::string &uri, const std::string &body, 
 		g_Stats.SetDeviceOrder(first, mods);
 		const std::string order(g_Stats.DeviceOrder(mods));
 		if (order != before)
-			std::cout << "Monitor: the fixed AMBE channels go to the modules in the order " << order << " for new streams" << std::endl;
-		reply = "{\"status\":\"ok\",\"modules\":\"" + order + "\"}";
+			std::cout << "Monitor: the fixed AMBE channels go to the modules in the order " << g_Modules.Labels(order, ' ') << " for new streams" << std::endl;
+		reply = "{\"status\":\"ok\",\"modules\":" + DeviceModulesJson(order) + "}";
 		return 200;
 	}
 	else if (uri == "/api/device" && !body.empty())
@@ -1341,7 +1419,8 @@ bool CMonitorServer::SaveConfig(const std::string &ini_path)
 	auto codecLine = [](int k) { return g_Stats.codec_options[k][g_Stats.config.codec_choice[k].load()]; };
 	bool viewWritten = false, poolWritten = false, stickyWritten = false, compandWritten = false, transcodeWritten = false, orderWritten = false;
 	// DeviceModules: the whole order; not written anew while it is that of Modules
-	const std::string order(g_Stats.DeviceOrder(g_Conf.GetTCMods()));
+	const std::string codes(g_Stats.DeviceOrder(g_Conf.GetTCMods()));
+	const std::string order(g_Modules.Labels(codes, ' '));	// as read: letters with one reflector
 	const bool direct = g_Stats.config.transcode_direct.load();
 	const int pool = g_Stats.config.device_pool.load();
 	static const char *channel_modes[] = { "fixed", "pool", "balance" };
@@ -1450,7 +1529,7 @@ bool CMonitorServer::SaveConfig(const std::string &ini_path)
 		out << "DeviceChannels = " << pool_name << "\n";
 	if (!stickyWritten && g_Stats.pool_available.load() && sticky != 10)
 		out << "DeviceSticky = " << sticky << "\n";
-	if (!orderWritten && g_Stats.pool_available.load() && order != g_Conf.GetTCMods())
+	if (!orderWritten && g_Stats.pool_available.load() && codes != g_Conf.GetTCMods())
 		out << "DeviceModules = " << order << "\n";
 	if (!compandWritten && compand)
 		out << "DeviceCompand = " << CompandName(compand) << "\n";

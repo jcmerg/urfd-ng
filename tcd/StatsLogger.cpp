@@ -4,12 +4,14 @@
 #include <sstream>
 #include <iomanip>
 #include <cstring>
+#include <algorithm>
 #include <cctype>
 #include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include "StatsLogger.h"
+#include "ModuleMap.h"
 
 CStatsLogger g_StatsLog;
 
@@ -75,9 +77,12 @@ void CStatsLogger::LogFrame(char module, uint16_t streamId, const char *codec,
 		struct tm tm{};
 		localtime_r(&t, &tm);
 
+		// the module's label, with several reflectors club-A (no '/' in a file name)
+		std::string name(g_Modules.Label(module));
+		std::replace(name.begin(), name.end(), '/', '-');
 		char filename[128];
-		snprintf(filename, sizeof(filename), "%c_%04d%02d%02d_%02d%02d%02d_%u.csv",
-			module, tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
+		snprintf(filename, sizeof(filename), "%s_%04d%02d%02d_%02d%02d%02d_%u.csv",
+			name.c_str(), tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
 			tm.tm_hour, tm.tm_min, tm.tm_sec, streamId);
 
 		std::string path = m_dir + "/" + filename;
@@ -94,6 +99,7 @@ void CStatsLogger::LogFrame(char module, uint16_t streamId, const char *codec,
 		// CSV header
 		sl.file << "ms,module,codec,rms_in,peak_in,rms_out,peak_out,agc_gain,gate\n";
 		sl.frame_count = 0;
+		sl.label = g_Modules.Label(module);
 
 		auto [ins, _] = m_streams.emplace(key, std::move(sl));
 		it = ins;
@@ -107,8 +113,8 @@ void CStatsLogger::LogFrame(char module, uint16_t streamId, const char *codec,
 	auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
 
 	char line[256];
-	snprintf(line, sizeof(line), "%lld,%c,%s,%.1f,%.1f,%.1f,%.1f,%.1f,%d\n",
-		(long long)ms, module, codec, rms_in, peak_in, rms_out, peak_out, agc_gain_db, gate ? 1 : 0);
+	snprintf(line, sizeof(line), "%lld,%s,%s,%.1f,%.1f,%.1f,%.1f,%.1f,%d\n",
+		(long long)ms, sl.label.c_str(), codec, rms_in, peak_in, rms_out, peak_out, agc_gain_db, gate ? 1 : 0);
 	sl.file << line;
 	sl.frame_count++;
 
@@ -151,14 +157,29 @@ void CStatsLogger::CloseIdle()
 	}
 }
 
-// the names LogFrame gives: <module>_YYYYMMDD_HHMMSS_<streamid>.csv
+// the names LogFrame gives: <module>_YYYYMMDD_HHMMSS_<streamid>.csv, the module
+// a letter, or with several reflectors <reflector>-<letter> (1 to 8 letters and digits)
 bool CStatsLogger::IsOurs(const char *name)
 {
-	const size_t len = strlen(name);
-	if (len < 22 || !isupper((unsigned char)name[0]) || name[1] != '_' || name[10] != '_' || name[17] != '_' || strcmp(name + len - 4, ".csv"))
+	size_t p = 0;	// the length of the module part
+	while (name[p] && name[p] != '_')
+		p++;
+	if (0 == p || !isupper((unsigned char)name[p - 1]))
 		return false;
-	for (size_t i = 2; i < len - 4; i++)
-		if (i != 10 && i != 17 && !isdigit((unsigned char)name[i]))
+	if (p > 1)
+	{
+		if (p < 3 || p > 10 || name[p - 2] != '-')
+			return false;
+		for (size_t i = 0; i < p - 2; i++)
+			if (!isalnum((unsigned char)name[i]))
+				return false;
+	}
+	const char *rest = name + p;	// _YYYYMMDD_HHMMSS_<streamid>.csv
+	const size_t len = strlen(rest);
+	if (len < 21 || rest[9] != '_' || rest[16] != '_' || strcmp(rest + len - 4, ".csv"))
+		return false;
+	for (size_t i = 1; i < len - 4; i++)
+		if (i != 9 && i != 16 && !isdigit((unsigned char)rest[i]))
 			return false;
 	return true;
 }
