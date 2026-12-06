@@ -97,7 +97,9 @@ protected:
 	// before every log line of this socket (CTCClient::SetName), empty for none
 	std::string m_Prefix;
 	// a send that timed out (SO_SNDTIMEO): the connection is closed after this
-	virtual void logSendTimeout(size_t pos) const;
+	virtual void onSendTimeout(size_t pos);
+	// true: Send() fails at once, without the socket (CTCClient: its reflector hung)
+	virtual bool sendBlocked() const { return false; }
 };
 
 class CTCServer : public CTCSocket
@@ -204,7 +206,12 @@ public:
 	}
 
 protected:
-	void logSendTimeout(size_t pos) const;	// virtual (CTCSocket)
+	// virtual (CTCSocket): the first send that timed out marks the reflector as hung
+	// (a hung process stops reading on all its connections): every Send() of this
+	// client then fails at once, and ReConnect() closes all its connections
+	void onSendTimeout(size_t pos);
+	bool sendBlocked() const { return m_Hung.load(std::memory_order_relaxed); }
+	std::atomic<bool> m_Hung { false };
 
 private:
 	std::string m_Address;

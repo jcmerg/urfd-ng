@@ -347,8 +347,10 @@ bool CTCSocket::Send(const STCPacket *packet, uint32_t *connection)
 			return true;
 		}
 	}
+	if (sendBlocked())
+		return true;	// before the lock: a sender stuck on that socket holds it
 	auto lock = lockPos(pos);
-	if (m_Pfd[pos].fd < 0)
+	if (m_Pfd[pos].fd < 0 || sendBlocked())
 		return true;	// closed meanwhile (a ping of tcd's reconnect thread)
 	if (connection && pos < m_Connections.size())
 		*connection = m_Connections[pos];
@@ -365,7 +367,7 @@ bool CTCSocket::Send(const STCPacket *packet, uint32_t *connection)
 			else if (errno == EAGAIN || errno == EWOULDBLOCK)
 			{
 				// the sockets time out (SO_SNDTIMEO): a peer that stopped reading
-				logSendTimeout(pos);
+				onSendTimeout(pos);
 			}
 			else
 			{
@@ -380,7 +382,7 @@ bool CTCSocket::Send(const STCPacket *packet, uint32_t *connection)
 	return false;
 }
 
-void CTCSocket::logSendTimeout(size_t pos) const
+void CTCSocket::onSendTimeout(size_t pos)
 {
 	// the reflector's sockets: a tcd that stopped reading
 	std::cerr << m_Prefix << "Transcoder for module '" << m_Modules[pos] << "' took no packet for " << TC_IO_TIMEOUT << " s (hung?): closing the connection" << std::endl;
@@ -1187,7 +1189,7 @@ bool CTCClient::authenticate(int fd, char module, bool quiet)
 
 void CTCClient::ping(char module)
 {
-	if (GetFD(module) < 0)	// under the module's lock; Send() checks again
+	if (sendBlocked() || GetFD(module) < 0)	// under the module's lock; Send() checks again
 		return;
 	STCPacket packet{};	// zeroed but for the settings: never read as a report (TCPacketDef.h)
 	packet.codec_in = ECodecType::ping;
@@ -1208,6 +1210,14 @@ void CTCClient::ReConnect() // and sometimes ping
 {
 	auto now = std::chrono::steady_clock::now();
 	std::chrono::duration<double> secs = now - m_LastPing;
+
+	// a send to the reflector timed out: it is hung, all its connections go (the
+	// flag only after: a sender meanwhile still fails at once), the reconnects follow
+	if (m_Hung.load())
+	{
+		Close();
+		m_Hung = false;
+	}
 
 	// Probe all sockets to detect dead connections before checking FDs
 	for (char m : m_Modules)
@@ -1321,10 +1331,11 @@ void CTCClient::ReConnect() // and sometimes ping
 	}
 }
 
-void CTCClient::logSendTimeout(size_t pos) const
+void CTCClient::onSendTimeout(size_t pos)
 {
 	// the client's sockets (SO_SNDTIMEO, Connect): a reflector that stopped reading
 	std::cerr << m_Prefix << "Reflector took no packet on module '" << m_Modules[pos] << "' for " << TC_CLIENT_SEND_TIMEOUT_MS << " ms (hung?): closing the connection" << std::endl;
+	m_Hung = true;
 }
 
 void CTCClient::PollFds(std::vector<struct pollfd> &out) const
@@ -1363,6 +1374,8 @@ void CTCClient::ReadPolled(const struct pollfd *pfds, std::queue<std::unique_ptr
 	for (size_t i = 0; i < m_Pfd.size(); i++)
 	{
 		const auto &pfd = pfds[i];
+		if (pfd.fd < 0 || 0 == pfd.revents)
+			continue;	// nothing to do: no lock (a module worker in Send may hold it)
 		auto lock = lockPos(i);
 		if (pfd.fd < 0 || pfd.fd != m_Pfd[i].fd)
 			continue;
