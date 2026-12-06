@@ -207,22 +207,6 @@ def a_on_a_pair():
     raise AssertionError("A never on a pair")
 
 
-def test_burst_passes_a_kept_pair_over():
-    """A keeps its pair (sticky 120); six streams at once on the other modules, more
-    than the free pairs: none takes A's pair, and A's next transmission has it again"""
-    kept = a_on_a_pair()
-    api("pool", {"sticky": 120})
-    others = [m for m in MODULES if m != "A"]
-    rx = at_once(others)
-    got = {m: module_lane(m) for m in others}
-    transmit("A")
-    again = module_lane("A")
-    save("balance_burst", {"kept": kept, "others": got, "rx": rx, "again": again})
-    assert min(rx) >= 0.95 * 4 * FRAMES_PER_S, rx
-    assert kept not in got.values(), (kept, got)
-    assert again == kept, (kept, again)
-
-
 def test_replugged_device_gives_the_lane_up():
     """A on a pair, its devices unplugged during a transmission and back before A's
     next one (within DeviceSticky): A does not go back to the pair it lost"""
@@ -240,11 +224,32 @@ def test_replugged_device_gives_the_lane_up():
         for i in range(DEVICES):
             stick(i, "plug")
         wait_for(lambda: all(d["online"] for d in stats()["devices"]), 30, "the sticks back")
+    # runs before test_burst_passes_a_kept_pair_over: no other module keeps a lane yet
+    ls = lanes()
+    assert next(x for x in ls if x["name"] == kept)["module"].strip() != "A", ("the lost lane is still A's (not given up)", ls)
+    free = [x["name"] for x in ls if x["name"] != kept and x["module"].strip() in ("", "A")]
+    assert free, ("no other lane free, the test needs one (another module keeps every lane?)", ls)
     transmit("A")
     again = module_lane("A")
     save("balance_replug", {"kept": kept, "rx": rx, "again": again})
     assert rx >= 0.9 * 5 * FRAMES_PER_S, rx
     assert again != kept, (kept, again)
+
+
+def test_burst_passes_a_kept_pair_over():
+    """A keeps its pair (sticky 120); six streams at once on the other modules, more
+    than the free pairs: none takes A's pair, and A's next transmission has it again"""
+    kept = a_on_a_pair()
+    api("pool", {"sticky": 120})
+    others = [m for m in MODULES if m != "A"]
+    rx = at_once(others)
+    got = {m: module_lane(m) for m in others}
+    transmit("A")
+    again = module_lane("A")
+    save("balance_burst", {"kept": kept, "others": got, "rx": rx, "again": again})
+    assert min(rx) >= 0.95 * 4 * FRAMES_PER_S, rx
+    assert kept not in got.values(), (kept, got)
+    assert again == kept, (kept, again)
 
 
 def test_sticky_keeps_the_qso_on_its_lane():
