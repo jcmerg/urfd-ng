@@ -38,6 +38,12 @@ else
     fail group_clash "rc $rc: $out"
 fi
 
+# env_isolation: the caller's E2E_* (run_all.sh exports E2E_GROUPS to build.sh) do not leak into
+# an e2e.conf that does not set them
+out=$(E2E_GROUPS="dstar svx" E2E_AFFECTS=leak E2E_CODEC_AMBE=1 E2E_FILES_x=leak E2E_PLUGIN_DIRS="$P/bare" \
+      bash -c '. lib/discover.sh && e2e_discover && echo "groups:${E2E_PLUGIN_GROUPS[*]}|$(e2e_plugin AFFECTS bare)|${E2E_CODECS[*]}"' 2>&1); rc=$?
+if [ $rc -eq 0 ] && [ "$out" = "groups:||" ]; then ok env_isolation; else fail env_isolation "rc $rc: $out"; fi
+
 # codec_order: E2E_CODEC_AMBE=1 plugins alphabetical, or the order of E2E_CODEC; dashes in group names
 codecs() {
     E2E_PLUGIN_DIRS="$P/b_codec:$P/a_codec" bash -c '. lib/discover.sh && e2e_discover &&
@@ -58,6 +64,7 @@ want="overlay a_codec/overlay/base/tcd-a/tcd.ini
 overlay b_codec/overlay/base/tcd-a/tcd.ini
 overlay b_codec/overlay/base/tcd-b/tcd.ini
 overlay a_codec/overlay/base/tcd-b/tcd.ini
+overlay extra/overlay/base/urfd-a/extra.ini
 overlay extra/overlay/base/urfd-a/urfd.ini
 overlay good/overlay/base/urfd-a/urfd.ini
 overlay good/overlay/selfgood/urfd-a/urfd.ini"
@@ -73,7 +80,8 @@ if [ $rc -eq 0 ] && [ "$got" = "$want" ] &&
    [ "$tcdb" = "CodecPlugin = /usr/local/lib/tcd/b_codec.so CodecPlugin = /usr/local/lib/tcd/a_codec.so " ] &&
    grep -qF "$P/good/tests/e2e:/e2e/plugins/good:ro" "$ovr" 2>/dev/null &&
    grep -qF "PYTHONPATH=/e2e/lib:/e2e/plugins/good/clients" "$ovr" 2>/dev/null &&
-   grep -q '172\.30\.99\.' "$cfg/urfd-a/urfd.ini" 2>/dev/null; then
+   grep -q '172\.30\.99\.' "$cfg/urfd-a/urfd.ini" 2>/dev/null &&
+   [ "$(cat "$cfg/urfd-a/extra.ini" 2>/dev/null | tr '\n' ' ')" = "[Extra] Key = one " ]; then
     ok overlay_order
 else
     fail overlay_order "rc $rc: $out | marks '$marks' | tcd-a '$tcda' | tcd-b '$tcdb'"

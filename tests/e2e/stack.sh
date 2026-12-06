@@ -35,7 +35,8 @@ overlay() {   # <plugin> <dir> all|tcd-a|tcd-b|rest
         rel=${2#"$(e2e_plugin DIR "$1")/"}
         echo "overlay $1/$rel/$f"
         mkdir -p "$(dirname "$cfg/$f")"
-        if [ -f "$cfg/$f" ]; then python3 -I tools/ini_patch.py "$cfg/$f" "$2/$f"; else command cp -f "$2/$f" "$cfg/$f"; fi
+        [ -f "$cfg/$f" ] || : > "$cfg/$f"   # a new file: the fragment applied to an empty one
+        python3 -I tools/ini_patch.py "$cfg/$f" "$2/$f"
     done
 }
 case "$cmd" in

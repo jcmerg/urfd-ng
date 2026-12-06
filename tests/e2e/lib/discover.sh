@@ -42,7 +42,8 @@ e2e_discover() {
             echo "e2e: two plugins named $name: $(e2e_plugin DIR "$name") and $e2e" >&2; exit 1
         fi
         # sourced in a shell of its own; prints "<key>\t<value>" per line
-        out=$(bash -c 'set -e; cd "$1"; . ./e2e.conf
+        # (env -i: nothing of the caller's environment, e.g. run_all.sh's E2E_GROUPS, leaks in)
+        out=$(env -i PATH="$PATH" HOME="$HOME" bash -c 'set -e; cd "$1"; . ./e2e.conf
             v() { local n="$1"; printf "%s\t%s\n" "$2" "${!n}"; }
             v E2E_AFFECTS AFFECTS; v E2E_CODEC_AMBE CODEC_AMBE; v E2E_MATRIX_CLIENT MATRIX_CLIENT
             for g in $E2E_GROUPS; do
@@ -91,9 +92,11 @@ e2e_is_codec() {
 }
 
 # the environment of a group's E2E_RUN / E2E_WATCH script: e2e_env <stack> <group> <cmd...>
+# (E2E_IMAGE: the group's image from build.sh, urfd-e2e-<group>:<tag>, empty without E2E_IMAGE_<group>)
 e2e_env() {
     local s=$1 g=$2 p="e2e-$1"; shift 2
     E2E_STACK=$s E2E_PROJECT=$p E2E_URFD_A=$p-urfd-a-1 E2E_URFD_B=$p-urfd-b-1 \
     E2E_TCD_A=$p-tcd-a-1 E2E_TCD_B=$p-tcd-b-1 E2E_RUNNER=$p-runner-1 \
-    E2E_DIR=$(e2e_group DIR "$g") E2E_ROOT=$E2E_SUITE "$@"
+    E2E_DIR=$(e2e_group DIR "$g") E2E_ROOT=$E2E_SUITE E2E_TAG=${E2E_TAG:-latest} \
+    E2E_IMAGE=$([ -n "$(e2e_group IMAGE "$g")" ] && echo "urfd-e2e-$g:${E2E_TAG:-latest}") "$@"
 }

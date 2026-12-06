@@ -75,7 +75,8 @@ run_group() {
     export E2E_ASAN
     case "$g" in ipv4only) E2E_VARIANT=ipv4only ./stack.sh up "$g" $octet >/dev/null;; *) ./stack.sh up "$g" $octet >/dev/null;; esac
     tools/wait_ready.sh "$g"
-    # a plugin group's host helper, for as long as the group runs
+    # a plugin group's host helper, for as long as the group runs (TERM then reaches only the
+    # script itself: a watcher that starts children traps TERM and stops them)
     local wpid="" pdir=""
     if e2e_is_plugin_group "$g"; then
         pdir=$(e2e_group DIR "$g")
