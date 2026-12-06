@@ -4,8 +4,8 @@
 #   ./run_all.sh -p -q $(tools/affected_groups.sh main)
 # The reflector's core (streams, packets, configuration, routing) touches every
 # group, a protocol its group; in tcd the device code the
-# device groups, the software vocoders (codec plugins, OP25, Codec2) dmr and
-# p25m17usrp, the monitor page ambe (it switches vocoders there), the build one
+# device groups, the software vocoders (codec plugins, OP25, Codec2) dmr,
+# p25m17usrp and tcdcodecs, the monitor page ambe (it switches vocoders there), the build one
 # group that builds and starts it, the rest of tcd every transcoding group and
 # multiref (one tcd for two reflectors), the transcoder link multiref too; docs
 # and templates none. A plugin's groups (lib/discover.sh) follow its E2E_AFFECTS globs and
@@ -42,8 +42,8 @@ for f in $files; do
         reflector/TCSocket*|reflector/TCPacketDef*|reflector/ModuleIndex*) add $all multiref ;;
         reflector/*) add $all ;;
         tcd/DVSIDevice*|tcd/DV300*) add ambe ambemany lost dstar dmr multiref ;;
-        tcd/CodecPlugin*) add dmr p25m17usrp ;;
-        tcd/BuiltinCodecs*|tcd/codec2/*|tcd/imbe/*) add p25m17usrp ;;
+        tcd/CodecPlugin*) add dmr p25m17usrp tcdcodecs ;;
+        tcd/BuiltinCodecs*|tcd/codec2/*|tcd/imbe/*) add p25m17usrp tcdcodecs ;;
         tcd/monitor.html|tcd/embed_html.sh|tcd/MonitorServer*) add ambe ;;
         tcd/Makefile|tcd/tcd.mk|tcd/Version.h|tcd/tools/*) add p25m17usrp ;;
         tcd/*) add dstar dmr ysfnxdn p25m17usrp lost ambe ambemany multiref ;;

@@ -24,14 +24,18 @@ import numpy as np
 import pytest
 
 import audio
+import floors
 from clients.dmr import MMDVMClient
 from clients.dstar import DExtraClient
+
+# D-Star and DMR on the codec plugin and a pretend AMBE device
+pytestmark = pytest.mark.needs_ambe
 
 A = os.environ.get("URFD_A", "172.30.0.10")
 MONITOR = f"http://{A}:8080/api/"
 RES = "/e2e/out/results/tcddirect"
 # the codec's own loopback minus a margin (measured: dstar 3.06, dmr 3.05, tandem 2.77)
-FLOOR = 2.4
+FLOOR = floors.get("dstar_dmr_tandem")
 
 
 def api(path, body=None):

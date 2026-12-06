@@ -1,0 +1,42 @@
+#!/bin/bash
+# Group tcdcodecs (run_all.sh): P25 and M17 on tcd's own vocoders, a stack per tcd-a
+# configuration (config-variants/op25, nop25, nobuiltin; tests/test_tcdcodecs.py).
+#   tools/tcdcodecs_run.sh <stack> [<config> ...]   default: op25 nop25 nobuiltin
+# The group's stack (run_all.sh started it) is started again with each configuration, on its
+# network (no other group's network is taken); run_all.sh stops it at the end.
+# Results: out/results/tcdcodecs/<config>/.
+set -e
+cd "$(dirname "$0")/.."
+stack=$1; shift
+configs=("$@"); [ ${#configs[@]} -gt 0 ] || configs=(op25 nop25 nobuiltin)
+net=$(cat "out/stacks/$stack/net"); octet=${net##*.}
+name=$stack; ini=/e2e/out/stacks/$name/config/tcd-a/tcd.ini
+rc=0
+for c in "${configs[@]}"; do
+    echo "=== tcdcodecs $c"
+    command rm -f "out/results/tcdcodecs/$c/result.txt"; mkdir -p "out/results/tcdcodecs/$c"
+    ./stack.sh down "$name" >/dev/null 2>&1 || true
+    E2E_VARIANT=$c ./stack.sh up "$name" $octet >/dev/null
+    tools/wait_ready.sh "$name"
+    ok=1
+    state=$(docker inspect -f '{{.State.Status}}' "e2e-$name-tcd-a-1")
+    [ "$state" = running ] || { echo "$c: tcd-a is $state"; ok=""; }
+    if [ "$c" != op25 ]; then
+        # without their lines tcd loads its own vocoders anyway, and says so
+        want="op25"; [ "$c" = nobuiltin ] && want="op25 codec2"
+        for v in $want; do
+            line=$(docker logs "e2e-$name-tcd-a-1" 2>&1 | grep "CodecPlugin $v is loaded without its line" || true)
+            echo "$c: ${line:-no 'CodecPlugin $v is loaded without its line'}" | tee -a "out/results/tcdcodecs/$c/result.txt"
+            [ -n "$line" ] || ok=""
+        done
+    fi
+    ./stack.sh exec "$name" env TCDCODECS_CONFIG=$c TCDCODECS_INI=$ini pytest -q tests/test_tcdcodecs.py -p no:cacheprovider || ok=""
+    if [ "$c" = nop25 ]; then
+        # Save in the monitor (test_save_writes_codecp25) writes the op25 line it was loaded without
+        line=$(grep -E '^CodecPlugin *= *op25' "out/stacks/$name/config/tcd-a/tcd.ini" || true)
+        echo "$c: save: ${line:-no CodecPlugin = op25 line}" | tee -a "out/results/tcdcodecs/$c/result.txt"
+        [ -n "$line" ] || ok=""
+    fi
+    if [ -n "$ok" ]; then echo "$c: PASS"; else echo "$c: FAIL"; rc=1; fi
+done
+exit $rc

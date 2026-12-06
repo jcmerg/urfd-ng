@@ -16,6 +16,9 @@
 # plugins alphabetical; last the E2E_OVERLAY of the group (E2E_GROUP, default the stack's name).
 # out/stacks/<name>/compose.override.yml mounts each plugin's tests/e2e at /e2e/plugins/<dir> in
 # the runner and puts their clients/ on PYTHONPATH.
+# With a codec plugin (E2E_CODECS) the runner gets E2E_AMBE=1, VOCODER_PLUGIN (the first one's .so)
+# and E2E_CODEC_FLOORS (its tests/e2e/floors.py, lib/floors.py); without one E2E_AMBE is empty
+# and the tests marked needs_ambe are skipped (lib/e2e_pytest.py).
 set -e
 cd "$(dirname "$0")"
 . lib/discover.sh
@@ -38,6 +41,14 @@ overlay() {   # <plugin> <dir> all|tcd-a|tcd-b|rest
         [ -f "$cfg/$f" ] || : > "$cfg/$f"   # a new file: the fragment applied to an empty one
         python3 -I tools/ini_patch.py "$cfg/$f" "$2/$f"
     done
+}
+# a codec plugin's .so in the images: the first CodecPlugin path of its tcd-a overlay,
+# else /usr/local/lib/tcd/<dir, - as _>_codec.so
+codec_so() {   # <plugin>
+    local so
+    so=$(sed -nE 's|^[[:space:]]*\+?CodecPlugin[[:space:]]*=[[:space:]]*(/[^[:space:]#]+).*|\1|p' \
+        "$(e2e_plugin DIR "$1")/overlay/base/tcd-a/tcd.ini" 2>/dev/null | head -1)
+    echo "${so:-/usr/local/lib/tcd/$(printf '%s' "$1" | tr - _)_codec.so}"
 }
 case "$cmd" in
 up)
@@ -81,6 +92,18 @@ up)
         echo "    environment:"
         echo "      - PYTHONPATH=$pp"
         echo "      - E2E_MATRIX_CLIENTS=${mc# }"
+        # the first codec plugin: AMBE for the tests (lib/e2e_pytest.py needs_ambe), the
+        # runner's vocoder (its .so from the tcd image) and its floors (lib/floors.py)
+        if [ $n -gt 0 ]; then
+            c=${E2E_CODECS[0]}
+            echo "      - E2E_AMBE=1"
+            echo "      - VOCODER_PLUGIN=$(codec_so "$c")"
+            echo "      - E2E_CODEC_FLOORS=/e2e/plugins/$c/floors.py"
+        else
+            echo "      - E2E_AMBE="
+            echo "      - VOCODER_PLUGIN="
+            echo "      - E2E_CODEC_FLOORS="
+        fi
     } > "$ovr"
     echo "$pp" > "out/stacks/$name/pythonpath"
     echo "$net" > "out/stacks/$name/net"

@@ -10,10 +10,15 @@ BrandMeister: a transcoder would encode it anew, from another encoder state.
 import sys
 import time
 
+import pytest
+
 sys.path.insert(0, "/e2e/lib")
 import audio  # noqa: E402
 from base import env_host  # noqa: E402
 from clients.dmr import MMDVMClient, encode_pcm  # noqa: E402
+
+# DMR frames from the runner's AMBE vocoder
+pytestmark = pytest.mark.needs_ambe
 
 A, B = env_host("URFD_A"), env_host("URFD_B")
 SRC = 1234001

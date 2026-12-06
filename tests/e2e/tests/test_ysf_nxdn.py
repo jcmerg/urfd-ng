@@ -26,6 +26,7 @@ import urllib.request
 import pytest
 
 import audio
+import floors
 from base import Admin, ConnectError
 from clients.ambe49 import ambe72_to_int49
 from clients.nxdn import NXDNClient
@@ -33,8 +34,9 @@ from clients.ysf import YSFClient
 
 HOST = os.environ.get("URFD_A", "172.30.0.10")
 OUT = "/e2e/out/results/ysfnxdn"
-PESQ_FLOOR_EXACT = 2.95
-PESQ_FLOOR_TC = 2.7
+# the codec plugin's floors (lib/floors.py)
+PESQ_FLOOR_EXACT = floors.get("ysfnxdn_exact")
+PESQ_FLOOR_TC = floors.get("ysfnxdn_tc")
 NXDN_IDS = {"DL1AAA": 10001, "DL1BBB": 10002, "DL1CCC": 10003, "DL1DDD": 10004,
             "DL1EEE": 10005, "DL1FFF": 10006}
 DGID = {m: 10 + ord(m) - ord("A") for m in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"}
@@ -247,6 +249,7 @@ def test_nxdn_invalid_callsign():
 
 
 @pytest.mark.slow
+@pytest.mark.needs_ambe
 def test_keepalive_idle_70s():
     """Both protocols poll every 5 s (YSFGateway/NXDNGateway); after 70 s idle the links
     must still carry voice."""
@@ -280,6 +283,7 @@ def test_keepalive_timeout_removes_client():
 
 # ================================================================== audio: same protocol
 
+@pytest.mark.needs_ambe
 def test_ysf_to_ysf_module_A_transcoded():
     tx, rx = ysf("DL1AAA"), ysf("DL1BBB")
     with Linked(tx, rx):
@@ -291,6 +295,7 @@ def test_ysf_to_ysf_module_A_transcoded():
     assert s.ended, "no YSF terminator received"
 
 
+@pytest.mark.needs_ambe
 def test_ysf_to_ysf_module_D_dgid():
     tx, rx = ysf("DL1AAA", dgid=13), ysf("DL1BBB", dgid=13)
     with Linked(tx, rx):
@@ -310,6 +315,7 @@ def test_ysf_to_ysf_module_D_dgid():
     assert s.meta.get("term_ctr", 0) & 0x01, s.meta
 
 
+@pytest.mark.needs_ambe
 def test_nxdn_to_nxdn_module_A_transcoded():
     tx, rx = nxdn("DL1AAA", module="A", hdr_style="urfd"), nxdn("DL1BBB", module="A")
     with Linked(tx, rx):
@@ -322,6 +328,7 @@ def test_nxdn_to_nxdn_module_A_transcoded():
 
 
 @pytest.mark.parametrize("hdr_style", ["urfd", "mmdvm"])
+@pytest.mark.needs_ambe
 def test_nxdn_to_nxdn_module_D_dstid(hdr_style):
     tx, rx = nxdn("DL1AAA", module="D", hdr_style=hdr_style), nxdn("DL1BBB", module="D")
     with Linked(tx, rx):
@@ -338,6 +345,7 @@ def test_nxdn_to_nxdn_module_D_dstid(hdr_style):
     assert s.ended, s.meta
 
 
+@pytest.mark.needs_ambe
 def test_nxdn_to_nxdn_module_D_ran():
     """Clients that use the reflector id as dstId (no dstId routing) select by RAN."""
     tx = nxdn("DL1AAA", dst_id=12345, ran=4, hdr_style="urfd")
@@ -352,6 +360,7 @@ def test_nxdn_to_nxdn_module_D_ran():
     assert e["bits"]["exact"], e["bits"]
 
 
+@pytest.mark.needs_ambe
 def test_nxdn_mmdvm_header_not_voice():
     """A real NXDNGateway/MMDVMHost header (LICH 0x81, flags 0x05) and TX_REL (flags 0x09)
     must not be decoded as voice: the AMBE sequence must arrive exactly as sent."""
@@ -366,6 +375,7 @@ def test_nxdn_mmdvm_header_not_voice():
 
 
 @pytest.mark.parametrize("hdr_style", ["urfd", "mmdvm"])
+@pytest.mark.needs_ambe
 def test_nxdn_terminator_reaches_receivers(hdr_style):
     """TX_REL from the talker: receivers should get a TX_REL (end of call) too."""
     tx, rx = nxdn("DL1AAA", module="D", hdr_style=hdr_style), nxdn("DL1BBB", module="D")
@@ -381,6 +391,7 @@ def test_nxdn_terminator_reaches_receivers(hdr_style):
 
 # ================================================================== audio: YSF <-> NXDN
 
+@pytest.mark.needs_ambe
 def test_ysf_to_nxdn_module_D():
     tx, rx = ysf("DL1AAA", dgid=13), nxdn("DL1BBB", module="D")
     with Linked(tx, rx):
@@ -394,6 +405,7 @@ def test_ysf_to_nxdn_module_D():
     assert s.meta.get("dst_id") == 4004, s.meta
 
 
+@pytest.mark.needs_ambe
 def test_nxdn_to_ysf_module_D():
     tx, rx = nxdn("DL1AAA", module="D", hdr_style="urfd"), ysf("DL1BBB")
     with Linked(tx, rx):
@@ -410,6 +422,7 @@ def test_nxdn_to_ysf_module_D():
     assert s.src == "DL1AAA" and s.meta.get("csd1_src") == "DL1AAA", s.meta
 
 
+@pytest.mark.needs_ambe
 def test_ysf_to_nxdn_module_A_transcoded():
     tx, rx = ysf("DL1AAA"), nxdn("DL1BBB", module="A")
     with Linked(tx, rx):
@@ -417,6 +430,7 @@ def test_ysf_to_nxdn_module_A_transcoded():
     assert_audio(res["rx"][0], PESQ_FLOOR_TC)
 
 
+@pytest.mark.needs_ambe
 def test_ysf_dn_level():
     """tcd's OutputGainYSF (0.23.10): YSF DN has an output gain of its own. tcd makes
     one frame for DMR, YSF DN and NXDN, so the reflector moves the ones to YSF by
@@ -458,6 +472,7 @@ def test_ysf_dn_level():
 
 # ================================================================== echo
 
+@pytest.mark.needs_ambe
 def test_ysf_echo_module_Z():
     c = ysf("DL1AAA", dgid=35)
     with Linked(c):
@@ -480,6 +495,7 @@ def test_ysf_echo_module_Z():
     assert res["quality"]["coverage"] > 0.9 and res["quality"]["pesq"] >= PESQ_FLOOR_TC, res
 
 
+@pytest.mark.needs_ambe
 def test_nxdn_echo_module_Z():
     c = nxdn("DL1AAA", module="Z", hdr_style="urfd")
     with Linked(c):
@@ -505,6 +521,7 @@ def test_nxdn_echo_module_Z():
 
 # ================================================================== metadata / ids
 
+@pytest.mark.needs_ambe
 def test_nxdn_unknown_id_dropped():
     """FallbackNxdnId is unset: an NXDN ID that is in neither nxdn.dat nor dmrid.dat is dropped."""
     tx = nxdn("DL1AAA", module="D", nxdn_id=999, hdr_style="urfd")
@@ -525,6 +542,7 @@ def test_nxdn_unknown_id_dropped():
     assert any("dropping voice from unknown ID 999" in l for l in new), res
 
 
+@pytest.mark.needs_ambe
 def test_ysf_without_nxdn_id_not_sent_to_nxdn():
     """A YSF callsign without an NXDN id (DL1XXX) cannot be sent to NXDN (no fallback id):
     NXDN clients on the module get nothing, YSF clients get the call."""
@@ -538,6 +556,7 @@ def test_ysf_without_nxdn_id_not_sent_to_nxdn():
 
 # ================================================================== stream end / busy
 
+@pytest.mark.needs_ambe
 def test_ysf_lost_terminator():
     """Talker vanishes without terminator: the reflector must close the stream (1.6 s)
     and the module must be free for the next talker."""
@@ -560,6 +579,7 @@ def test_ysf_lost_terminator():
     assert "DL1AAA" in srcs and "DL1BBB" in srcs, res
 
 
+@pytest.mark.needs_ambe
 def test_ysf_lost_terminator_receiver_gets_end():
     """After the timeout close, YSF receivers should get a terminator (radios keep the
     squelch open otherwise)."""
@@ -574,6 +594,7 @@ def test_ysf_lost_terminator_receiver_gets_end():
     assert cap.streams and cap.streams[0].ended, cap.summary()
 
 
+@pytest.mark.needs_ambe
 def test_nxdn_lost_terminator():
     a, b, rx = (nxdn("DL1AAA", module="D", hdr_style="urfd"),
                 nxdn("DL1CCC", module="D", hdr_style="urfd"), nxdn("DL1BBB", module="D"))
@@ -593,6 +614,7 @@ def test_nxdn_lost_terminator():
     assert 10001 in ids and 10003 in ids, res
 
 
+@pytest.mark.needs_ambe
 def test_second_talker_while_busy():
     """While a YSF talker holds D, an NXDN talker on D is not relayed."""
     a, b, rx = ysf("DL1AAA", dgid=13), nxdn("DL1CCC", module="D", hdr_style="urfd"), ysf("DL1BBB")
@@ -614,6 +636,7 @@ def test_second_talker_while_busy():
     assert abs(len(s.frames) - 200) <= 10, res
 
 
+@pytest.mark.needs_ambe
 def test_nxdn_parallel_talkers_two_modules():
     """Two NXDN talkers at the same time on A and D (different modules) must both be
     relayed to their module's listeners."""
@@ -640,6 +663,7 @@ def test_nxdn_parallel_talkers_two_modules():
 
 
 @pytest.mark.parametrize("hdr_style", ["urfd", "mmdvm"])
+@pytest.mark.needs_ambe
 def test_nxdn_second_talker_while_busy(hdr_style):
     """While an NXDN talker holds D, a second NXDN talker on D must not disturb it."""
     a, b = nxdn("DL1AAA", module="D", hdr_style=hdr_style), nxdn("DL1CCC", module="D", hdr_style=hdr_style)
@@ -661,6 +685,7 @@ def test_nxdn_second_talker_while_busy(hdr_style):
     assert res["bits"]["identical"] >= len(frames) - 4, res
 
 
+@pytest.mark.needs_ambe
 def test_nxdn_terminator_src_id():
     """The TX_REL sent to NXDN listeners carries the same source id as the call."""
     tx, rx = ysf("DL1AAA", dgid=13), nxdn("DL1BBB", module="D")
@@ -675,6 +700,7 @@ def test_nxdn_terminator_src_id():
     assert s.meta.get("term_src_id") == s.meta.get("src_id") == 10001, s.meta
 
 
+@pytest.mark.needs_ambe
 def test_ysf_fich_fn_within_ft():
     """Outgoing VD2 frames: FN must not exceed FT (frame total of the DCH cycle)."""
     tx, rx = nxdn("DL1AAA", module="D", hdr_style="urfd"), ysf("DL1BBB")
@@ -689,6 +715,7 @@ def test_ysf_fich_fn_within_ft():
     assert comm and all(fn <= ft for fn, ft in comm), comm[:20]
 
 
+@pytest.mark.needs_ambe
 def test_ysf_late_entry():
     """Voice without a header (late entry / lost header): urfd builds the header from the
     callsign fields of the voice packet."""

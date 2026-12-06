@@ -33,6 +33,7 @@ import time
 import pytest
 
 import audio
+import floors
 from base import Admin, env_host
 from clients.dmr import MMDVMClient, encode_pcm
 from clients.dstar import DExtraClient
@@ -224,6 +225,7 @@ def peer_side():
 
 
 @phase(*REAL, "hblink3-long")
+@pytest.mark.needs_ambe
 def test_peer_to_urfd(urfd_side, peer_side):
     """Hotspot A on the peer talks on TG 9001: urfd-a's module A has it (DMR hotspot and
     D-Star), with the source ID; nothing comes back to the peer's hotspots (no loop)."""
@@ -238,15 +240,16 @@ def test_peer_to_urfd(urfd_side, peer_side):
     extra = {"rx_dmr_src_id": s and s.meta.get("src_id"), "rx_dstar_src": sd and sd.src,
              "back_to_peer_streams": [len(cbackA.streams), len(cbackB.streams)],
              "urfd_log": [l for l in log.splitlines() if "OBP" in l or "OpenBridge" in l][:10]}
-    floor = loopback_pesq(pcm) - 0.5
+    floor = loopback_pesq(pcm) - floors.get("obp_loopback_margin")
     check("peer_to_urfd_dmr", pcm, cA, floor, extra)
-    check("peer_to_urfd_dstar", pcm, cdx, 2.4, extra)
+    check("peer_to_urfd_dstar", pcm, cdx, floors.get("dstar_dmr_tandem"), extra)
     assert s.meta.get("src_id") == 1234001, extra
     assert sd.src.strip().startswith("DL1AAA"), extra
     assert not cbackA.streams and not cbackB.streams, extra
 
 
 @phase(*REAL)
+@pytest.mark.needs_ambe
 def test_urfd_to_peer_dstar(urfd_side, peer_side):
     """D-Star on module A (DL1EEE) reaches hotspot A on the peer as DMR on TG 9001,
     from DL1EEE's DMR ID; it comes back to urfd-a once only (no echo over the bridge)."""
@@ -260,7 +263,7 @@ def test_urfd_to_peer_dstar(urfd_side, peer_side):
     extra = {"peer_rx_src_id": s and s.meta.get("src_id"), "peer_rx_dst": s and s.meta.get("dst_id"),
              "urfd_hotspot_streams": len(cRx.streams),
              "freedmr_obp_lines": [l for l in plog.splitlines() if "(OBP-URFD) *CALL" in l]}
-    check("urfd_to_peer_dstar", pcm, cHs, 2.4, extra)
+    check("urfd_to_peer_dstar", pcm, cHs, floors.get("dstar_dmr_tandem"), extra)
     assert s.meta.get("src_id") == 1234005 and s.meta.get("dst_id") == 9001, extra
     assert len(cRx.streams) == 1, extra
     if PHASE.startswith("freedmr"):
@@ -270,6 +273,7 @@ def test_urfd_to_peer_dstar(urfd_side, peer_side):
 
 
 @phase(*REAL)
+@pytest.mark.needs_ambe
 def test_urfd_to_peer_dmr(urfd_side, peer_side):
     """DMR from urfd-a's hotspot 1234004 on TG 9002 (module B) reaches hotspot B on the peer."""
     rxA, rxB, dx = urfd_side
@@ -279,11 +283,12 @@ def test_urfd_to_peer_dmr(urfd_side, peer_side):
     s = longest(cHs)
     extra = {"peer_rx_src_id": s and s.meta.get("src_id"), "peer_rx_dst": s and s.meta.get("dst_id"),
              "peer_rx_slot": s and s.meta.get("slot")}
-    check("urfd_to_peer_dmr", pcm, cHs, loopback_pesq(pcm) - 0.5, extra)
+    check("urfd_to_peer_dmr", pcm, cHs, loopback_pesq(pcm) - floors.get("obp_loopback_margin"), extra)
     assert s.meta.get("src_id") == 1234004 and s.meta.get("dst_id") == 9002, extra
 
 
 @phase(*REAL)
+@pytest.mark.needs_ambe
 def test_two_calls_at_once_peer_to_urfd(urfd_side, peer_side):
     """Both hotspots on the peer talk at the same time on TG 9001 and 9002: modules A
     and B carry the two calls side by side over the one link."""
@@ -300,12 +305,13 @@ def test_two_calls_at_once_peer_to_urfd(urfd_side, peer_side):
     cA, cB = capture([rxA, rxB], both)
     sa, sb = longest(cA), longest(cB)
     extra = {"A_src": sa and sa.meta.get("src_id"), "B_src": sb and sb.meta.get("src_id")}
-    check("two_at_once_in_A", pa, cA, loopback_pesq(pa) - 0.5, extra)
-    check("two_at_once_in_B", pb, cB, loopback_pesq(pb) - 0.5, extra)
+    check("two_at_once_in_A", pa, cA, loopback_pesq(pa) - floors.get("obp_loopback_margin"), extra)
+    check("two_at_once_in_B", pb, cB, loopback_pesq(pb) - floors.get("obp_loopback_margin"), extra)
     assert sa.meta.get("src_id") == 1234001 and sb.meta.get("src_id") == 1234002, extra
 
 
 @phase(*REAL)
+@pytest.mark.needs_ambe
 def test_two_calls_at_once_urfd_to_peer(urfd_side, peer_side):
     """D-Star on A and DMR on B at the same time reach hotspot A (9001) and B (9002)."""
     rxA, rxB, dx = urfd_side
@@ -322,8 +328,8 @@ def test_two_calls_at_once_urfd_to_peer(urfd_side, peer_side):
     sa, sb = longest(cA), longest(cB)
     extra = {"A": sa and [sa.meta.get("src_id"), sa.meta.get("dst_id")],
              "B": sb and [sb.meta.get("src_id"), sb.meta.get("dst_id")]}
-    check("two_at_once_out_A", pa, cA, 2.4, extra)
-    check("two_at_once_out_B", pb, cB, loopback_pesq(pb) - 0.5, extra)
+    check("two_at_once_out_A", pa, cA, floors.get("dstar_dmr_tandem"), extra)
+    check("two_at_once_out_B", pb, cB, loopback_pesq(pb) - floors.get("obp_loopback_margin"), extra)
     assert sa.meta.get("dst_id") == 9001 and sb.meta.get("dst_id") == 9002, extra
 
 
@@ -364,6 +370,7 @@ def test_long_passphrase_hblink3():
 
 
 @phase("hblink3-long")
+@pytest.mark.needs_ambe
 def test_long_passphrase_urfd_to_hblink3_dropped(urfd_side, peer_side):
     rxA, rxB, dx = urfd_side
     hsA, hsB = peer_side
@@ -384,6 +391,8 @@ def test_freedmr4_upgrades_to_5():
 
 
 @phase(*REAL, "py-classic", "py-freedmr")
+# last_heard_seconds of a classic link comes from the calls before (with AMBE)
+@pytest.mark.needs_ambe
 def test_admin_status_and_tg_list():
     """Admin socket: status has an "openbridge" object (dialect, target, heard), tg_list
     the link's TG mappings."""
@@ -422,6 +431,7 @@ def py_call(peer, receivers, pcm, **kw):
 
 
 @phase("py-classic", "py-freedmr", "py-long")
+@pytest.mark.needs_ambe
 def test_py_rx_and_no_loop(urfd_side, peer):
     """A call from the peer reaches A (DMR hotspot) with its source ID; urfd sends
     nothing of it back to the peer."""
@@ -433,12 +443,13 @@ def test_py_rx_and_no_loop(urfd_side, peer):
     s = longest(cA)
     extra = {"src_id": s and s.meta.get("src_id"), "dstar_src": longest(cdx) and longest(cdx).src,
              "packets_back": len(back)}
-    check("py_rx", pcm, cA, loopback_pesq(pcm) - 0.5, extra)
+    check("py_rx", pcm, cA, loopback_pesq(pcm) - floors.get("obp_loopback_margin"), extra)
     assert s.meta.get("src_id") == 1234001
     assert not back, extra
 
 
 @phase("py-classic", "py-freedmr")
+@pytest.mark.needs_ambe
 def test_py_wrong_auth_dropped(urfd_side, peer):
     rxA, rxB, dx = urfd_side
     peer.bad_auth = True
@@ -448,6 +459,7 @@ def test_py_wrong_auth_dropped(urfd_side, peer):
 
 
 @phase("py-classic", "py-freedmr")
+@pytest.mark.needs_ambe
 def test_py_wrong_source_ip_dropped(urfd_side, peer):
     """The same packets through the relay (.101): another address, dropped."""
     rxA, rxB, dx = urfd_side
@@ -458,6 +470,7 @@ def test_py_wrong_source_ip_dropped(urfd_side, peer):
 
 
 @phase("py-classic")
+@pytest.mark.needs_ambe
 def test_py_other_source_port_ok(urfd_side):
     """From the target's address but another port: taken (a peer may send from another
     port than it listens on)."""
@@ -468,10 +481,11 @@ def test_py_other_source_port_ok(urfd_side):
         (cA,) = py_call(p, [rxA], pcm, tg=9001)
     finally:
         close(p)
-    check("py_other_port", pcm, cA, loopback_pesq(pcm) - 0.5)
+    check("py_other_port", pcm, cA, loopback_pesq(pcm) - floors.get("obp_loopback_margin"))
 
 
 @phase("py-classic", "py-freedmr")
+@pytest.mark.needs_ambe
 def test_py_peer_id_mismatch_dropped(urfd_side, peer):
     rxA, rxB, dx = urfd_side
     peer.peer_id = 778
@@ -485,6 +499,7 @@ def test_py_peer_id_mismatch_dropped(urfd_side, peer):
 
 
 @phase("py-classic", "py-freedmr")
+@pytest.mark.needs_ambe
 def test_py_unmapped_tg_dropped(urfd_side, peer):
     """TG 2621 is not mapped: no module opens a stream for it."""
     rxA, rxB, dx = urfd_side
@@ -504,6 +519,7 @@ def test_py_unmapped_tg_dropped(urfd_side, peer):
 
 
 @phase("py-classic", "py-freedmr")
+@pytest.mark.needs_ambe
 def test_py_private_call_dropped(urfd_side, peer):
     rxA, rxB, dx = urfd_side
     mark = LogMark()
@@ -518,6 +534,7 @@ def test_py_private_call_dropped(urfd_side, peer):
 
 
 @phase("py-classic", "py-freedmr")
+@pytest.mark.needs_ambe
 def test_py_two_tgs_at_once(urfd_side, peer):
     """Two streams at the same time over the link, on TG 9001 and 9002: A and B."""
     rxA, rxB, dx = urfd_side
@@ -534,12 +551,13 @@ def test_py_two_tgs_at_once(urfd_side, peer):
         cA, cB = capture([rxA, rxB], both)
     finally:
         close(peer2)
-    check("py_two_at_once_A", pa, cA, loopback_pesq(pa) - 0.5)
-    check("py_two_at_once_B", pb, cB, loopback_pesq(pb) - 0.5)
+    check("py_two_at_once_A", pa, cA, loopback_pesq(pa) - floors.get("obp_loopback_margin"))
+    check("py_two_at_once_B", pb, cB, loopback_pesq(pb) - floors.get("obp_loopback_margin"))
     assert longest(cB).meta.get("src_id") == 1234002
 
 
 @phase("py-classic", "py-freedmr")
+@pytest.mark.needs_ambe
 def test_py_ended_stream_not_reopened(urfd_side, peer):
     """Packets of a stream that ended (late copies on the network) open nothing new."""
     rxA, rxB, dx = urfd_side
@@ -562,6 +580,7 @@ def test_py_ended_stream_not_reopened(urfd_side, peer):
 
 
 @phase("py-classic", "py-freedmr")
+@pytest.mark.needs_ambe
 def test_py_own_stream_back_dropped(urfd_side, peer):
     """The peer sends urfd's own call straight back (a loop elsewhere in the network):
     urfd drops it, its hotspot on A hears the call once."""
@@ -583,6 +602,7 @@ def test_py_own_stream_back_dropped(urfd_side, peer):
 
 
 @phase("py-classic", "py-long")
+@pytest.mark.needs_ambe
 def test_py_classic_tx_format(urfd_side, peer):
     """What urfd sends a classic peer: 73 byte DMRD, HMAC-SHA1 good, slot bit clear,
     NetworkId in bytes 11-14 (a D-Star source has no DMR repeater), the source's DMR ID;
@@ -602,7 +622,7 @@ def test_py_classic_tx_format(urfd_side, peer):
              "rptr_ids": sorted({int.from_bytes(r[1][11:15], "big") for r in dm}),
              "src_ids": sorted({int.from_bytes(r[1][5:8], "big") for r in dm}),
              "hmac_full_key": full_key, "hmac_cut_key": cut_key, "terminator_seq": term_seq(dm)}
-    check("py_classic_tx", pcm, c, 2.4, extra)
+    check("py_classic_tx", pcm, c, floors.get("dstar_dmr_tandem"), extra)
     assert kinds == ["DMRD"] and extra["lens"] == [73] and extra["auth_ok"], extra
     assert extra["slot_bits"] == [0] and extra["rptr_ids"] == [NETWORK_ID] and extra["src_ids"] == [1234005], extra
     assert extra["terminator_seq"]["ok"], extra
@@ -611,6 +631,7 @@ def test_py_classic_tx_format(urfd_side, peer):
 
 
 @phase("py-classic")
+@pytest.mark.needs_ambe
 def test_py_preserve_source_peer(urfd_side, peer):
     """PreserveSourcePeer: a call from urfd-a's hotspot 1234004 goes out with that
     repeater ID in bytes 11-14; the terminator carries the talker's ID as well."""
@@ -624,12 +645,13 @@ def test_py_preserve_source_peer(urfd_side, peer):
              "src_ids": sorted({int.from_bytes(d[5:8], "big") for d in dm}),
              "terminator_src": [int.from_bytes(d[5:8], "big") for d in term],
              "terminator_lc_src": longest(c) and longest(c).meta.get("term_lc_src")}
-    check("py_preserve_source_peer", pcm, c, loopback_pesq(pcm) - 0.5, extra)
+    check("py_preserve_source_peer", pcm, c, loopback_pesq(pcm) - floors.get("obp_loopback_margin"), extra)
     assert extra["rptr_ids"] == [1234004] and extra["src_ids"] == [1234004], extra
     assert term and extra["terminator_src"] == [1234004] and extra["terminator_lc_src"] == 1234004, extra
 
 
 @phase("py-long")
+@pytest.mark.needs_ambe
 def test_py_long_rx_both_keys(urfd_side, peer):
     """urfd takes the HMAC with the whole 25 characters (HBlink4) and with the first 20
     (HBlink3, FreeDMR)."""
@@ -672,25 +694,28 @@ def test_fd_version(peer):
 
 
 @phase("py-freedmr")
+@pytest.mark.needs_ambe
 def test_fd_rx_v4(urfd_side, peer):
     rxA, rxB, dx = urfd_side
     peer.dmre_version = 4
     pcm = fixture(3)
     (cA,) = py_call(peer, [rxA], pcm, tg=9001)
-    check("fd_rx_v4", pcm, cA, loopback_pesq(pcm) - 0.5)
+    check("fd_rx_v4", pcm, cA, loopback_pesq(pcm) - floors.get("obp_loopback_margin"))
 
 
 @phase("py-freedmr")
+@pytest.mark.needs_ambe
 def test_fd_classic_still_taken(urfd_side, peer):
     rxA, rxB, dx = urfd_side
     peer.dialect = CLASSIC
     pcm = fixture(3)
     (cA,) = py_call(peer, [rxA], pcm, tg=9001)
-    check("fd_classic_in", pcm, cA, loopback_pesq(pcm) - 0.5)
+    check("fd_classic_in", pcm, cA, loopback_pesq(pcm) - floors.get("obp_loopback_margin"))
 
 
 @phase("py-freedmr")
 @pytest.mark.parametrize("case", ["old", "hops20", "hops19"])
+@pytest.mark.needs_ambe
 def test_fd_age_and_hops(urfd_side, peer, case):
     """Older than 5 s or more than 20 hops (the receiver adds one): dropped, and the
     peer gets one BCSQ for that TG and stream; 19 hops still pass."""
@@ -714,6 +739,7 @@ def test_fd_age_and_hops(urfd_side, peer, case):
 
 
 @phase("py-freedmr")
+@pytest.mark.needs_ambe
 def test_fd_tx_format(urfd_side, peer):
     """What urfd sends a FreeDMR peer: DMRE v5, 89 bytes, BLAKE2b good, slot bit clear,
     NetworkId in bytes 11-14, SourceServer as source server, hops 1, a timestamp of now, the
@@ -745,6 +771,7 @@ def test_fd_tx_format(urfd_side, peer):
 
 
 @phase("py-freedmr")
+@pytest.mark.needs_ambe
 def test_fd_bcsq_stops_stream(urfd_side, peer):
     """The peer quenches urfd's call after 1 s: nothing more of that stream comes."""
     rxA, rxB, dx = urfd_side
@@ -776,6 +803,7 @@ def test_fd_bcsq_stops_stream(urfd_side, peer):
 
 
 @phase("py-freedmr")
+@pytest.mark.needs_ambe
 def test_fd_zz_stun(urfd_side, peer):
     """Last in the phase: BCST, urfd sends the peer nothing any more (no voice, no BCKA)."""
     rxA, rxB, dx = urfd_side
@@ -795,6 +823,7 @@ def test_fd_zz_stun(urfd_side, peer):
 
 
 @phase("py-classic", "py-long")
+@pytest.mark.needs_ambe
 def test_py_zz_auto_upgrade_on_bcka(urfd_side, peer):
     """Last in the phase: a BCKA from the peer turns the link FreeDMR; urfd then sends
     DMRE v5 (89 bytes, BLAKE2b with the 20 byte key) and its own BCKA."""
@@ -811,7 +840,7 @@ def test_py_zz_auto_upgrade_on_bcka(urfd_side, peer):
     extra = {"log": [l for l in log.splitlines() if "OpenBridge" in l], "kinds": sorted({r[3] for r in rx}),
              "dmre": len(de), "dmre_auth": all(r[4] for r in de), "versions": sorted({r[5].get("ver") for r in de}),
              "bcka_auth": [r[4] for r in rx if r[3] == "BCKA"]}
-    check("py_upgrade_tx", pcm, c, 2.4, extra)
+    check("py_upgrade_tx", pcm, c, floors.get("dstar_dmr_tandem"), extra)
     assert "the link turns FreeDMR" in log, extra
     assert de and extra["dmre_auth"] and extra["versions"] == [5], extra
     assert not [r for r in rx if r[3] == "DMRD"], extra

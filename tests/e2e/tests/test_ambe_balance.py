@@ -24,6 +24,10 @@ from clients.dstar import DExtraClient
 from test_ambe import api, stats, Module, wait_for, save, FRAMES_PER_S, HOST
 from test_ambe_many import stick, stick_frames, at_once, MODULES, DEVICES
 
+# a pretend AMBE device, the modules it does not take on the codec plugin (tcd refuses to
+# start without one), AMBE frames from the runner's vocoder
+pytestmark = pytest.mark.needs_ambe
+
 INI = os.environ.get("AMBE_INI", "/e2e/out/stacks/ambemany/ambe/tcd.ini")
 SECONDS = 2.0
 N = int(SECONDS * FRAMES_PER_S)

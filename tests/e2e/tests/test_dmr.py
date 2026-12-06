@@ -25,6 +25,7 @@ import numpy as np
 import pytest
 
 import audio
+import floors
 from base import Admin, ConnectError
 from clients.dmr import (MMDVMClient, DMRPlusClient, encode_pcm, voice_lc, data_burst, full_lc,
                          VOICE_LC_HEADER_CRC_MASK, DT_VOICE_LC_HEADER, SYNC_MS_DATA)
@@ -204,6 +205,7 @@ def test_login_unknown_id():
         d.stop()
 
 
+@pytest.mark.needs_ambe
 def test_login_extended_id(admin):
     """A 9 digit hotspot id (base 1234001 + 01) logs in with the base id's password,
     and gets its own raw id back in the DMRD repeater field."""
@@ -249,6 +251,7 @@ def static_hotspot(options):
     return mk(1234001, module="D", autolink=False, send_options=options)
 
 
+@pytest.mark.needs_ambe
 def test_static_tgs_from_options(admin):
     """urfd 4.41.0: TS1=4019;TS2=262,9001 links S on TS1 and D and A on TS2 at login,
     without a key-up; each module comes on its slot with its TG. The admin's
@@ -272,6 +275,7 @@ def test_static_tgs_from_options(admin):
             assert m and m["slot"] == slot and m["dst_id"] == tg, res
 
 
+@pytest.mark.needs_ambe
 def test_static_tgs_one_call_per_slot():
     """Two static modules on TS2: while D talks, a call on A does not go out on the
     slot (no mixing); 5 s after D's end (MMDVM_SLOT_HANGTIME) A gets it."""
@@ -297,6 +301,7 @@ def test_static_tgs_one_call_per_slot():
         assert later and len(later.frames) > 100 and later.meta["dst_id"] == 9001 and later.meta["slot"] == 2, res
 
 
+@pytest.mark.needs_ambe
 def test_static_tgs_reply_holds_slot():
     """The hotspot's own call holds its slot: a call on another static module that
     starts during it or within the hang time does not come out on the slot."""
@@ -319,6 +324,7 @@ def test_static_tgs_reply_holds_slot():
         assert not got, cap.summary()
 
 
+@pytest.mark.needs_ambe
 def test_static_tgs_with_dynamic_and_unlink():
     """A key-up on another TG adds a dynamic module next to the static ones; TG 4000
     drops it, the static one stays."""
@@ -349,6 +355,7 @@ def dl1aaa(admin):
     return me[0] if me else {}
 
 
+@pytest.mark.needs_ambe
 def test_dynamic_module_expires(admin):
     """urfd 4.42.0, [MMDVM] DynamicTimeout = 1 on urfd-a: the dynamic module unlinks
     after 1 min without a call of the hotspot on it, incoming calls do not keep it;
@@ -378,6 +385,7 @@ def test_dynamic_module_expires(admin):
         assert sd and len(sd.frames) > 100 and sd.meta["dst_id"] == 262, res
 
 
+@pytest.mark.needs_ambe
 def test_dynamic_module_kept_by_own_call(admin):
     """The hotspot's own call on its dynamic module starts the time again, counted
     from the end of the call."""
@@ -413,6 +421,7 @@ def test_admin_tg_ttl_expires(admin):
     assert not after, after
 
 
+@pytest.mark.needs_ambe
 def test_dynamic_on_mmdvmclient_primary_tg(admin):
     """urfd 4.42.1: a TG the [MMDVM] server does not map but urfd-a's MMDVMClient
     link booked on the admin page as a module's primary TG (as a TG booked on
@@ -447,6 +456,7 @@ def test_dynamic_on_mmdvmclient_primary_tg(admin):
         admin.cmd("tg_remove", protocol="mmdvmclient", tg=tg_s)
 
 
+@pytest.mark.needs_ambe
 def test_static_tgs_private_call_keeps_tg():
     """A private call to an ID that maps to no module (parrot 9990) does not change the
     TG a static module answers on (review of 4.41.0)."""
@@ -460,6 +470,7 @@ def test_static_tgs_private_call_keeps_tg():
         assert s and len(s.frames) > 100 and s.meta["dst_id"] == 262 and not s.meta.get("private"), s.meta if s else None
 
 
+@pytest.mark.needs_ambe
 def test_static_tgs_long_own_call_hang():
     """The hang time after the hotspot's own call counts from its last packet: after
     an 8 s call on D a call on A 1 s later stays off the slot (review of 4.41.0)."""
@@ -474,6 +485,7 @@ def test_static_tgs_long_own_call_hang():
         assert not got, cap.summary()
 
 
+@pytest.mark.needs_ambe
 def test_static_tgs_bad_options_ignored():
     """TGs that map to no module, words and a module given twice are left out;
     the login still succeeds and the valid TG links."""
@@ -515,6 +527,7 @@ def test_logout_rptcl(admin):
 
 
 @pytest.mark.slow
+@pytest.mark.needs_ambe
 def test_keepalive_idle(admin):
     """Idle for 70 s with RPTPING every 10 s (MMDVMHost default): still logged in and receiving."""
     # D static on TS2 (RPTO): the idle minute must not unlink it (DynamicTimeout = 1)
@@ -538,6 +551,7 @@ def test_keepalive_idle(admin):
 
 # ------------------------------------------------------------------ voice
 
+@pytest.mark.needs_ambe
 def test_dmr_to_dmr_D_bitexact():
     """Module D is not transcoded: the 72 bit AMBE frames must pass unchanged."""
     a, b = mk(1234001, module="D"), mk(1234002, module="D")
@@ -556,6 +570,7 @@ def test_dmr_to_dmr_D_bitexact():
         assert exact == len(sent) == len(s.frames)
 
 
+@pytest.mark.needs_ambe
 def test_dmr_to_dmr_A_transcoded():
     a, b = mk(1234001, module="A"), mk(1234002, module="A")
     with Session(a, b):
@@ -564,7 +579,7 @@ def test_dmr_to_dmr_A_transcoded():
         s = longest(cap)
         sent = info["sent_frames"]
         exact = sum(x == y for x, y in zip(sent, s.frames)) if s else 0
-        floor = loopback_pesq(pcm) - 0.5
+        floor = loopback_pesq(pcm) - floors.get("dmr_loopback_margin")
         q, res = audio_result("dmr_A_transcoded", pcm, cap, b,
                               {"sent_frames": len(sent), "rx_frames": len(s.frames) if s else 0,
                                "bit_exact_frames": exact}, floor)
@@ -573,6 +588,7 @@ def test_dmr_to_dmr_A_transcoded():
         assert s.meta["dst_id"] == 9001 and s.meta["lc_dst"] == 9001 and s.meta["slot"] == 2
 
 
+@pytest.mark.needs_ambe
 def test_echo_Z():
     """TG4026 -> module Z (transcoded echo): the transmission comes back after it ended."""
     a = mk(1234003, module="Z")
@@ -587,13 +603,14 @@ def test_echo_Z():
         a.wait_quiet(2.0, timeout=25)
         cap = a.stop_capture()
         s = longest(cap)
-        floor = 2.4
+        floor = floors.get("dmr_echo")
         q, res = audio_result("dmr_echo_Z", pcm, cap, a,
                               {"playback_delay_s": round(s.t_start - t_end, 2) if s else None}, floor)
         check_audio(q, floor)
         assert s.meta["dst_id"] == 4026 and s.meta["slot"] == 2
 
 
+@pytest.mark.needs_ambe
 def test_metadata_and_talker_alias():
     """Voice LC (header and terminator), DMRD ids and urfd's talker alias 'DL1AAA Alice'."""
     a, b = mk(1234001, module="D"), mk(1234002, module="D")
@@ -612,6 +629,7 @@ def test_metadata_and_talker_alias():
         assert m.get("talker_alias_format") == 3     # UTF-16 as BrandMeister
 
 
+@pytest.mark.needs_ambe
 def test_source_talker_alias_passed_on():
     """A radio's own alias (7 bit format here) replaces urfd's, re-encoded in UTF-16."""
     a = mk(1234001, module="D", talker_alias="DL1AAA Radio7", ta_format=0)
@@ -626,6 +644,7 @@ def test_source_talker_alias_passed_on():
         assert s.meta.get("talker_alias") == "DL1AAA Radio7"
 
 
+@pytest.mark.needs_ambe
 def test_tg_mapping_and_slots():
     """TG9001 -> A and TG262 -> D on TS2: a hotspot linked to A does not hear D and vice versa."""
     a1, a2 = mk(1234001, module="A"), mk(1234002, module="A")
@@ -639,6 +658,7 @@ def test_tg_mapping_and_slots():
         assert sd is None or len(sd.frames) == 0
 
 
+@pytest.mark.needs_ambe
 def test_dual_slot_TS1_S_TS2_D():
     """README: TS1 TG4019 -> S and TS2 TG262 -> D at the same time on one hotspot."""
     hs = mk(1234001, module="D")
@@ -662,6 +682,7 @@ def test_dual_slot_TS1_S_TS2_D():
         assert sd.meta["slot"] == 2 and sd.meta["dst_id"] == 262
 
 
+@pytest.mark.needs_ambe
 def test_ts1_link_slot():
     """A TS1 call on TG4019 must link TS1 and come back on TS1."""
     hs = mk(1234001, module="S", slot=1)
@@ -675,6 +696,7 @@ def test_ts1_link_slot():
         assert s.meta["slot"] == 1 and s.meta["dst_id"] == 4019, s.meta   # finding DMR-1
 
 
+@pytest.mark.needs_ambe
 def test_dual_slot_talk_on_one_hear_the_other():
     """Dual slot (regression DMR-1): a hotspot linked TS1 -> S and TS2 -> D receives D on TS2
     while it talks on TS1 (a duplex repeater), and its TS2 call into transcoded A gets
@@ -713,6 +735,7 @@ def test_dual_slot_talk_on_one_hear_the_other():
         assert q.get("ok") and q["coverage"] > 0.9, q
 
 
+@pytest.mark.needs_ambe
 def test_unlink_tg4000():
     a, b = mk(1234001, module="D"), mk(1234002, module="D")
     with Session(a, b):
@@ -724,6 +747,7 @@ def test_unlink_tg4000():
         assert s is None or len(s.frames) == 0
 
 
+@pytest.mark.needs_ambe
 def test_xlx_private_call_link():
     """DMRGateway XLX mode: private call to 4001 links A on TS2, served on TG9; TG9 talks into A."""
     xlx = mk(1234001, module="A", autolink=False)
@@ -742,6 +766,7 @@ def test_xlx_private_call_link():
         assert s2 and len(s2.frames) > 100 and s2.meta["dst_id"] == 9001
 
 
+@pytest.mark.needs_ambe
 def test_lost_terminator():
     """No terminator: urfd closes the stream after 1.6 s; the listener gets no end packet?"""
     a, b, c = mk(1234001, module="D"), mk(1234002, module="D"), mk(1234003, module="D")
@@ -768,6 +793,7 @@ def test_lost_terminator():
         assert first.ended, res
 
 
+@pytest.mark.needs_ambe
 def test_second_talker_while_busy():
     """While A talks, B keys up: B is not relayed; B talking 0.3 s after A's terminator
     loses its start, the module holds A's stream for 1.6 s (finding DMR-2)."""
@@ -821,6 +847,7 @@ def test_dmrplus_connect():
         bad.stop()
 
 
+@pytest.mark.needs_ambe
 def test_dmrplus_to_mmdvm_D():
     p = DMRPlusClient(HOST, dmrid=1234010, module="D")
     m = mk(1234002, module="D")
@@ -840,7 +867,7 @@ def test_dmrplus_to_mmdvm_D():
             exact12 = sum(sent[i] == s.frames[i] for i in range(n) if i % 3 != 2)
             exact3_8 = sum(sent[i][:8] == s.frames[i][:8] for i in range(n) if i % 3 == 2)
             last_byte_diff = sum(sent[i][8] != s.frames[i][8] for i in range(n) if i % 3 == 2)
-            floor = loopback_pesq(pcm) - 0.5
+            floor = loopback_pesq(pcm) - floors.get("dmr_loopback_margin")
             q, res = audio_result("dmrplus_to_mmdvm_D", pcm, cap, m,
                                   {"sent_frames": len(sent), "rx_frames": len(s.frames) if s else 0,
                                    "bit_exact_frames": exact, "bit_exact_frames_1_2": exact12,
@@ -856,6 +883,7 @@ def test_dmrplus_to_mmdvm_D():
         p.disconnect()
 
 
+@pytest.mark.needs_ambe
 def test_mmdvm_to_dmrplus_D():
     p = DMRPlusClient(HOST, dmrid=1234010, module="D")
     m = mk(1234002, module="D")

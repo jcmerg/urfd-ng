@@ -30,6 +30,7 @@ import numpy as np
 import pytest
 
 import audio
+import floors
 from clients.dmr import MMDVMClient
 from clients.dstar import DExtraClient
 
@@ -40,9 +41,11 @@ SECONDS = float(os.environ.get("STANDBY_SECONDS", "-1"))
 TAKEOVERS = os.environ.get("STANDBY_TAKEOVERS")
 STANDBY_MONITOR = f"http://{A}:8090/api/stats"
 RES = "/e2e/out/results/standby"
-FLOOR = 2.4   # the dstar -> dmr tandem 2.77 (measured) minus a margin
+FLOOR = floors.get("dstar_dmr_tandem")   # the dstar -> dmr tandem 2.77 (measured) minus a margin
 
-pytestmark = pytest.mark.skipif(not PHASE, reason="run by tools/standby_run.sh (STANDBY_PHASE)")
+# D-Star -> DMR through tcd, the frames from the runner's AMBE vocoder
+pytestmark = [pytest.mark.skipif(not PHASE, reason="run by tools/standby_run.sh (STANDBY_PHASE)"),
+              pytest.mark.needs_ambe]
 
 
 def log(which):

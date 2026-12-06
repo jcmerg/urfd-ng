@@ -6,3 +6,4 @@
 `[Section]` line scopes the keys after it), see `tools/ini_patch.py`.
 
 - `ipv4only`: urfd-a and urfd-b without `IPv6Binding`/`IPv6External` (run_all.sh group `ipv4only`: nothing over IPv6, IPv4 as before)
+- `op25`, `nop25`, `nobuiltin`: tcd-a with tcd's own vocoders, with both `CodecPlugin` lines, without the `op25` line, without either (run_all.sh group `tcdcodecs`, `tools/tcdcodecs_run.sh`, `tests/test_tcdcodecs.py`)

@@ -18,6 +18,7 @@ import numpy as np
 import pytest
 
 import audio
+import floors
 from base import Admin, ConnectError
 import clients.dstar as dstar_frames
 from clients.dstar import DExtraClient, DPlusClient, DCSClient, PROTOCOLS, crc_ccitt
@@ -30,8 +31,9 @@ CALLS = ["DL1AAA", "DL1BBB", "DL1CCC", "DL1DDD", "DL1EEE", "DL1FFF"]
 GWMODS = "BCDEFG"
 TEXT = "E2E DSTAR SLOWDATA 1"
 SUFFIX = "E2E1"
-PESQ_FLOOR_EXACT = 3.0
-PESQ_FLOOR_TC = 2.8
+# the codec plugin's floors (lib/floors.py)
+PESQ_FLOOR_EXACT = floors.get("dstar_exact")
+PESQ_FLOOR_TC = floors.get("dstar_tc")
 
 
 def save(test, data, pcm=None):
@@ -96,6 +98,7 @@ def compare_frames(sent, got):
 # ------------------------------------------------------------------ link / unlink
 
 @pytest.mark.parametrize("proto", PROTOS)
+@pytest.mark.needs_ambe
 def test_link_unlink(proto):
     c = mk(proto)
     t0 = time.monotonic()
@@ -168,6 +171,7 @@ def test_link_blacklisted(proto):
     assert c.link_reply is not None, "a blacklisted node should get a NAK/BUSY, not silence"
 
 
+@pytest.mark.needs_ambe
 def test_transmit_blacklisted_my():
     """A linked gateway relays a blacklisted MY callsign: the reflector must mute it."""
     tx, rx = mk("dextra"), mk("dcs")
@@ -180,6 +184,7 @@ def test_transmit_blacklisted_my():
     assert not cap.streams
 
 
+@pytest.mark.needs_ambe
 def test_dplus_unknown_module():
     """DPlus has no module in the login; a header for a non-existing module opens nothing."""
     tx, rx = mk("dplus", module="Q"), mk("dcs")
@@ -195,6 +200,7 @@ def test_dplus_unknown_module():
 # ------------------------------------------------------------------ keepalive
 
 @pytest.mark.slow
+@pytest.mark.needs_ambe
 def test_keepalive_idle_70s():
     cs = [mk(p) for p in PROTOS]
     res = {}
@@ -284,6 +290,7 @@ def check_matrix(res, exact):
 
 
 @pytest.mark.parametrize("src", PROTOS)
+@pytest.mark.needs_ambe
 def test_matrix_S_passthrough(src):
     res = run_matrix(src, "S", f"matrix_S_{src}")
     errors = check_matrix(res, exact=True)
@@ -291,6 +298,7 @@ def test_matrix_S_passthrough(src):
 
 
 @pytest.mark.parametrize("src", PROTOS)
+@pytest.mark.needs_ambe
 def test_matrix_A_transcoded(src):
     res = run_matrix(src, "A", f"matrix_A_{src}")
     errors = check_matrix(res, exact=False)
@@ -300,6 +308,7 @@ def test_matrix_A_transcoded(src):
 # ------------------------------------------------------------------ echo
 
 @pytest.mark.parametrize("proto", PROTOS)
+@pytest.mark.needs_ambe
 def test_echo_Z(proto):
     c = mk(proto, module="Z")
     pcm = fixture(5.0)
@@ -334,6 +343,7 @@ def test_echo_Z(proto):
 # ------------------------------------------------------------------ stream end handling
 
 @pytest.mark.parametrize("src", PROTOS)
+@pytest.mark.needs_ambe
 def test_lost_end_frame(src):
     """No end frame: the reflector must close the stream by timeout so the module is free."""
     rx_proto = "dcs" if src != "dcs" else "dextra"
@@ -359,6 +369,7 @@ def test_lost_end_frame(src):
 
 
 @pytest.mark.slow
+@pytest.mark.needs_ambe
 def test_reply_turnaround():
     """How soon after the previous transmission can the next talker get through?
     DExtra/DPlus send the header once, so a header that is rejected loses the whole
@@ -384,6 +395,7 @@ def test_reply_turnaround():
 # ------------------------------------------------------------------ late entry
 
 @pytest.mark.parametrize("src", ["dextra", "dplus"])
+@pytest.mark.needs_ambe
 def test_headerless_late_entry(src):
     """Voice without a header: orphaned. A header repeated mid-stream (frame 42) opens the stream late."""
     tx, rx = mk(src), mk("dcs")
@@ -409,6 +421,7 @@ def test_headerless_late_entry(src):
     assert st is not None and len(st.frames) >= len(sent["frames"]) - 42 - 2
 
 
+@pytest.mark.needs_ambe
 def test_dcs_late_entry_mid_superframe():
     """DCS carries the header in every packet: a stream that starts at packet id 7 opens."""
     tx, rx = mk("dcs"), mk("dextra")
@@ -424,6 +437,7 @@ def test_dcs_late_entry_mid_superframe():
 
 
 @pytest.mark.parametrize("rx_proto", PROTOS)
+@pytest.mark.needs_ambe
 def test_receiver_links_mid_stream(rx_proto):
     """A receiver links while a stream runs: DPlus repeats the header every 21 frames,
     DCS has it in every packet, DExtra only sends it at the start."""
@@ -452,6 +466,7 @@ def test_receiver_links_mid_stream(rx_proto):
 # ------------------------------------------------------------------ second talker
 
 @pytest.mark.parametrize("pair", [("dcs", "dplus"), ("dplus", "dcs"), ("dextra", "dcs"), ("dcs", "dcs")])
+@pytest.mark.needs_ambe
 def test_second_talker(pair):
     """Talker 1 holds module S (3 s), talker 2 starts 1 s later and talks 5 s.
     Expected: talker 2 is rejected while 1 is on air. Observed for DCS: every
@@ -482,6 +497,7 @@ def test_second_talker(pair):
     assert by.get(t1.callsign, 0) >= 145, "talker 1 was cut"
 
 
+@pytest.mark.needs_ambe
 def test_dplus_receives_all_modules():
     """urfd sends the streams of every module to every DPlus client (the gateway has to
     filter by RPT2). Count what a DPlus client linked for S gets from a stream on A."""
@@ -516,6 +532,7 @@ SOURCE_SUFFIX = {"mmdvm": "DMR", "dmrplus": "DMR", "ysf": "YSF", "nxdn": "NXDN",
 
 
 @pytest.mark.parametrize("src", sorted(SOURCE_SUFFIX))
+@pytest.mark.needs_ambe
 def test_source_suffix(src):
     """A stream from another mode carries its source as the suffix of MY, in the header
     and in the header copy of the slow data."""
@@ -547,6 +564,7 @@ def test_source_suffix(src):
 
 
 @pytest.mark.parametrize("src", ["dextra", "dcs"])
+@pytest.mark.needs_ambe
 def test_end_pattern_frame_transcodes_as_silence(src, monkeypatch):
     """Gateways send the last frame of a transmission with the D-Star end pattern in place of
     its voice bytes: ircDDBGateway 55 55 55 55 C8 7A 00 00 00, MMDVMHost nine times 55 with

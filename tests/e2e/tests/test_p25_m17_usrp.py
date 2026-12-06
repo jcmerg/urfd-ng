@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 
 import audio
+import floors
 from base import ConnectError
 from clients.dmr import MMDVMClient, DMRPlusClient
 from clients.m17 import M17Client, encode_callsign, crc16
@@ -32,8 +33,9 @@ RES = f"/e2e/out/results/{GROUP}"
 # opens the stream with record 0x66, the 5th frame) and is otherwise bit exact, so
 # 0.4 below the baseline. A cross-codec path goes PCM -> AGC -> second codec: a tandem
 # like dstar->dmr costs about 0.3..0.5, so the floor is 2.4 there.
-FLOOR_SAME = {"imbe": 2.85, "c2_3200": 2.85}
-FLOOR_CROSS = 2.4
+# (the codec plugin's floors, lib/floors.py)
+FLOOR_SAME = {"imbe": floors.get("imbe"), "c2_3200": floors.get("c2_3200")}
+FLOOR_CROSS = floors.get("cross")
 FLOOR_IMBE_C2 = 1.1
 
 

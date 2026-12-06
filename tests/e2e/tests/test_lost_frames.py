@@ -15,9 +15,14 @@ import json
 import os
 import time
 
+import pytest
+
 import audio
 from test_dstar import mk as dstar_mk, Linked, fixture, longest
 from test_dmr import mk as dmr_mk, Session, transmit
+
+# D-Star and DMR frames from the runner's AMBE vocoder
+pytestmark = pytest.mark.needs_ambe
 
 OUT = "/e2e/out/results/lost_frames"
 DSTAR_LOST = bytes([0xE3, 0x0B, 0x2C, 0xC3, 0x42, 0x18, 0x20, 0x40, 0x11])

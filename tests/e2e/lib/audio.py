@@ -40,12 +40,20 @@ def save_wav(path, pcm):
 
 # ---------------------------------------------------------------- vocoder
 
+# dstar and dmr go through the first codec plugin of the stacks (VOCODER_PLUGIN, set by
+# stack.sh with E2E_AMBE=1); without one, tests that need them are @pytest.mark.needs_ambe
+AMBE_CODECS = ("dstar", "dmr")
+
+
 def _vocoder(op, codec, data):
     with tempfile.TemporaryDirectory() as d:
         i, o = os.path.join(d, "in"), os.path.join(d, "out")
         with open(i, "wb") as f:
             f.write(data)
-        subprocess.run(["vocoder", op, codec, i, o], check=True, capture_output=True)
+        r = subprocess.run(["vocoder", op, codec, i, o], capture_output=True)
+        if r.returncode:
+            hint = " (a test without @pytest.mark.needs_ambe?)" if codec in AMBE_CODECS and not os.environ.get("VOCODER_PLUGIN") else ""
+            raise RuntimeError(f"vocoder {op} {codec}: {r.stderr.decode(errors='replace').strip()}{hint}")
         with open(o, "rb") as f:
             return f.read()
 

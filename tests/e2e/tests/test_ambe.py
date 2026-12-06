@@ -30,6 +30,10 @@ import pytest
 import audio
 from clients.dstar import DExtraClient
 
+# a pretend AMBE device, the modules it does not take on the codec plugin (tcd refuses to
+# start without one), AMBE frames from the runner's vocoder
+pytestmark = pytest.mark.needs_ambe
+
 HOST = os.environ.get("URFD_A", "172.30.0.10")
 MONITOR = os.environ.get("MONITOR", f"http://{HOST}:8080/api/")
 AMBE_CTL = (HOST, int(os.environ.get("AMBE_CTL_PORT", "4999")))

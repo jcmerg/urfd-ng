@@ -18,8 +18,15 @@ E2E_FIXTURES=/path/to/fixtures ./run_all.sh -q svx ipv6 obp   # some groups
   mounted at `/e2e/fixtures` in the runner.
 - `URFD_NG`: build the images from another checkout; `E2E_NO_BUILD=1`: use the images as
   they are.
-- The base configuration loads no external codec plugin: tests that transcode AMBE
-  (D-Star, DMR/YSF/NXDN) need one and fail without it.
+- AMBE (D-Star, DMR/YSF/NXDN) comes from a codec plugin: the base configuration loads only
+  tcd's own vocoders (OP25, Codec2) and no AMBE device (`DeviceSerial = none`). A codec
+  plugin checked out under `tcd/plugins/<dir>` with `tests/e2e/e2e.conf` and
+  `E2E_CODEC_AMBE=1` adds itself to tcd-a and tcd-b (its overlays); the first one
+  (`E2E_CODEC="<dir> ..."` chooses and orders them) is also the runner's vocoder for AMBE
+  (`VOCODER_PLUGIN`) and may set its own PESQ floors (`tests/e2e/floors.py`, a dict
+  `FLOORS`; the names and defaults are in `lib/floors.py`). Without one the tests marked
+  `@pytest.mark.needs_ambe` are skipped ("no AMBE codec plugin"); the rest runs, tcd
+  transcodes P25, M17, USRP and SVX among themselves.
 - Results go to `out/results/`, logs to `out/logs/` (both git ignored).
 
 The groups and options are listed at the top of `run_all.sh`, single stacks are handled

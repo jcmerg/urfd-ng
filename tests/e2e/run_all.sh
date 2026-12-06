@@ -3,7 +3,7 @@
 # cross-protocol matrix and the reflector link tests. Results: out/results/.
 #
 #   ./run_all.sh            all groups, one after the other
-#   ./run_all.sh dmr svx    only these groups (dstar dmr ysfnxdn ysfvw p25m17usrp svx lost ambe ambemany ambe3000 report obp dcszero standby multiref matrix matrix6 links links6 ipv6 ipv4only asan)
+#   ./run_all.sh dmr svx    only these groups (dstar dmr ysfnxdn ysfvw p25m17usrp svx lost ambe ambemany ambe3000 report obp dcszero standby multiref tcdcodecs matrix matrix6 links links6 ipv6 ipv4only asan)
 #   ./run_all.sh -p ...     the groups at once, each in its stack (output in out/logs/<group>.log, a summary at the end),
 #                           at most E2E_MAX_PARALLEL stacks at a time (default 4, 0: all): each has two tcd
 #                           coding in software and a runner rating with PESQ, more starve each other's timing
@@ -29,6 +29,10 @@
 # with and without a password (tools/standby_run.sh, tests/test_standby.py).
 # multiref: one tcd for urfd-a and urfd-b (two Reflector lines), urfd-b stopped, back, hung and
 # with a wrong password (tools/multiref_run.sh, tests/test_multiref.py).
+# tcdcodecs: P25 and M17 on tcd's own vocoders, the group's stack started again per tcd-a
+# configuration op25, nop25, nobuiltin (tools/tcdcodecs_run.sh, tests/test_tcdcodecs.py).
+# Without a codec plugin for AMBE (tcd/plugins/<dir>/tests/e2e/e2e.conf, E2E_CODEC_AMBE=1) the
+# tests marked needs_ambe are skipped (lib/e2e_pytest.py), the rest runs.
 # asan: the matrix and the link tests on the sanitizer images (build.sh ... asan), a summary of
 # the sanitizer reports in out/results/asan/sanitizer.txt.
 set -e
@@ -47,7 +51,7 @@ done
 shift $((OPTIND - 1))
 groups=("$@")
 if [ ${#groups[@]} -eq 0 ]; then
-    groups=(dstar dmr ysfnxdn ysfvw p25m17usrp svx lost ambe ambemany ambe3000 report obp dcszero standby multiref ipv6
+    groups=(dstar dmr ysfnxdn ysfvw p25m17usrp svx lost ambe ambemany ambe3000 report obp dcszero standby multiref tcdcodecs ipv6
             ${E2E_PLUGIN_GROUPS[@]+"${E2E_PLUGIN_GROUPS[@]}"})
     [ -n "$quick" ] || groups+=(matrix links)
 fi
@@ -119,6 +123,7 @@ run_group() {
         dcszero) tools/dcszero_run.sh "$g" || rc=1 ;;
         standby) tools/standby_run.sh "$g" || rc=1 ;;
         multiref) tools/multiref_run.sh "$g" || rc=1 ;;
+        tcdcodecs) tools/tcdcodecs_run.sh "$g" || rc=1 ;;
         ambe3000) AMBE_DEVICES=6 AMBE_KIND=3000 ./stack.sh exec "$g" pytest -q "tests/$(testfile "$g")" -p no:cacheprovider || rc=1 ;;
         *)      ./stack.sh exec "$g" pytest -q $(for f in $(testfile "$g"); do echo "tests/$f"; done) -p no:cacheprovider || rc=1 ;;
     esac; fi

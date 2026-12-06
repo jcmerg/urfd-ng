@@ -14,9 +14,14 @@ import os
 import time
 
 import numpy as np
+import pytest
 
 import audio
+import floors
 from clients.dstar import PROTOCOLS
+
+# D-Star through tcd, the frames from the runner's AMBE vocoder
+pytestmark = pytest.mark.needs_ambe
 
 HOST = os.environ.get("URFD_A", "172.30.0.10")
 OUT = "/e2e/out/results/report"
@@ -95,7 +100,7 @@ def test_report_normal():
     # urfd's own length, from the stream's open to its close
     assert 3500 <= e.get("duration_ms", 0) <= 5200, e
     assert -30 <= a["level_in_db"] <= -10, a
-    assert a["clipped_percent"] < 2, a
+    assert a["clipped_percent"] < floors.get("clip_percent"), a
     assert a["fec"]["frames"] > 150 and a["fec"]["uncorrectable"] == 0, a
     text = json.dumps(e).lower()
     for word in ("mbelib", "dvsi", "plugin", "vocoder"):

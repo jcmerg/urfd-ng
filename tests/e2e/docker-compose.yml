@@ -83,6 +83,8 @@ services:
       dockerfile: docker/Dockerfile.runner
       additional_contexts:
         urfdng: ../..
+      args:
+        TCD_IMAGE: urfd-e2e-tcd:${E2E_TAG:-latest}
     image: urfd-e2e-runner:latest
     hostname: runner
     networks:
@@ -104,6 +106,10 @@ services:
       - URFD_A_2=${E2E_NET:-172.30.0}.11
       - URFD_A6_2=${E2E_NET6:-fd00:30:0}::11
       - PYTHONDONTWRITEBYTECODE=1
+      # lib/ (the stack's override adds the plugins' clients) and its pytest plugin, which
+      # carries the markers to every pytest run, the plugins' tests too (lib/e2e_pytest.py)
+      - PYTHONPATH=/e2e/lib
+      - PYTEST_ADDOPTS=-p e2e_pytest
 
 networks:
   e2e:

@@ -1,6 +1,11 @@
 # Test runner: protocol simulators (Python), the vocoder tool (tcd's codec2 and
 # imbe, AMBE through a tcd codec plugin named by VOCODER_PLUGIN), quality metrics
 # (PESQ, STOI)
+# The codec plugins come from the tcd image (build.sh builds it first): the runner's vocoder
+# loads the first codec plugin of the stacks from /usr/local/lib/tcd (VOCODER_PLUGIN, stack.sh).
+ARG TCD_IMAGE=urfd-e2e-tcd:latest
+FROM ${TCD_IMAGE} AS tcd
+
 FROM ubuntu:24.04 AS builder
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -25,3 +30,4 @@ RUN python3 -m venv /opt/venv && /opt/venv/bin/pip install --no-cache-dir \
     numpy scipy pesq pystoi pytest pytest-timeout opuslib websockets cryptography soundfile
 ENV PATH=/opt/venv/bin:$PATH
 COPY --from=builder /build/vocoder /usr/local/bin/vocoder
+COPY --from=tcd /usr/local/lib/tcd/ /usr/local/lib/tcd/

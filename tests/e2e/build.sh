@@ -13,7 +13,7 @@
 # or build/ and install/ trees, so a plugin or library built on the host (e.g. macOS) is
 # built again for Linux instead of being copied into the image.
 #
-# urfd, tcd (then tcd-fake) and the runner build at the same time, each with a third of
+# urfd and tcd (then tcd-fake and the runner, which takes tcd's codec plugins) build at the same time, each with a third of
 # JOBS (the compiler jobs of the whole build, default 6: more runs Docker Desktop out of
 # memory); their output goes to out/logs/build-<image>.log.
 # E2E_GROUPS="<group> ...": only the images these groups use (run_all.sh sets it): tcd-fake
@@ -59,16 +59,19 @@ image urfd -t urfd-e2e$SUF:$TAG -f "$E2E/docker/Dockerfile.urfd$SUF" --build-arg
 p_urfd=$!
 (
     image tcd -t urfd-e2e-tcd$SUF:$TAG -f "$E2E/docker/Dockerfile.tcd$SUF" --build-arg JOBS=$EACH "$STAGE" || exit 1
+    # the runner takes the codec plugins from the tcd image (its vocoder loads one)
+    image runner -t urfd-e2e-runner:$TAG -f "$E2E/docker/Dockerfile.runner" --build-arg TCD_IMAGE=urfd-e2e-tcd$SUF:$TAG \
+        --build-context urfdng="$STAGE" "$E2E" &
+    p_runner=$!
     # tcd with a pretend AMBE stick, for the ambe groups (tools/ambe_stack.sh) and multiref
     if [ -z "$SUF" ] && wants ambe ambemany ambe3000 multiref; then
-        image tcd-fake -t tcd-fake:$TAG --build-arg TAG=$TAG -f "$E2E/docker/Dockerfile.tcd-fake" "$E2E/tools" || exit 1
+        image tcd-fake -t tcd-fake:$TAG --build-arg TAG=$TAG -f "$E2E/docker/Dockerfile.tcd-fake" "$E2E/tools" || { wait $p_runner; exit 1; }
     fi
+    wait $p_runner
 ) &
 p_tcd=$!
-image runner -t urfd-e2e-runner:$TAG -f "$E2E/docker/Dockerfile.runner" --build-context urfdng="$STAGE" "$E2E" &
-p_runner=$!
 rc=0
-for p in $p_urfd $p_tcd $p_runner; do wait $p || rc=1; done
+for p in $p_urfd $p_tcd; do wait $p || rc=1; done
 [ $rc -eq 0 ] || exit 1
 # the real OpenBridge peers of the obp group (pinned upstream commits, tools/obp_peers.sh)
 if [ -z "$SUF" ] && wants obp; then tools/obp_peers.sh build "$TAG"; fi

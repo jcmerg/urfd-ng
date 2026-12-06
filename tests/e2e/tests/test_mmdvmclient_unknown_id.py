@@ -12,12 +12,17 @@ import sys
 import threading
 import time
 
+import pytest
+
 sys.path.insert(0, "/e2e/lib")
 import audio  # noqa: E402
 from base import env_host  # noqa: E402
 from clients.dmr import MMDVMClient  # noqa: E402
 from clients.dstar import DExtraClient  # noqa: E402
 from clients.m17 import M17Client  # noqa: E402
+
+# DMR frames from the runner's AMBE vocoder
+pytestmark = pytest.mark.needs_ambe
 
 A, B = env_host("URFD_A"), env_host("URFD_B")
 UNKNOWN = 1234888          # only in urfd-b's dmrid.dat: the master knows it, urfd-a not yet

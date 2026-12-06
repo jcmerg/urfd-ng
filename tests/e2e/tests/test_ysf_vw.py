@@ -17,6 +17,7 @@ import numpy as np
 import pytest
 
 import audio
+import floors
 from clients.dmr import MMDVMClient
 from clients.dstar import DExtraClient
 from clients.m17 import M17Client
@@ -32,7 +33,9 @@ DGID = {"A": 10, "B": 11, "D": 13, "Z": 35}
 # score lower than P25 on the same path although second by second they are the same (2.94 2.80 3.07
 # 2.39 3.03 against 2.94 2.82 3.12 2.20 3.05): VW speech starts about 85 ms later (the header, then a
 # first frame with 40 ms of speech in its 100 ms), which PESQ over the whole file holds against it.
-FLOOR = {"dmr": 2.1, "dstar": 2.5, "m17": 2.1, "ysf_dn": 2.0}
+# (the codec plugin's floors, lib/floors.py)
+FLOOR = {"dmr": floors.get("ysfvw_dmr"), "dstar": floors.get("ysfvw_dstar"),
+         "m17": floors.get("ysfvw_m17"), "ysf_dn": floors.get("ysfvw_ysfdn")}
 
 
 def fixture(seconds=6.0, name="en_male"):
@@ -123,7 +126,8 @@ def match(sent, got, key=None):
     return best / max(len(got), 1)
 
 
-@pytest.mark.parametrize("dst", ["dmr", "dstar", "m17"])
+@pytest.mark.parametrize("dst", [pytest.param("dmr", marks=pytest.mark.needs_ambe),
+                                 pytest.param("dstar", marks=pytest.mark.needs_ambe), "m17"])
 def test_vw_transcoded(dst):
     """VW on A to DMR, D-Star and M17: through the transcoder as P25."""
     rx = {"dmr": lambda: MMDVMClient(HOST, dmrid=1234004, callsign="DL1DDD", password="secret", module="A", tg=9001),
@@ -154,6 +158,8 @@ def test_vw_to_p25_bit_exact(gain):
     assert (m if gain == "off" else m_b2) > 0.95, (m, m_b2)
 
 
+# without an AMBE vocoder tcd makes no DN: YSF gets the transcoded stream as VW
+@pytest.mark.needs_ambe
 def test_vw_to_ysf_transcoded_is_dn():
     """VW on A to a YSF listener on A: DN (from the transcoder), not VW."""
     tx, rx = ysf("DL1AAA", "A"), ysf("DL1BBB", "A")
@@ -240,6 +246,7 @@ def test_data_fr_not_logged():
     assert not any("not supported" in l for l in new), [l for l in new if "YSF" in l]
 
 
+@pytest.mark.needs_ambe
 def test_vd1_to_ysf_and_nxdn_bit_exact():
     """V/D mode 1 (DN with more data, the same AMBE+2) on D (no transcoder): YSF gets it as DN and
     NXDN gets it, both with the very AMBE parameters (49 bits)."""
@@ -266,6 +273,7 @@ def test_vd1_to_ysf_and_nxdn_bit_exact():
     assert res["ysf"] > 0.95 and res["nxdn"] > 0.95, res
 
 
+@pytest.mark.needs_ambe
 def test_vd1_transcoded():
     """V/D mode 1 on A to D-Star: through the transcoder as DMR."""
     tx, rx = ysf("DL1AAA", "A"), DExtraClient(HOST, callsign="DL1EEE", module="A")
@@ -314,6 +322,7 @@ def last_heard(callsign, timeout=5.0):
     return None
 
 
+@pytest.mark.needs_ambe
 def test_dn_position():
     """A DN talker's position (DT1/DT2, FN 6 and 7) is a locator in the last heard list, as D-Star's and M17's."""
     tx = ysf("DL1PPP", "D")
@@ -325,6 +334,7 @@ def test_dn_position():
     assert e and e.get("locator") == GPS_LOCATOR, e
 
 
+@pytest.mark.needs_ambe
 def test_vd1_position():
     """A V/D mode 1 talker's position (DT1.. from FN 3, 20 bytes a frame)."""
     tx = ysf("DL1OOO", "D")
@@ -357,6 +367,7 @@ def test_vw_to_ysf_vwmodule_is_vw(gain):
     assert s.meta.get("device_id", "").endswith("E2EVW"), s.meta
 
 
+@pytest.mark.needs_ambe
 def test_dn_on_vwmodule_is_dn():
     """A DN transmission right after a VW one on B stays DN: the mode follows the stream, not the module."""
     tx, rx = ysf("DL1AAA", "B"), ysf("DL1BBB", "B")
@@ -379,6 +390,7 @@ def test_dn_on_vwmodule_is_dn():
 # a P25 client always lands on [P25] AutoLinkModule (A), and A is the module that is not listed.
 
 
+@pytest.mark.needs_ambe
 def test_vw_on_vwmodule_still_transcoded():
     """VW on B to DMR: VWModules only changes what YSF gets, the transcoder path stays."""
     rx = MMDVMClient(HOST, dmrid=1234004, callsign="DL1DDD", password="secret", module="B", tg=9002)
@@ -434,6 +446,7 @@ def test_vw_echo_on_vwmodule_is_vw():
     assert m_b2 > 0.95, m_b2
 
 
+@pytest.mark.needs_ambe
 def test_ysf_mode_last_heard():
     """The last heard list says how a YSF station was heard: VW or DN."""
     tx = ysf("DL1AAA", "B")

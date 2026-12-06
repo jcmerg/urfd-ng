@@ -17,6 +17,10 @@ import pytest
 
 from test_ambe import api, stats, plugin, Module, wait_for, save, FRAMES_PER_S, HOST
 
+# a pretend AMBE device, the modules it does not take on the codec plugin (tcd refuses to
+# start without one), AMBE frames from the runner's vocoder
+pytestmark = pytest.mark.needs_ambe
+
 DEVICES = int(os.environ.get("AMBE_DEVICES") or 4)
 KIND = os.environ.get("AMBE_KIND") or "3003"
 PAIRS = DEVICES * (1 if KIND == "3000" else 3) // 2
