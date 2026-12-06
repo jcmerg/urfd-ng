@@ -1,4 +1,4 @@
-"""Group dcsunknown: a DCS header from an address without a DCS client (an unlinked sender, or a linked
+"""Group dstar: a DCS header from an address without a DCS client (an unlinked sender, or a linked
 station whose NAT changed the source port) must not stop the reflector. Up to urfd 4.43.8 the second client
 lookup in CDcsProtocol::OnDvHeaderPacketIn locked the clients' std::mutex a second time on the same thread:
 the DCS thread hung holding the clients and every other thread that needed them hung behind it."""

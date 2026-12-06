@@ -76,7 +76,7 @@ fi
 
 testfile() {   # bash 3.2 (macOS): no associative arrays
     case "$1" in
-        dstar) echo test_dstar.py;; dmr) echo test_dmr.py test_mmdvmclient_echo.py test_mmdvmclient_unknown_id.py;; ysfnxdn) echo test_ysf_nxdn.py;;
+        dstar) echo test_dstar.py test_dcs_unknown_header.py;; dmr) echo test_dmr.py test_mmdvmclient_echo.py test_mmdvmclient_unknown_id.py;; ysfnxdn) echo test_ysf_nxdn.py;;
         p25m17usrp) echo test_p25_m17_usrp.py;; ysfvw) echo test_ysf_vw.py;; svx) echo test_svx.py;;
         lost) echo test_lost_frames.py;; ipv6) echo test_ipv6.py;; obp) echo test_openbridge.py;; ambe) echo test_ambe.py test_tcd_direct.py;; ambemany) echo test_ambe_many.py test_ambe_balance.py;; ambe3000) echo test_ambe_many.py;; report) echo test_stream_report.py;;
     esac
