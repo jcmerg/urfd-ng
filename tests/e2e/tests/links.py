@@ -32,6 +32,18 @@ AMBE_LINKS = ("C", "E", "F", "H", "Y")
 RX = "dextra" if AMBE else "m17"   # the listener on the far side
 
 
+def plugin_call(c, what, kind, m, proto):
+    """(True, c.<what>()), or (False, None) when it fails (reported; a broken plugin client
+    must not stop the links run or leave the other clients connected)"""
+    if c is None:
+        return False, None
+    try:
+        return True, getattr(c, what)()
+    except Exception as e:
+        print(f"{kind:13s} {m} {proto} {what} failed {e!r}", flush=True)
+        return False, None
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     if not AMBE:
@@ -63,12 +75,18 @@ def main():
             except Exception as e:
                 print(f"{kind:13s} {m} {src_side}->{dst_side}: connect failed {e!r}", flush=True)
                 results.append({"module": m, "link": kind, "dir": f"{src_side}->{dst_side}", "error": repr(e)})
+                for c in (tx, rx):   # the one that did connect
+                    try:
+                        c.disconnect()
+                    except Exception:
+                        pass
                 continue
             # the plugins' clients listen on the far side too (reported, not a failure)
             prx = {}
             for proto, cls in plugins.matrix_clients():
                 if getattr(cls, "IPV4_ONLY", False) and ":" in dst_host:
                     continue
+                c = None
                 try:
                     c = cls(dst_host, number="1234003", password="secret", callsign=next(calls),
                             module=m, group="9001")
@@ -76,9 +94,12 @@ def main():
                     prx[proto] = c
                 except Exception as e:
                     print(f"{kind:13s} {m} {proto} connect failed {e!r}", flush=True)
+                    plugin_call(c, "disconnect", kind, m, proto)
             time.sleep(1)
-            for c in prx.values():
-                c.start_capture()
+            for proto, c in list(prx.items()):
+                if not plugin_call(c, "start_capture", kind, m, proto)[0]:
+                    plugin_call(c, "disconnect", kind, m, proto)
+                    del prx[proto]
             for w in watchers.values():
                 w.start_capture()
             rx.start_capture()
@@ -86,9 +107,11 @@ def main():
             rx.wait_quiet(1.0, 15)
             time.sleep(2.5)
             cap_rx = rx.stop_capture()
-            plug = {proto: len(c.stop_capture().streams) for proto, c in prx.items()}
-            for c in prx.values():
-                c.disconnect()
+            plug = {}
+            for proto, c in prx.items():
+                ok, cap = plugin_call(c, "stop_capture", kind, m, proto)
+                plug[proto] = len(cap.streams) if ok else None
+                plugin_call(c, "disconnect", kind, m, proto)
             heard = {}
             for (side, wm), w in watchers.items():
                 cap = w.stop_capture()
