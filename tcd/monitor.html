@@ -315,6 +315,24 @@ td.act, th.act { width: 1%; text-align: right; white-space: nowrap; }
 tr.grp th { font-size: var(--fs-xs); color: var(--graphite); font-weight: 600; padding-top: 0.9rem; border-bottom: 1px solid var(--rule); }
 tr.grp th { white-space: normal; }
 tr.grp th span { font-weight: 500; }
+/* several reflectors: where modules sit together by reflector, its name once as a
+   legend over them (like tr.grp); where they mix, the name small under the letter */
+.rgrp { grid-column: 1 / -1; flex: 0 0 100%; margin: 0; padding-bottom: 0.3rem; border-bottom: 1px solid var(--rule);
+        font-size: var(--fs-xs); font-weight: 600; font-stretch: normal; line-height: 1.45; color: var(--graphite); }
+.rgrp span { font-weight: 500; }
+.keys .rgrp:not(:first-child), .order-tiles .rgrp:not(:first-child) { margin-top: 0.6rem; }
+.rn { display: block; font-size: 0.625rem; font-weight: 500; font-stretch: 75%; line-height: 1.1; letter-spacing: 0.02em; }
+.mod-tag.two { vertical-align: middle; line-height: 1.05; padding-block: 0.15rem 0.1rem; }
+.chs.multi .ch { display: inline-flex; flex-direction: column; justify-content: center; width: 1.5rem; height: auto; min-height: 1.3rem; line-height: 1.05; padding: 0.15rem 0.05rem; }
+/* the cell grows in height, not in width: the name as narrow as the font goes, an 8-letter name cut only at its last letters */
+.chs.multi .ch .rn { font-size: 0.5625rem; font-stretch: 50%; letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mbox .rn { font-size: 0.5625rem; margin-top: 1px; }
+.key.lane b .rn { margin-top: 0.1rem; }
+/* a channel tile: the name over "Ch 2" and its arrows, in the tile's own size */
+.tile.two .tl { overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
+.tile.two .ta { align-items: center; }
+.tile.two .ta .tl { margin-right: 0.1rem; }
+.tile.two .ta button { min-width: 1.35rem; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .save-state { font-size: var(--fs-s); }
 
@@ -552,6 +570,22 @@ function db(v) { v = Number(v); return isFinite(v) && v > -99 ? (fmtDec1 ? fmtDe
 // a count with its thousands grouped (134.853 / 134,853), every counter of the page
 function thousands(n) { return fmtInt ? fmtInt.format(num(n)) : String(num(n)); }
 function signed(v) { v = num(v); return (v >= 0 ? '+' : '−') + (fmtDec1 ? fmtDec1.format(Math.abs(v)) : Math.abs(v).toFixed(1)); }
+// several reflectors (the stats' "reflectors", only then): a module is "name/Letter",
+// else the letter alone
+function refOf(label) { var i = String(label).indexOf('/'); return i < 0 ? '' : String(label).slice(0, i); }
+function letterOf(label) { var i = String(label).indexOf('/'); return i < 0 ? String(label) : String(label).slice(i + 1); }
+function refIndex(name) { var r = (data && data.reflectors) || []; for (var i = 0; i < r.length; i++) if (r[i].name === name) return i; return r.length; }
+// modules by reflector (in the order of the Reflector lines), then by letter
+function modSort(a, b) { var d = refIndex(refOf(a)) - refIndex(refOf(b)); return d || (letterOf(a) < letterOf(b) ? -1 : letterOf(a) > letterOf(b) ? 1 : 0); }
+// the letter, with several reflectors the name beneath in small type
+function modMark(label) { var r = refOf(label); return esc(letterOf(label)) + (r ? '<small class="rn">' + esc(r) + '</small>' : ''); }
+// a list of modules as the stats give it: letters ("AE") or labels with a space between
+function modList(v) { return Array.isArray(v) ? v.slice() : String(v || '').indexOf('/') >= 0 ? String(v).split(' ').filter(Boolean) : String(v || '').split(''); }
+// the legend over a reflector's modules: its name and how many of them are linked
+function refLegend(name) {
+  var r = ((data && data.reflectors) || [])[refIndex(name)] || {};
+  return esc(name) + '<span>, ' + num(r.linked) + ' of ' + num(r.modules) + ' module' + (num(r.modules) === 1 ? '' : 's') + ' connected</span>';
+}
 function ago(s) { return s < 120 ? Math.round(s) + ' s ago' : s < 7200 ? Math.round(s / 60) + ' min ago' : Math.round(s / 3600) + ' h ago'; }
 
 // theme: system, light, dark
@@ -651,9 +685,9 @@ function chMap(d, total) {
     var owner = x.owner && d.online && !d.phase && (!use || use.use === 'dvsi') ? x.owner : '';
     var mod = x.module || '', who = mod || owner;
     c += '<i class="ch' + (mode === 1 ? ' m' : '') + (mod ? ' on' : '') + (mode < 0 ? ' no' : '') + '" title="ch' + (ch + 1) +
-      (mode < 0 ? '' : mode ? ' DMR' : ' D-Star') + (mod ? ': ' + esc(mod) : owner ? ': ' + esc(owner) + ', free' : ': free') + depth + '">' + (who ? esc(who) : '&nbsp;') + '</i>';
+      (mode < 0 ? '' : mode ? ' DMR' : ' D-Star') + (mod ? ': ' + esc(mod) : owner ? ': ' + esc(owner) + ', free' : ': free') + depth + '">' + (who ? modMark(who) : '&nbsp;') + '</i>';
   }
-  return '<span class="chs">' + c + '</span>';
+  return '<span class="chs' + ((data.reflectors || []).length > 1 ? ' multi' : '') + '">' + c + '</span>';
 }
 // the same for a tooltip
 function softText(l) { return l && l.pair && l.soft ? ' + ' + [l.soft & 1 ? 'D-Star' : '', l.soft & 2 ? 'DMR' : ''].filter(Boolean).join(' and ') + ' in a plugin' : ''; }
@@ -710,7 +744,7 @@ function makeCard(mod) {
     '<div class="bezel"><div class="lcd idle">' +
       '<div class="lcd-top"><span class="ann" data-k="ann"></span><span data-k="state"></span><span class="lcd-lane" data-k="lane"></span></div>' +
       '<p class="lcd-codec"><span data-k="codec"></span><small data-k="to"></small></p>' +
-      '<div class="lcd-ch"><span>Module</span><b>' + esc(mod) + '</b></div>' +
+      '<div class="lcd-ch"><span>Module</span><b>' + esc(letterOf(mod)) + '</b></div>' +
       '<div class="meters">' +
         '<div class="meter"><span>Before</span><div class="track"><i class="fill" data-k="fin"></i><i class="peak" data-k="pin"></i></div><span class="val" data-k="vin"></span></div>' +
         '<div class="meter"><span>After</span><div class="track"><i class="fill" data-k="fout"></i><i class="peak" data-k="pout"></i><i class="target" data-k="tgt"></i></div><span class="val" data-k="vout"></span></div>' +
@@ -741,12 +775,12 @@ function setView(v) {
 }
 $('view-cards').addEventListener('click', function () { setView('cards'); });
 $('view-compact').addEventListener('click', function () { setView('compact'); });
-var keys = {};
+var keys = {}, legends = {};
 function makeKey(mod) {
   var k = document.createElement('button');
   k.type = 'button';
   k.className = 'key';
-  k.innerHTML = '<b>' + esc(mod) + '</b><span>idle</span><span class="kbar"><i></i></span>';
+  k.innerHTML = '<b>' + esc(letterOf(mod)) + '</b><span>idle</span><span class="kbar"><i></i></span>';
   k.addEventListener('click', function () {
     if (pinned[mod]) delete pinned[mod]; else pinned[mod] = 1;
     try { localStorage.setItem('tcd-pinned', JSON.stringify(pinned)); } catch (e) {}
@@ -757,11 +791,16 @@ function makeKey(mod) {
 
 function render() {
   if (!data) return;
-  var cfg = data.config, mods = Object.keys(data.modules).sort();
+  var cfg = data.config, mods = Object.keys(data.modules).sort(modSort);
   var box = $('modules');
-  if (mods.join() !== Object.keys(cards).sort().join()) {
-    box.innerHTML = ''; cards = {}; keys = {}; $('keys').innerHTML = '';
+  if (mods.join() !== Object.keys(cards).sort(modSort).join()) {
+    box.innerHTML = ''; cards = {}; keys = {}; legends = {}; $('keys').innerHTML = '';
     mods.forEach(function (m) {
+      // several reflectors: a legend over each one's cards and keys
+      var r = refOf(m);
+      if (r && !legends[r]) {
+        legends[r] = [box, $('keys')].map(function (b) { var h = document.createElement('h3'); h.className = 'rgrp'; b.appendChild(h); return h; });
+      }
       cards[m] = makeCard(m); box.appendChild(cards[m].el);
       keys[m] = makeKey(m); $('keys').appendChild(keys[m].el);
     });
@@ -826,6 +865,12 @@ function render() {
     p.flow.innerHTML = flow + '<span class="pkts">' + thousands(m.pkts_in) + ' in, ' + thousands(m.pkts_out) + ' out</span>';
   });
   $('mods-quiet').hidden = !compact || shown > 0 || !mods.length;
+  // a reflector's legend over its cards only while one of them is shown
+  Object.keys(legends).forEach(function (r) {
+    var html = refLegend(r);
+    legends[r].forEach(function (h) { if (h.innerHTML !== html) h.innerHTML = html; });
+    legends[r][0].hidden = !mods.some(function (m) { return refOf(m) === r && !cards[m].el.hidden; });
+  });
 
   // vocoders: DVSI devices and the codecs of codec plugins
   // hardware: the AMBE devices and their channels; software: codec plugins and tcd's own vocoders
@@ -868,9 +913,10 @@ function render() {
   if (head !== lastDeviceHead) { $('devices-head').innerHTML = head; lastDeviceHead = head; }
   // in use, not free: with fixed channels a free one belongs to its module
   var use = function (c) { return c ? num(c.busy) + ' of ' + num(c.total) + ' in use' : '-'; };
+  var devOrder = modList(data.config.device_modules);
   if (data.devices.length)
     rows += '<tr class="grp"><th colspan="' + ncol + '">Hardware <span>- AMBE channels: D-Star ' + use(hw.dstar) + ', DMR/YSF DN ' + use(hw.dmr) +
-      (data.config.device_pool === 2 ? ' (balance: round the lanes, a QSO keeps its lane ' + num(data.config.device_sticky) + ' s)' : data.config.device_pool ? ' (pool: any module)' : ' (fixed: one per module, in the order ' + esc(data.config.device_modules || '') + ')') + '</span></th></tr>';
+      (data.config.device_pool === 2 ? ' (balance: round the lanes, a QSO keeps its lane ' + num(data.config.device_sticky) + ' s)' : data.config.device_pool ? ' (pool: any module)' : ' (fixed: one per module, in the order ' + esc(devOrder.join(refOf(devOrder[0] || '') ? ' ' : '')) + ')') + '</span></th></tr>';
   if (data.devices.length && data.config.device_pool === 2 && (data.lanes || []).length)
   {
     // a key per lane: lit with the module on it or keeping it; the bar its streams
@@ -888,26 +934,26 @@ function render() {
         if (!l.pair) {
           // a plugin takes any number of modules at once: each one on it now as a box,
           // a solid frame coded directly from the frames, a dashed one over PCM
-          var on = Object.keys(data.modules || {}).sort().filter(function (k) {
+          var on = Object.keys(data.modules || {}).sort(modSort).filter(function (k) {
             var m = data.modules[k]; return m.lane === l.name && m.codec_in !== 'none' && m.idle < 2;
           });
           var boxes = on.map(function (k) {
             var d = data.modules[k].direct;
-            return '<i class="mbox' + (d ? '' : ' pcm') + '" title="' + esc(k) + (d ? ': coded directly to ' + esc(directNames(d)) : ': over PCM') + '">' + esc(k) + '</i>';
+            return '<i class="mbox' + (d ? '' : ' pcm') + '" title="' + esc(k) + (d ? ': coded directly to ' + esc(directNames(d)) : ': over PCM') + '">' + modMark(k) + '</i>';
           }).join('');
           // modules keeping the lane for their next transmission (quiet less than DeviceSticky): dimmed
-          var keep = Object.keys(data.modules || {}).sort().filter(function (k) {
+          var keep = Object.keys(data.modules || {}).sort(modSort).filter(function (k) {
             var m = data.modules[k]; return m.lane === l.name && on.indexOf(k) < 0 && m.idle < (data.config.device_sticky || 0);
           });
           if (l.module && on.indexOf(l.module) < 0 && keep.indexOf(l.module) < 0) keep.push(l.module);
-          boxes += keep.map(function (k) { return '<i class="mbox keep" title="' + esc(k) + ': keeps the lane">' + esc(k) + '</i>'; }).join('');
+          boxes += keep.map(function (k) { return '<i class="mbox keep" title="' + esc(k) + ': keeps the lane">' + modMark(k) + '</i>'; }).join('');
           return '<div class="key lane plug' + (on.length || keep.length ? ' on' : '') + '" title="' + esc(l.label || l.name) + (on.length ? ': ' + esc(on.join(', ')) : keep.length ? ': kept by ' + esc(keep.join(', ')) : ': free') + ', ' + n + ' in the last hour">' +
             '<span class="lname"><span class="lmods">' + (boxes || '<i class="mbox none">–</i>') + '</span><span>' + esc(l.label || l.name) + '</span></span>' +
             '<span class="kload"><span class="kbar"><i style="width:' + Math.round(n / laneMax * 100) + '%"></i></span><span class="kn">' + thousands(n) + '</span></span></div>';
         }
         return '<div class="key lane' + (mod ? ' on' : '') + (out ? ' out' : '') + '" title="' + esc((l.detail || l.name) + sw) +
           (out ? ': out of the round' : mod ? ': module ' + esc(mod) : ': free') + ', ' + n + ' in the last hour">' +
-          '<b>' + (mod ? esc(mod) : '–') + '</b>' + (l.cells && l.cells.length ? laneMap(l.cells, (l.detail || l.label) + sw, l.soft)
+          '<b>' + (mod ? modMark(mod) : '–') + '</b>' + (l.cells && l.cells.length ? laneMap(l.cells, (l.detail || l.label) + sw, l.soft)
             : '<span class="lname"><span>' + esc(l.label || l.name) + '</span></span>') +
           '<span class="kload"><span class="kbar"><i style="width:' + Math.round(n / laneMax * 100) + '%"></i></span><span class="kn">' + thousands(n) + '</span></span></div>';
       }).join('') + '</div></td></tr>';
@@ -940,7 +986,7 @@ function render() {
     var frames = swFrames(x);
     rows += '<tr><td><b>' + esc(x.name) + '</b></td><td class="opt">' + (x.builtin ? 'Built in' : 'Plugin') + ' <span class="muted">' + esc(codecName(x.codec)) + '</span></td>' +
       '<td>' + (act ? '<span class="state-use">in use</span>' : '<span class="state-ok">ready</span>') + '</td>' +
-      '<td class="nowrap">' + (act ? '<span class="mod-tag">' + esc(x.active_module) + '</span>' : '') +
+      '<td class="nowrap">' + (act ? '<span class="mod-tag' + (refOf(x.active_module) ? ' two" title="Module ' + esc(x.active_module) : '') + '">' + modMark(x.active_module) + '</span>' : '') +
       '<span class="muted">' + (x.builtin ? 'every module' : num(x.cached_streams) + ' stream' + (num(x.cached_streams) === 1 ? '' : 's')) + '</span></td>' +
       group(frames, nFrames, true) +
       // how the decoded frames came out (plugins of codec API 3 report it)
@@ -960,7 +1006,7 @@ function render() {
   // as many tiles marked as the larger of the two kinds of channels has
   var hwc = data.hw_channels || {}, hwn = Math.max((hwc.dstar || {}).total || 0, (hwc.dmr || {}).total || 0);
   $('device_modules').dataset.n = hwn;
-  devmodsRender(data.config.device_modules || '', hwn);
+  devmodsRender(modList(data.config.device_modules), hwn);
   if (document.activeElement !== $('device_compand')) $('device_compand').value = String(data.config.device_compand || 0);
   // Transcode as well: another browser or the API may have switched it
   if (document.activeElement !== $('transcode_direct')) $('transcode_direct').value = data.config.transcode_direct === false ? 'audio' : 'direct';
@@ -971,7 +1017,7 @@ function render() {
   var wrk = ws.map(function (w) {
     var hot = w.busy >= 70 || w.wait_ms >= 20;
     return '<div class="wk' + (hot ? ' hot' : '') + '" title="Modules ' + esc(w.modules) + ': ' + Math.round(w.busy) + ' % of a CPU core, a frame waited up to ' + w.wait_ms.toFixed(1) + ' ms">' +
-      '<span class="wk-mods">' + w.modules.split('').map(function (m) { return '<span class="mod-tag">' + esc(m) + '</span>'; }).join('') + '</span>' +
+      '<span class="wk-mods">' + modList(w.modules).map(function (m) { return '<span class="mod-tag' + (refOf(m) ? ' two' : '') + '">' + modMark(m) + '</span>'; }).join('') + '</span>' +
       '<span class="wk-n">' + Math.round(w.busy) + ' %</span>' +
       '<span class="wk-bar"><i style="width:' + Math.max(0, Math.min(100, w.busy)).toFixed(0) + '%"></i></span>' +
       '<span class="wk-n ms">' + w.wait_ms.toFixed(1) + ' ms</span></div>';
@@ -981,9 +1027,14 @@ function render() {
     layoutWorkers();
   }
 
-  var r = data.reflector;
-  $('reflector').innerHTML =
-    '<div><dt>Link</dt><dd>' + (r.connected ? '<span class="state-ok">connected</span>' : '<span class="state-bad">not connected, tcd retries on its own</span>') + '</dd></div>' +
+  var r = data.reflector, refs = data.reflectors || [];
+  // several reflectors: a link line each, its modules linked of those it has
+  $('reflector').innerHTML = (refs.length > 1 ? refs.map(function (x) {
+    var all = num(x.linked) >= num(x.modules);
+    return '<div><dt>' + esc(x.name) + '</dt><dd><span class="' + (all ? 'state-ok' : 'state-bad') + '">' + num(x.linked) + ' of ' + num(x.modules) +
+      ' module' + (num(x.modules) === 1 ? '' : 's') + ' connected</span> <span class="muted">to ' + esc(x.address) + (all ? '' : ', tcd retries on its own') + '</span></dd></div>';
+  }).join('') :
+    '<div><dt>Link</dt><dd>' + (r.connected ? '<span class="state-ok">connected</span>' : '<span class="state-bad">not connected, tcd retries on its own</span>') + '</dd></div>') +
     '<div><dt>Packets in</dt><dd>' + thousands(r.pkts_rx) + '</dd></div><div><dt>Packets out</dt><dd>' + thousands(r.pkts_tx) + '</dd></div>';
 }
 
@@ -1113,35 +1164,44 @@ function stickyOptions(cur) {
 var stickyShown = '';
 // the order of the fixed channels as tiles: the arrows move a module one place, drag and
 // drop any number; the first ones (marked) have an AMBE channel, the others a codec plugin
-var devmodsShown = '', devmodsHold = 0, devmodsFocus = null;
-// the order as it is shown and sent: the first n as they are (they have the AMBE
-// channels, place by place), the others by the alphabet (their order changes nothing)
-function devmodsNorm(order, n) { return order.slice(0, n) + order.slice(n).split('').sort().join(''); }
+var devmodsShown = '', devmodsOrder = [], devmodsHold = 0, devmodsFocus = null;
+// the order as it is shown and sent (an array of modules): the first n as they are (they
+// have the AMBE channels, place by place), the others by reflector and letter (their
+// order changes nothing)
+function devmodsNorm(order, n) { return order.slice(0, n).concat(order.slice(n).sort(modSort)); }
 // own: the answer to a move; the stats' order waits a moment after one (a message
 // built before the move would turn it back)
 function devmodsRender(order, n, own) {
   order = devmodsNorm(order, n);
-  var key = order + '/' + n;
+  var key = order.join(' ') + '/' + n;
   if (key === devmodsShown || (!own && Date.now() < devmodsHold)) return;   // a rebuilt tile swallows a click on its arrows
-  devmodsShown = key;
+  devmodsShown = key; devmodsOrder = order;
   var tile = function (m, i) {
-    var hw = i < n, e = esc(m);
-    return '<span class="tile' + (hw ? ' hw' : '') + '" draggable="true" data-m="' + e + '">' +
-      (hw ? '<b>' + e + '</b><span class="tl">Channel ' + (i + 1) + '</span><span class="ta">' +
-            '<button type="button" data-m="' + e + '" data-d="-1"' + (i ? '' : ' disabled') + ' aria-label="Module ' + e + ' earlier">‹</button>' +
-            '<button type="button" data-m="' + e + '" data-d="1"' + (i < n - 1 ? '' : ' disabled') + ' aria-label="Module ' + e + ' later">›</button></span>'
-          : '<button type="button" class="take" data-m="' + e + '" data-d="-1" aria-label="AMBE channel ' + n + ' for module ' + e + '" title="Module ' + e + ' takes AMBE channel ' + n + ' (' + esc(order.charAt(n - 1)) + ' goes to the plugin)"><b>' + e + '</b><span class="tl">Plugin</span></button>') + '</span>';
+    var hw = i < n, e = esc(m), b = '<b>' + esc(letterOf(m)) + '</b>', r = refOf(m);
+    var arrows = '<button type="button" data-m="' + e + '" data-d="-1"' + (i ? '' : ' disabled') + ' aria-label="Module ' + e + ' earlier">‹</button>' +
+      '<button type="button" data-m="' + e + '" data-d="1"' + (i < n - 1 ? '' : ' disabled') + ' aria-label="Module ' + e + ' later">›</button>';
+    // several reflectors: the name over "Ch 2" and the arrows, the tile as big as ever
+    return '<span class="tile' + (hw ? ' hw' : '') + (hw && r ? ' two' : '') + '" draggable="true" data-m="' + e + '"' + (hw && r ? ' title="Module ' + e + ' has AMBE channel ' + (i + 1) + '"' : '') + '>' +
+      (hw ? b + (r ? '<span class="tl">' + esc(r) + '</span><span class="ta"><span class="tl">Ch ' + (i + 1) + '</span>' + arrows + '</span>'
+                   : '<span class="tl">Channel ' + (i + 1) + '</span><span class="ta">' + arrows + '</span>')
+          : '<button type="button" class="take" data-m="' + e + '" data-d="-1" aria-label="AMBE channel ' + n + ' for module ' + e + '" title="Module ' + e + ' takes AMBE channel ' + n + ' (' + esc(order[n - 1] || '') + ' goes to the plugin)">' + b + '<span class="tl">Plugin</span></button>') + '</span>';
   };
-  var all = order.split('');
+  // the plugin modules: several reflectors, a legend over each one's
+  var rest = order.slice(n), plug = '';
+  rest.forEach(function (m, i) {
+    var r = refOf(m);
+    if (r && (!i || refOf(rest[i - 1]) !== r)) plug += '<span class="rgrp">' + refLegend(r) + '</span>';
+    plug += tile(m, n + i);
+  });
   $('device_modules').innerHTML =
-    '<div class="order-line"><span class="order-tiles">' + all.slice(0, n).map(function (m, i) { return tile(m, i); }).join('') + '</span></div>' +
-    (all.length > n ? '<div class="order-line"><span class="order-tiles">' + all.slice(n).map(function (m, i) { return tile(m, n + i); }).join('') + '</span></div>' +
+    '<div class="order-line"><span class="order-tiles">' + order.slice(0, n).map(function (m, i) { return tile(m, i); }).join('') + '</span></div>' +
+    (rest.length ? '<div class="order-line"><span class="order-tiles">' + plug + '</span></div>' +
       '<p class="hint">Drag a module to its place, use the arrows, or click a plugin module: it takes the last AMBE channel</p>' : '');
   // the arrow that was used keeps the focus (the other one of its tile at the end of the row)
   if (devmodsFocus) {
-    var bs = $('device_modules').querySelectorAll('button[data-m="' + devmodsFocus.m + '"]');
-    var b = Array.prototype.filter.call(bs, function (x) { return x.dataset.d === devmodsFocus.d && !x.disabled; })[0] ||
-            Array.prototype.filter.call(bs, function (x) { return !x.disabled; })[0];
+    var bs = Array.prototype.filter.call($('device_modules').querySelectorAll('button[data-m]'), function (x) { return x.dataset.m === devmodsFocus.m; });
+    var b = bs.filter(function (x) { return x.dataset.d === devmodsFocus.d && !x.disabled; })[0] ||
+            bs.filter(function (x) { return !x.disabled; })[0];
     if (b) b.focus();
     devmodsFocus = null;
   }
@@ -1149,26 +1209,28 @@ function devmodsRender(order, n, own) {
 function devmodsSend(order) {
   var n = Number($('device_modules').dataset.n) || 0;
   devmodsHold = Date.now() + 2000;
-  post('api/devmods', { modules: devmodsNorm(order, n) }).then(function (r) { return r.json().then(function (j) {
+  order = devmodsNorm(order, n);
+  // several reflectors: an array of labels; one: the letters, as before
+  post('api/devmods', { modules: refOf(order[0] || '') ? order : order.join('') }).then(function (r) { return r.json().then(function (j) {
     $('devmods_msg').textContent = r.ok ? '' : j.message || 'refused';
     devmodsHold = Date.now() + 2000;
-    if (r.ok && j.modules) devmodsRender(j.modules, n, true);
+    if (r.ok && j.modules) devmodsRender(modList(j.modules), n, true);
   }); }).catch(function () { $('devmods_msg').textContent = 'no answer from tcd'; });
 }
 // module m to place `to` among the modules with a channel; one from the plugins
 // pushes the last of them out, and one of them dropped on a plugin module (to >= n)
 // changes places with it
 function devmodsMove(m, to) {
-  var n = Number($('device_modules').dataset.n) || 0, o = devmodsShown.split('/')[0].split(''), i = o.indexOf(m);
+  var n = Number($('device_modules').dataset.n) || 0, o = devmodsOrder.slice(), i = o.indexOf(m);
   if (i < 0 || to < 0 || to >= o.length || to === i || n < 1) return;
-  if (i >= n && to >= n) return;                       // within the plugins: the alphabet
+  if (i >= n && to >= n) return;                       // within the plugins: their own order
   if (i < n && to >= n) { o[i] = o[to]; o[to] = m; }   // out of the channels: the other one in
   else { o.splice(i, 1); o.splice(Math.min(to, n - 1), 0, m); }
-  devmodsSend(o.join(''));
+  devmodsSend(o);
 }
 $('device_modules').addEventListener('click', function (e) {
   var b = e.target.closest('button'); if (!b) return;
-  var n = Number($('device_modules').dataset.n) || 0, i = devmodsShown.indexOf(b.dataset.m);
+  var n = Number($('device_modules').dataset.n) || 0, i = devmodsOrder.indexOf(b.dataset.m);
   devmodsFocus = { m: b.dataset.m, d: b.dataset.d };
   devmodsMove(b.dataset.m, i >= n ? n - 1 : i + Number(b.dataset.d));
 });
@@ -1178,7 +1240,7 @@ $('device_modules').addEventListener('dragover', function (e) { if (devmodsDrag 
 $('device_modules').addEventListener('drop', function (e) {
   var t = e.target.closest('.tile'); if (!t || !devmodsDrag) return;
   e.preventDefault();
-  devmodsMove(devmodsDrag, devmodsShown.indexOf(t.dataset.m));
+  devmodsMove(devmodsDrag, devmodsOrder.indexOf(t.dataset.m));
   devmodsDrag = '';
 });
 // the speech packets of the AMBE devices: each is opened again for it when its streams are done
