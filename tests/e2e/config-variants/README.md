@@ -1,0 +1,8 @@
+# Config variants
+
+`E2E_VARIANT=<name> ./stack.sh up <stack> <octet>` copies `config/` as always, then patches it with
+`config-variants/<name>/<dir>__<file>`: each `Key = Value` line replaces that key in
+`<dir>/<file>` of the stack's config (`Key = -` removes it, `+Key = Value` adds a line, a
+`[Section]` line scopes the keys after it), see `tools/ini_patch.py`.
+
+- `ipv4only`: urfd-a and urfd-b without `IPv6Binding`/`IPv6External` (run_all.sh group `ipv4only`: nothing over IPv6, IPv4 as before)

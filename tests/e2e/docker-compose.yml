@@ -1,0 +1,114 @@
+# End-to-end environment for urfd-ng and tcd (with the plugins checked out in the repository)
+#
+#   urfd-a  reflector under test, all protocols, transcoded modules, echo
+#   tcd-a   transcoder for urfd-a (software: tcd's own codecs and the codec plugins), shares urfd-a's netns
+#   urfd-b  second reflector: interlink peer (URF/XLX/DCS) and target of urfd-a's client connectors
+#   tcd-b   transcoder for urfd-b
+#   runner  test clients (protocol simulators), vocoder tool, quality metrics
+#
+# Several stacks can run side by side: E2E_PROJECT / -p <name> and E2E_NET (see stack.sh).
+# E2E_FIXTURES: the directory of the speech samples (default ./fixtures), mounted at /e2e/fixtures.
+name: ${E2E_PROJECT:-urfd-e2e}
+
+x-urfd: &urfd
+  image: urfd-e2e:${E2E_TAG:-latest}
+  cap_add: [SYS_NICE, SYS_RESOURCE]
+  restart: "no"
+
+x-tcd: &tcd
+  image: urfd-e2e-tcd:${E2E_TAG:-latest}
+  cap_add: [SYS_NICE]
+  restart: "no"
+
+services:
+  urfd-a:
+    <<: *urfd
+    build:
+      context: ../..
+      dockerfile: tests/e2e/docker/Dockerfile.urfd
+      additional_contexts:
+        optfiles: ../../docker
+      args:
+        JOBS: ${JOBS:-6}
+    hostname: urfd-a
+    # a second IPv4 and IPv6 address (test_ipv6: urfd answers from the address
+    # it was called on, not the kernel's pick)
+    cap_add: [SYS_NICE, SYS_RESOURCE, NET_ADMIN]
+    command: ["/bin/sh", "-c", "ip addr add ${E2E_NET:-172.30.0}.11/24 dev eth0; ip -6 addr add ${E2E_NET6:-fd00:30:0}::11/64 dev eth0 nodad; exec /usr/bin/supervisord -n -c /etc/supervisor/conf.d/urfd.conf"]
+    networks:
+      e2e:
+        ipv4_address: ${E2E_NET:-172.30.0}.10
+        ipv6_address: ${E2E_NET6:-fd00:30:0}::10
+    volumes:
+      - ${E2E_CONFIG:-./config}/urfd-a:/usr/local/etc/urfd
+      - ${E2E_CONFIG:-./config}/dashboard.inc.php:/var/www/urfd-dashboard/pgs/config.inc.php:ro
+      - ./out/${E2E_PROJECT:-urfd-e2e}/urfd-a:/var/log/e2e
+    environment:
+      - TCD_MONITOR_PORT=8080
+
+  tcd-a:
+    <<: *tcd
+    build:
+      context: ../..
+      dockerfile: tests/e2e/docker/Dockerfile.tcd
+      args:
+        JOBS: ${JOBS:-6}
+    network_mode: "service:urfd-a"
+    depends_on: [urfd-a]
+    volumes:
+      - ${E2E_CONFIG:-./config}/tcd-a:/usr/local/etc/tcd
+
+  urfd-b:
+    <<: *urfd
+    hostname: urfd-b
+    networks:
+      e2e:
+        ipv4_address: ${E2E_NET:-172.30.0}.20
+        ipv6_address: ${E2E_NET6:-fd00:30:0}::20
+    volumes:
+      - ${E2E_CONFIG:-./config}/urfd-b:/usr/local/etc/urfd
+      - ${E2E_CONFIG:-./config}/dashboard.inc.php:/var/www/urfd-dashboard/pgs/config.inc.php:ro
+      - ./out/${E2E_PROJECT:-urfd-e2e}/urfd-b:/var/log/e2e
+
+  tcd-b:
+    <<: *tcd
+    network_mode: "service:urfd-b"
+    depends_on: [urfd-b]
+    volumes:
+      - ${E2E_CONFIG:-./config}/tcd-b:/usr/local/etc/tcd
+
+  runner:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.runner
+      additional_contexts:
+        urfdng: ../..
+    image: urfd-e2e-runner:latest
+    hostname: runner
+    networks:
+      e2e:
+        ipv4_address: ${E2E_NET:-172.30.0}.100
+        ipv6_address: ${E2E_NET6:-fd00:30:0}::100
+    volumes:
+      - .:/e2e
+      - ${E2E_FIXTURES:-./fixtures}:/e2e/fixtures:ro
+    working_dir: /e2e
+    command: ["sleep", "infinity"]
+    environment:
+      - URFD_A=${E2E_NET:-172.30.0}.10
+      - URFD_B=${E2E_NET:-172.30.0}.20
+      - RUNNER_IP=${E2E_NET:-172.30.0}.100
+      - URFD_A6=${E2E_NET6:-fd00:30:0}::10
+      - URFD_B6=${E2E_NET6:-fd00:30:0}::20
+      - RUNNER_IP6=${E2E_NET6:-fd00:30:0}::100
+      - URFD_A_2=${E2E_NET:-172.30.0}.11
+      - URFD_A6_2=${E2E_NET6:-fd00:30:0}::11
+      - PYTHONDONTWRITEBYTECODE=1
+
+networks:
+  e2e:
+    enable_ipv6: true
+    ipam:
+      config:
+        - subnet: ${E2E_NET:-172.30.0}.0/24
+        - subnet: ${E2E_NET6:-fd00:30:0}::/64

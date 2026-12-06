@@ -1,0 +1,68 @@
+// Screenshots of the mock dashboard and tcd monitor (mock.js must run):
+// node shoot.js <out dir>
+// SHOOT=multi (with MOCK_MULTI=1 node mock.js): the tcd monitor for two reflectors,
+// desktop and phone width, light and dark, fixed channels and balance
+const { chromium } = require('playwright-core');
+const fs = require('fs'), path = require('path');
+const out = process.argv[2] || 'out';
+fs.mkdirSync(out, { recursive: true });
+
+(async () => {
+  // playwright's own Chromium (npx playwright-core install chromium), else the installed Chrome
+  const browser = await chromium.launch().catch(() => chromium.launch({ channel: 'chrome' }));
+  async function shot(url, file, opts) {
+    opts = opts || {};
+    const ctx = await browser.newContext({ viewport: { width: opts.width || 1280, height: opts.height || 800 }, deviceScaleFactor: opts.scale || 1, locale: 'en-US', timezoneId: 'UTC', colorScheme: opts.dark ? 'dark' : 'light' });
+    if (opts.init) await ctx.addInitScript(opts.init);
+    const page = await ctx.newPage();
+    await page.goto(url);
+    await page.waitForTimeout(opts.wait || 1500);
+    if (opts.before) await opts.before(page);
+    // a page wider than the window scrolls sideways: said, the picture would hide it
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    if (wide > 0) console.log('WARNING:', file, 'is', wide, 'px wider than the window');
+    if (!opts.element) await page.screenshot({ path: path.join(out, file), fullPage: !!opts.full });
+    await ctx.close();
+    console.log('wrote', file);
+  }
+  const D = 'http://localhost:8081/', T = 'http://localhost:8082/';
+  if (process.env.SHOOT === 'multi') {
+    const pool = v => async p => { await p.selectOption('#device_pool', v); await p.waitForTimeout(1200); };
+    const settings = (file, o) => shot(T, file, Object.assign({ wait: 2000, element: true, before: async p => {
+      if (o && o.pool) await pool(o.pool)(p);
+      await p.locator('#btn_save').locator('xpath=ancestor::section[1]').screenshot({ path: path.join(out, file) });
+    } }, o));
+    await shot(T, 'multi-monitor.png', { height: 960, wait: 2000, full: true });
+    await shot(T, 'multi-monitor-dark.png', { dark: true, height: 960, wait: 2000, full: true });
+    await shot(T, 'multi-compact.png', { height: 900, wait: 2000, full: true, before: async p => { await p.click('#view-compact'); await p.waitForTimeout(800); } });
+    await shot(T, 'multi-compact-dark.png', { dark: true, height: 900, wait: 2000, full: true, before: async p => { await p.click('#view-compact'); await p.waitForTimeout(800); } });
+    await settings('multi-settings.png');
+    await settings('multi-settings-dark.png', { dark: true });
+    await shot(T, 'multi-balance.png', { height: 960, wait: 2000, full: true, before: pool('2') });
+    await shot(T, 'multi-balance-dark.png', { dark: true, height: 960, wait: 2000, full: true, before: pool('2') });
+    await shot(T, 'multi-mobile-balance.png', { width: 390, height: 844, scale: 2, wait: 2000, full: true, before: pool('2') });
+    await shot(T, 'multi-mobile-balance-dark.png', { width: 390, height: 844, scale: 2, dark: true, wait: 2000, full: true, before: pool('2') });
+    await shot(T, 'multi-mobile.png', { width: 390, height: 844, scale: 2, wait: 2000, full: true, before: pool('0') });
+    await shot(T, 'multi-mobile-dark.png', { width: 390, height: 844, scale: 2, dark: true, wait: 2000, full: true, before: pool('0') });
+    await shot(T, 'multi-mobile-compact.png', { width: 390, height: 844, scale: 2, wait: 2000, full: true, before: async p => { await p.click('#view-compact'); await p.waitForTimeout(800); } });
+    await browser.close();
+    return;
+  }
+  await shot(D, 'dashboard-last-heard.png', { height: 720 });
+  await shot(D, 'dashboard-last-heard-dark.png', { dark: true, height: 720 });
+  await shot(D + '?show=modules', 'dashboard-modules.png', { height: 820 });
+  await shot(D + '?show=admin', 'dashboard-admin.png', { init: () => sessionStorage.setItem('urf-admin-token', 'mock-token'), wait: 2500 });
+  await shot(D, 'dashboard-mobile.png', { width: 390, height: 844, scale: 2 });
+  await shot(T, 'tcd-monitor.png', { height: 960, wait: 2000 });
+  await shot(T, 'tcd-monitor-dark.png', { dark: true, height: 960, wait: 2000 });
+  await shot(T, 'tcd-monitor-vocoders.png', { wait: 2000, element: true, before: async p => {
+    const sec = p.locator('#devices').locator('xpath=ancestor::section[1]');
+    await sec.screenshot({ path: path.join(out, 'tcd-monitor-vocoders.png') });
+  } });
+  await shot(T, 'tcd-monitor-settings.png', { wait: 2000, element: true, before: async p => {
+    const sec = p.locator('#btn_save').locator('xpath=ancestor::section[1]');
+    await sec.screenshot({ path: path.join(out, 'tcd-monitor-settings.png') });
+  } });
+  await shot(T, 'tcd-monitor-compact.png', { height: 900, wait: 2000, before: async p => { await p.click('#view-compact'); await p.waitForTimeout(800); } });
+  await browser.close();
+})();

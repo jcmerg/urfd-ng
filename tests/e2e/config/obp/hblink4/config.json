@@ -1,0 +1,40 @@
+{
+    "_comment": "HBlink4 for the obp group: one OpenBridge trunk to urfd-a (TG 9001 on TS1, 9002 on TS2), hotspot A (1234001) on TS1 9001, hotspot B (1234002) on TS2 9002. tools/obp_peers.sh sets the addresses.",
+    "global": {
+        "bind_ipv4": "0.0.0.0",
+        "port_ipv4": 54000,
+        "disable_ipv6": true,
+        "max_missed": 6,
+        "timeout_duration": 30,
+        "logging": {"file": "/tmp/hblink.log", "console_level": "INFO", "file_level": "INFO", "retention_days": 1},
+        "stats_interval": 60,
+        "report_stats": false,
+        "stream_timeout": 2.0,
+        "stream_hang_time": 1.0,
+        "user_cache": {"timeout": 600}
+    },
+    "dashboard": {"enabled": false},
+    "repeater_configurations": {
+        "default": {"passphrase": "secret", "slot1_talkgroups": [9999], "slot2_talkgroups": [9999]},
+        "patterns": [
+            {"name": "hotspot A", "match": {"ids": [1234001]},
+             "config": {"passphrase": "secret", "slot1_talkgroups": [9001], "slot2_talkgroups": [9998]}},
+            {"name": "hotspot B", "match": {"ids": [1234002]},
+             "config": {"passphrase": "secret", "slot1_talkgroups": [9998], "slot2_talkgroups": [9002]}}
+        ]
+    },
+    "openbridge_connections": [
+        {
+            "enabled": true,
+            "name": "urfd",
+            "network_id": 31002,
+            "local_address": "0.0.0.0",
+            "local_port": 62035,
+            "target_address": "172.30.0.10",
+            "target_port": 62035,
+            "passphrase": "obp-secret",
+            "preserve_source_peer": true,
+            "talkgroup_slots": {"9001": "1", "9002": "2"}
+        }
+    ]
+}

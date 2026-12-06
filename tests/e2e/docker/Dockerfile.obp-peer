@@ -1,0 +1,17 @@
+# A real OpenBridge peer for the obp group, built by tools/obp_peers.sh from a pinned
+# upstream commit (the build context is that commit's tree, see PEERS there):
+#   HBlink3  HBlink-org/hblink3  bridge.py         -c /cfg/hblink.cfg -r /cfg/rules.py
+#   HBlink4  n0mjs710/HBlink4    hblink4/hblink.py /cfg/config.json
+#   FreeDMR  hacknix/FreeDMR     bridge_master.py  -c /cfg/freedmr.cfg
+# The configuration comes from config/obp/<peer>/ of the stack, mounted at /cfg.
+FROM python:3.12-slim
+ARG PEER
+COPY . /opt/peer
+WORKDIR /opt/peer
+RUN pip install --no-cache-dir -r requirements.txt
+ENV PYTHONUNBUFFERED=1 PEER=${PEER}
+CMD case "$PEER" in \
+      hblink3) exec python bridge.py -c /cfg/hblink.cfg -r /cfg/rules.py ;; \
+      hblink4) exec python hblink4/hblink.py /cfg/config.json ;; \
+      freedmr) exec python bridge_master.py -c /cfg/freedmr.cfg ;; \
+    esac
