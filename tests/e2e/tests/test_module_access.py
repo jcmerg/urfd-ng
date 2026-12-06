@@ -2,7 +2,8 @@
 
 Stack: E2E_VARIANT=modaccess (config-variants/modaccess): module P (transcoded) open to M17
 only (ProtocolsP = M17) and HideUnlisted = P. M17 talks on P; D-Star, DMR and the others
-must neither link to P nor hear it. Results: /e2e/out/results/modaccess/<test>.json.
+must neither link to P nor hear it. The tests that send or hear D-Star or DMR
+audio need an AMBE codec plugin (needs_ambe). Results: /e2e/out/results/modaccess/<test>.json.
 """
 import asyncio
 import json
@@ -103,6 +104,7 @@ def test_link_to_closed_module_refused(cls):
     assert lines, "no 'closed to ... link refused' line"
 
 
+@pytest.mark.needs_ambe
 def test_stream_to_closed_module_rejected():
     """DPlus links to the reflector and names the module per transmission."""
     rx = m17("DL1CCC", listen=True)
@@ -122,6 +124,7 @@ def test_stream_to_closed_module_rejected():
     assert lines, "no 'is closed to ... rejecting stream' line"
 
 
+@pytest.mark.needs_ambe
 def test_closed_module_sends_nothing_out():
     """M17 on P must not reach a D-Star station, not even a DPlus one that takes every module."""
     c = DPlusClient(HOST, module="P", callsign="DL1EEE", gw_module="E", filter_module=False)
@@ -165,6 +168,7 @@ def test_hide_unlisted():
     assert any(cs.startswith("DL1BBB") and m == "P" for cs, m in heard), heard
 
 
+@pytest.mark.needs_ambe
 def test_dmr_closed_tg_dropped():
     """A hotspot linked on A dials the module talkgroup of P (closed to MMDVM): the call is
     dropped, it does not go out on A instead, and P does not hear it."""
