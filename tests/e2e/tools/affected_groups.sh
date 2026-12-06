@@ -16,7 +16,7 @@ src=$(cd "${2:-${URFD_NG:-$(git rev-parse --show-toplevel)}}" && pwd)
 . lib/discover.sh
 URFD_NG=$src e2e_discover
 set -f   # the paths and globs below are patterns, not files here
-all="dstar dmr ysfnxdn ysfvw p25m17usrp svx lost ambe ambemany obp ipv6"
+all="dstar dmr ysfnxdn ysfvw p25m17usrp svx lost ambe ambemany obp ipv6 modaccess"
 out=""
 add() { for g in "$@"; do case " $out " in *" $g "*) ;; *) out="$out $g";; esac; done; }
 files=$(git -C "$src" diff --name-only "$base"...HEAD; git -C "$src" diff --name-only)
