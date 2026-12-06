@@ -217,6 +217,13 @@ char CModuleMap::LetterOf(char code) const
 	return m_letterOf[uint8_t(code)];
 }
 
+char CModuleMap::CodeOfSlot(int slot) const
+{
+	if (Multi())
+		return (slot >= 0 && slot < kMaxModules) ? char(0x80 + slot) : ' ';
+	return (slot >= 0 && slot < 26) ? char('A' + slot) : ' ';
+}
+
 std::string CModuleMap::Label(char code) const
 {
 	if (' ' == code || 0 == code)

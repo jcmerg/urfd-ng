@@ -31,6 +31,7 @@ public:
 	size_t ReflectorOf(char code) const;      // the reflector index of a code; Reflectors() for none
 	char LetterOf(char code) const;           // 0 for none
 	std::string Label(char code) const;       // "A" or "club/A"; "" for ' ' / 0
+	char CodeOfSlot(int slot) const;          // the code of a ModuleSlot (ModuleIndex.h); ' ' for none
 	std::string Codes(size_t r) const;        // the codes of reflector r: its modules, then its standby ones
 	std::string AllCodes() const;             // all reflectors in line order, modules before standby per reflector
 	std::string DeviceOrder() const { return m_devorder; } // DeviceModules as codes (empty: not given)

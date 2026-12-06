@@ -247,13 +247,14 @@ public:
 	// DeviceModules: a module's place in the order the fixed AMBE channels are dealt
 	// out (channel i to the module of place i), 255 for a module tcd does not have;
 	// for the streams that start from now on
-	uint8_t device_rank[26] = {};	// under device_rank_mx
+	// by ModuleSlot (a letter, or a code of several reflectors); kModuleOther stays 255
+	uint8_t device_rank[kModuleSlots] = {};	// under device_rank_mx
 	mutable std::mutex device_rank_mx;
 	// the modules of mods (CConfigure::GetTCMods) in that order
 	std::string DeviceOrder(std::string mods) const
 	{
 		std::lock_guard<std::mutex> lock(device_rank_mx);
-		auto rank = [this](char m) { return (m >= 'A' && m <= 'Z') ? device_rank[m - 'A'] : uint8_t(255); };
+		auto rank = [this](char m) { return ModuleSlot(m) == kModuleOther ? uint8_t(255) : device_rank[ModuleSlot(m)]; };
 		std::stable_sort(mods.begin(), mods.end(), [&](char a, char b) { return rank(a) < rank(b); });
 		return mods;
 	}
@@ -267,18 +268,18 @@ public:
 					order += m;
 		// all at once: a stream that starts meanwhile sees the old order or the new one
 		std::lock_guard<std::mutex> lock(device_rank_mx);
-		for (char m = 'A'; m <= 'Z'; m++)
-		{
-			const auto place = order.find(m);
-			device_rank[m - 'A'] = std::string::npos == place ? 255 : uint8_t(place);
-		}
+		for (auto &r : device_rank)
+			r = 255;
+		for (size_t place = 0; place < order.size(); place++)
+			if (ModuleSlot(order[place]) != kModuleOther)
+				device_rank[ModuleSlot(order[place])] = uint8_t(place);
 	}
 	unsigned Rank(char m) const
 	{
-		if (m < 'A' || m > 'Z')
+		if (ModuleSlot(m) == kModuleOther)
 			return 255u;
 		std::lock_guard<std::mutex> lock(device_rank_mx);
-		return device_rank[m - 'A'];
+		return device_rank[ModuleSlot(m)];
 	}
 
 	// Helper: compute dBFS from PCM samples

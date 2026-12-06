@@ -1028,7 +1028,7 @@ bool CController::InitVocoders()
 				if (m < hw_channels[k].size())
 					line += std::string(line.empty() ? "" : " + ") + g_CodecChoices[k].label + "(" + ChannelName(k, m) + ")";
 			if (!line.empty())
-				std::cout << "  Module " << order[m] << ": " << line << std::endl;
+				std::cout << "  Module " << g_Modules.Label(order[m]) << ": " << line << std::endl;
 		}
 	}
 
@@ -2402,8 +2402,7 @@ void CController::PurgePinned(void)
 			if (ml.lane >= 0 && ml.lane < g_Stats.num_lanes && now - ml.last > keep)
 			{
 				auto &m = g_Stats.lanes[ml.lane].module;
-				const int slot = int(&ml - module_lane);	// the code of a slot: its letter, with several reflectors 0x80 + slot (ModuleMap.h)
-				char mine = g_Modules.Multi() ? char(0x80 + slot) : char('A' + slot);
+				char mine = g_Modules.CodeOfSlot(int(&ml - module_lane));
 				m.compare_exchange_strong(mine, ' ');
 			}
 		// the pairs out of the round, and what a pair codes in a plugin (a mode set to
