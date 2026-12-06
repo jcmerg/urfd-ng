@@ -25,15 +25,18 @@ for c in "${configs[@]}"; do
     # its line, test_tcdcodecs.py leaves itself out, Save writes that choice: those checks are left out
     p25=$(sed -nE 's/^[[:space:]]*CodecP25[[:space:]]*=[[:space:]]*([^[:space:]#]*).*/\1/p' "out/stacks/$name/config/tcd-a/tcd.ini" | tail -1)
     onplugin=""; [ -n "$p25" ] && [ "$p25" != op25 ] && onplugin=1 && echo "$c: CodecP25 = $p25, the OP25 checks are left out"
-    if [ "$c" != op25 ] && [ -z "$onplugin" ]; then
-        # without their lines tcd loads its own vocoders anyway, and says so
-        want="op25"; [ "$c" = nobuiltin ] && want="op25 codec2"
-        for v in $want; do
-            line=$(docker logs "e2e-$name-tcd-a-1" 2>&1 | grep "CodecPlugin $v is loaded without its line" || true)
-            echo "$c: ${line:-no 'CodecPlugin $v is loaded without its line'}" | tee -a "out/results/tcdcodecs/$c/result.txt"
-            [ -n "$line" ] || ok=""
-        done
-    fi
+    # the same for M17 (CodecM17, e.g. tcd-a's first codec plugin): Codec2 is not loaded without its line
+    m17=$(sed -nE 's/^[[:space:]]*CodecM17[[:space:]]*=[[:space:]]*([^[:space:]#]*).*/\1/p' "out/stacks/$name/config/tcd-a/tcd.ini" | tail -1)
+    m17plugin=""; [ -n "$m17" ] && [ "$m17" != codec2 ] && m17plugin=1 && echo "$c: CodecM17 = $m17, the Codec2 check is left out"
+    # without their lines tcd loads its own vocoders anyway, and says so
+    want=""
+    [ "$c" != op25 ] && [ -z "$onplugin" ] && want="op25"
+    [ "$c" = nobuiltin ] && [ -z "$m17plugin" ] && want="$want codec2"
+    for v in $want; do
+        line=$(docker logs "e2e-$name-tcd-a-1" 2>&1 | grep "CodecPlugin $v is loaded without its line" || true)
+        echo "$c: ${line:-no 'CodecPlugin $v is loaded without its line'}" | tee -a "out/results/tcdcodecs/$c/result.txt"
+        [ -n "$line" ] || ok=""
+    done
     ./stack.sh exec "$name" env TCDCODECS_CONFIG=$c TCDCODECS_INI=$ini pytest -q tests/test_tcdcodecs.py -p no:cacheprovider || ok=""
     if [ "$c" = nop25 ] && [ -z "$onplugin" ]; then
         # Save in the monitor (test_save_writes_codecp25) writes the op25 line it was loaded without
