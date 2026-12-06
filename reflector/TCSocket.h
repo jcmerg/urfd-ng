@@ -84,7 +84,7 @@ protected:
 	std::vector<std::atomic<uint32_t>> m_Connections;	// per module, as m_Wake (made by Open)
 	// per module, as m_Connections: the settings its tcd sent on this connection
 	// (STCSettings), back to 0 with every change of the connection (setPos)
-	// the gain (low byte, int8_t) and TC_SETTINGS_DMR_UNCHANGED (high byte) in one value
+	// the gain (low byte, int8_t) and TC_SETTINGS_DMR_UNCHANGED, _NO_DSTAR and _NO_DMR (high byte) in one value
 	std::vector<std::atomic<uint16_t>> m_YsfGain;
 	// per module, as m_YsfGain: the release of its tcd from the settings (major,
 	// minor, revision a byte each; 0: a tcd before 4.44.1), TCD_VERSION_NONE until
@@ -127,6 +127,9 @@ public:
 	// same_mode: the frame came in as AMBE+2 (a DMR, YSF DN or NXDN source), which a
 	// tcd with DmrGainMode = off passes on unchanged: 0 for it
 	int GetYsfGain(char module, bool same_mode = false) const;
+	// false when the module's tcd said it has no vocoder for the codec (D-Star or
+	// DMR: TC_SETTINGS_NO_DSTAR, _NO_DMR), true otherwise
+	bool HasVocoder(char module, ECodecType codec) const;
 
 private:
 	// a new connection in its handshake, see TryAccept()
@@ -209,6 +212,9 @@ public:
 		if (gain || flag)
 			m_SettingsChanged = true;
 	}
+	// the codecs tcd has no vocoder for (TC_SETTINGS_NO_DSTAR, _NO_DMR), with every
+	// ping; set it before Open()
+	void SetNoVocoder(uint8_t flags) { m_SendNoVocoder = flags & (TC_SETTINGS_NO_DSTAR | TC_SETTINGS_NO_DMR); }
 
 protected:
 	// virtual (CTCSocket): the first send that timed out marks the reflector as hung
@@ -242,5 +248,6 @@ private:
 	void ping(char module);	// on the module's connection, if it has one
 	std::atomic<int8_t> m_SendYsfGain { 0 };
 	std::atomic<uint8_t> m_SendFlags { 0 };
+	std::atomic<uint8_t> m_SendNoVocoder { 0 };
 	std::atomic<bool> m_SettingsChanged { false };
 };

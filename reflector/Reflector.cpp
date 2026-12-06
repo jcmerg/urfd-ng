@@ -797,6 +797,25 @@ static bool CarriesCodec(EProtocol p, ECodecType c)
 	}
 }
 
+// whether the module's tcd codes what protocol p sends of a transcoded stream:
+// not D-Star, or DMR (AMBE+2, also for NXDN and YSF DN), when it has no vocoder
+// for it. YSF sends IMBE as VW then (YSFProtocol)
+static bool TcdCodesFor(EProtocol p, char module, ECodecType in)
+{
+	switch (p)
+	{
+	case EProtocol::dextra: case EProtocol::dplus: case EProtocol::dcs: case EProtocol::g3:
+	case EProtocol::dextraclient: case EProtocol::dplusclient: case EProtocol::dcsclient:
+		return g_TCServer.HasVocoder(module, ECodecType::dstar);
+	case EProtocol::dmrplus: case EProtocol::dmrmmdvm: case EProtocol::mmdvmclient: case EProtocol::openbridge: case EProtocol::nxdn: case EProtocol::ysfclient:
+		return g_TCServer.HasVocoder(module, ECodecType::dmr);
+	case EProtocol::ysf:
+		return ECodecType::p25 == in || g_TCServer.HasVocoder(module, ECodecType::dmr);
+	default:
+		return true;
+	}
+}
+
 void CReflector::RouterThread(const char ThisModule)
 {
 	SetThreadName(std::string("urfd-router-") + char(std::tolower((unsigned char)ThisModule)));
@@ -901,6 +920,9 @@ void CReflector::RouterThread(const char ThisModule)
 			// protocol of another one would send empty frames (zeros, which decode
 			// as noise), so it gets no stream
 			if (!streamIn->IsTranscoding() && packet->IsLocalOrigin() && ECodecType::none != srcCodec && !CarriesCodec(dstProto, srcCodec))
+				continue;
+			// with it, a codec tcd has no vocoder for stays silence: its protocols get no stream
+			if (streamIn->IsTranscoding() && packet->IsLocalOrigin() && !TcdCodesFor(dstProto, ThisModule, packet->GetCodecIn()))
 				continue;
 
 			auto copy = packet->Copy();

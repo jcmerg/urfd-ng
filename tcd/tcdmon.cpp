@@ -1132,7 +1132,7 @@ int main(int argc, char *argv[])
 			if (row < rows - 1 && !codecs.empty() && (ds != "dvsi" || dm != "dvsi" || p25 || m17))
 			{
 				attron(COLOR_PAIR(5));
-				mvprintw(row++, 2, "Vocoder for new streams: D-Star %s, DMR/YSF DN %s%s%s%s%s", ds.empty() ? "-" : ds.c_str(), dm.empty() ? "-" : dm.c_str(),
+				mvprintw(row++, 2, "Vocoder for new streams: D-Star %s, DMR/YSF DN %s%s%s%s%s", ds.empty() ? "none" : ds.c_str(), dm.empty() ? "none" : dm.c_str(),
 				         p25 ? ", P25/YSF VW " : "", p25 ? p2.c_str() : "", m17 ? ", M17 " : "", m17 ? m7.c_str() : "");
 				attroff(COLOR_PAIR(5));
 			}

@@ -332,9 +332,10 @@ void CYsfProtocol::HandleQueue(void)
 
 			// IMBE goes out as VW on a module without transcoder (VW, P25), and on a
 			// transcoded one of [YSF] VWModules when it came in as YSF VW (the header
-			// says so, the echo's playback of it too); else DN
+			// says so, the echo's playback of it too), and when its tcd has no vocoder
+			// for DMR; else DN
 			const bool imbe = (packet->GetCodecIn() == ECodecType::p25);
-			cache.m_bVW = imbe && (!g_Reflector.IsTranscoded(mod) || (packet->IsYsfVW() && g_Reflector.YsfKeepsVW(mod)));
+			cache.m_bVW = imbe && (!g_Reflector.IsTranscoded(mod) || (packet->IsYsfVW() && g_Reflector.YsfKeepsVW(mod)) || !g_TCServer.HasVocoder(mod, ECodecType::dmr));
 			buffers.emplace_back();
 			if ( cache.m_bVW )
 				EncodeVWHeaderPacket(cache.m_dvHeader, YSF_FI_HEADER, 0, &buffers.back());
