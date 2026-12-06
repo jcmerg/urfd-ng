@@ -37,8 +37,8 @@ def log_lines(n=400):
     return Admin(HOST).cmd("log", lines=n).get("lines", [])
 
 
-def m17(callsign, listen=False):
-    c = M17Client(HOST, callsign=callsign, module="P", listen=listen)
+def m17(callsign, listen=False, module="P"):
+    c = M17Client(HOST, callsign=callsign, module=module, listen=listen)
     c.connect()
     return c
 
@@ -151,21 +151,30 @@ def test_open_module_unaffected():
 
 def test_hide_unlisted():
     """HideUnlisted = P: a talker in no ID database stays off the dashboard (last heard);
-    a listed one on P is shown."""
-    for cs in ("DL9ZZZ", "DL1BBB"):
-        tx = m17(cs)
+    a listed one on P is shown, and so is the unlisted one on A (not in HideUnlisted)."""
+    def talk(cs, module):
+        tx = m17(cs, module=module)
         try:
             time.sleep(0.5)
             tx.send_pcm(speech(1.0))
         finally:
             tx.disconnect()
         time.sleep(0.5)
-    time.sleep(1.0)
-    s = ws_snapshot() or {}
-    heard = [(e.get("callsign", "").strip(), e.get("on_module")) for e in s.get("last_heard", [])]
-    save("hide_unlisted", {"last_heard": heard[:10]})
-    assert not [h for h in heard if h[0].startswith("DL9ZZZ")], heard
-    assert any(cs.startswith("DL1BBB") and m == "P" for cs, m in heard), heard
+
+    def heard():
+        time.sleep(1.0)
+        s = ws_snapshot() or {}
+        return [(e.get("callsign", "").strip(), e.get("on_module")) for e in s.get("last_heard", [])]
+
+    talk("DL9ZZZ", "P")
+    talk("DL1BBB", "P")
+    on_p = heard()
+    talk("DL9ZZZ", "A")     # the positive control: the same talker on a module that shows all
+    on_a = heard()
+    save("hide_unlisted", {"after_p": on_p[:10], "after_a": on_a[:10]})
+    assert not [h for h in on_p if h[0].startswith("DL9ZZZ")], on_p
+    assert any(cs.startswith("DL1BBB") and m == "P" for cs, m in on_p), on_p
+    assert any(cs.startswith("DL9ZZZ") and m == "A" for cs, m in on_a), on_a
 
 
 @pytest.mark.needs_ambe
