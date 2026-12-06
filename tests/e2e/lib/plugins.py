@@ -1,4 +1,4 @@
-"""Protocol clients that plugins bring into the cross tests (matrix.py, links.py).
+"""Protocol clients that plugins bring into the cross-protocol matrix (tests/matrix.py).
 
 run_all.sh/stack.sh export E2E_MATRIX_CLIENTS="module:Class@dir ..." into the runner, one entry
 per plugin with E2E_MATRIX_CLIENT in its e2e.conf (module in the plugin's clients/, which is on
