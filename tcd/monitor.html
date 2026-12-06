@@ -602,7 +602,8 @@ function rnWidth() {
 }
 // a list of modules as the stats give it: letters ("AE") or labels with a space between
 function modList(v) { return Array.isArray(v) ? v.slice() : String(v || '').indexOf('/') >= 0 ? String(v).split(' ').filter(Boolean) : String(v || '').split(''); }
-// the legend over a reflector's modules: its name and how many of them are linked
+// the legend over a reflector's modules: its name and how many of its regular
+// modules are linked (standby ones are another tcd's normally, not counted)
 function refLegend(name) {
   var r = ((data && data.reflectors) || [])[refIndex(name)] || {};
   return esc(name) + '<span>, ' + num(r.linked) + ' of ' + num(r.modules) + ' module' + (num(r.modules) === 1 ? '' : 's') + ' connected</span>';
@@ -1050,7 +1051,7 @@ function render() {
   }
 
   var r = data.reflector, refs = data.reflectors || [];
-  // several reflectors: a link line each, its modules linked of those it has
+  // several reflectors: a link line each, its regular modules linked of those it has
   $('reflector').innerHTML = (refs.length > 1 ? refs.map(function (x) {
     var all = num(x.linked) >= num(x.modules);
     return '<div><dt>' + esc(x.name) + '</dt><dd><span class="' + (all ? 'state-ok' : 'state-bad') + '">' + num(x.linked) + ' of ' + num(x.modules) +

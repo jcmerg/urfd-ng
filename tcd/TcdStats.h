@@ -119,7 +119,8 @@ struct ReflectorStats
 };
 
 // one reflector of tcd.ini (a Reflector line, or today's keys without a name):
-// set once at start, but connected: its modules linked now
+// set once at start, but connected: its modules linked now. Both count the
+// regular modules only (Modules): a standby module is held by another tcd normally
 struct ReflectorLinkStats
 {
 	std::string name, address;

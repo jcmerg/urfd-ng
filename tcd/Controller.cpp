@@ -618,7 +618,7 @@ bool CController::Start()
 			auto &rs = g_Stats.reflectors[r];
 			rs.name = rc.name;
 			rs.address = rc.address;
-			rs.modules = int(rc.modules.size() + rc.standby.size());
+			rs.modules = int(rc.modules.size());	// the regular ones: a standby module is often another tcd's
 		}
 	}
 	// the workers first: the AMBE devices InitVocoders opens deliver to them
@@ -1286,7 +1286,8 @@ void CController::ReadReflectorThread()
 				const size_t r = g_Modules.ReflectorOf(m);
 				const bool linked = ClientOf(m).GetFD(g_Modules.LetterOf(m)) >= 0;
 				conn = conn || linked;
-				if (linked && r < size_t(g_Stats.num_reflectors))
+				// the regular modules only, as in ReflectorLinkStats::modules
+				if (linked && r < size_t(g_Stats.num_reflectors) && !ClientOf(m).IsStandby(g_Modules.LetterOf(m)))
 					linked_of[r]++;
 				if (ModuleSlot(m) != kModuleOther)
 					g_Stats.modules[ModuleSlot(m)].linked.store(linked, std::memory_order_relaxed);

@@ -693,7 +693,7 @@ int main(int argc, char *argv[])
 		int row = 2;
 		if (several)
 		{
-			// "ra 1/1, rb 1/1": the modules linked of the modules of each reflector
+			// "ra 1/1, rb 1/1": the regular modules linked of those of each reflector (no standby ones)
 			Wrap w(row, cols, 2, 2, 1, "", "");
 			row = 1;
 			bool first = true;

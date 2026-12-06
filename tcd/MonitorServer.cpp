@@ -267,7 +267,7 @@ std::string CMonitorServer::BuildStatsJson()
 		js << (i ? "," : "") << "{\"modules\":\"" << jstr(g_Modules.Labels(w.modules, ' ')) << "\",\"busy\":" << num << "}";
 	}
 	js << "]";
-	// several reflectors (Reflector lines): each with its modules linked now; with
+	// several reflectors (Reflector lines): each with its regular modules linked now; with
 	// one there is no such key, the "reflector" object says it all
 	if (g_Modules.Multi())
 	{
