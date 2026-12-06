@@ -50,6 +50,8 @@ With `Modules = auto` a module is transcoded while a tcd is connected for it, so
 
 A tcd on another machine logs in with `Password`, so the port can face the internet; `setup.sh` generates one. A second tcd can stand by for modules (`StandbyModules` in its `tcd.ini`): it takes them over while their tcd is gone, e.g. a software tcd in Docker next to urfd for the one with the AMBE sticks. A tcd that stops answering for 20 s, or blocks a send or receive for 10 s, is disconnected, so a standby can take over; see [tcd/README.md](../tcd/README.md).
 
+One tcd can also transcode for several reflectors, each with a `Reflector` line in its `tcd.ini`; see [Several reflectors](../tcd/README.md#several-reflectors). The other reflector needs `BindingAddress = 0.0.0.0` and a long `Password` here.
+
 ### Enabled protocols
 
 Every protocol can be switched on or off. Without `Enable`, DCS, DExtra, DPlus, DMRPlus, M17, YSF and URF are on (NXDN and P25 when they have a `Port`); MMDVM, OpenBridge, SvxReflector, SVXServer, Echo, Admin and the client connectors are off; XLXPeer, G3 and USRP need the line. A disabled protocol still needs its `Port`.
