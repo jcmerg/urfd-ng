@@ -85,6 +85,11 @@ def connect_all(factories):
     return clients, errors
 
 
+# the clients whose frames are AMBE (D-Star, DMR/YSF/NXDN): the runner's vocoder needs a
+# codec plugin for them; without one (E2E_AMBE not 1) they are left out of the matrix
+AMBE_CLIENTS = ("dextra", "dplus", "dcs", "mmdvm", "dmrplus", "ysf", "nxdn")
+NO_AMBE = () if os.environ.get("E2E_AMBE") == "1" else AMBE_CLIENTS
+
 # protocols that stay on IPv4: left out of a matrix over IPv6 (plugin clients with IPV4_ONLY = True)
 IPV4_ONLY = tuple(p for p, c in plugins.matrix_clients() if getattr(c, "IPV4_ONLY", False))
 
@@ -171,5 +176,7 @@ if __name__ == "__main__":
     a = ap.parse_args()
     if a.ipv6:
         HOST = env_host("URFD_A6")
+    if NO_AMBE:
+        print(f"no AMBE codec plugin (see tests/e2e/README.md): left out {', '.join(NO_AMBE)}", flush=True)
     run(a.module, a.fixture, a.label or a.module, a.only.split(",") if a.only else None, a.parallel,
-        exclude=IPV4_ONLY if a.ipv6 else ())
+        exclude=(IPV4_ONLY if a.ipv6 else ()) + NO_AMBE)

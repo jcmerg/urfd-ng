@@ -21,7 +21,11 @@ for c in "${configs[@]}"; do
     ok=1
     state=$(docker inspect -f '{{.State.Status}}' "e2e-$name-tcd-a-1")
     [ "$state" = running ] || { echo "$c: tcd-a is $state"; ok=""; }
-    if [ "$c" != op25 ]; then
+    # a codec plugin's overlay that chooses itself for P25 (CodecP25): OP25 is not loaded without
+    # its line, test_tcdcodecs.py leaves itself out, Save writes that choice: those checks are left out
+    p25=$(sed -nE 's/^[[:space:]]*CodecP25[[:space:]]*=[[:space:]]*([^[:space:]#]*).*/\1/p' "out/stacks/$name/config/tcd-a/tcd.ini" | tail -1)
+    onplugin=""; [ -n "$p25" ] && [ "$p25" != op25 ] && onplugin=1 && echo "$c: CodecP25 = $p25, the OP25 checks are left out"
+    if [ "$c" != op25 ] && [ -z "$onplugin" ]; then
         # without their lines tcd loads its own vocoders anyway, and says so
         want="op25"; [ "$c" = nobuiltin ] && want="op25 codec2"
         for v in $want; do
@@ -31,7 +35,7 @@ for c in "${configs[@]}"; do
         done
     fi
     ./stack.sh exec "$name" env TCDCODECS_CONFIG=$c TCDCODECS_INI=$ini pytest -q tests/test_tcdcodecs.py -p no:cacheprovider || ok=""
-    if [ "$c" = nop25 ]; then
+    if [ "$c" = nop25 ] && [ -z "$onplugin" ]; then
         # Save in the monitor (test_save_writes_codecp25) writes the op25 line it was loaded without
         line=$(grep -E '^CodecPlugin *= *op25' "out/stacks/$name/config/tcd-a/tcd.ini" || true)
         echo "$c: save: ${line:-no CodecPlugin = op25 line}" | tee -a "out/results/tcdcodecs/$c/result.txt"

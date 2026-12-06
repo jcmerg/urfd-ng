@@ -21,7 +21,6 @@ import numpy as np
 import pytest
 
 import audio
-import floors
 from clients.dmr import MMDVMClient
 from clients.dstar import DExtraClient
 from clients.m17 import M17Client
@@ -34,9 +33,10 @@ MONITOR = f"http://{A}:8080"
 INI = os.environ.get("TCDCODECS_INI", "")
 RES = f"/e2e/out/results/tcdcodecs/{CONFIG}"
 
-# PESQ floors of the paths through D-Star and DMR: the op25 run of 2026-10-28 minus 0.3
-# (en_male, 6 s: 2.79 2.78 / 2.78 2.70); P25 <-> M17 is one transcoding (floors "cross")
-FLOOR_AMBE = {"p25_to_dmr": 2.45, "p25_to_dstar": 2.45, "dmr_to_p25": 2.45, "dstar_to_p25": 2.4}
+# PESQ floors per path: the op25 run of 2026-10-28 minus 0.3 (en_male, 6 s: 2.79 2.78 2.85 /
+# 2.78 2.70 2.73); P25 <-> M17 is OP25 and Codec2 only, the others go through the AMBE plugin
+FLOOR = {"p25_to_dmr": 2.45, "p25_to_dstar": 2.45, "p25_to_m17": 2.55,
+         "dmr_to_p25": 2.45, "dstar_to_p25": 2.4, "m17_to_p25": 2.4}
 # P25 -> DMR level with OP25 on tcd 0.13.2, dB of the received against the fixture
 LEVEL_P25_TO_DMR = -13.5
 
@@ -171,7 +171,7 @@ AMBE = pytest.mark.needs_ambe
 def test_path(clients, src, dst):
     ref = ref_pcm()
     q = record(f"{src}_to_{dst}", ref, transfer(clients, src, dst, ref))
-    assert_audio(q, FLOOR_AMBE.get(f"{src}_to_{dst}") or floors.get("cross"))
+    assert_audio(q, FLOOR[f"{src}_to_{dst}"])
 
 
 def test_builtin_rows(clients):
