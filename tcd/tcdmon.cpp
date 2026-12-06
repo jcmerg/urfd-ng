@@ -291,7 +291,8 @@ static void put_labels(Wrap &w, const std::vector<std::string> &labels)
 
 // A line of items, each of pieces in their own attributes: an item that would pass
 // the width starts the next row at the indent, its leading blanks dropped. Nothing
-// is printed from row last on (the line ends in "..."). row ends on the last row printed.
+// is printed from row last on (the line ends in "..."). row ends on the last row printed;
+// draw false only counts the rows.
 struct Piece
 {
 	std::string text;
@@ -299,7 +300,7 @@ struct Piece
 };
 using Item = std::vector<Piece>;
 
-static void put_items(int &row, int x, int cols, int indent, int last, const std::vector<Item> &items)
+static void put_items(int &row, int x, int cols, int indent, int last, const std::vector<Item> &items, bool draw = true)
 {
 	int col = x;
 	for (const auto &it : items)
@@ -315,7 +316,8 @@ static void put_items(int &row, int x, int cols, int indent, int last, const std
 			if (row + 1 >= last)
 			{
 				// no row left: "..." within the width, so the cut shows
-				mvprintw(row, std::max(0, std::min(col, cols - 3)), "...");
+				if (draw)
+					mvprintw(row, std::max(0, std::min(col, cols - 3)), "...");
 				return;
 			}
 			row++;
@@ -330,9 +332,12 @@ static void put_items(int &row, int x, int cols, int indent, int last, const std
 				t.erase(0, t.find_first_not_of(' ') == std::string::npos ? t.size() : t.find_first_not_of(' '));
 				lead = t.empty();
 			}
-			attron(p.attr);
-			mvprintw(row, col, "%.*s", std::max(0, cols - col), t.c_str());
-			attroff(p.attr);
+			if (draw)
+			{
+				attron(p.attr);
+				mvprintw(row, col, "%.*s", std::max(0, cols - col), t.c_str());
+				attroff(p.attr);
+			}
 			col += int(t.size());
 		}
 	}
@@ -412,10 +417,13 @@ static void draw_vu(int y, int x, int width, const char *label, double rms, doub
 }
 
 // Draw signal flow line; one that would pass the width goes on at the next row
-static void draw_flow(int &row, int x, int cols, int last, const ModuleData &m, const std::string &cfg_json)
+// (draw false: only row moves, to the flow's last row)
+static void draw_flow(int &row, int x, int cols, int last, const ModuleData &m, const std::string &cfg_json, bool draw = true)
 {
 	if (m.codec_in == "none" || m.idle > 2.0)
 	{
+		if (!draw)
+			return;
 		attron(COLOR_PAIR(5));
 		mvprintw(row, x, "%s", !m.standby ? "idle" : m.linked ? "idle (standby, taken over)" : "standby: another transcoder has this module");
 		attroff(COLOR_PAIR(5));
@@ -461,7 +469,7 @@ static void draw_flow(int &row, int x, int cols, int last, const ModuleData &m, 
 	if (m.codec_in.find("P25") == std::string::npos) items.push_back(mark("P25", "P25/YSF VW"));
 	if (m.codec_in != "USRP") items.push_back({ { "USRP ", t } });
 	if (m.codec_in != "SVX") items.push_back({ { "SVX", t } });
-	put_items(row, x, cols, x + 2, last, items);
+	put_items(row, x, cols, x + 2, last, items, draw);
 }
 
 // MonitorStatsPort of the tcd.ini at path, 0 without one
@@ -732,7 +740,14 @@ int main(int argc, char *argv[])
 				(m.standby && !m.linked ? standby_mods : idle_mods).push_back(mod);
 				continue;
 			}
-			if (row >= rows - 8)
+			// a card: header, flow (its wrapped rows too), two meters, a gap; below it
+			// room for the lists, the Hardware row and the key line. A terminal too
+			// narrow for the flow line wraps the rows below as well: then room for
+			// the Hardware row's second row, a device row and Software too
+			int flow_end = row;
+			draw_flow(flow_end, 2, cols, rows, m, cfg_json, false);
+			const int wrapped = flow_end - row;
+			if (row >= rows - 8 - wrapped - (wrapped ? 3 : 0))
 			{
 				more_mods.push_back(mod);	// no room for its card: named below
 				continue;
@@ -1001,10 +1016,14 @@ int main(int argc, char *argv[])
 		}
 
 		// Software: the codecs of codec plugins and tcd's own vocoders, as many streams as the CPU takes
-		attron(COLOR_PAIR(7) | A_BOLD);
-		mvprintw(row, 0, "Software");
-		attroff(COLOR_PAIR(7) | A_BOLD);
-		row++;
+		// (not on the last row, the key line's)
+		if (row < rows - 1)
+		{
+			attron(COLOR_PAIR(7) | A_BOLD);
+			mvprintw(row, 0, "Software");
+			attroff(COLOR_PAIR(7) | A_BOLD);
+			row++;
+		}
 		for (const auto &sw_json : json_arr_items(json_arr(last_json, "swvocoders")))
 		{
 			if (row >= rows - 1)
