@@ -170,10 +170,24 @@ static std::vector<std::string> json_arr_items(const std::string &arr)
 	return items;
 }
 
-// Extract module keys from {"modules":{"F":{...},"S":{...}}}
-static std::map<char, std::string> json_modules(const std::string &json)
+// A module label: the letter ("F") with one reflector, "name/Letter" ("club/F",
+// name of 1-8 letters or digits) with several
+static bool is_module_label(const std::string &k)
 {
-	std::map<char, std::string> result;
+	if (k.size() == 1)
+		return k[0] >= 'A' && k[0] <= 'Z';
+	if (k.size() < 3 || k.size() > 10 || k[k.size() - 2] != '/' || k.back() < 'A' || k.back() > 'Z')
+		return false;
+	for (size_t i = 0; i + 2 < k.size(); i++)
+		if (!isalnum((unsigned char)k[i]))
+			return false;
+	return true;
+}
+
+// Extract module keys from {"modules":{"F":{...},"S":{...}}} (or "club/F")
+static std::map<std::string, std::string> json_modules(const std::string &json)
+{
+	std::map<std::string, std::string> result;
 	std::string mods = json_obj(json, "modules");
 	if (mods.empty()) return result;
 
@@ -182,9 +196,12 @@ static std::map<char, std::string> json_modules(const std::string &json)
 	while ((pos = mods.find("\"", pos)) != std::string::npos)
 	{
 		pos++;
-		if (pos + 2 < mods.size() && mods[pos + 1] == '"' && mods[pos] >= 'A' && mods[pos] <= 'Z')
+		const size_t endq = mods.find('"', pos);
+		if (endq == std::string::npos) break;
+		const std::string key = mods.substr(pos, endq - pos);
+		if (is_module_label(key) && endq + 1 < mods.size() && mods[endq + 1] == ':')
 		{
-			char mod = mods[pos];
+			const std::string mod = key;
 			auto brace = mods.find('{', pos);
 			if (brace == std::string::npos) break;
 			int depth = 0;
@@ -205,6 +222,71 @@ static std::map<char, std::string> json_modules(const std::string &json)
 		}
 	}
 	return result;
+}
+
+// Items put one after the other, wrapped at the screen width: a line is printed
+// when the next item does not fit, the next one starts with the indent. At most
+// max_lines lines (0: no limit) and none from row cut_row on; what does not fit
+// ends in "..." within the width. flush() prints the last line (from row
+// flush_row on nothing is printed).
+struct Wrap
+{
+	int &row;
+	const int cols, cut_row, flush_row, max_lines;
+	const std::string indent;
+	std::string line;
+	int lines = 0;
+	bool cut = false;
+
+	Wrap(int &r, int c, int cut_at, int flush_at, int max, const std::string &ind, const std::string &first = std::string())
+		: row(r), cols(c), cut_row(cut_at), flush_row(flush_at), max_lines(max), indent(ind), line(first.empty() ? ind : first) {}
+	void put(const std::string &item)
+	{
+		if (cut)
+			return;
+		if (line.size() > indent.size() && int(line.size() + item.size()) > cols)
+		{
+			if ((max_lines && lines == max_lines - 1) || row >= cut_row)
+			{
+				// within the width, so the mark shows
+				if (int(line.size()) > cols - 3)
+					line.resize(size_t(std::max(0, cols - 3)));
+				line += "...";
+				cut = true;
+				return;
+			}
+			mvprintw(row++, 0, "%.*s", cols, line.c_str());
+			lines++;
+			line = indent;
+		}
+		line += item;
+	}
+	void flush()
+	{
+		if (line.size() > indent.size() && row < flush_row)
+			mvprintw(row++, 0, "%.*s", cols, line.c_str());
+		line = indent;
+	}
+};
+
+// Module labels as the items of a Wrap: letters run together with one reflector
+// (as always), "name/Letter" labels apart by a space
+static void put_labels(Wrap &w, const std::vector<std::string> &labels)
+{
+	bool several = false;
+	for (const auto &l : labels)
+		several = several || l.size() > 1;
+	if (several)
+		for (const auto &l : labels)
+			w.put(l + " ");
+	else
+	{
+		std::string all;
+		for (const auto &l : labels)
+			all += l;
+		if (!all.empty())
+			w.put(all);
+	}
 }
 
 struct ModuleData
@@ -559,6 +641,9 @@ int main(int argc, char *argv[])
 
 		// Parse and render
 		auto modules = json_modules(last_json);
+		bool several = false;	// several reflectors: the labels are "name/Letter"
+		for (const auto &kv : modules)
+			several = several || kv.first.size() > 1;
 		auto dev_arr = json_arr(last_json, "devices");
 		auto dev_items = json_arr_items(dev_arr);
 		auto ref_json = json_obj(last_json, "reflector");
@@ -593,10 +678,28 @@ int main(int argc, char *argv[])
 		}
 
 		int row = 2;
+		if (several)
+		{
+			// "ra 1/1, rb 1/1": the modules linked of the modules of each reflector
+			Wrap w(row, cols, 2, 2, 1, "", "");
+			row = 1;
+			bool first = true;
+			for (const auto &rj : json_arr_items(json_arr(last_json, "reflectors")))
+			{
+				char c[64];
+				snprintf(c, sizeof(c), "%s%s %d/%d", first ? "" : ", ", json_str(rj, "name").c_str(), json_int(rj, "linked"), json_int(rj, "modules"));
+				first = false;
+				w.put(c);
+			}
+			attron(COLOR_PAIR(7));
+			w.flush();
+			attroff(COLOR_PAIR(7));
+			row = 2;
+		}
 
 		// Modules: a card for each module on the air, as the web dashboard's
 		// compact view; the others in one line with their state
-		std::string idle_mods, standby_mods, more_mods;
+		std::vector<std::string> idle_mods, standby_mods, more_mods;
 		for (auto &[mod, mj] : modules)
 		{
 			ModuleData m;
@@ -621,18 +724,18 @@ int main(int argc, char *argv[])
 			if (!active)
 			{
 				// standby: another transcoder has the module (taken over ones are ours, idle)
-				(m.standby && !m.linked ? standby_mods : idle_mods) += mod;
+				(m.standby && !m.linked ? standby_mods : idle_mods).push_back(mod);
 				continue;
 			}
 			if (row >= rows - 8)
 			{
-				more_mods += mod;	// no room for its card: named below
+				more_mods.push_back(mod);	// no room for its card: named below
 				continue;
 			}
 
 			// Module header
 			attron(COLOR_PAIR(7) | A_BOLD);
-			mvprintw(row, 0, "Module %c", mod);
+			mvprintw(row, 0, "Module %s", mod.c_str());
 			attroff(COLOR_PAIR(7) | A_BOLD);
 			attron(COLOR_PAIR(2));
 			printw("  [%s]", m.codec_in.c_str());
@@ -655,19 +758,28 @@ int main(int argc, char *argv[])
 		if (!more_mods.empty())
 		{
 			attron(COLOR_PAIR(7));
-			mvprintw(row++, 0, "Also on the air (no room for their cards): %s", more_mods.c_str());
+			Wrap w(row, cols, rows - 1, rows, 0, "  ", "Also on the air (no room for their cards): ");
+			put_labels(w, more_mods);
+			w.flush();
 			attroff(COLOR_PAIR(7));
 		}
 		if (!idle_mods.empty() || !standby_mods.empty())
 		{
 			attron(COLOR_PAIR(5));
-			mvprintw(row, 0, "%s", modules.size() == idle_mods.size() + standby_mods.size() ? "No module on the air" : "Not on the air");
+			Wrap w(row, cols, rows - 1, rows, 0, "  ", modules.size() == idle_mods.size() + standby_mods.size() ? "No module on the air" : "Not on the air");
 			if (!idle_mods.empty())
-				printw("  idle: %s", idle_mods.c_str());
+			{
+				w.put("  idle: ");
+				put_labels(w, idle_mods);
+			}
 			if (!standby_mods.empty())
-				printw("  standby (another transcoder has them): %s", standby_mods.c_str());
+			{
+				w.put("  standby (another transcoder has them): ");
+				put_labels(w, standby_mods);
+			}
+			w.flush();
 			attroff(COLOR_PAIR(5));
-			row += 2;
+			row++;
 		}
 
 		// Hardware: the free AMBE channels of each codec, fixed, pool or balance (then its lanes), then the devices
@@ -691,29 +803,7 @@ int main(int argc, char *argv[])
 			mvprintw(row++, 0, "%.*s", cols, ("  Lanes (a QSO keeps its lane " + std::to_string(json_int(cfg_json, "device_sticky")) + " s; module now, streams in the last hour):").c_str());
 			// the lanes over two rows at most (a map grows with the devices), then "..."
 			// so the devices keep their rows
-			std::string line = "   ";
-			int lane_rows = 0;
-			bool cut = false;
-			auto put = [&](const std::string &item) {
-				if (cut)
-					return;
-				if (line.size() > 3 && int(line.size() + item.size()) > cols)
-				{
-					if (lane_rows == 1 || row >= rows - 2)
-					{
-						// within the width, so the mark shows
-						if (int(line.size()) > cols - 3)
-							line.resize(size_t(std::max(0, cols - 3)));
-						line += "...";
-						cut = true;
-						return;
-					}
-					mvprintw(row++, 0, "%.*s", cols, line.c_str());
-					lane_rows++;
-					line = "   ";
-				}
-				line += item;
-			};
+			Wrap w(row, cols, rows - 2, rows - 1, 2, "   ");
 			for (const auto &lj : json_arr_items(json_arr(last_json, "lanes")))
 			{
 				const std::string mod = json_str(lj, "module");
@@ -773,41 +863,42 @@ int main(int argc, char *argv[])
 				std::string on = mod;
 				if (!json_bool(lj, "pair") && lj.find("\"pair\":") != std::string::npos)
 				{
-					on.clear();
-					const auto mods = json_obj(last_json, "modules");
-					for (char c = 'A'; c <= 'Z'; c++)
-					{
-						const auto mj = json_obj(mods, std::string(1, c));
-						if (!mj.empty() && json_str(mj, "lane") == json_str(lj, "name") && json_str(mj, "codec_in") != "none" && json_int(mj, "idle") < 2)
-							on += json_str(mj, "direct").empty() ? "(" + std::string(1, c) + ")" : "[" + std::string(1, c) + "]";
-					}
+					std::vector<std::string> now, taken;
+					for (const auto &[c, mj] : modules)
+						if (json_str(mj, "lane") == json_str(lj, "name") && json_str(mj, "codec_in") != "none" && json_int(mj, "idle") < 2)
+						{
+							now.push_back(json_str(mj, "direct").empty() ? "(" + c + ")" : "[" + c + "]");
+							taken.push_back(c);
+						}
 					// modules keeping the lane for their next transmission (quiet less than
 					// DeviceSticky): ~B
 					const int sticky = json_int(cfg_json, "device_sticky");
-					for (char c = 'A'; c <= 'Z'; c++)
-					{
-						const auto mj = json_obj(mods, std::string(1, c));
-						if (!mj.empty() && json_str(mj, "lane") == json_str(lj, "name") && on.find(c) == std::string::npos && json_int(mj, "idle") < sticky)
-							on += "~" + std::string(1, c);
-					}
-					if (!mod.empty() && on.find(mod) == std::string::npos)
-						on += "~" + mod;
+					for (const auto &[c, mj] : modules)
+						if (json_str(mj, "lane") == json_str(lj, "name") && std::find(taken.begin(), taken.end(), c) == taken.end() && json_int(mj, "idle") < sticky)
+						{
+							now.push_back("~" + c);
+							taken.push_back(c);
+						}
+					if (!mod.empty() && std::find(taken.begin(), taken.end(), mod) == taken.end())
+						now.push_back("~" + mod);
+					// with several reflectors the labels apart by a space
+					on.clear();
+					for (const auto &n : now)
+						on += (several && !on.empty() ? " " : "") + n;
 				}
 				else if (out)
 				{
 					on.clear();
-					const auto mods = json_obj(last_json, "modules");
-					for (char c = 'A'; c <= 'Z' && on.empty(); c++)
-					{
-						const auto mj = json_obj(mods, std::string(1, c));
-						if (!mj.empty() && json_str(mj, "lane") == json_str(lj, "name") && json_str(mj, "codec_in") != "none" && json_int(mj, "idle") < 2)
-							on = std::string(1, c);
-					}
+					for (const auto &[c, mj] : modules)
+						if (json_str(mj, "lane") == json_str(lj, "name") && json_str(mj, "codec_in") != "none" && json_int(mj, "idle") < 2)
+						{
+							on = c;
+							break;
+						}
 				}
-				put(" " + label + " " + (on.empty() ? "-" : on) + " " + std::to_string(json_int(lj, hour ? "hour" : "streams")) + (hour ? "/h" : "") + (out ? " out" : "") + "  ");
+				w.put(" " + label + " " + (on.empty() ? "-" : on) + " " + std::to_string(json_int(lj, hour ? "hour" : "streams")) + (hour ? "/h" : "") + (out ? " out" : "") + "  ");
 			}
-			if (line.size() > 3 && row < rows - 1)
-				mvprintw(row++, 0, "%.*s", cols, line.c_str());
+			w.flush();
 		}
 
 		for (auto &dj : dev_items)
