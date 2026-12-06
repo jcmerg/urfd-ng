@@ -540,11 +540,18 @@ void CTCServer::KeepSettings(size_t pos, const STCPacket &packet)
 		return;
 	}
 	const int8_t gain = int8_t(std::clamp(int(settings.ysf_gain), -24, 12));
-	const uint8_t flags = settings.flags & TC_SETTINGS_DMR_UNCHANGED;
+	const uint8_t flags = settings.flags & (TC_SETTINGS_DMR_UNCHANGED | TC_SETTINGS_NO_DSTAR | TC_SETTINGS_NO_DMR);
 	const uint16_t both = uint16_t(uint8_t(gain)) | uint16_t(flags << 8);
-	if (m_YsfGain[pos].exchange(both) != both)
+	const uint16_t was = m_YsfGain[pos].exchange(both);
+	const uint16_t ysf = 0xffu | (TC_SETTINGS_DMR_UNCHANGED << 8);
+	if ((was & ysf) != (both & ysf))
 		std::cout << "Transcoder of module '" << m_Modules[pos] << "': YSF DN " << (gain > 0 ? "+" : "") << int(gain) << " dB to DMR"
 		          << ((flags & TC_SETTINGS_DMR_UNCHANGED) ? ", not for DMR/YSF DN sources (passed on unchanged)" : "") << std::endl;
+	const uint8_t none = flags & (TC_SETTINGS_NO_DSTAR | TC_SETTINGS_NO_DMR);
+	if (none && none != ((was >> 8) & (TC_SETTINGS_NO_DSTAR | TC_SETTINGS_NO_DMR)))
+		std::cout << "Transcoder of module '" << m_Modules[pos] << "': no vocoder for "
+		          << (none == (TC_SETTINGS_NO_DSTAR | TC_SETTINGS_NO_DMR) ? "D-Star and DMR, their" : none == TC_SETTINGS_NO_DSTAR ? "D-Star, its" : "DMR, its")
+		          << " streams pass untranscoded" << std::endl;
 	KeepVersion(pos, (settings.flags & TC_SETTINGS_VERSION)
 		? (uint32_t(settings.ver_major) << 16) | (uint32_t(settings.ver_minor) << 8) | uint32_t(settings.ver_revision) : 0);
 }
@@ -585,6 +592,14 @@ int CTCServer::GetYsfGain(char module, bool same_mode) const
 	if (same_mode && ((both >> 8) & TC_SETTINGS_DMR_UNCHANGED))
 		return 0;
 	return int(int8_t(both & 0xffu));
+}
+
+uint8_t CTCServer::NoVocoder(char module) const
+{
+	const auto pos = m_Modules.find(module);
+	if (pos >= m_YsfGain.size())
+		return 0;
+	return uint8_t(m_YsfGain[pos].load(std::memory_order_relaxed) >> 8) & (TC_SETTINGS_NO_DSTAR | TC_SETTINGS_NO_DMR);
 }
 
 bool CTCServer::Open(const std::string &address, const std::string &modules, uint16_t port)
@@ -1197,7 +1212,7 @@ void CTCClient::ping(char module)
 	settings.magic = TC_SETTINGS_MAGIC;
 	settings.version = 1;
 	settings.ysf_gain = m_SendYsfGain.load();
-	settings.flags = m_SendFlags.load() | TC_SETTINGS_VERSION;
+	settings.flags = m_SendFlags.load() | m_SendNoVocoder.load() | TC_SETTINGS_VERSION;
 	settings.ver_major = URFD_VERSION_MAJOR;
 	settings.ver_minor = URFD_VERSION_MINOR;
 	settings.ver_revision = URFD_VERSION_REVISION;

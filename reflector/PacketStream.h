@@ -85,6 +85,9 @@ public:
 	bool             HasCodecStream(void) const      { return m_CodecStream != nullptr; }
 	// whether the open stream goes through the transcoder, fixed when it opened
 	bool             IsTranscoding(void) const      { return m_Transcode; }
+	// whether the open stream's tcd codes D-Star or DMR for it (always for other codecs,
+	// and for a stream not transcoded), fixed when it opened
+	bool             TcdCodes(ECodecType codec) const { return !(m_TcdMissing & (ECodecType::dstar == codec ? TC_SETTINGS_NO_DSTAR : ECodecType::dmr == codec ? TC_SETTINGS_NO_DMR : 0)); }
 	bool             IsCodecPipelineEmpty(void) { return !m_Transcode || !m_CodecStream || m_CodecStream->IsPipelineEmpty(); }	// a stream not transcoded waits for nothing there
 	uint32_t         GetSourceTG(void) const        { return m_uiSourceTG; }
 	void             SetSourceTG(uint32_t tg)       { m_uiSourceTG = tg; if (m_Transcode) m_CodecStream->UpdateSlowDataTG(tg); }
@@ -109,6 +112,7 @@ protected:
 	std::shared_ptr<CClient> m_OwnerClient;
 	std::unique_ptr<CCodecStream> m_CodecStream;
 	std::atomic<bool> m_Transcode { false };	// this stream goes through the transcoder (decided when it opens)
+	std::atomic<uint8_t> m_TcdMissing { 0 };	// TC_SETTINGS_NO_DSTAR, _NO_DMR of its tcd (decided when it opens)
 	std::atomic<bool> m_bLastPushed { false };
 	std::atomic<bool> m_bLastRouted { false };
 	std::atomic<bool> m_bEcho { false };

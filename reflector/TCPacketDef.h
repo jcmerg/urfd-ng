@@ -94,6 +94,11 @@ constexpr uint8_t TC_SETTINGS_DMR_UNCHANGED = 0x01u;
 // the ver_* fields hold tcd's version (urfd-ng 4.44.1 on; urfd and tcd share
 // one version since): a urfd before reads only the fields above
 constexpr uint8_t TC_SETTINGS_VERSION = 0x02u;
+// tcd has no vocoder for D-Star / DMR (no AMBE device, no codec plugin): urfd
+// sends it no stream of that codec (the stream passes the module as on one
+// without tcd) and routes the module's other streams to no protocol of it
+constexpr uint8_t TC_SETTINGS_NO_DSTAR = 0x04u;
+constexpr uint8_t TC_SETTINGS_NO_DMR = 0x08u;
 
 // the settings in a packet from tcd, false if it has none
 inline bool GetTCSettings(const STCPacket &packet, STCSettings &settings)

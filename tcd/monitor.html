@@ -1156,8 +1156,13 @@ function loadCodecs(codecs) {
     sel.innerHTML = c.options.map(function (o) {
       return '<option value="' + esc(o) + '"' + (o === c.use ? ' selected' : '') + '>' + esc(o === 'dvsi' ? 'DVSI hardware' : o === 'op25' ? 'OP25 (built in)' : o === 'codec2' ? 'Codec2 (built in)' : o) + '</option>';
     }).join('');
-    $('codec_' + k + '_row').hidden = c.options.length < 2;
-    any = any || c.options.length > 1;
+    // D-Star and DMR without a vocoder (no AMBE device, no codec plugin): passed on untranscoded
+    var none = !c.options.length && (k === 'dstar' || k === 'dmr');
+    if (none)
+      sel.innerHTML = '<option value="">none - passed on untranscoded</option>';
+    sel.disabled = none;
+    $('codec_' + k + '_row').hidden = c.options.length < 2 && !none;
+    any = any || c.options.length > 1 || none;
   });
   $('pool_row').hidden = !data.pool_available;
   $('device_pool').value = String(data.config.device_pool || 0);

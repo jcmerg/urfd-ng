@@ -77,8 +77,11 @@ bool CPacketStream::OpenPacketStream(const CDvHeaderPacket &DvHeader, std::share
 		m_Dprs.Reset();
 		m_LastPacketTime.start();
 		// with [Transcoder] Modules = auto a module is transcoded only while tcd is connected for it;
-		// an echo playback was recorded after the transcoder and has every codec already
-		m_Transcode = !echo && m_CodecStream && g_Reflector.IsTranscoded(m_PSModule);
+		// an echo playback was recorded after the transcoder and has every codec already;
+		// a codec tcd has no vocoder for (D-Star, DMR) passes as on a module without it
+		const uint8_t missing = g_TCServer.NoVocoder(m_PSModule);
+		m_Transcode = !echo && m_CodecStream && g_Reflector.IsTranscoded(m_PSModule) && g_TCServer.HasVocoder(m_PSModule, DvHeader.GetCodecIn(), missing);
+		m_TcdMissing = m_Transcode ? missing : 0;
 		if (m_Transcode)
 			m_CodecStream->ResetStats(m_uiStreamId, m_DvHeader.GetCodecIn());
 		// open once all of it is set: a close reads it (ClosePacketStream)
