@@ -118,6 +118,15 @@ struct ReflectorStats
 	std::atomic<uint32_t> packets_tx{0};
 };
 
+// one reflector of tcd.ini (a Reflector line, or today's keys without a name):
+// set once at start, but connected: its modules linked now
+struct ReflectorLinkStats
+{
+	std::string name, address;
+	int modules{0};
+	std::atomic<int> connected{0};
+};
+
 class CTcdStats
 {
 public:
@@ -187,6 +196,9 @@ public:
 	WorkerStats    workers[MAX_WORKERS];
 	std::atomic<int> num_workers{0};	// set once the workers run
 	ReflectorStats reflector;
+	static constexpr int MAX_REFLECTORS = kMaxModules;	// a reflector has a module at least
+	ReflectorLinkStats reflectors[MAX_REFLECTORS];
+	int num_reflectors{0};	// set once at start
 
 	// Configuration (readable by monitor, writable by REST)
 	struct Config

@@ -142,7 +142,11 @@ protected:
 	void RunJob(SJob &job);
 	// the packet to the reflector once every codec is set (only its worker sets them)
 	void SendIfDone(const std::shared_ptr<CTranscoderPacket> &packet);
-	CTCClient tcClient;
+	// one per reflector (g_Modules.Reflector(r)), in line order; they know the
+	// modules by their letters, tcd by their codes (ModuleMap.h)
+	std::vector<std::unique_ptr<CTCClient>> tcClients;
+	// the client of a module's reflector (the first for a code of none)
+	CTCClient &ClientOf(char code);
 	// what an AMBE device is opened with, from the monitor (tcd.ini at the start):
 	// DeviceCompand and the DVSI gains in dB. A change opens a device again once
 	// its streams are done, when it concerns one of its codecs

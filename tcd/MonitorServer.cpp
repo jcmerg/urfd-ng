@@ -19,6 +19,7 @@
 #include "TcdStats.h"
 #include "CodecPlugin.h"
 #include "Configure.h"
+#include "ModuleMap.h"
 #include "Version.h"
 #include <libwebsockets.h>
 #include <algorithm>
@@ -134,7 +135,7 @@ std::string CMonitorServer::BuildStatsJson()
 		if (!first) js << ",";
 		first = false;
 
-		js << "\"" << mod << "\":{"
+		js << "\"" << jstr(g_Modules.Label(mod)) << "\":{"	// the letter with one reflector
 		   << "\"codec_in\":\"" << codec_name(m.codec_in.load(std::memory_order_relaxed)) << "\""
 		   << ",\"last_codec\":\"" << codec_name(m.last_codec.load(std::memory_order_relaxed)) << "\""
 		   << ",\"stream_id\":" << m.stream_id.load(std::memory_order_relaxed)
