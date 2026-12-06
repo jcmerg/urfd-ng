@@ -129,7 +129,14 @@ public:
 	int GetYsfGain(char module, bool same_mode = false) const;
 	// false when the module's tcd said it has no vocoder for the codec (D-Star or
 	// DMR: TC_SETTINGS_NO_DSTAR, _NO_DMR), true otherwise
-	bool HasVocoder(char module, ECodecType codec) const;
+	// flags: NoVocoder() read before, for one decision with the same flags
+	bool HasVocoder(char module, ECodecType codec) const { return HasVocoder(module, codec, NoVocoder(module)); }
+	static bool HasVocoder(char, ECodecType codec, uint8_t flags)
+	{
+		return !(flags & (ECodecType::dstar == codec ? TC_SETTINGS_NO_DSTAR : ECodecType::dmr == codec ? TC_SETTINGS_NO_DMR : 0));
+	}
+	// the module's TC_SETTINGS_NO_DSTAR and _NO_DMR, 0 without a tcd or before its first settings
+	uint8_t NoVocoder(char module) const;
 
 private:
 	// a new connection in its handshake, see TryAccept()

@@ -830,6 +830,9 @@ bool CController::InitVocoders()
 		return true;
 	std::list<SAmbeDevice> deviceset;
 	IdentifyDevices(found, deviceset);
+	// DeviceSerial lines that name devices: tcd starts only with a vocoder for D-Star
+	// and DMR; without them (or with DeviceSerial = none) it may start without one
+	const bool named_devices = !g_Conf.GetNoDevices() && !g_Conf.GetDeviceSerials().empty();
 
 	// "mixed" is for a DV3003 alone; anywhere else it changes nothing
 	auto is_mixed = [&](const SAmbeDevice &d) { return std::find(mixed_nodes.begin(), mixed_nodes.end(), d.node) != mixed_nodes.end(); };
@@ -852,11 +855,24 @@ bool CController::InitVocoders()
 		AddChannels(kChoiceDMR, 0, { 1, 2 });
 		std::cout << "Mixed mode: " << dev.desc << " (" << dev.node << "), D-Star on channel 0, DMR on channels 1 and 2" << std::endl;
 	}
-	else if (!deviceset.empty() && (dstar_forced || dmr_forced || deviceset.size() == 1))
+	else if ((named_devices || !deviceset.empty()) && (dstar_forced || dmr_forced || deviceset.size() == 1))
 	{
-		// one device for one of the two, a plugin (or nothing) for the other
+		// one device for one of the two, a plugin (or, without devices named, nothing) for the other
+		if (deviceset.empty())
+		{
+			std::cerr << "Could not find an AMBE device for " << (dstar_forced ? "DMR" : "D-Star") << "!" << std::endl;
+			std::cerr << "Run 'tcd --list-devices' to see the connected USB serial devices." << std::endl;
+			return true;
+		}
 		// without a choice in tcd.ini the device does D-Star, a DMR plugin DMR
 		const bool device_does_dmr = dstar_forced || (!dmr_forced && !dmr_sw && dstar_plugin);
+		if (named_devices && !device_does_dmr && !dmr_sw)
+		{
+			std::cerr << "ERROR: A single DVSI device needs a codec plugin for DMR (CodecPlugin = ... in tcd.ini)." << std::endl;
+			std::cerr << "       Without one, two devices are needed: 2x DV3000, 2x DV3003," << std::endl;
+			std::cerr << "       or one DV3000 + one DV3003 (mixed mode)." << std::endl;
+			return true;
+		}
 		// with the other codec chosen in software every device does this one, by name
 		const int k = device_does_dmr ? kChoiceDMR : kChoiceDStar;
 		for (const auto &dev : SortedDevices(deviceset))
@@ -951,6 +967,16 @@ bool CController::InitVocoders()
 	else if (dstar_plugin && dmr_sw)
 	{
 		std::cout << "No AMBE device: D-Star and DMR in software" << std::endl;
+	}
+	else if (named_devices)
+	{
+		// DeviceSerial names the devices: one missing at the start (a boot race, USB
+		// passthrough) stops tcd, so systemd or Docker starts it again
+		std::cerr << "Could not find an AMBE device!" << std::endl;
+		std::cerr << "Run 'tcd --list-devices' to see the connected USB serial devices." << std::endl;
+		std::cerr << "Use 'DeviceSerial = <serial>' in tcd.ini to select your AMBE device," << std::endl;
+		std::cerr << "or load codec plugins for D-Star and DMR (CodecPlugin = ...)." << std::endl;
+		return true;
 	}
 	// else no device and no plugin for one or both of D-Star and DMR: said below
 

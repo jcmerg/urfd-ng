@@ -101,7 +101,7 @@ make -j$(sysctl -n hw.ncpu)
 
 ## Hardware
 
-Jedes transcodierte Modul braucht einen D-Star-Kanal und einen DMR/YSF-Kanal. Ein DV3000 (ThumbDV, DVstick-30, USB-3000) hat einen Kanal, ein DV3003 (DVstick-33, USB-3003) drei. Ein Codec ohne Gerät kann von einem [Codec-Plugin](#codec-plugins) kommen. Ohne AMBE-Gerät und ohne Codec-Plugin für D-Star und/oder DMR startet tcd mit einer Warnung und transcodiert P25, M17, USRP und SVX weiter; der Reflektor gibt D-Star- und DMR-Streams untranscodiert weiter, nur an die Protokolle ihres eigenen Codecs, und die anderen Streams erreichen kein Protokoll des fehlenden Codecs.
+Jedes transcodierte Modul braucht einen D-Star-Kanal und einen DMR/YSF-Kanal. Ein DV3000 (ThumbDV, DVstick-30, USB-3000) hat einen Kanal, ein DV3003 (DVstick-33, USB-3003) drei. Ein Codec ohne Gerät kann von einem [Codec-Plugin](#codec-plugins) kommen. Ohne AMBE-Gerät und ohne Codec-Plugin für D-Star und/oder DMR startet tcd mit einer Warnung (nur wenn keine `DeviceSerial`-Zeile ein Gerät nennt: fehlt ein genanntes Gerät, beendet sich tcd, damit systemd oder Docker es neu startet) und transcodiert P25, M17, USRP und SVX weiter; der Reflektor gibt D-Star- und DMR-Streams untranscodiert weiter, nur an die Protokolle ihres eigenen Codecs, und die anderen Streams erreichen kein Protokoll des fehlenden Codecs.
 
 > **Zuerst die Geräte, das Plugin als Rückfall:** Die AMBE-Kanäle werden nur für eine Betriebsart genutzt, deren Vocoder die DVSI-Hardware ist (`CodecDStar` / `CodecDMR` = `dvsi`, „Vocoder“ im [Web-Dashboard](#web-dashboard)). Nur dann laufen die Module mit Kanal über die Geräte und das Codec-Plugin übernimmt den Rest, und nur dann zählen die Modul-Reihenfolge (`DeviceModules`, „Channels go to“) und `DeviceChannels`. Eine Betriebsart, die auf ein Plugin gestellt ist, codiert jedes Modul in Software, die Geräte bleiben dafür ungenutzt. Das Dashboard blendet diese Zeilen ab, solange keine der beiden Betriebsarten auf `dvsi` steht.
 
@@ -117,7 +117,7 @@ Jedes transcodierte Modul braucht einen D-Star-Kanal und einen DMR/YSF-Kanal. Ei
 | 2× DV3003 | — | bis 3 | eines für D-Star, eines für DMR/YSF |
 | 3 Geräte und mehr (z. B. USB-3012) | für die Module über die Kanäle hinaus | halb so viele wie Kanäle | siehe [unten](#ab-drei-geräten) |
 
-Ein einzelnes Gerät braucht ein Codec-Plugin für den anderen Codec; ohne macht es D-Star, und DMR hat keinen Vocoder (siehe oben). Mit zwei Geräten ist kein Plugin nötig: [`DmrGainMode = on`](#gleiche-betriebsart-dmrgainmode--usrpgainmode) gibt DMR → DMR/YSF die AGC ohne Neucodierung. tcd erkennt die Geräte und wählt den Betrieb selbst. Bei mehr Modulen als Kanälen nehmen die Geräte die ersten Module aus `Modules`, der Rest geht an ein Codec-Plugin (oder den [Kanal-Pool](#kanal-pool-devicechannels--pool) nutzen).
+Ein einzelnes Gerät braucht ein Codec-Plugin für den anderen Codec; ohne startet tcd nicht, wenn `DeviceSerial` das Gerät nennt, sonst macht das Gerät D-Star, und DMR hat keinen Vocoder (siehe oben). Mit zwei Geräten ist kein Plugin nötig: [`DmrGainMode = on`](#gleiche-betriebsart-dmrgainmode--usrpgainmode) gibt DMR → DMR/YSF die AGC ohne Neucodierung. tcd erkennt die Geräte und wählt den Betrieb selbst. Bei mehr Modulen als Kanälen nehmen die Geräte die ersten Module aus `Modules`, der Rest geht an ein Codec-Plugin (oder den [Kanal-Pool](#kanal-pool-devicechannels--pool) nutzen).
 
 ### Mischbetrieb: DV3000 + DV3003
 

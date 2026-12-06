@@ -594,17 +594,12 @@ int CTCServer::GetYsfGain(char module, bool same_mode) const
 	return int(int8_t(both & 0xffu));
 }
 
-bool CTCServer::HasVocoder(char module, ECodecType codec) const
+uint8_t CTCServer::NoVocoder(char module) const
 {
 	const auto pos = m_Modules.find(module);
 	if (pos >= m_YsfGain.size())
-		return true;
-	const uint8_t flags = uint8_t(m_YsfGain[pos].load(std::memory_order_relaxed) >> 8);
-	if (ECodecType::dstar == codec)
-		return !(flags & TC_SETTINGS_NO_DSTAR);
-	if (ECodecType::dmr == codec)
-		return !(flags & TC_SETTINGS_NO_DMR);
-	return true;
+		return 0;
+	return uint8_t(m_YsfGain[pos].load(std::memory_order_relaxed) >> 8) & (TC_SETTINGS_NO_DSTAR | TC_SETTINGS_NO_DMR);
 }
 
 bool CTCServer::Open(const std::string &address, const std::string &modules, uint16_t port)
