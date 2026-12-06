@@ -19,6 +19,7 @@ import traceback
 
 sys.path.insert(0, "/e2e/lib")
 import audio  # noqa: E402
+import plugins  # noqa: E402
 from base import env_host  # noqa: E402
 
 HOST = env_host()
@@ -64,6 +65,10 @@ def make_clients(module, exclude=()):
                 kw.setdefault("text", {"callsign": "DL1KKK", "dmrid": 1234011})
                 return super().send_pcm(pcm, **kw)
         f["usrp"] = lambda: USRPInfoClient(HOST, module=module)
+    # the plugins' clients (lib/plugins.py), numbered like the other callsigns/IDs
+    for proto, cls in plugins.matrix_clients():
+        f[proto] = lambda cls=cls: cls(HOST, number="1234003", password="secret", callsign="DL1CCC",
+                                       module=module, group=str(TG.get(module, 9001)))
     return {k: v for k, v in f.items() if k not in exclude}
 
 
@@ -80,8 +85,8 @@ def connect_all(factories):
     return clients, errors
 
 
-# protocols that stay on IPv4: left out of a matrix over IPv6
-IPV4_ONLY = ()
+# protocols that stay on IPv4: left out of a matrix over IPv6 (plugin clients with IPV4_ONLY = True)
+IPV4_ONLY = tuple(p for p, c in plugins.matrix_clients() if getattr(c, "IPV4_ONLY", False))
 
 
 def run(module, fixture, label, only=None, parallel=None, settle=2.5, exclude=()):

@@ -67,7 +67,7 @@ up)
     fi
     find "$cfg" -type f \( -name '*.ini' -o -name '*.interlink' \) -exec sed -i '' "s/172\.30\.0\./$net./g; s/fd00:30:0::/$net6::/g" {} +
     # the plugins' tests in the runner
-    pp=/e2e/lib
+    pp=/e2e/lib; mc=""
     {
         echo "services:"
         echo "  runner:"
@@ -75,9 +75,12 @@ up)
         for p in ${E2E_PLUGINS[@]+"${E2E_PLUGINS[@]}"}; do
             echo "      - $(e2e_plugin DIR "$p"):/e2e/plugins/$p:ro"
             if [ -d "$(e2e_plugin DIR "$p")/clients" ]; then pp="$pp:/e2e/plugins/$p/clients"; fi
+            # the plugins' matrix clients "module:Class@dir" (lib/plugins.py)
+            if [ -n "$(e2e_plugin MATRIX_CLIENT "$p")" ]; then mc="$mc $(e2e_plugin MATRIX_CLIENT "$p")@$p"; fi
         done
         echo "    environment:"
         echo "      - PYTHONPATH=$pp"
+        echo "      - E2E_MATRIX_CLIENTS=${mc# }"
     } > "$ovr"
     echo "$pp" > "out/stacks/$name/pythonpath"
     echo "$net" > "out/stacks/$name/net"

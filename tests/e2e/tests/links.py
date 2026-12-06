@@ -14,6 +14,7 @@ import time
 
 sys.path.insert(0, "/e2e/lib")
 import audio  # noqa: E402
+import plugins  # noqa: E402
 from base import env_host  # noqa: E402
 from clients.m17 import M17Client  # noqa: E402
 from clients.dstar import DExtraClient  # noqa: E402
@@ -54,7 +55,21 @@ def main():
                 print(f"{kind:13s} {m} {src_side}->{dst_side}: connect failed {e!r}", flush=True)
                 results.append({"module": m, "link": kind, "dir": f"{src_side}->{dst_side}", "error": repr(e)})
                 continue
+            # the plugins' clients listen on the far side too (reported, not a failure)
+            prx = {}
+            for proto, cls in plugins.matrix_clients():
+                if getattr(cls, "IPV4_ONLY", False) and ":" in dst_host:
+                    continue
+                try:
+                    c = cls(dst_host, number="1234003", password="secret", callsign=next(calls),
+                            module=m, group="9001")
+                    c.connect()
+                    prx[proto] = c
+                except Exception as e:
+                    print(f"{kind:13s} {m} {proto} connect failed {e!r}", flush=True)
             time.sleep(1)
+            for c in prx.values():
+                c.start_capture()
             for w in watchers.values():
                 w.start_capture()
             rx.start_capture()
@@ -62,6 +77,9 @@ def main():
             rx.wait_quiet(1.0, 15)
             time.sleep(2.5)
             cap_rx = rx.stop_capture()
+            plug = {proto: len(c.stop_capture().streams) for proto, c in prx.items()}
+            for c in prx.values():
+                c.disconnect()
             heard = {}
             for (side, wm), w in watchers.items():
                 cap = w.stop_capture()
@@ -73,7 +91,8 @@ def main():
             res = {"module": m, "link": kind, "dir": f"{src_side}->{dst_side}",
                    "dextra": qd, "dextra_streams": cap_rx.summary(),
                    "m17_frames_far": m17_dst, "heard_by": heard,
-                   "crosstalk": sorted(k for k in heard if k not in (f"{src_side}:{m}", f"{dst_side}:{m}"))}
+                   "crosstalk": sorted(k for k in heard if k not in (f"{src_side}:{m}", f"{dst_side}:{m}")),
+                   "plugin_streams": plug}
             if qd.get("ok") and len(cap_rx.streams):
                 audio.save_wav(f"{OUT}/{m}_{src_side}{dst_side}.wav", cap_rx.pcm())
             print(f"{kind:13s} {m} {src_side}->{dst_side}: dextra pesq={qd.get('pesq')} cov={qd.get('coverage')} "

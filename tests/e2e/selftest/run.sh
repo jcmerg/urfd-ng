@@ -88,6 +88,22 @@ else
 fi
 command rm -rf out/stacks/selftest
 
+# matrix_clients: a plugin's E2E_MATRIX_CLIENT reaches the runner as E2E_MATRIX_CLIENTS (stack.sh) and
+# lib/plugins.py loads it; without one the list is empty
+out=$(E2E_PLUGIN_DIRS="$P/matrix:$P/good" E2E_GROUP=selfgood ./stack.sh --dry-run up selftest 99 2>&1); rc=$?
+ovr=out/stacks/selftest/compose.override.yml
+env=$(grep -o 'E2E_MATRIX_CLIENTS=.*' "$ovr" 2>/dev/null)
+got=$(E2E_MATRIX_CLIENTS="selfclient:SelfClient@matrix" PYTHONPATH="$P/matrix/tests/e2e/clients:lib" python3 -c \
+      'import plugins; print([(p, c.__name__, c.IPV4_ONLY) for p, c in plugins.matrix_clients()])' 2>&1)
+none=$(PYTHONPATH=lib python3 -c 'import plugins; print(plugins.matrix_clients())' 2>&1)
+if [ $rc -eq 0 ] && [ "$env" = "E2E_MATRIX_CLIENTS=selfclient:SelfClient@matrix" ] &&
+   [ "$got" = "[('selfproto', 'SelfClient', True)]" ] && [ "$none" = "[]" ]; then
+    ok matrix_clients
+else
+    fail matrix_clients "rc $rc env '$env' got '$got' none '$none'"
+fi
+command rm -rf out/stacks/selftest
+
 # affected: a change matching a plugin's E2E_AFFECTS selects its groups
 t=$(mktemp -d "${TMPDIR:-/tmp}/e2e-selftest.XXXXXX")
 ( cd "$t" && git init -q -b main && mkdir reflector && echo a > reflector/SelfGood.cpp && echo a > README.md &&
