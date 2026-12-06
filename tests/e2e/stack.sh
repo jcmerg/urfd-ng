@@ -91,7 +91,7 @@ up)
         overlay "$p" "$(e2e_plugin DIR "$p")/overlay/base" all
     done
     g=${E2E_GROUP:-$name}
-    if e2e_is_plugin_group "$g" && [ -n "$(e2e_group OVERLAY "$g")" ]; then
+    if e2e_is_plugin_group "$g" && [ -n "$(e2e_group OVERLAY "$g")" ] && [ -z "$(e2e_group_skip "$g")" ]; then
         overlay "$(e2e_group PLUGIN "$g")" "$(e2e_group DIR "$g")/$(e2e_group OVERLAY "$g")" all
     fi
     find "$cfg" -type f \( -name '*.ini' -o -name '*.interlink' \) -exec sed -i '' "s/172\.30\.0\./$net./g; s/fd00:30:0::/$net6::/g" {} +
@@ -110,6 +110,8 @@ up)
         echo "    environment:"
         echo "      - PYTHONPATH=$pp"
         echo "      - E2E_MATRIX_CLIENTS=${mc# }"
+        # the codec plugins in use, by name (a test that must not find them in urfd's output)
+        echo "      - E2E_CODECS=${E2E_CODECS[*]+${E2E_CODECS[*]}}"
         # the first codec plugin: AMBE for the tests (lib/e2e_pytest.py needs_ambe), the
         # runner's vocoder (its .so from the tcd image) and its floors (lib/floors.py)
         if [ $n -gt 0 ]; then

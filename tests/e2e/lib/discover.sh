@@ -91,6 +91,15 @@ e2e_is_codec() {
     return 1
 }
 
+# why a plugin group is left out, empty when it runs: a codec plugin's groups need it loaded,
+# so they are left out when E2E_CODEC leaves the plugin out
+e2e_group_skip() {
+    local p; p=$(e2e_group PLUGIN "$1")
+    [ -n "$p" ] && [ "$(e2e_plugin CODEC_AMBE "$p")" = 1 ] && ! e2e_is_codec "$p" &&
+        echo "codec plugin $p is not in E2E_CODEC"
+    return 0
+}
+
 # the environment of a group's E2E_RUN / E2E_WATCH script: e2e_env <stack> <group> <cmd...>
 # (E2E_IMAGE: the group's image from build.sh, urfd-e2e-<group>:<tag>, empty without E2E_IMAGE_<group>)
 e2e_env() {

@@ -56,6 +56,19 @@ else
     fail codec_order "default '$o1', E2E_CODEC '$o2', unknown rc $rc3 '$o3'"
 fi
 
+# codec_group_skip: E2E_CODEC leaves a_codec out: --list marks its group, run_all.sh skips it
+# with one line (nothing else to run: no build, no stack), stack.sh leaves its overlay out
+l=$(E2E_CODEC=b_codec E2E_PLUGIN_DIRS="$P/b_codec:$P/a_codec" ./run_all.sh --list 2>&1)
+r=$(E2E_CODEC=b_codec E2E_PLUGIN_DIRS="$P/b_codec:$P/a_codec" ./run_all.sh a-codec 2>&1); rc=$?
+if printf '%s\n' "$l" | grep -qx "a-codec	$P/a_codec/tests/e2e	left out: codec plugin a_codec is not in E2E_CODEC" &&
+   printf '%s\n' "$l" | grep -qx "b-codec	$P/b_codec/tests/e2e" && [ $rc -eq 0 ] &&
+   [ "$r" = "skip a-codec: codec plugin a_codec is not in E2E_CODEC
+no group to run" ]; then
+    ok codec_group_skip
+else
+    fail codec_group_skip "list '$l' run rc $rc '$r'"
+fi
+
 # overlay_order: codec plugins (tcd-a: appends in order, the other lines reversed so the first
 # plugin's CodecDStar wins; tcd-b the other way round), the other plugins' base overlays
 # alphabetical, the group's own overlay last; the override mounts every plugin

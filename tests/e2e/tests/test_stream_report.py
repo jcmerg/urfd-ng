@@ -103,7 +103,8 @@ def test_report_normal():
     assert a["clipped_percent"] < floors.get("clip_percent"), a
     assert a["fec"]["frames"] > 150 and a["fec"]["uncorrectable"] == 0, a
     text = json.dumps(e).lower()
-    for word in ("mbelib", "dvsi", "plugin", "vocoder"):
+    # nothing of tcd's vocoders: the codec plugins in use (stack.sh) and the generic words
+    for word in os.environ.get("E2E_CODECS", "").lower().split() + ["dvsi", "plugin", "vocoder"]:
         assert word not in text, word
 
 

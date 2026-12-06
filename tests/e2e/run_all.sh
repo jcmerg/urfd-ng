@@ -32,7 +32,8 @@
 # tcdcodecs: P25 and M17 on tcd's own vocoders, the group's stack started again per tcd-a
 # configuration op25, nop25, nobuiltin (tools/tcdcodecs_run.sh, tests/test_tcdcodecs.py).
 # Without a codec plugin for AMBE (tcd/plugins/<dir>/tests/e2e/e2e.conf, E2E_CODEC_AMBE=1) the
-# tests marked needs_ambe are skipped (lib/e2e_pytest.py), the rest runs.
+# tests marked needs_ambe are skipped (lib/e2e_pytest.py), the rest runs. The groups of a codec
+# plugin that E2E_CODEC leaves out are left out too (one "skip" line each).
 # asan: the matrix and the link tests on the sanitizer images (build.sh ... asan), a summary of
 # the sanitizer reports in out/results/asan/sanitizer.txt.
 set -e
@@ -41,7 +42,10 @@ cd "$(dirname "$0")"
 e2e_discover
 if [ "$1" = --list ]; then
     for g in "${E2E_CORE_GROUPS[@]}"; do printf '%s\tcore\n' "$g"; done
-    for g in ${E2E_PLUGIN_GROUPS[@]+"${E2E_PLUGIN_GROUPS[@]}"}; do printf '%s\t%s\n' "$g" "$(e2e_group DIR "$g")"; done
+    for g in ${E2E_PLUGIN_GROUPS[@]+"${E2E_PLUGIN_GROUPS[@]}"}; do
+        why=$(e2e_group_skip "$g")
+        printf '%s\t%s%s\n' "$g" "$(e2e_group DIR "$g")" "${why:+	left out: $why}"
+    done
     exit 0
 fi
 parallel=""; quick=""
@@ -55,6 +59,14 @@ if [ ${#groups[@]} -eq 0 ]; then
             ${E2E_PLUGIN_GROUPS[@]+"${E2E_PLUGIN_GROUPS[@]}"})
     [ -n "$quick" ] || groups+=(matrix links)
 fi
+# a codec plugin's groups without that plugin loaded (E2E_CODEC leaves it out): left out
+run=()
+for g in "${groups[@]}"; do
+    why=$(e2e_group_skip "$g")
+    if [ -n "$why" ]; then echo "skip $g: $why"; else run+=("$g"); fi
+done
+groups=(${run[@]+"${run[@]}"})
+[ ${#groups[@]} -gt 0 ] || { echo "no group to run"; exit 0; }
 [ -n "$quick" ] && export E2E_QUICK=1
 
 if [ -z "$E2E_NO_BUILD" ]; then
