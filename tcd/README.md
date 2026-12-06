@@ -2,7 +2,7 @@
 
 **English** | [Deutsch](README.de.md)
 
-**Version 4.45.0** — the transcoder of [urfd-ng](../README.md), in the `tcd/` folder of the same repository. Based on [n7tae/tcd](https://github.com/n7tae/tcd). What changed from version to version is in the [release notes](https://github.com/jcmerg/urfd-ng/releases).
+**Version 4.45.2** — the transcoder of [urfd-ng](../README.md), in the `tcd/` folder of the same repository. Based on [n7tae/tcd](https://github.com/n7tae/tcd). What changed from version to version is in the [release notes](https://github.com/jcmerg/urfd-ng/releases).
 
 tcd converts voice between the digital modes on a URF reflector, so a D-Star user hears a DMR user and the other way round. The reflector hands the audio of its transcoded modules to tcd over TCP and gets every other mode back.
 
@@ -101,13 +101,14 @@ make -j$(sysctl -n hw.ncpu)
 
 ## Hardware
 
-Each transcoded module needs a D-Star channel and a DMR/YSF channel. A DV3000 (ThumbDV, DVstick-30, USB-3000) has one channel, a DV3003 (DVstick-33, USB-3003) three. A codec without a device can come from a [codec plugin](#codec-plugins).
+Each transcoded module needs a D-Star channel and a DMR/YSF channel. A DV3000 (ThumbDV, DVstick-30, USB-3000) has one channel, a DV3003 (DVstick-33, USB-3003) three. A codec without a device can come from a [codec plugin](#codec-plugins). Without an AMBE device and without a codec plugin for D-Star and/or DMR, tcd starts with a warning and still transcodes P25, M17, USRP and SVX; the reflector passes D-Star and DMR streams on untranscoded, to the protocols of their own codec only, and the other streams reach no protocol of the missing codec.
 
 > **Devices first, plugin as fallback:** the AMBE channels are used only for a mode whose vocoder is the DVSI hardware (`CodecDStar` / `CodecDMR` = `dvsi`, "Vocoder" in the [web dashboard](#web-dashboard)). Only then do the modules with a channel run on the devices and the codec plugin takes the rest, and only then do the module order (`DeviceModules`, "Channels go to") and `DeviceChannels` count. A mode set to a plugin codes every module in software, and the devices stay idle for it. The dashboard dims these rows while neither mode is on `dvsi`.
 
 | Hardware | Codec plugin | Modules | Notes |
 |---|---|---|---|
 | none | one for D-Star and DMR | any | everything in software |
+| none | none | any | P25, M17, USRP and SVX only; D-Star and DMR pass untranscoded |
 | 1× DV3000 | one for DMR (or D-Star) | 1 | D-Star on the device, DMR/YSF in software |
 | 1× DV3003 | one for DMR (or D-Star) | up to 3 | D-Star on the device, DMR/YSF in software |
 | 1× DV3003 with `mixed` | one for D-Star and DMR | 1 on the device (plus the DMR of a 2nd), more in software | see [below](#single-dv3003-in-mixed-mode) |
@@ -116,7 +117,7 @@ Each transcoded module needs a D-Star channel and a DMR/YSF channel. A DV3000 (T
 | 2× DV3003 | — | up to 3 | one for D-Star, one for DMR/YSF |
 | 3 devices and more (e.g. USB-3012) | for the modules beyond the channels | half the channels | see [below](#three-devices-and-more) |
 
-A single device needs a codec plugin for the other codec; tcd refuses to start without one. With two devices no plugin is needed: [`DmrGainMode = on`](#same-mode-dmrgainmode--usrpgainmode) gives DMR → DMR/YSF the AGC without re-encoding. tcd detects the devices and picks the mode itself. With more modules than channels, the devices take the first modules of `Modules` and the rest goes to a codec plugin (or use the [channel pool](#channel-pool-devicechannels--pool)).
+A single device needs a codec plugin for the other codec; without one it does D-Star and DMR has no vocoder (see above). With two devices no plugin is needed: [`DmrGainMode = on`](#same-mode-dmrgainmode--usrpgainmode) gives DMR → DMR/YSF the AGC without re-encoding. tcd detects the devices and picks the mode itself. With more modules than channels, the devices take the first modules of `Modules` and the rest goes to a codec plugin (or use the [channel pool](#channel-pool-devicechannels--pool)).
 
 ### Mixed mode: DV3000 + DV3003
 

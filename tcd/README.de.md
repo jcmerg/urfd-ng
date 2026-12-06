@@ -2,7 +2,7 @@
 
 [English](README.md) | **Deutsch**
 
-**Version 4.45.0** — der Transcoder von [urfd-ng](../README.de.md), im Ordner `tcd/` desselben Repositorys. Basiert auf [n7tae/tcd](https://github.com/n7tae/tcd). Was sich von Version zu Version geändert hat, steht in den [Release Notes](https://github.com/jcmerg/urfd-ng/releases).
+**Version 4.45.2** — der Transcoder von [urfd-ng](../README.de.md), im Ordner `tcd/` desselben Repositorys. Basiert auf [n7tae/tcd](https://github.com/n7tae/tcd). Was sich von Version zu Version geändert hat, steht in den [Release Notes](https://github.com/jcmerg/urfd-ng/releases).
 
 tcd wandelt Sprache zwischen den digitalen Betriebsarten eines URF-Reflektors um, damit ein D-Star-Nutzer einen DMR-Nutzer hört und umgekehrt. Der Reflektor gibt das Audio seiner transcodierten Module über TCP an tcd und bekommt alle anderen Betriebsarten zurück.
 
@@ -101,13 +101,14 @@ make -j$(sysctl -n hw.ncpu)
 
 ## Hardware
 
-Jedes transcodierte Modul braucht einen D-Star-Kanal und einen DMR/YSF-Kanal. Ein DV3000 (ThumbDV, DVstick-30, USB-3000) hat einen Kanal, ein DV3003 (DVstick-33, USB-3003) drei. Ein Codec ohne Gerät kann von einem [Codec-Plugin](#codec-plugins) kommen.
+Jedes transcodierte Modul braucht einen D-Star-Kanal und einen DMR/YSF-Kanal. Ein DV3000 (ThumbDV, DVstick-30, USB-3000) hat einen Kanal, ein DV3003 (DVstick-33, USB-3003) drei. Ein Codec ohne Gerät kann von einem [Codec-Plugin](#codec-plugins) kommen. Ohne AMBE-Gerät und ohne Codec-Plugin für D-Star und/oder DMR startet tcd mit einer Warnung und transcodiert P25, M17, USRP und SVX weiter; der Reflektor gibt D-Star- und DMR-Streams untranscodiert weiter, nur an die Protokolle ihres eigenen Codecs, und die anderen Streams erreichen kein Protokoll des fehlenden Codecs.
 
 > **Zuerst die Geräte, das Plugin als Rückfall:** Die AMBE-Kanäle werden nur für eine Betriebsart genutzt, deren Vocoder die DVSI-Hardware ist (`CodecDStar` / `CodecDMR` = `dvsi`, „Vocoder“ im [Web-Dashboard](#web-dashboard)). Nur dann laufen die Module mit Kanal über die Geräte und das Codec-Plugin übernimmt den Rest, und nur dann zählen die Modul-Reihenfolge (`DeviceModules`, „Channels go to“) und `DeviceChannels`. Eine Betriebsart, die auf ein Plugin gestellt ist, codiert jedes Modul in Software, die Geräte bleiben dafür ungenutzt. Das Dashboard blendet diese Zeilen ab, solange keine der beiden Betriebsarten auf `dvsi` steht.
 
 | Hardware | Codec-Plugin | Module | Hinweise |
 |---|---|---|---|
 | keine | eines für D-Star und DMR | beliebig | alles in Software |
+| keine | keines | beliebig | nur P25, M17, USRP und SVX; D-Star und DMR untranscodiert |
 | 1× DV3000 | eines für DMR (oder D-Star) | 1 | D-Star auf dem Gerät, DMR/YSF in Software |
 | 1× DV3003 | eines für DMR (oder D-Star) | bis 3 | D-Star auf dem Gerät, DMR/YSF in Software |
 | 1× DV3003 mit `mixed` | eines für D-Star und DMR | 1 auf dem Gerät (plus das DMR eines 2.), weitere in Software | siehe [unten](#einzelner-dv3003-im-mischbetrieb) |
@@ -116,7 +117,7 @@ Jedes transcodierte Modul braucht einen D-Star-Kanal und einen DMR/YSF-Kanal. Ei
 | 2× DV3003 | — | bis 3 | eines für D-Star, eines für DMR/YSF |
 | 3 Geräte und mehr (z. B. USB-3012) | für die Module über die Kanäle hinaus | halb so viele wie Kanäle | siehe [unten](#ab-drei-geräten) |
 
-Ein einzelnes Gerät braucht ein Codec-Plugin für den anderen Codec; ohne startet tcd nicht. Mit zwei Geräten ist kein Plugin nötig: [`DmrGainMode = on`](#gleiche-betriebsart-dmrgainmode--usrpgainmode) gibt DMR → DMR/YSF die AGC ohne Neucodierung. tcd erkennt die Geräte und wählt den Betrieb selbst. Bei mehr Modulen als Kanälen nehmen die Geräte die ersten Module aus `Modules`, der Rest geht an ein Codec-Plugin (oder den [Kanal-Pool](#kanal-pool-devicechannels--pool) nutzen).
+Ein einzelnes Gerät braucht ein Codec-Plugin für den anderen Codec; ohne macht es D-Star, und DMR hat keinen Vocoder (siehe oben). Mit zwei Geräten ist kein Plugin nötig: [`DmrGainMode = on`](#gleiche-betriebsart-dmrgainmode--usrpgainmode) gibt DMR → DMR/YSF die AGC ohne Neucodierung. tcd erkennt die Geräte und wählt den Betrieb selbst. Bei mehr Modulen als Kanälen nehmen die Geräte die ersten Module aus `Modules`, der Rest geht an ein Codec-Plugin (oder den [Kanal-Pool](#kanal-pool-devicechannels--pool) nutzen).
 
 ### Mischbetrieb: DV3000 + DV3003
 
