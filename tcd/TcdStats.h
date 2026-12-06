@@ -121,7 +121,7 @@ struct ReflectorStats
 class CTcdStats
 {
 public:
-	static constexpr int MAX_MODULES = 26;
+	static constexpr int MAX_MODULES = kMaxModules;
 	static constexpr int MAX_DEVICES = 16;	// boards of four DV3003 chips, more than one
 
 	ModuleStats    modules[MAX_MODULES];    // indexed by ModuleSlot
