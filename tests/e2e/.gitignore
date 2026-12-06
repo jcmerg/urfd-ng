@@ -4,3 +4,5 @@ __pycache__/
 # the speech samples are not part of the repository yet (E2E_FIXTURES points to them)
 fixtures/*.raw
 fixtures/*.wav
+# mount points of the plugins' tests in the runner (stack.sh)
+/plugins/

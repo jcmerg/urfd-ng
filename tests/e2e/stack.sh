@@ -6,27 +6,82 @@
 #   ./stack.sh logs <name> [service]
 #   E2E_TAG=<tag> ./stack.sh up ...   images urfd-e2e:<tag> (see build.sh); E2E_ASAN=1 for the sanitizer images
 #   E2E_VARIANT=<name> ./stack.sh up ...   patches the stack's config, see config-variants/README.md
+#   ./stack.sh --dry-run up <name> <octet>  writes the config and the compose override, prints the
+#                                           overlays applied, starts nothing
 # The default stack (docker compose up in this directory) uses 172.30.0.0/24 and ./config.
+#
+# Plugins (lib/discover.sh): the stack's config is the core config, then the base overlays of the
+# plugins (tests/e2e/overlay/base/<container>/<file>, ini fragments for tools/ini_patch.py): first the
+# codec plugins of E2E_CODECS, tcd-a in their order and tcd-b in reverse order, then the other
+# plugins alphabetical; last the E2E_OVERLAY of the group (E2E_GROUP, default the stack's name).
+# out/stacks/<name>/compose.override.yml mounts each plugin's tests/e2e at /e2e/plugins/<dir> in
+# the runner and puts their clients/ on PYTHONPATH.
 set -e
 cd "$(dirname "$0")"
+. lib/discover.sh
+dry=""; [ "$1" = --dry-run ] && { dry=1; shift; }
 cmd=$1; name=$2
 proj="e2e-$name"
+ovr="out/stacks/$name/compose.override.yml"
 FILES=(-f docker-compose.yml); [ -n "$E2E_ASAN" ] && FILES+=(-f docker-compose.asan.yml)
+[ "$cmd" != up ] && [ -f "$ovr" ] && FILES+=(-f "$ovr")
 cfg="out/stacks/$name/config"
+# one overlay dir: each <container>/<file> fragment (tcd-a only, tcd-b only or the other containers)
+overlay() {   # <plugin> <dir> all|tcd-a|tcd-b|rest
+    local f rel
+    [ -d "$2" ] || return 0
+    for f in $(cd "$2" && find . -type f ! -name '.*' | sed 's|^\./||' | sort); do
+        case "$3:$f" in all:*|tcd-a:tcd-a/*|tcd-b:tcd-b/*) ;; rest:tcd-a/*|rest:tcd-b/*) continue;; rest:*) ;; *) continue;; esac
+        rel=${2#"$(e2e_plugin DIR "$1")/"}
+        echo "overlay $1/$rel/$f"
+        mkdir -p "$(dirname "$cfg/$f")"
+        if [ -f "$cfg/$f" ]; then python3 -I tools/ini_patch.py "$cfg/$f" "$2/$f"; else command cp -f "$2/$f" "$cfg/$f"; fi
+    done
+}
 case "$cmd" in
 up)
     octet=$3; [ -n "$octet" ] || { echo "octet missing"; exit 1; }
     net="172.30.$octet"; net6="fd00:30:$octet"
+    e2e_discover
     rm -rf "$cfg"; mkdir -p "$cfg"
     cp -R config/. "$cfg/"
-    find "$cfg" -type f \( -name '*.ini' -o -name '*.interlink' \) -exec sed -i '' "s/172\.30\.0\./$net./g; s/fd00:30:0::/$net6::/g" {} +
     if [ -n "$E2E_VARIANT" ]; then   # config-variants/<name>/<dir>__<file>, see its README
         for p in config-variants/$E2E_VARIANT/*__*; do
             f=$(basename "$p"); python3 -I tools/ini_patch.py "$cfg/${f%%__*}/${f#*__}" "$p"
         done
     fi
+    n=${#E2E_CODECS[@]}
+    for c in ${E2E_CODECS[@]+"${E2E_CODECS[@]}"}; do overlay "$c" "$(e2e_plugin DIR "$c")/overlay/base" tcd-a; done
+    for ((i = n - 1; i >= 0; i--)); do c=${E2E_CODECS[$i]}; overlay "$c" "$(e2e_plugin DIR "$c")/overlay/base" tcd-b; done
+    for c in ${E2E_CODECS[@]+"${E2E_CODECS[@]}"}; do overlay "$c" "$(e2e_plugin DIR "$c")/overlay/base" rest; done
+    for p in ${E2E_PLUGINS[@]+"${E2E_PLUGINS[@]}"}; do
+        e2e_is_codec "$p" && continue
+        # a codec plugin left out of E2E_CODEC stays out of tcd
+        [ "$(e2e_plugin CODEC_AMBE "$p")" = 1 ] && continue
+        overlay "$p" "$(e2e_plugin DIR "$p")/overlay/base" all
+    done
+    g=${E2E_GROUP:-$name}
+    if e2e_is_plugin_group "$g" && [ -n "$(e2e_group OVERLAY "$g")" ]; then
+        overlay "$(e2e_group PLUGIN "$g")" "$(e2e_group DIR "$g")/$(e2e_group OVERLAY "$g")" all
+    fi
+    find "$cfg" -type f \( -name '*.ini' -o -name '*.interlink' \) -exec sed -i '' "s/172\.30\.0\./$net./g; s/fd00:30:0::/$net6::/g" {} +
+    # the plugins' tests in the runner
+    pp=/e2e/lib
+    {
+        echo "services:"
+        echo "  runner:"
+        [ ${#E2E_PLUGINS[@]} -gt 0 ] && echo "    volumes:" || echo "    volumes: []"
+        for p in ${E2E_PLUGINS[@]+"${E2E_PLUGINS[@]}"}; do
+            echo "      - $(e2e_plugin DIR "$p"):/e2e/plugins/$p:ro"
+            if [ -d "$(e2e_plugin DIR "$p")/clients" ]; then pp="$pp:/e2e/plugins/$p/clients"; fi
+        done
+        echo "    environment:"
+        echo "      - PYTHONPATH=$pp"
+    } > "$ovr"
+    echo "$pp" > "out/stacks/$name/pythonpath"
     echo "$net" > "out/stacks/$name/net"
-    E2E_PROJECT=$proj E2E_NET=$net E2E_NET6=$net6 E2E_CONFIG=./$cfg docker compose -p $proj "${FILES[@]}" up -d --no-build
+    if [ -n "$dry" ]; then echo "dry-run: $name not started"; exit 0; fi
+    E2E_PROJECT=$proj E2E_NET=$net E2E_NET6=$net6 E2E_CONFIG=./$cfg docker compose -p $proj "${FILES[@]}" -f "$ovr" up -d --no-build
     ;;
 restart)
     net=$(cat out/stacks/$name/net); net6="fd00:30:${net##*.}"
@@ -40,7 +95,8 @@ down)
     ;;
 exec)
     shift 2
-    docker exec -i -e PYTHONPATH=/e2e/lib -e E2E_QUICK=${E2E_QUICK:-} -e AMBE_DEVICES=${AMBE_DEVICES:-} -e AMBE_KIND=${AMBE_KIND:-} -w /e2e $proj-runner-1 "$@"
+    pp=$(cat "out/stacks/$name/pythonpath" 2>/dev/null || echo /e2e/lib)
+    docker exec -i -e PYTHONPATH=$pp -e E2E_QUICK=${E2E_QUICK:-} -e AMBE_DEVICES=${AMBE_DEVICES:-} -e AMBE_KIND=${AMBE_KIND:-} -w /e2e $proj-runner-1 "$@"
     ;;
 logs)
     docker logs $proj-${3:-urfd-a}-1 2>&1

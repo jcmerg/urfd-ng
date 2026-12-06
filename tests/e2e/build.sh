@@ -17,11 +17,15 @@
 # JOBS (the compiler jobs of the whole build, default 6: more runs Docker Desktop out of
 # memory); their output goes to out/logs/build-<image>.log.
 # E2E_GROUPS="<group> ...": only the images these groups use (run_all.sh sets it): tcd-fake
-# for ambe, ambemany, ambe3000 and multiref, the OpenBridge peers for obp.
+# for ambe, ambemany, ambe3000 and multiref, the OpenBridge peers for obp, and the E2E_IMAGE of
+# a plugin group (lib/discover.sh): urfd-e2e-<group>:<tag>, built from the plugin's tests/e2e
+# with that Dockerfile on top of the tcd image (build arg TCD_IMAGE).
 set -e
 cd "$(dirname "$0")"
 E2E=$(pwd)
 SRC=$(cd "${1:-${URFD_NG:-$(git rev-parse --show-toplevel)}}" && pwd)
+. lib/discover.sh
+URFD_NG=$SRC e2e_discover
 TAG=${2:-latest}
 SUF=""; [ "$3" = asan ] && SUF="-asan"
 JOBS=${JOBS:-6}
@@ -68,3 +72,12 @@ for p in $p_urfd $p_tcd $p_runner; do wait $p || rc=1; done
 [ $rc -eq 0 ] || exit 1
 # the real OpenBridge peers of the obp group (pinned upstream commits, tools/obp_peers.sh)
 if [ -z "$SUF" ] && wants obp; then tools/obp_peers.sh build "$TAG"; fi
+# the extra images of the plugin groups
+if [ -z "$SUF" ]; then
+    for g in ${E2E_PLUGIN_GROUPS[@]+"${E2E_PLUGIN_GROUPS[@]}"}; do
+        f=$(e2e_group IMAGE "$g")
+        if [ -n "$f" ] && wants "$g"; then
+            image "$g" -t "urfd-e2e-$g:$TAG" -f "$(e2e_group DIR "$g")/$f" --build-arg TCD_IMAGE=urfd-e2e-tcd:$TAG "$(e2e_group DIR "$g")"
+        fi
+    done
+fi

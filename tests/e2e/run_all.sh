@@ -15,6 +15,11 @@
 #   E2E_NO_BUILD=1          use the images as they are (built by build.sh before); else build.sh builds
 #                           the images the groups use (E2E_GROUPS)
 #   E2E_FIXTURES=<dir>      the speech samples (default fixtures/), mounted at /e2e/fixtures in the runner
+#   ./run_all.sh --list     every group with "core" or the plugin's tests/e2e it comes from
+#
+# Plugins bring their own groups (tests/e2e/e2e.conf in a plugin checkout, lib/discover.sh):
+# they run with the core groups, their pytest files from /e2e/plugins/<dir> in the runner,
+# or their E2E_RUN script; an E2E_WATCH script runs on the host while the group runs.
 #
 # obp: urfd-a's [OpenBridge] against HBlink3, HBlink4, FreeDMR and a Python peer, one urfd-a
 # restart per phase (tools/obp_run.sh, tools/obp_peers.sh, tests/test_openbridge.py).
@@ -28,6 +33,13 @@
 # the sanitizer reports in out/results/asan/sanitizer.txt.
 set -e
 cd "$(dirname "$0")"
+. lib/discover.sh
+e2e_discover
+if [ "$1" = --list ]; then
+    for g in "${E2E_CORE_GROUPS[@]}"; do printf '%s\tcore\n' "$g"; done
+    for g in ${E2E_PLUGIN_GROUPS[@]+"${E2E_PLUGIN_GROUPS[@]}"}; do printf '%s\t%s\n' "$g" "$(e2e_group DIR "$g")"; done
+    exit 0
+fi
 parallel=""; quick=""
 while getopts "pq" opt; do
     case "$opt" in p) parallel=1;; q) quick=1;; *) exit 1;; esac
@@ -35,7 +47,8 @@ done
 shift $((OPTIND - 1))
 groups=("$@")
 if [ ${#groups[@]} -eq 0 ]; then
-    groups=(dstar dmr ysfnxdn ysfvw p25m17usrp svx lost ambe ambemany ambe3000 report obp dcszero standby multiref ipv6)
+    groups=(dstar dmr ysfnxdn ysfvw p25m17usrp svx lost ambe ambemany ambe3000 report obp dcszero standby multiref ipv6
+            ${E2E_PLUGIN_GROUPS[@]+"${E2E_PLUGIN_GROUPS[@]}"})
     [ -n "$quick" ] || groups+=(matrix links)
 fi
 [ -n "$quick" ] && export E2E_QUICK=1
@@ -62,6 +75,15 @@ run_group() {
     export E2E_ASAN
     case "$g" in ipv4only) E2E_VARIANT=ipv4only ./stack.sh up "$g" $octet >/dev/null;; *) ./stack.sh up "$g" $octet >/dev/null;; esac
     tools/wait_ready.sh "$g"
+    # a plugin group's host helper, for as long as the group runs
+    local wpid="" pdir=""
+    if e2e_is_plugin_group "$g"; then
+        pdir=$(e2e_group DIR "$g")
+        if [ -n "$(e2e_group WATCH "$g")" ]; then
+            e2e_env "$g" "$g" exec "$pdir/$(e2e_group WATCH "$g")" "$g" &
+            wpid=$!
+        fi
+    fi
     # links6: urfd-a's connectors and the URF interlink to urfd-b's IPv6 address, and back
     if [ "$g" = links6 ]; then
         c="out/stacks/$g/config"
@@ -74,7 +96,14 @@ run_group() {
     if [ "$g" = ambe ]; then tools/ambe_stack.sh up "$g"; fi
     if [ "$g" = ambemany ]; then tools/ambe_stack.sh up "$g" 4; fi
     if [ "$g" = ambe3000 ]; then tools/ambe_stack.sh up "$g" 6 3000; fi
-    case "$g" in
+    if [ -n "$pdir" ]; then
+        if [ -n "$(e2e_group RUN "$g")" ]; then
+            e2e_env "$g" "$g" "$pdir/$(e2e_group RUN "$g")" "$g" || rc=1
+        else
+            local pin="/e2e/plugins/$(e2e_group PLUGIN "$g")"
+            ./stack.sh exec "$g" pytest -q $(for f in $(e2e_group FILES "$g"); do echo "$pin/$f"; done) -p no:cacheprovider || rc=1
+        fi
+    else case "$g" in
         matrix) ./stack.sh exec "$g" python3 tests/matrix.py --module A --label A || rc=1
                 ./stack.sh exec "$g" python3 tests/matrix.py --module A --only usrp --parallel B --label A_parallelB || rc=1 ;;
         # every protocol over IPv6 (USRP talks to the address in [USRP] IPAddress, the IPv4 one)
@@ -91,7 +120,8 @@ run_group() {
         multiref) tools/multiref_run.sh "$g" || rc=1 ;;
         ambe3000) AMBE_DEVICES=6 AMBE_KIND=3000 ./stack.sh exec "$g" pytest -q "tests/$(testfile "$g")" -p no:cacheprovider || rc=1 ;;
         *)      ./stack.sh exec "$g" pytest -q $(for f in $(testfile "$g"); do echo "tests/$f"; done) -p no:cacheprovider || rc=1 ;;
-    esac
+    esac; fi
+    if [ -n "$wpid" ]; then kill "$wpid" 2>/dev/null || true; wait "$wpid" 2>/dev/null || true; fi
     case "$g" in ambe|ambemany|ambe3000) tools/ambe_stack.sh down "$g";; esac
     ./stack.sh down "$g" >/dev/null
     if [ "$g" = asan ]; then   # the reports, most frequent first
