@@ -295,6 +295,8 @@ protected:
 	std::string PairLabel(int i, std::string *detail) const;
 	// whether a codec plugin has codec k
 	bool PluginHas(int k) const;
+	// whether anything does codec k: an AMBE device, tcd's own vocoder or a plugin
+	bool HasVocoder(int k) const { return !choices[k].empty(); }
 	// balance: codec k goes to a plugin on the pairs whose device is phased out or
 	// lost (PurgePinned logs the change); under hw_mux
 	bool pair_cover[kNumChoices] = {};
@@ -439,4 +441,8 @@ protected:
 	// a packet to the D-Star or the DMR codec: a DVSI device or a codec plugin
 	void ToDStar(std::shared_ptr<CTranscoderPacket> packet);
 	void ToDmr(std::shared_ptr<CTranscoderPacket> packet);
+	// D-Star or DMR (choice k) without a vocoder (no AMBE device, no codec plugin):
+	// the packet gets the codec's silence frame and goes when it is complete; a
+	// stream of the codec itself gets silence in every other codec
+	void NoVocoder(int k, const std::shared_ptr<CTranscoderPacket> &packet);
 };

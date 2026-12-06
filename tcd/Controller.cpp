@@ -60,6 +60,8 @@ extern CConfigure g_Conf;
 // Codec2 3200 silence: the second half of a payload not encoded yet, and what
 // a plugin that fails to encode gives instead
 static const uint8_t (&C2_3200_SILENCE)[8] = Codec2Gain::SILENCE3200;
+// IMBE silence, as MMDVMHost and P25Gateway (and urfd's P25Protocol) fill a lost frame with
+static const uint8_t (&IMBE_SILENCE)[11] = ImbeGain::SILENCE;
 
 // the thread's name in top -H and the like
 static void SetThreadName(const char *name)
@@ -481,7 +483,7 @@ static void ModuleDirect(const std::shared_ptr<CTranscoderPacket> &packet, uint8
 CSoftCodec *CController::PluginChoice(uint32_t codec, const std::shared_ptr<CTranscoderPacket> &packet)
 {
 	const int k = ChoiceOfCodec(codec);
-	if (k < 0 || codec == TCD_CODEC_M17_1600)
+	if (k < 0 || codec == TCD_CODEC_M17_1600 || !HasVocoder(k))
 		return nullptr;
 	const auto &list = choices[k];
 	{
@@ -627,6 +629,8 @@ bool CController::Start()
 	for (size_t r = 0; !failed && r < tcClients.size(); r++)
 	{
 		const auto &rc = g_Modules.Reflector(r);
+		// in every ping: the reflector sends no stream of a codec without a vocoder here
+		tcClients[r]->SetNoVocoder((HasVocoder(kChoiceDStar) ? 0 : TC_SETTINGS_NO_DSTAR) | (HasVocoder(kChoiceDMR) ? 0 : TC_SETTINGS_NO_DMR));
 		failed = tcClients[r]->Open(rc.address, rc.modules + rc.standby, rc.port);
 	}
 	if (failed)
@@ -826,6 +830,9 @@ bool CController::InitVocoders()
 		return true;
 	std::list<SAmbeDevice> deviceset;
 	IdentifyDevices(found, deviceset);
+	// DeviceSerial lines that name devices: tcd starts only with a vocoder for D-Star
+	// and DMR; without them (or with DeviceSerial = none) it may start without one
+	const bool named_devices = !g_Conf.GetNoDevices() && !g_Conf.GetDeviceSerials().empty();
 
 	// "mixed" is for a DV3003 alone; anywhere else it changes nothing
 	auto is_mixed = [&](const SAmbeDevice &d) { return std::find(mixed_nodes.begin(), mixed_nodes.end(), d.node) != mixed_nodes.end(); };
@@ -848,9 +855,9 @@ bool CController::InitVocoders()
 		AddChannels(kChoiceDMR, 0, { 1, 2 });
 		std::cout << "Mixed mode: " << dev.desc << " (" << dev.node << "), D-Star on channel 0, DMR on channels 1 and 2" << std::endl;
 	}
-	else if (dstar_forced || dmr_forced || deviceset.size() == 1)
+	else if ((named_devices || !deviceset.empty()) && (dstar_forced || dmr_forced || deviceset.size() == 1))
 	{
-		// one device for one of the two, a plugin for the other
+		// one device for one of the two, a plugin (or, without devices named, nothing) for the other
 		if (deviceset.empty())
 		{
 			std::cerr << "Could not find an AMBE device for " << (dstar_forced ? "DMR" : "D-Star") << "!" << std::endl;
@@ -859,7 +866,7 @@ bool CController::InitVocoders()
 		}
 		// without a choice in tcd.ini the device does D-Star, a DMR plugin DMR
 		const bool device_does_dmr = dstar_forced || (!dmr_forced && !dmr_sw && dstar_plugin);
-		if (!device_does_dmr && !dmr_sw)
+		if (named_devices && !device_does_dmr && !dmr_sw)
 		{
 			std::cerr << "ERROR: A single DVSI device needs a codec plugin for DMR (CodecPlugin = ... in tcd.ini)." << std::endl;
 			std::cerr << "       Without one, two devices are needed: 2x DV3000, 2x DV3003," << std::endl;
@@ -961,14 +968,17 @@ bool CController::InitVocoders()
 	{
 		std::cout << "No AMBE device: D-Star and DMR in software" << std::endl;
 	}
-	else
+	else if (named_devices)
 	{
+		// DeviceSerial names the devices: one missing at the start (a boot race, USB
+		// passthrough) stops tcd, so systemd or Docker starts it again
 		std::cerr << "Could not find an AMBE device!" << std::endl;
 		std::cerr << "Run 'tcd --list-devices' to see the connected USB serial devices." << std::endl;
 		std::cerr << "Use 'DeviceSerial = <serial>' in tcd.ini to select your AMBE device," << std::endl;
 		std::cerr << "or load codec plugins for D-Star and DMR (CodecPlugin = ...)." << std::endl;
 		return true;
 	}
+	// else no device and no plugin for one or both of D-Star and DMR: said below
 
 	// the devices in the monitor, then open them
 	g_Stats.config.device_compand.store(g_Conf.GetDeviceCompand());
@@ -1076,7 +1086,16 @@ bool CController::InitVocoders()
 		std::string list;
 		for (size_t i = 0; i < options.size(); i++)
 			list += (i ? ", " : "") + options[i] + (int(i) == start ? " (now)" : "");
-		std::cout << ch.label << ": " << list << std::endl;
+		std::cout << ch.label << ": " << (list.empty() ? "none" : list) << std::endl;
+	}
+	// D-Star and DMR without a vocoder: tcd still codes P25, M17, USRP and SVX among
+	// themselves; the reflector passes the streams of the missing codec on as they
+	// came (TC_SETTINGS_NO_DSTAR, _NO_DMR) and the others reach no protocol of it
+	if (!HasVocoder(kChoiceDStar) || !HasVocoder(kChoiceDMR))
+	{
+		const bool both = !HasVocoder(kChoiceDStar) && !HasVocoder(kChoiceDMR);
+		std::cout << "WARNING: No vocoder for " << (both ? "D-Star and DMR" : HasVocoder(kChoiceDStar) ? "DMR" : "D-Star")
+		          << " (no AMBE device, no codec plugin): " << (both ? "their" : "its") << " streams are not transcoded" << std::endl;
 	}
 	// M17 1600 goes with the M17 choice: the plugin's 1600 codec when it has one,
 	// it counts in the plugin's M17 entry; else tcd's own Codec2, when loaded
@@ -1110,7 +1129,7 @@ bool CController::InitVocoders()
 			std::cout << label << ": modules " << g_Modules.Labels(hw, ' ') << " on the devices, " << g_Modules.Labels(rest, ' ') << (plugin ? " on a codec plugin" : "") << std::endl;
 		if (!hw.empty() && Pool() && !Balance() && plugin)
 			std::cout << label << ": a stream that finds no free AMBE channel goes to a codec plugin" << std::endl;
-		if (!rest.empty() && !plugin)
+		if (!rest.empty() && !plugin && HasVocoder(k))
 		{
 			std::cerr << "ERROR: the devices do " << label << " for " << (hw.empty() ? std::string("no module") : "modules " + g_Modules.Labels(hw, ' ')) << " only; modules " << g_Modules.Labels(rest, ' ')
 			          << " need a codec plugin for " << label << " (CodecPlugin = ...) or fewer Modules" << std::endl;
@@ -3176,8 +3195,35 @@ static void NoChannel(const char *codec, char module)
 		std::cerr << "No AMBE channel and no codec plugin for " << codec << " on module " << g_Modules.Label(module) << ", frame dropped" << std::endl;
 }
 
+void CController::NoVocoder(int k, const std::shared_ptr<CTranscoderPacket> &packet)
+{
+	static const uint8_t (&DMR_SILENCE)[9] = AMBE72_SILENCE;
+	if (StreamDecodes(k, packet->GetCodecIn()))
+	{
+		// a urfd before 4.45.2 sends these streams: silence, not the zeros of a
+		// codec never set, which decode as noise
+		static const int16_t pcm[160] = {};
+		uint8_t m17[16];
+		memcpy(m17, C2_3200_SILENCE, 8);
+		memcpy(m17 + 8, C2_3200_SILENCE, 8);
+		packet->SetP25Data(IMBE_SILENCE);
+		packet->SetM17Data(m17);
+		packet->SetUSRPData(pcm);
+	}
+	if (!packet->DStarIsSet())
+		packet->SetDStarData(AmbeFrameCheck::DSTAR_SILENCE);
+	if (!packet->DMRIsSet())
+		packet->SetDMRData(DMR_SILENCE);
+	SendIfDone(packet);
+}
+
 void CController::ToDStar(std::shared_ptr<CTranscoderPacket> packet)
 {
+	if (!HasVocoder(kChoiceDStar))
+	{
+		NoVocoder(kChoiceDStar, packet);
+		return;
+	}
 	std::shared_ptr<CDVDevice> dev;
 	uint8_t ch = 0;
 	if (SwCodec(TCD_CODEC_DSTAR, packet, &dev, &ch))
@@ -3195,6 +3241,11 @@ void CController::ToDStar(std::shared_ptr<CTranscoderPacket> packet)
 
 void CController::ToDmr(std::shared_ptr<CTranscoderPacket> packet)
 {
+	if (!HasVocoder(kChoiceDMR))
+	{
+		NoVocoder(kChoiceDMR, packet);
+		return;
+	}
 	std::shared_ptr<CDVDevice> dev;
 	uint8_t ch = 0;
 	if (SwCodec(TCD_CODEC_DMR, packet, &dev, &ch))
@@ -3209,9 +3260,6 @@ void CController::ToDmr(std::shared_ptr<CTranscoderPacket> packet)
 	if (packet->IsLast())
 		ReleaseChannel(kChoiceDMR, packet);	// after the frame is queued, see Pick
 }
-
-// IMBE silence, as MMDVMHost and P25Gateway (and urfd's P25Protocol) fill a lost frame with
-static const uint8_t (&IMBE_SILENCE)[11] = ImbeGain::SILENCE;
 
 void CController::EncodeIMBE(const std::shared_ptr<CTranscoderPacket> &packet, const int16_t *gained, uint8_t *imbe)
 {
