@@ -81,6 +81,7 @@ run_group() {
         matrix6) ./stack.sh exec "$g" python3 tests/matrix.py --module A --ipv6 --label A_ipv6 || rc=1 ;;
         links|links6) ./stack.sh exec "$g" python3 tests/links.py || rc=1 ;;
         asan)   ./stack.sh exec "$g" python3 tests/matrix.py --module A --label asan || rc=1
+                ./stack.sh exec "$g" python3 tests/matrix.py --module A --only usrp,mmdvm --parallel B --label asan_parallelB || rc=1
                 ./stack.sh exec "$g" env LINKS_LABEL=_asan python3 tests/links.py || rc=1 ;;
         ipv4only) ./stack.sh exec "$g" pytest -q tests/test_ipv4only.py tests/test_svx.py -p no:cacheprovider || rc=1
                   ./stack.sh exec "$g" python3 tests/links.py || rc=1 ;;

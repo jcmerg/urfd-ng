@@ -106,7 +106,7 @@ def save(name, data):
 
 class Module:
     """a D-Star sender and receiver on a module"""
-    calls = iter(f"DL{i}AM{chr(65 + j)}" for i in range(1, 9) for j in range(26))
+    calls = iter(f"DL1{chr(65 + i)}M{chr(65 + j)}" for i in range(1, 9) for j in range(26))
 
     def __init__(self, module):
         self.module = module

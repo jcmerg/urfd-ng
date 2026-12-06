@@ -616,7 +616,7 @@ def test_admin_blacklist_add_remove():
     before = _entries(admin, "blacklist")
     assert "DL1RRR" in before, before
     assert _may_link("DL1QQQ")
-    r = admin.cmd("blacklist_add", callsign=" dl9adm ", note="e2e admin test")
+    r = admin.cmd("blacklist_add", callsign=" dl1qqq ", note="e2e admin test")
     try:
         assert r.get("status") == "ok", r
         after = _entries(admin, "blacklist")

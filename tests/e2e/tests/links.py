@@ -30,7 +30,7 @@ def main():
     ref = audio.load_fixture("en_female")
     results = []
     import itertools
-    calls = ("DL3" + "".join(t) for t in itertools.product("ABCDEFGHJK", repeat=3))
+    calls = ("DL1" + "".join(t) for t in itertools.product("ABCDEFGHJK", repeat=3) if len(set(t)) > 1)
     # one silent watcher per link module on each side, to see cross-talk
     watchers = {}
     for side, host in (("a", A), ("b", B)):
