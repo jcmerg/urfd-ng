@@ -27,6 +27,8 @@
 #include <cstdlib>
 #include "Configure.h"
 #include "G711.h"
+#include "ModuleMap.h"
+#include "ModuleIndex.h"
 
 // ini file keywords
 #define DMRGAININ      "DmrGainIn"
@@ -77,6 +79,7 @@
 #define STATSLOGDIR    "StatsLogDir"
 #define STATSLOGRETAIN "StatsLogRetain"
 #define CODECPLUGIN    "CodecPlugin"
+#define REFLECTOR      "Reflector"
 
 static inline void split(const std::string &s, char delim, std::vector<std::string> &v)
 {
@@ -116,6 +119,9 @@ bool CConfigure::ReadData(const std::string &path)
 	std::regex HostRegEx = std::regex("^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.)*[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.?$", std::regex::extended);
 
 	std::string modstmp, standbytmp, devmodstmp, porttmp;
+	// the Reflector lines, and whether one of today's keys for the one reflector was given
+	std::vector<std::string> refllines;
+	bool legacy = false;
 
 	std::ifstream cfgfile(path.c_str(), std::ifstream::in);
 	if (! cfgfile.is_open()) {
@@ -157,13 +163,27 @@ bool CConfigure::ReadData(const std::string &path)
 			continue;
 		}
 		if (0 == key.compare(SERVERADDRESS))
+		{
 			address.assign(value);
+			legacy = true;
+		}
 		else if (0 == key.compare(PASSWORD))
+		{
 			password.assign(value);
+			legacy = true;
+		}
 		else if (0 == key.compare(PORT))
+		{
 			porttmp.assign(value);
+			legacy = true;
+		}
 		else if (0 == key.compare(MODULES))
+		{
 			modstmp.assign(value);
+			legacy = true;
+		}
+		else if (0 == key.compare(REFLECTOR))
+			refllines.push_back(value);
 		else if (0 == key.compare(STANDBYMODULES))
 			standbytmp.assign(value);
 		else if (0 == key.compare(DSTARGAININ))
@@ -205,7 +225,7 @@ bool CConfigure::ReadData(const std::string &path)
 		else if (0 == key.compare(WORKERS))
 		{
 			// a bad value keeps 0: auto
-			workers = value == "auto" ? 0 : int(getUnsigned(key, value, 1, 26, 0));
+			workers = value == "auto" ? 0 : int(getUnsigned(key, value, 1, kMaxModules, 0));
 		}
 		else if (const int k = SameModeOf(key); k >= 0)
 		{
@@ -326,75 +346,152 @@ bool CConfigure::ReadData(const std::string &path)
 	}
 	cfgfile.close();
 
-	for (auto c : modstmp)
+	auto isAddress = [&](const std::string &a) {
+		return std::regex_match(a, IPv4RegEx) || std::regex_match(a, IPv6RegEx) || (a.size() <= 253 && std::regex_match(a, HostRegEx));
+	};
+	std::vector<SReflectorConf> refl;
+	std::string error;
+	if (! refllines.empty())
 	{
-		if (isalpha(c))
+		if (legacy)
 		{
-			if (islower(c))
-				c = toupper(c);
-			if (std::string::npos == tcmods.find(c))
-				tcmods.append(1, c);
+			std::cerr << "ERROR: " << REFLECTOR << " lines and " << SERVERADDRESS << "/" << PORT << "/" << PASSWORD << "/" << MODULES << " given: use the one or the other. Halt." << std::endl;
+			return true;
 		}
-	}
-	// standby modules come after the others: the devices take the first modules
-	for (auto c : standbytmp)
-	{
-		if (isalpha(c))
+		// Reflector = <name> <address> <port> <password or -> <modules>
+		for (const auto &value : refllines)
 		{
-			c = toupper(c);
-			if (std::string::npos != tcmods.find(c) && std::string::npos == standbymods.find(c))
+			std::istringstream words(value);
+			std::vector<std::string> f;
+			std::string w;
+			while (words >> w)
+				f.push_back(w);
+			if (f.size() != 5)
 			{
-				std::cerr << "ERROR: module " << c << " is in " << MODULES << " and " << STANDBYMODULES << ". Halt." << std::endl;
+				std::cerr << "ERROR: " << REFLECTOR << " = " << value << ": <name> <address> <port> <password or -> <modules> expected. Halt." << std::endl;
 				return true;
 			}
-			if (std::string::npos == standbymods.find(c))
-				standbymods.append(1, c);
+			if (! isAddress(f[1]))
+			{
+				std::cerr << "ERROR: " << REFLECTOR << " = " << value << ": '" << f[1] << "' is neither an IP address nor a host name. Halt." << std::endl;
+				return true;
+			}
+			const unsigned long p = (f[2].find_first_not_of("0123456789") == std::string::npos) ? std::strtoul(f[2].c_str(), nullptr, 10) : 0;
+			if (p < 1025 || p > 49000)
+			{
+				std::cerr << "ERROR: " << REFLECTOR << " = " << value << ": port '" << f[2] << "' must be between 1025 and 49000. Halt." << std::endl;
+				return true;
+			}
+			refl.push_back({ f[0], f[1], f[3] == "-" ? std::string() : f[3], uint16_t(p), f[4], std::string() });
 		}
-	}
-	tcmods.append(standbymods);
-	if (tcmods.empty())
-	{
-		std::cerr << "ERROR: no identifable module letters in '" << modstmp << "'. Halt." << std::endl;
-		return true;
-	}
-	// the modules that take the fixed AMBE channels first, in this order
-	for (auto c : devmodstmp)
-	{
-		if (isalpha(c))
+		// StandbyModules: letters with one reflector, name/Letter with several
+		std::vector<std::pair<size_t, char>> refs;
+		std::string bad;
+		if (! CModuleMap::ParseRefs(refl, standbytmp, refs, bad))
 		{
-			c = toupper(c);
-			if (std::string::npos == tcmods.find(c))
-				std::cerr << "Warning: module " << c << " of " << DEVICEMODULES << " is not in " << MODULES << " or " << STANDBYMODULES << ", ignored" << std::endl;
-			else if (std::string::npos == devicemods.find(c))
-				devicemods.append(1, c);
+			std::cerr << "ERROR: " << STANDBYMODULES << ": '" << bad << "' is no module of a Reflector line (name/Letter). Halt." << std::endl;
+			return true;
 		}
+		for (const auto &ref : refs)
+			if (std::string::npos == refl[ref.first].standby.find(ref.second))
+				refl[ref.first].standby += ref.second;
+	}
+	else
+	{
+		for (auto c : modstmp)
+		{
+			if (isalpha(c))
+			{
+				if (islower(c))
+					c = toupper(c);
+				if (std::string::npos == tcmods.find(c))
+					tcmods.append(1, c);
+			}
+		}
+		// standby modules come after the others: the devices take the first modules
+		for (auto c : standbytmp)
+		{
+			if (isalpha(c))
+			{
+				c = toupper(c);
+				if (std::string::npos != tcmods.find(c) && std::string::npos == standbymods.find(c))
+				{
+					std::cerr << "ERROR: module " << c << " is in " << MODULES << " and " << STANDBYMODULES << ". Halt." << std::endl;
+					return true;
+				}
+				if (std::string::npos == standbymods.find(c))
+					standbymods.append(1, c);
+			}
+		}
+		if (tcmods.empty() && standbymods.empty())
+		{
+			std::cerr << "ERROR: no identifable module letters in '" << modstmp << "'. Halt." << std::endl;
+			return true;
+		}
+
+		if (! isAddress(address))
+		{
+			std::cerr << "ERROR: '" << address << "' is neither an IP address nor a host name, Halt." << std::endl;
+			return true;
+		}
+
+		port = std::strtoul(porttmp.c_str(), nullptr, 10);
+		if (port < 1025 || port > 49000)
+		{
+			std::cerr << "ERROR: Port '" << porttmp << "' must be between 1025 and 49000. Halt." << std::endl;
+			return true;
+		}
+		refl.push_back({ std::string(), address, password, port, tcmods, standbymods });
 	}
 
-	if (! std::regex_match(address, IPv4RegEx) && ! std::regex_match(address, IPv6RegEx) && (address.size() > 253 || ! std::regex_match(address, HostRegEx)))
+	// the module codes; DeviceModules: the modules that take the fixed AMBE channels first, in this order
+	if (! g_Modules.Build(refl, devmodstmp, error))
 	{
-		std::cerr << "ERROR: '" << address << "' is neither an IP address nor a host name, Halt." << std::endl;
+		std::cerr << "ERROR: " << error << ". Halt." << std::endl;
 		return true;
 	}
-
-	port = std::strtoul(porttmp.c_str(), nullptr, 10);
-	if (port < 1025 || port > 49000)
+	// Modules and then StandbyModules, of all reflectors in line order
+	tcmods.clear();
+	standbymods.clear();
+	for (size_t r = 0; r < g_Modules.Reflectors(); r++)
 	{
-		std::cerr << "ERROR: Port '" << porttmp << "' must be between 1025 and 49000. Halt." << std::endl;
-		return true;
+		const std::string codes(g_Modules.Codes(r));
+		const size_t n = g_Modules.Reflector(r).modules.size();
+		tcmods += codes.substr(0, n);
+		standbymods += codes.substr(n);
 	}
+	tcmods += standbymods;
+	devicemods = g_Modules.DeviceOrder();
+	// the legacy path (one reflector) connects to the first
+	address = g_Modules.Reflector(0).address;
+	password = g_Modules.Reflector(0).password;
+	port = g_Modules.Reflector(0).port;
 
-	std::cout << MODULES << " = " << tcmods.substr(0, tcmods.size() - standbymods.size()) << std::endl;
-	if (! standbymods.empty())
-		std::cout << STANDBYMODULES << " = " << standbymods << " (taken while no other transcoder has them)" << std::endl;
-	std::cout << SERVERADDRESS << " = " << address << std::endl;
-	std::cout << PASSWORD << " = " << (password.empty() ? "(none)" : "(set)") << std::endl;
-	std::cout << PORT << " = " << port << std::endl;
+	if (refllines.empty())
+	{
+		std::cout << MODULES << " = " << tcmods.substr(0, tcmods.size() - standbymods.size()) << std::endl;
+		if (! standbymods.empty())
+			std::cout << STANDBYMODULES << " = " << standbymods << " (taken while no other transcoder has them)" << std::endl;
+		std::cout << SERVERADDRESS << " = " << address << std::endl;
+		std::cout << PASSWORD << " = " << (password.empty() ? "(none)" : "(set)") << std::endl;
+		std::cout << PORT << " = " << port << std::endl;
+	}
+	else
+	{
+		for (size_t r = 0; r < g_Modules.Reflectors(); r++)
+		{
+			const auto &c = g_Modules.Reflector(r);
+			std::cout << REFLECTOR << " = " << c.name << " " << c.address << " port " << c.port << ", password " << (c.password.empty() ? "(none)" : "(set)") << ", modules " << c.modules << std::endl;
+		}
+		if (! standbymods.empty())
+			std::cout << STANDBYMODULES << " = " << g_Modules.Labels(standbymods, ' ') << " (taken while no other transcoder has them)" << std::endl;
+	}
 	if (device_channels == 1)
 		std::cout << DEVICECHANNELS << " = pool (a stream takes a free AMBE channel, whatever its module)" << std::endl;
 	if (device_channels == 2)
 		std::cout << DEVICECHANNELS << " = balance (new streams go round the AMBE pairs and codec plugins, " << DEVICESTICKY << " = " << device_sticky << " s)" << std::endl;
 	if (! devicemods.empty())
-		std::cout << DEVICEMODULES << " = " << devicemods << " (the fixed AMBE channels go to these modules first)" << std::endl;
+		std::cout << DEVICEMODULES << " = " << g_Modules.Labels(devicemods, ' ') << " (the fixed AMBE channels go to these modules first)" << std::endl;
 	if (device_compand != COMPAND_LINEAR)
 		std::cout << DEVICECOMPAND << " = " << CompandName(device_compand) << " (speech to and from the AMBE devices in 8 bits)" << std::endl;
 	std::cout << DSTARGAININ << " = " << dstar_in << std::endl;
