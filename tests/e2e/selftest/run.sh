@@ -56,14 +56,19 @@ else
     fail codec_order "default '$o1', E2E_CODEC '$o2', unknown rc $rc3 '$o3'"
 fi
 
-# overlay_order: codec plugins (tcd-a in order, tcd-b reversed), the other plugins' base
-# overlays alphabetical, the group's own overlay last; the override mounts every plugin
+# overlay_order: codec plugins (tcd-a: appends in order, the other lines reversed so the first
+# plugin's CodecDStar wins; tcd-b the other way round), the other plugins' base overlays
+# alphabetical, the group's own overlay last; the override mounts every plugin
 out=$(E2E_PLUGIN_DIRS="$P/good:$P/extra:$P/b_codec:$P/a_codec" E2E_GROUP=selfgood \
       ./stack.sh --dry-run up selftest 99 2>&1); rc=$?
-want="overlay a_codec/overlay/base/tcd-a/tcd.ini
-overlay b_codec/overlay/base/tcd-a/tcd.ini
-overlay b_codec/overlay/base/tcd-b/tcd.ini
-overlay a_codec/overlay/base/tcd-b/tcd.ini
+want="overlay a_codec/overlay/base/tcd-a/tcd.ini (+)
+overlay b_codec/overlay/base/tcd-a/tcd.ini (+)
+overlay b_codec/overlay/base/tcd-a/tcd.ini (=)
+overlay a_codec/overlay/base/tcd-a/tcd.ini (=)
+overlay b_codec/overlay/base/tcd-b/tcd.ini (+)
+overlay a_codec/overlay/base/tcd-b/tcd.ini (+)
+overlay a_codec/overlay/base/tcd-b/tcd.ini (=)
+overlay b_codec/overlay/base/tcd-b/tcd.ini (=)
 overlay extra/overlay/base/urfd-a/extra.ini
 overlay extra/overlay/base/urfd-a/urfd.ini
 overlay good/overlay/base/urfd-a/urfd.ini
@@ -73,18 +78,21 @@ cfg=out/stacks/selftest/config
 marks=$(grep '^Mark' "$cfg/urfd-a/urfd.ini" 2>/dev/null | tr '\n' ' ')
 tcda=$(grep '^CodecPlugin.*_codec' "$cfg/tcd-a/tcd.ini" 2>/dev/null | tr '\n' ' ')
 tcdb=$(grep '^CodecPlugin.*_codec' "$cfg/tcd-b/tcd.ini" 2>/dev/null | tr '\n' ' ')
+leada=$(grep '^CodecDStar' "$cfg/tcd-a/tcd.ini" 2>/dev/null | tr '\n' ' ')
+leadb=$(grep '^CodecDStar' "$cfg/tcd-b/tcd.ini" 2>/dev/null | tr '\n' ' ')
 ovr=out/stacks/selftest/compose.override.yml
 if [ $rc -eq 0 ] && [ "$got" = "$want" ] &&
    [ "$marks" = "Mark = extra-base Mark = good-base Mark = good-group " ] &&
    [ "$tcda" = "CodecPlugin = /usr/local/lib/tcd/a_codec.so CodecPlugin = /usr/local/lib/tcd/b_codec.so " ] &&
    [ "$tcdb" = "CodecPlugin = /usr/local/lib/tcd/b_codec.so CodecPlugin = /usr/local/lib/tcd/a_codec.so " ] &&
+   [ "$leada" = "CodecDStar = a_codec " ] && [ "$leadb" = "CodecDStar = b_codec " ] &&
    grep -qF "$P/good/tests/e2e:/e2e/plugins/good:ro" "$ovr" 2>/dev/null &&
    grep -qF "PYTHONPATH=/e2e/lib:/e2e/plugins/good/clients" "$ovr" 2>/dev/null &&
    grep -q '172\.30\.99\.' "$cfg/urfd-a/urfd.ini" 2>/dev/null &&
    [ "$(cat "$cfg/urfd-a/extra.ini" 2>/dev/null | tr '\n' ' ')" = "[Extra] Key = one " ]; then
     ok overlay_order
 else
-    fail overlay_order "rc $rc: $out | marks '$marks' | tcd-a '$tcda' | tcd-b '$tcdb'"
+    fail overlay_order "rc $rc: $out | marks '$marks' | tcd-a '$tcda' $leada| tcd-b '$tcdb' $leadb"
 fi
 command rm -rf out/stacks/selftest
 

@@ -12,8 +12,9 @@
 #
 # Plugins (lib/discover.sh): the stack's config is the core config, then the base overlays of the
 # plugins (tests/e2e/overlay/base/<container>/<file>, ini fragments for tools/ini_patch.py): first the
-# codec plugins of E2E_CODECS, tcd-a in their order and tcd-b in reverse order, then the other
-# plugins alphabetical; last the E2E_OVERLAY of the group (E2E_GROUP, default the stack's name).
+# codec plugins of E2E_CODECS, tcd-a in their order and tcd-b in reverse order (the +Key appends in
+# that order, the other lines in the opposite one: the leading plugin's Codec* lines win), then the
+# other plugins alphabetical; last the E2E_OVERLAY of the group (E2E_GROUP, default the stack's name).
 # out/stacks/<name>/compose.override.yml mounts each plugin's tests/e2e at /e2e/plugins/<dir> in
 # the runner and puts their clients/ on PYTHONPATH.
 # With a codec plugin (E2E_CODECS) the runner gets E2E_AMBE=1, VOCODER_PLUGIN (the first one's .so)
@@ -30,16 +31,28 @@ FILES=(-f docker-compose.yml); [ -n "$E2E_ASAN" ] && FILES+=(-f docker-compose.a
 [ "$cmd" != up ] && [ -f "$ovr" ] && FILES+=(-f "$ovr")
 cfg="out/stacks/$name/config"
 # one overlay dir: each <container>/<file> fragment (tcd-a only, tcd-b only or the other containers)
-overlay() {   # <plugin> <dir> all|tcd-a|tcd-b|rest
-    local f rel
+# (+: only its +Key appends, =: only the rest, for the codec plugins' tcd-a and tcd-b)
+overlay() {   # <plugin> <dir> all|tcd-a|tcd-b|rest [+|=]
+    local f rel frag
     [ -d "$2" ] || return 0
     for f in $(cd "$2" && find . -type f ! -name '.*' | sed 's|^\./||' | sort); do
         case "$3:$f" in all:*|tcd-a:tcd-a/*|tcd-b:tcd-b/*) ;; rest:tcd-a/*|rest:tcd-b/*) continue;; rest:*) ;; *) continue;; esac
         rel=${2#"$(e2e_plugin DIR "$1")/"}
-        echo "overlay $1/$rel/$f"
+        frag="$2/$f"
+        if [ -n "$4" ]; then
+            frag="$cfg/.fragment"
+            case "$4" in
+                +) grep -E '^[[:space:]]*[[+]' "$2/$f" > "$frag" || true ;;
+                =) grep -vE '^[[:space:]]*\+' "$2/$f" > "$frag" || true ;;
+            esac
+            # nothing of this part in the fragment
+            grep -vE '^[[:space:]]*#' "$frag" | grep -q = || { command rm -f "$frag"; continue; }
+        fi
+        echo "overlay $1/$rel/$f${4:+ ($4)}"
         mkdir -p "$(dirname "$cfg/$f")"
         [ -f "$cfg/$f" ] || : > "$cfg/$f"   # a new file: the fragment applied to an empty one
-        python3 -I tools/ini_patch.py "$cfg/$f" "$2/$f"
+        python3 -I tools/ini_patch.py "$cfg/$f" "$frag"
+        [ -z "$4" ] || command rm -f "$frag"
     done
 }
 # a codec plugin's .so in the images: the first CodecPlugin path of its tcd-a overlay,
@@ -62,9 +75,14 @@ up)
             f=$(basename "$p"); python3 -I tools/ini_patch.py "$cfg/${f%%__*}/${f#*__}" "$p"
         done
     fi
+    # tcd-a: the codec plugins' +CodecPlugin appends in E2E_CODECS order, their other lines
+    # (Codec* replacements) in reverse order, so the first plugin's land last and win;
+    # tcd-b the other way round, the last plugin leads there
     n=${#E2E_CODECS[@]}
-    for c in ${E2E_CODECS[@]+"${E2E_CODECS[@]}"}; do overlay "$c" "$(e2e_plugin DIR "$c")/overlay/base" tcd-a; done
-    for ((i = n - 1; i >= 0; i--)); do c=${E2E_CODECS[$i]}; overlay "$c" "$(e2e_plugin DIR "$c")/overlay/base" tcd-b; done
+    for c in ${E2E_CODECS[@]+"${E2E_CODECS[@]}"}; do overlay "$c" "$(e2e_plugin DIR "$c")/overlay/base" tcd-a +; done
+    for ((i = n - 1; i >= 0; i--)); do c=${E2E_CODECS[$i]}; overlay "$c" "$(e2e_plugin DIR "$c")/overlay/base" tcd-a =; done
+    for ((i = n - 1; i >= 0; i--)); do c=${E2E_CODECS[$i]}; overlay "$c" "$(e2e_plugin DIR "$c")/overlay/base" tcd-b +; done
+    for c in ${E2E_CODECS[@]+"${E2E_CODECS[@]}"}; do overlay "$c" "$(e2e_plugin DIR "$c")/overlay/base" tcd-b =; done
     for c in ${E2E_CODECS[@]+"${E2E_CODECS[@]}"}; do overlay "$c" "$(e2e_plugin DIR "$c")/overlay/base" rest; done
     for p in ${E2E_PLUGINS[@]+"${E2E_PLUGINS[@]}"}; do
         e2e_is_codec "$p" && continue
