@@ -916,11 +916,12 @@ int main(int argc, char *argv[])
 			auto ch_arr = json_arr(dj, "channels");
 			auto ch_items = json_arr_items(ch_arr);
 			std::string active_mods;
+			std::vector<std::string> active_list;
 			int active_count = 0;
 			for (auto &cj : ch_items)
 			{
 				std::string m = json_str(cj, "module");
-				if (!m.empty()) { active_count++; if (!active_mods.empty()) active_mods += ","; active_mods += m; }
+				if (!m.empty()) { active_count++; if (!active_mods.empty()) active_mods += ","; active_mods += m; active_list.push_back(m); }
 			}
 			int total_ch = (type == "DV3003") ? 3 : 1;
 			// numbered as in the monitor's device table: every DV3003, a DV3000 when there are several
@@ -952,11 +953,22 @@ int main(int argc, char *argv[])
 
 			printw("  %s (%s) [%s]  slots:%d/%d  buf:%d",
 				serial.c_str(), type.c_str(), role.c_str(), active_count, total_ch, bufd);
+			// the modules on its channels; when they would pass the width, on the
+			// following lines instead
+			bool mods_below = false;
 			if (!active_mods.empty())
 			{
-				attron(COLOR_PAIR(7));
-				printw("  %s", active_mods.c_str());
-				attroff(COLOR_PAIR(7));
+				int cy, cx;
+				getyx(stdscr, cy, cx);
+				(void)cy;
+				if (cx + 2 + int(active_mods.size()) > cols)
+					mods_below = true;
+				else
+				{
+					attron(COLOR_PAIR(7));
+					printw("  %s", active_mods.c_str());
+					attroff(COLOR_PAIR(7));
+				}
 			}
 			// answers lost on the serial line, a silent frame instead
 			if (errs > 0) { attron(COLOR_PAIR(3)); printw("  lost:%s", TS(errs)); attroff(COLOR_PAIR(3)); }
@@ -977,6 +989,15 @@ int main(int argc, char *argv[])
 			}
 			if (phase) printw("  %s", phase == 2 ? "phased out" : "phasing out");
 			row++;
+			if (mods_below)
+			{
+				attron(COLOR_PAIR(7));
+				Wrap w(row, cols, rows - 1, rows - 1, 0, "      ");
+				for (size_t i = 0; i < active_list.size(); i++)
+					w.put(active_list[i] + (i + 1 < active_list.size() ? "," : ""));
+				w.flush();
+				attroff(COLOR_PAIR(7));
+			}
 		}
 
 		// Software: the codecs of codec plugins and tcd's own vocoders, as many streams as the CPU takes
@@ -1057,11 +1078,39 @@ int main(int argc, char *argv[])
 							break;
 						x = 7;
 					}
-					mvprintw(row, x, "  %s ", mods.c_str());
+					int used = width;
+					std::string text = "  " + mods + " ";
+					if (x + width >= cols)
+					{
+						// its labels alone are wider than the line: on the next lines, word by word
+						std::string cur = "  ";
+						bool full = false;
+						size_t p = 0;
+						while (p < mods.size())
+						{
+							size_t e = mods.find(' ', p);
+							if (e == std::string::npos) e = mods.size();
+							const std::string word = mods.substr(p, e - p) + " ";
+							p = e + 1;
+							if (x + int(cur.size() + word.size()) + n >= cols && cur.size() > 2)
+							{
+								mvprintw(row, x, "%s", cur.c_str());
+								if (++row >= rows - 1) { full = true; break; }
+								x = 7;
+								cur = "  ";
+							}
+							cur += word;
+						}
+						if (full)
+							break;
+						text = cur;
+						used = int(cur.size()) + n;
+					}
+					mvprintw(row, x, "%s", text.c_str());
 					attron(hot ? (COLOR_PAIR(3) | A_BOLD) : COLOR_PAIR(5));
 					printw("%s", load);
 					attroff(COLOR_PAIR(3) | COLOR_PAIR(5) | A_BOLD);
-					x += width;
+					x += used;
 				}
 				row++;
 			}
