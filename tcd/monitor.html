@@ -321,12 +321,15 @@ tr.grp th span { font-weight: 500; }
         font-size: var(--fs-xs); font-weight: 600; font-stretch: normal; line-height: 1.45; color: var(--graphite); }
 .rgrp span { font-weight: 500; }
 .keys .rgrp:not(:first-child), .order-tiles .rgrp:not(:first-child) { margin-top: 0.6rem; }
-.rn { display: block; font-size: 0.625rem; font-weight: 500; font-stretch: 75%; line-height: 1.1; letter-spacing: 0.02em; }
-.mod-tag.two { vertical-align: middle; line-height: 1.05; padding-block: 0.15rem 0.1rem; }
-.chs.multi .ch { display: inline-flex; flex-direction: column; justify-content: center; width: 1.5rem; height: auto; min-height: 1.3rem; line-height: 1.05; padding: 0.15rem 0.05rem; }
-/* the cell grows in height, not in width: the name as narrow as the font goes, an 8-letter name cut only at its last letters */
-.chs.multi .ch .rn { font-size: 0.5625rem; font-stretch: 50%; letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mbox .rn { font-size: 0.5625rem; margin-top: 1px; }
+.rn { display: block; font-size: 0.5625rem; font-weight: 500; font-stretch: 75%; line-height: 1.1; letter-spacing: 0.02em; white-space: nowrap; }
+/* every mark with a name beneath its letter as wide as the longest name (--rn-w, set by rnWidth) */
+.mod-tag.two, .chs.multi .ch, .mbox.two, .key.lane b.two { box-sizing: border-box; width: var(--rn-w, 1.5rem); text-align: center; }
+.mod-tag.two { vertical-align: middle; line-height: 1.05; padding: 0.15rem 0 0.1rem; }
+.chs.multi .ch { display: inline-flex; flex-direction: column; justify-content: center; height: auto; min-height: 1.3rem; line-height: 1.05; padding: 0.15rem 0.05rem; }
+.mbox .rn { margin-top: 1px; }
+.mbox.two { padding-inline: 1px; }
+/* a lane key wider by what its letter grew */
+.lanes.two .key.lane { width: calc(max(var(--lane-w, 90px), var(--lane-ch, 6) * 0.95ch + var(--lane-sw, 0px)) + 2.15rem + var(--rn-w, 1.1rem)); }
 .key.lane b .rn { margin-top: 0.1rem; }
 /* a channel tile: the name over "Ch 2" and its arrows, in the tile's own size */
 .tile.two .tl { overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
@@ -579,6 +582,24 @@ function refIndex(name) { var r = (data && data.reflectors) || []; for (var i = 
 function modSort(a, b) { var d = refIndex(refOf(a)) - refIndex(refOf(b)); return d || (letterOf(a) < letterOf(b) ? -1 : letterOf(a) > letterOf(b) ? 1 : 0); }
 // the letter, with several reflectors the name beneath in small type
 function modMark(label) { var r = refOf(label); return esc(letterOf(label)) + (r ? '<small class="rn">' + esc(r) + '</small>' : ''); }
+// several reflectors: the marks with a name beneath one width (--rn-w on the root), from
+// the longest name measured in the name's type; again when the reflectors change
+var rnShown = '';
+function rnWidth() {
+  var refs = (data && data.reflectors) || [], key = refs.length > 1 ? refs.map(function (r) { return r.name; }).join('\n') : '';
+  if (key === rnShown) return;
+  var root = document.documentElement.style;
+  if (!key) { root.removeProperty('--rn-w'); rnShown = key; return; }
+  var p = document.createElement('small');
+  p.className = 'rn'; p.style.cssText = 'position:absolute;visibility:hidden';
+  document.body.appendChild(p);
+  var w = refs.reduce(function (m, r) { p.textContent = r.name; return Math.max(m, p.getBoundingClientRect().width); }, 0);
+  document.body.removeChild(p);
+  var rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  root.setProperty('--rn-w', Math.max(1.5, w / rem + 0.45).toFixed(3) + 'rem');
+  // measured again until the font is in
+  if (!document.fonts || document.fonts.status === 'loaded') rnShown = key;
+}
 // a list of modules as the stats give it: letters ("AE") or labels with a space between
 function modList(v) { return Array.isArray(v) ? v.slice() : String(v || '').indexOf('/') >= 0 ? String(v).split(' ').filter(Boolean) : String(v || '').split(''); }
 // the legend over a reflector's modules: its name and how many of them are linked
@@ -792,6 +813,7 @@ function makeKey(mod) {
 function render() {
   if (!data) return;
   var cfg = data.config, mods = Object.keys(data.modules).sort(modSort);
+  rnWidth();
   var box = $('modules');
   if (mods.join() !== Object.keys(cards).sort(modSort).join()) {
     box.innerHTML = ''; cards = {}; keys = {}; legends = {}; $('keys').innerHTML = '';
@@ -875,7 +897,7 @@ function render() {
   // vocoders: DVSI devices and the codecs of codec plugins
   // hardware: the AMBE devices and their channels; software: codec plugins and tcd's own vocoders
   var rows = '';
-  var hw = data.hw_channels || {};
+  var hw = data.hw_channels || {}, multi = (data.reflectors || []).length > 1;
   // a counter with its label; bad: red when it is not zero
   // the exact count with its thousands grouped (102.345 / 102,345), so a
   // running counter moves with every frame; a rounded one (102k) stood still for
@@ -923,7 +945,7 @@ function render() {
     // of the last hour against the busiest lane, the number those streams
     var laneMax = Math.max.apply(null, data.lanes.map(function (l) { return num(l.hour); }).concat([1]));
     rows += '<tr class="grp"><th colspan="' + ncol + '">Lanes <span>- the module on each lane now, and the streams each took in the last hour</span></th></tr>' +
-      '<tr class="lanes-row"><td class="lanes-cell" colspan="' + ncol + '"><div class="lanes" style="--lane-w:' + laneWidth() + 'px;--lane-ch:' + laneNameCh() + ';--lane-sw:' +
+      '<tr class="lanes-row"><td class="lanes-cell" colspan="' + ncol + '"><div class="lanes' + (multi ? ' two' : '') + '" style="--lane-w:' + laneWidth() + 'px;--lane-ch:' + laneNameCh() + ';--lane-sw:' +
       (data.lanes.some(function (l) { return !l.pair; }) ? 44 : 0) + 'px">' + data.lanes.map(function (l) {
         var n = num(l.hour), out = !!l.out, mod = l.module;
         // out of the round: only a module still talking on it, not one keeping it
@@ -939,21 +961,21 @@ function render() {
           });
           var boxes = on.map(function (k) {
             var d = data.modules[k].direct;
-            return '<i class="mbox' + (d ? '' : ' pcm') + '" title="' + esc(k) + (d ? ': coded directly to ' + esc(directNames(d)) : ': over PCM') + '">' + modMark(k) + '</i>';
+            return '<i class="mbox' + (refOf(k) ? ' two' : '') + (d ? '' : ' pcm') + '" title="' + esc(k) + (d ? ': coded directly to ' + esc(directNames(d)) : ': over PCM') + '">' + modMark(k) + '</i>';
           }).join('');
           // modules keeping the lane for their next transmission (quiet less than DeviceSticky): dimmed
           var keep = Object.keys(data.modules || {}).sort(modSort).filter(function (k) {
             var m = data.modules[k]; return m.lane === l.name && on.indexOf(k) < 0 && m.idle < (data.config.device_sticky || 0);
           });
           if (l.module && on.indexOf(l.module) < 0 && keep.indexOf(l.module) < 0) keep.push(l.module);
-          boxes += keep.map(function (k) { return '<i class="mbox keep" title="' + esc(k) + ': keeps the lane">' + modMark(k) + '</i>'; }).join('');
+          boxes += keep.map(function (k) { return '<i class="mbox' + (refOf(k) ? ' two' : '') + ' keep" title="' + esc(k) + ': keeps the lane">' + modMark(k) + '</i>'; }).join('');
           return '<div class="key lane plug' + (on.length || keep.length ? ' on' : '') + '" title="' + esc(l.label || l.name) + (on.length ? ': ' + esc(on.join(', ')) : keep.length ? ': kept by ' + esc(keep.join(', ')) : ': free') + ', ' + n + ' in the last hour">' +
             '<span class="lname"><span class="lmods">' + (boxes || '<i class="mbox none">–</i>') + '</span><span>' + esc(l.label || l.name) + '</span></span>' +
             '<span class="kload"><span class="kbar"><i style="width:' + Math.round(n / laneMax * 100) + '%"></i></span><span class="kn">' + thousands(n) + '</span></span></div>';
         }
         return '<div class="key lane' + (mod ? ' on' : '') + (out ? ' out' : '') + '" title="' + esc((l.detail || l.name) + sw) +
           (out ? ': out of the round' : mod ? ': module ' + esc(mod) : ': free') + ', ' + n + ' in the last hour">' +
-          '<b>' + (mod ? modMark(mod) : '–') + '</b>' + (l.cells && l.cells.length ? laneMap(l.cells, (l.detail || l.label) + sw, l.soft)
+          '<b' + (multi ? ' class="two"' : '') + '>' + (mod ? modMark(mod) : '–') + '</b>' + (l.cells && l.cells.length ? laneMap(l.cells, (l.detail || l.label) + sw, l.soft)
             : '<span class="lname"><span>' + esc(l.label || l.name) + '</span></span>') +
           '<span class="kload"><span class="kbar"><i style="width:' + Math.round(n / laneMax * 100) + '%"></i></span><span class="kn">' + thousands(n) + '</span></span></div>';
       }).join('') + '</div></td></tr>';
