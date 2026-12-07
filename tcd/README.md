@@ -2,7 +2,7 @@
 
 **English** | [Deutsch](README.de.md)
 
-**Version 4.45.2** — the transcoder of [urfd-ng](../README.md), in the `tcd/` folder of the same repository. Based on [n7tae/tcd](https://github.com/n7tae/tcd). What changed from version to version is in the [release notes](https://github.com/jcmerg/urfd-ng/releases).
+**Version 4.45.3** — the transcoder of [urfd-ng](../README.md), in the `tcd/` folder of the same repository. Based on [n7tae/tcd](https://github.com/n7tae/tcd). What changed from version to version is in the [release notes](https://github.com/jcmerg/urfd-ng/releases).
 
 tcd converts voice between the digital modes on a URF reflector, so a D-Star user hears a DMR user and the other way round. The reflector hands the audio of its transcoded modules to tcd over TCP and gets every other mode back.
 
@@ -505,7 +505,7 @@ After every transmission tcd tells urfd how it sounded: the level and peak befor
 - an LCD card per module with the input codec, the targets, level meters before and after the AGC (with peak hold and the AGC target) and the signal path with the level at each stage; targets coded directly are marked "direct"
 - a compact view for many modules (from five on, or with "Compact"): a key per module, full cards only for the modules on the air and the ones pinned
 - AGC and gain controls that apply immediately (the DVSI gains of an AMBE device about 2 s after the last change: a mixed DV3003 at once, another once its streams are done), and Save to write them to `tcd.ini`
-- the vocoders: the AMBE channels in use (fixed, pool or balance, with the lanes), each device with its serial, type (`DV3003/1`, `DV3003/2`, a DV3000 numbered when there are several), its channels (D-Star full, DMR as a frame, each with the module on it; with fixed channels the module it belongs to, dimmed), each codec plugin and tcd's own vocoders, with their frames and errors (`fec` corrected, `unc` uncorrectable, `bad` encoded frames failing their FEC, `rep`/`mute` repeated/muted by a plugin, `lost` answers lost on the serial line)
+- the vocoders: the AMBE channels in use (fixed, pool or balance, with the lanes), each device with its serial, type (`DV3003/1`, `DV3003/2`, a DV3000 numbered when there are several), its channels (D-Star full, DMR as a frame, each with the module on it; with fixed channels the module it belongs to, dimmed), each codec plugin and tcd's own vocoders with the modules on them now (those of the last 2 s, up to six, then `+k` for the rest), their frames and errors (`fec` corrected, `unc` uncorrectable, `bad` encoded frames failing their FEC, `rep`/`mute` repeated/muted by a plugin, `lost` answers lost on the serial line)
 - "Phase out" takes a device out of service (the streams on it run to their end, then it can be unplugged), "Take back" opens it again; only for a device whose codecs a codec plugin covers
 - the vocoder for new D-Star, DMR, P25 and M17 streams, "AMBE channels" (fixed, pool or balance, with "QSO keeps its lane") with the module order ("Channels go to", only with a mode on DVSI hardware), "AMBE speech" (`DeviceCompand`) and direct transcoding, switchable at run time
 - the reflector connection with its packet counters; a standby module shows "standby" or "taken over"

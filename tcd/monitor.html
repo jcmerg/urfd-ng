@@ -1020,7 +1020,7 @@ function render() {
   if ((data.swvocoders || []).length)
     rows += '<tr class="grp"><th colspan="' + ncol + '">Software <span>- codec plugins and built-in vocoders, as many streams as the CPU takes; on codec plugins now: ' + swStreams + '</span></th></tr>';
   (data.swvocoders || []).forEach(function (x) {
-    // the modules on it in the last 2 s (a tcd before 4.45.3: the last one only)
+    // the modules on it in the last 2 s (an older tcd: the last one only)
     var mods = Array.isArray(x.active_modules) ? x.active_modules : x.active_module ? [x.active_module] : [];
     var act = mods.length > 0;
     var frames = swFrames(x);
