@@ -428,8 +428,12 @@ static void Stat(int stats, char module, std::atomic<uint32_t> SwVocoderStats::*
 		return;
 	auto &st = g_Stats.sw[stats];
 	(st.*counter).fetch_add(1, std::memory_order_relaxed);
+	const auto now = (uint64_t)SteadyMs();
 	st.active_module.store(module, std::memory_order_relaxed);
-	st.last_active_ms.store((uint64_t)SteadyMs(), std::memory_order_relaxed);
+	st.last_active_ms.store(now, std::memory_order_relaxed);
+	const int slot = ModuleSlot(module);
+	if (slot != kModuleOther)
+		st.module_ms[slot].store(now, std::memory_order_relaxed);
 }
 
 // counts a call of a codec plugin for the monitor

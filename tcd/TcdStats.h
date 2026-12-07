@@ -99,6 +99,7 @@ struct SwVocoderStats
 	std::atomic<int> cached_streams{0};      // streams with a vocoder state
 	std::atomic<char> active_module{' '};    // last active module
 	std::atomic<uint64_t> last_active_ms{0}; // timestamp of last operation
+	std::atomic<uint64_t> module_ms[kModuleSlots] = {}; // per module (ModuleSlot): its last operation
 };
 
 // a module worker (Controller.h), for the monitor: its modules, the share of a
