@@ -1197,6 +1197,7 @@ void CController::ReadReflectorThread()
 			client->ReConnect();
 		}
 		WorkerStatsTick();
+		FlushHeld();
 
 		// Every ~1s: re-read config + age idle modules
 		if (++reconf_counter >= 10)
@@ -1297,7 +1298,6 @@ void CController::ReadReflectorThread()
 				m_agcDigital.Purge();
 				m_agcAnalog.Purge();
 				m_ambeGain.Purge();
-				PurgeHeld();
 			}
 		}
 
@@ -1960,6 +1960,9 @@ void CController::EncodeHeld(int k, CSoftCodec *sw, const std::shared_ptr<CTrans
 		}
 		held.packets.push_back(packet);
 		held.last = std::chrono::steady_clock::now();
+		held.sw = sw;
+		held.set = set;
+		held.sequence = packet->GetSequence();
 		for (int i = 0; i < n && !held.packets.empty(); i++)
 		{
 			ready.push_back(held.packets.front());
@@ -1981,15 +1984,46 @@ void CController::EncodeHeld(int k, CSoftCodec *sw, const std::shared_ptr<CTrans
 		set(ready[i], frames + i * 9, true);
 }
 
-void CController::PurgeHeld(void)
+void CController::FlushHeld(void)
 {
+	struct SFlush { int k; uint32_t key; SHeld held; };
+	std::vector<SFlush> flush;
 	const auto now = std::chrono::steady_clock::now();
 	for (auto &ms : module_state)
 	{
 		std::lock_guard<std::mutex> lock(ms.mx);
-		for (auto &held : ms.held)
-			for (auto it = held.begin(); it != held.end();)
-				it = now - it->second.last > std::chrono::seconds(2) ? held.erase(it) : std::next(it);
+		for (int k : { kChoiceDStar, kChoiceDMR })
+			for (auto it = ms.held[k].begin(); it != ms.held[k].end();)
+			{
+				if (now - it->second.last < std::chrono::milliseconds(400))
+				{
+					++it;
+					continue;
+				}
+				flush.push_back({ k, it->first, std::move(it->second) });
+				it = ms.held[k].erase(it);
+			}
+	}
+	static const int16_t silence[160] = {};
+	for (auto &f : flush)
+	{
+		// one more frame of silence as the transmission's last: the encoder gives
+		// the frames it owes the held packets, then that frame's own (not needed)
+		uint8_t frames[(CSoftCodec::kMaxDelay + 1) * 9];
+		bool restarted = false;
+		const int n = f.held.sw->EncodeDelayed(f.key, f.held.sequence + 1, true, silence, frames, restarted);
+		size_t i = 0;
+		for (auto &p : f.held.packets)
+		{
+			if (!restarted && int(i) < n)
+				f.held.set(p, frames + 9 * i++, true);
+			else
+			{
+				uint8_t s[9];
+				memcpy(s, f.k == kChoiceDStar ? AmbeFrameCheck::DSTAR_SILENCE : AMBE72_SILENCE, 9);
+				f.held.set(p, s, false);
+			}
+		}
 	}
 }
 

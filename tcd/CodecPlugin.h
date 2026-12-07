@@ -133,7 +133,7 @@ struct tcd_codec_plugin
 	// transmission are fillers. tcd holds each packet of such a stream until its
 	// frame comes, drops the fillers, and after the last frame of a transmission
 	// calls encode encode_delay more times with silence (160 zero samples) before
-	// stop, so every frame goes out in its own packet; the stream is that much
+	// stop (400 ms after the last frame when the transmission's end got lost), so every frame goes out in its own packet; the stream is that much
 	// later. Only encode lags: decode and transcode answer at once. tcd takes it
 	// for D-Star and DMR; for the other codecs it must be 0.
 	uint32_t (*encode_delay)(uint32_t codec);

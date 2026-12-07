@@ -332,10 +332,19 @@ protected:
 	// module's lock, so the workers of different modules do not wait for each other
 	// the packets of a stream whose D-Star or DMR frame a delayed plugin encoder
 	// (CSoftCodec::Delay) still owes, oldest first, and when the last came
+	// a delayed plugin encoder's frames into the held packets they belong to (k:
+	// kChoiceDStar or kChoiceDMR); set puts a frame into a packet, gain: whether
+	// it is a coded frame (else the codec's silence for a frame that will not come)
+	using SetFrame = std::function<void(const std::shared_ptr<CTranscoderPacket> &, uint8_t *, bool gain)>;
+	// sw, set and sequence: the encoder, how its frames go in and the last frame's
+	// sequence, to drain it when the transmission's last frame does not come
 	struct SHeld
 	{
 		std::deque<std::shared_ptr<CTranscoderPacket>> packets;
 		std::chrono::steady_clock::time_point last;
+		class CSoftCodec *sw = nullptr;
+		SetFrame set;
+		uint32_t sequence = 0;
 	};
 	struct SModuleState
 	{
@@ -344,13 +353,11 @@ protected:
 		std::unordered_map<uint32_t, SStreamLog> stream_log;
 		std::unordered_map<uint32_t, SHeld> held[kNumChoices];	// by stream key, for kChoiceDStar and kChoiceDMR
 	};
-	// a delayed encoder's frames into the held packets they belong to (k:
-	// kChoiceDStar or kChoiceDMR); set puts a frame into a packet, gain: whether
-	// it is a coded frame (else the codec's silence for a frame that will not come)
-	using SetFrame = std::function<void(const std::shared_ptr<CTranscoderPacket> &, uint8_t *, bool gain)>;
 	void EncodeHeld(int k, class CSoftCodec *sw, const std::shared_ptr<CTranscoderPacket> &packet, const int16_t *pcm, const SetFrame &set);
-	// held packets of streams quiet for 2 s (their last frame got lost): dropped
-	void PurgeHeld(void);
+	// the held packets of a transmission whose last frame did not come (quiet for
+	// 400 ms, well before urfd's stream timeout of 1.6 s, which waits for them):
+	// the encoder is drained into them and they go out (the reflector thread)
+	void FlushHeld(void);
 	SModuleState module_state[kModuleSlots];	// by ModuleSlotOfKey
 	SModuleState &StateOf(uint32_t key) { return module_state[ModuleSlotOfKey(key)]; }
 	// stream lines made under a lock, printed once it is released (no output under a lock)
