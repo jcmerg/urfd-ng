@@ -105,9 +105,19 @@ int main(int argc, char *argv[])
 		void *st = p->open(c);
 		if (!st) { fprintf(stderr, "open failed\n"); return 1; }
 		if (p->start) p->start(st);
-		for (size_t i = 0; i < frames; i++) {
-			int r = enc ? p->encode(st, reinterpret_cast<const int16_t *>(&in[i * inUnit]), &out[i * fsize])
-			            : p->decode(st, &in[i * fsize], reinterpret_cast<int16_t *>(&out[i * 320]));
+		// an encoder delay (api 6, encode_delay) compensated as tcd does: its first
+		// frames dropped, silence after the last input until every frame is out
+		const size_t delay = enc && p->api >= 6 && p->encode_delay ? p->encode_delay(c) : 0;
+		static const int16_t silence[160] = {};
+		std::vector<uint8_t> f(fsize);
+		for (size_t i = 0; i < frames + delay; i++) {
+			int r;
+			if (enc) {
+				r = p->encode(st, i < frames ? reinterpret_cast<const int16_t *>(&in[i * inUnit]) : silence, f.data());
+				if (i >= delay)
+					memcpy(&out[(i - delay) * fsize], f.data(), fsize);
+			} else
+				r = p->decode(st, &in[i * fsize], reinterpret_cast<int16_t *>(&out[i * 320]));
 			if (r) { fprintf(stderr, "frame %zu failed\n", i); return 1; }
 		}
 		if (p->stop) p->stop(st);
