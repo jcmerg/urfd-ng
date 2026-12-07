@@ -155,6 +155,14 @@ make -C plugins/foo URFD=$PWD/reflector
   same targets.
 - A plugin directory that is a git clone is pulled by `setup.sh update`.
 
+## Testing
+
+A plugin can bring end-to-end tests in its own `tests/e2e/` (an `e2e.conf`,
+pytest files, config fragments, optional protocol clients for the
+cross-protocol matrix); urfd-ng's e2e suite finds them when the plugin is
+checked out under `plugins/<name>/` and runs them with its own groups. The
+format is in [tests/e2e/README.md](../tests/e2e/README.md#plugin-tests).
+
 ## Limits
 
 - one protocol per plugin

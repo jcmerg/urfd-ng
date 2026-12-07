@@ -10,6 +10,10 @@ Questions and bugs go into an issue; a vulnerability goes in private, see [SECUR
 - urfd, tcd and the dashboard share one version, set in [`reflector/Version.h`](reflector/Version.h); the maintainer sets it for a release.
 - Docs and examples use placeholders, not real stations: `N0CALL`, DMR ID `1234567`, `URF123`, `example.org`.
 
+## Tests
+
+The end-to-end suite in `tests/e2e/` runs two linked reflectors, their transcoders and protocol simulators for every mode in Docker on your machine; it is not part of the pull request checks. Run the groups your change touches before opening a pull request (`./run_all.sh -p -q $(tools/affected_groups.sh main)` in `tests/e2e/`); a plugin brings its own tests in its `tests/e2e/`. Requirements, the codec plugin for the AMBE tests and the plugin test format are in [tests/e2e/README.md](tests/e2e/README.md).
+
 ## Signed commits
 
 Every commit on `main` has to be signed (GitHub shows it as **Verified**). Signing with the SSH key you already use for GitHub:

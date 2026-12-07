@@ -15,3 +15,7 @@ git clone https://github.com/jcmerg/tcd-mbelib-neo-plugin.git tcd/plugins/mbelib
 Natively `tcd/build.sh` builds them the same way and installs them to
 `/usr/local/lib/tcd/`. `setup.sh update` pulls a plugin directory that is a git clone along with the
 project. See "Codec plugins" and "tcd in Docker" in [tcd/README.md](../README.md).
+
+A codec plugin's `tests/e2e/` takes part in the end-to-end suite, and with
+`E2E_CODEC_AMBE=1` it is the AMBE codec of the core tests, see
+[tests/e2e/README.md](../../tests/e2e/README.md#plugin-tests).
