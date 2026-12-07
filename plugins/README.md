@@ -22,3 +22,6 @@ repository: `setup.sh update` pulls such a directory along with urfd. `urfd.ini`
 [Plugins]
 Load = /usr/local/lib/urfd/<name>.so
 ```
+
+A plugin's `tests/e2e/` takes part in the end-to-end suite, see
+[tests/e2e/README.md](../tests/e2e/README.md#plugin-tests).

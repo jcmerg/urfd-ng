@@ -2,7 +2,7 @@
 
 urfd keeps the logins of its servers for hotspots and radios in `urfd.ini`:
 `[MMDVM]` (DMR ID = password) and `[SVXServer]` (callsign = password); a
-plugin may keep logins of its own. Since 4.20.0 they can also come from
+plugin may keep logins of its own. They can also come from
 a database, so another program (a sign-up page, a club's member database) can
 manage them. SQLite, MySQL/MariaDB and PostgreSQL work.
 
@@ -136,7 +136,7 @@ INSERT INTO urfd_credentials (service, username, password) VALUES ('svx', 'N0CAL
 {"cmd": "credentials_flush", "token": "...", "service": "mmdvm", "user": "1234567"}
 ```
 
-The dashboard's admin page (v2.12.3 and later) shows the status in a
+The dashboard's admin page shows the status in a
 "Credential database" card with a "Flush cache" button.
 
 `credentials_status` answers with the backend, whether it is connected, the

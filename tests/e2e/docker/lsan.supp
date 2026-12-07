@@ -1,0 +1,8 @@
+# LeakSanitizer suppressions for the sanitizer run (docker-compose.asan.yml)
+#
+# mbelib-neo (2.6.11) keeps one FFT plan per thread for unvoiced synthesis in a
+# thread-local pointer (core/mbelib.c, mbe_fft_plan_instance) and has no call to
+# free it: tcd's module workers live as long as tcd, each that synthesised once
+# holds one plan, a few KB that do not grow; they show as leaked when the threads
+# end at exit. Remove this line once mbelib-neo frees them (an issue upstream).
+leak:mbe_fft_plan_alloc

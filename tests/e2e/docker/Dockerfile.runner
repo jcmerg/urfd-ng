@@ -1,0 +1,33 @@
+# Test runner: protocol simulators (Python), the vocoder tool (tcd's codec2 and
+# imbe, AMBE through a tcd codec plugin named by VOCODER_PLUGIN), quality metrics
+# (PESQ, STOI)
+# The codec plugins come from the tcd image (build.sh builds it first): the runner's vocoder
+# loads the first codec plugin of the stacks from /usr/local/lib/tcd (VOCODER_PLUGIN, stack.sh).
+ARG TCD_IMAGE=urfd-e2e-tcd:latest
+FROM ${TCD_IMAGE} AS tcd
+
+FROM ubuntu:24.04 AS builder
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential g++ make \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /build
+COPY --from=urfdng tcd/codec2/ ./tcd/codec2/
+COPY --from=urfdng tcd/imbe/ ./tcd/imbe/
+COPY --from=urfdng tcd/CodecPlugin.h ./tcd/
+COPY tools/vocoder.cpp ./
+
+RUN g++ -O2 -std=c++17 -Itcd -Itcd/codec2 -Itcd/imbe vocoder.cpp tcd/codec2/*.cpp tcd/imbe/*.cc -o vocoder -ldl
+
+FROM ubuntu:24.04
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3 python3-pip python3-venv python3-dev build-essential \
+    libopus0 libopus-dev iproute2 iputils-ping tcpdump netcat-openbsd curl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+RUN python3 -m venv /opt/venv && /opt/venv/bin/pip install --no-cache-dir \
+    numpy scipy pesq pystoi pytest pytest-timeout opuslib websockets cryptography soundfile
+ENV PATH=/opt/venv/bin:$PATH
+COPY --from=builder /build/vocoder /usr/local/bin/vocoder
+COPY --from=tcd /usr/local/lib/tcd/ /usr/local/lib/tcd/

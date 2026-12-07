@@ -1,6 +1,6 @@
 # WebSocket protocol
 
-urfd pushes its state to WebSocket clients, so the dashboard sees links, peers and talking stations as they change; since urfd 4.38 / dashboard 3.0 it is the dashboard's only source (there is no XML file any more), and the admin page sends its commands the same way. Based on the notifier by Jason Kendall (coolacid), PR #1.
+urfd pushes its state to WebSocket clients, so the dashboard sees links, peers and talking stations as they change; it is the dashboard's only source (there is no XML status file), and the admin page sends its commands the same way. Based on the notifier by Jason Kendall (coolacid), PR #1.
 
 ## Setup
 
@@ -145,12 +145,12 @@ Example payload:
 ```
 
 - `callsign`: 8 characters and the module or suffix, as urfd keeps it (`N0CALL  B` is N0CALL-B)
-- `modules`: every module the node is linked to; a DMR hotspot has `ts1` / `ts2` as well, the modules of each timeslot (one letter each, the static ones of its options first, then the one it keyed up on; since 4.41.0 more than one); since 4.42.0 also `ts1_dynamic` / `ts2_dynamic`, the slot's dynamic module (the one it keyed up on), with `ts1_expires` / `ts2_expires` (unix time it unlinks without a call of the hotspot on it, `[MMDVM] DynamicTimeout`) and `ts1_left` / `ts2_left` (seconds until then); the times are left out with `DynamicTimeout = 0` and while the hotspot talks on the module (the time starts when its call ends)
+- `modules`: every module the node is linked to; a DMR hotspot has `ts1` / `ts2` as well, the modules of each timeslot (one letter each, possibly several: the static ones of its options first, then the one it keyed up on); also `ts1_dynamic` / `ts2_dynamic`, the slot's dynamic module (the one it keyed up on), with `ts1_expires` / `ts2_expires` (unix time it unlinks without a call of the hotspot on it, `[MMDVM] DynamicTimeout`) and `ts1_left` / `ts2_left` (seconds until then); the times are left out with `DynamicTimeout = 0` and while the hotspot talks on the module (the time starts when its call ends)
 - `ip`: only with `[Dashboard] LinksIP` other than `HideIP` (the default), masked as it says: `ShowLast1ByteOfIP` `*.*.*.123`, `ShowLast2ByteOfIP` `*.*.56.123`, `ShowLast3ByteOfIP` `*.34.56.123`, `ShowFullIP`; for IPv6 the last 1, 2 or 3 groups of the /64 prefix, the interface part always hidden (`ShowLast2ByteOfIP` `*:*:3f6:8615:*:*:*:*`); the character is `IPMask`
 
 ### `client_updated`
 
-Since 4.42.0: a linked node changed, with the payload of `client_added` (callsign and protocol identify it). Sent for a DMR hotspot whose timeslots changed: a dynamic module linked, dropped (TG 4000) or expired, its own call on it started or ended (the expiry moves), or its static modules changed.
+A linked node changed, with the payload of `client_added` (callsign and protocol identify it). Sent for a DMR hotspot whose timeslots changed: a dynamic module linked, dropped (TG 4000) or expired, its own call on it started or ended (the expiry moves), or its static modules changed.
 
 ### `client_removed`
 
@@ -232,9 +232,9 @@ An entry left the last heard list: the talker was renamed during the stream (the
 
 ### `user_report`
 
-The audio of a transmission on a transcoded module, as tcd measured it: the entry with the key of `user_heard`, now with `audio`. tcd reports as soon as the stream's last frame is coded (2 s after its last activity when that frame got lost); urfd sends `user_report` then, or, when the report came before the stream closed, right before that stream's `station_stopped`. It always follows the `user_heard` of its transmission. The last heard entries of `state_snapshot` carry it as well once it came. A module without transcoding, a transmission shorter than 0.1 s, or a tcd before 0.21.0 gives none.
+The audio of a transmission on a transcoded module, as tcd measured it: the entry with the key of `user_heard`, now with `audio`. tcd reports as soon as the stream's last frame is coded (2 s after its last activity when that frame got lost); urfd sends `user_report` then, or, when the report came before the stream closed, right before that stream's `station_stopped`. It always follows the `user_heard` of its transmission. The last heard entries of `state_snapshot` carry it as well once it came. A module without transcoding, or a transmission shorter than 0.1 s gives none, nor does a tcd older than 0.21.0 (it sends no report).
 
-Since urfd 4.40.6 every entry also gets `duration_ms` at the top level, the stream's length in ms measured by urfd, when its stream ends: a `user_report` with it follows the stream's `station_stopped`, on every module (also without transcoding). An entry whose stream still runs has none. It counts from the stream's opening to its last packet: a stream opened late (late entry) reads shorter than the transmission.
+Every entry also gets `duration_ms` at the top level, the stream's length in ms measured by urfd, when its stream ends: a `user_report` with it follows the stream's `station_stopped`, on every module (also without transcoding). An entry whose stream still runs has none. It counts from the stream's opening to its last packet: a stream opened late (late entry) reads shorter than the transmission.
 
 tcd tells urfd only the module and the stream id, so urfd matches a report to the module's streams in order. A report that comes more than 10 s after its stream stopped is dropped, and so is one whose talker has a newer entry on the module by then (a later transmission gets its own report).
 

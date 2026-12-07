@@ -32,7 +32,7 @@ bool CXlxPeerProtocol::Initialize(const char *type, const EProtocol ptype, const
 	if (! CProtocol::Initialize(type, ptype, port, has_ipv4, has_ipv6))
 		return false;
 
-	// optional peer callsign override (e.g. XLX363 instead of URF363)
+	// optional peer callsign override (e.g. XLX123 instead of URF123)
 	if (g_Configure.Contains(g_Keys.xlxpeer.peercallsign))
 	{
 		m_PeerCallsign.SetCallsign(g_Configure.GetString(g_Keys.xlxpeer.peercallsign), false);

@@ -1,0 +1,10 @@
+# Config variants
+
+`E2E_VARIANT=<name> ./stack.sh up <stack> <octet>` copies `config/` as always, then patches it with
+`config-variants/<name>/<dir>__<file>`: each `Key = Value` line replaces that key in
+`<dir>/<file>` of the stack's config (`Key = -` removes it, `+Key = Value` adds a line, a
+`[Section]` line scopes the keys after it), see `tools/ini_patch.py`.
+
+- `ipv4only`: urfd-a and urfd-b without `IPv6Binding`/`IPv6External` (run_all.sh group `ipv4only`: nothing over IPv6, IPv4 as before)
+- `op25`, `nop25`, `nobuiltin`: tcd-a with tcd's own vocoders, with both `CodecPlugin` lines, without the `op25` line, without either (run_all.sh group `tcdcodecs`, `tools/tcdcodecs_run.sh`, `tests/test_tcdcodecs.py`)
+- `modaccess`: urfd-a with module P (transcoded, tcd-a too) open to M17 only (`ProtocolsP = M17`) and `HideUnlisted = P` (run_all.sh group `modaccess`, `tests/test_module_access.py`)

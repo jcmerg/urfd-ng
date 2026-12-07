@@ -1,0 +1,32 @@
+# Sanitizer run: urfd and tcd built with -fsanitize=address,undefined (docker/Dockerfile.*-asan)
+#   docker compose -f docker-compose.yml -f docker-compose.asan.yml up -d
+# Reports: out/<project>/urfd-a/asan.*, ubsan.* and out/<project>/tcd-a/
+services:
+  urfd-a:
+    image: urfd-e2e-asan:${E2E_TAG:-latest}
+    environment:
+      - ASAN_OPTIONS=halt_on_error=0:detect_leaks=1:log_path=/var/log/e2e/asan:abort_on_error=0:new_delete_type_mismatch=${ASAN_NDTM:-1}
+      - UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=0:log_path=/var/log/e2e/ubsan
+  urfd-b:
+    image: urfd-e2e-asan:${E2E_TAG:-latest}
+    environment:
+      - ASAN_OPTIONS=halt_on_error=0:detect_leaks=1:log_path=/var/log/e2e/asan:abort_on_error=0:new_delete_type_mismatch=${ASAN_NDTM:-1}
+      - UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=0:log_path=/var/log/e2e/ubsan
+  tcd-a:
+    image: urfd-e2e-tcd-asan:${E2E_TAG:-latest}
+    environment:
+      - ASAN_OPTIONS=halt_on_error=0:detect_leaks=1:log_path=/var/log/e2e/asan:abort_on_error=0
+      - UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=0:log_path=/var/log/e2e/ubsan
+      - LSAN_OPTIONS=suppressions=/etc/e2e/lsan.supp:print_suppressions=0
+    volumes:
+      - ./out/${E2E_PROJECT:-urfd-e2e}/tcd-a:/var/log/e2e
+      - ./docker/lsan.supp:/etc/e2e/lsan.supp:ro
+  tcd-b:
+    image: urfd-e2e-tcd-asan:${E2E_TAG:-latest}
+    environment:
+      - ASAN_OPTIONS=halt_on_error=0:detect_leaks=1:log_path=/var/log/e2e/asan:abort_on_error=0
+      - UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=0:log_path=/var/log/e2e/ubsan
+      - LSAN_OPTIONS=suppressions=/etc/e2e/lsan.supp:print_suppressions=0
+    volumes:
+      - ./out/${E2E_PROJECT:-urfd-e2e}/tcd-b:/var/log/e2e
+      - ./docker/lsan.supp:/etc/e2e/lsan.supp:ro

@@ -1,0 +1,16 @@
+# tcd with a pretend DVSI stick (tools/fake_ambe.py on a pty, tools/fake_serial_shim.c
+# for the modem-line ioctls a pty lacks), to test tcd's device handling without
+# hardware: a stick that hangs, is lost, or answers for a while and then not.
+#   docker build -t tcd-fake:<tag> --build-arg TAG=<tag> -f docker/Dockerfile.tcd-fake tools
+# Run it in the netns of a stack's urfd-a (the stack's own tcd-a stopped, or as a standby):
+#   docker run -d --network container:e2e-<name>-urfd-a-1 -v <dir with tcd.ini>:/cfg \
+#     -e LD_PRELOAD=/usr/local/lib/fake_serial_shim.so tcd-fake:<tag> sh -c \
+#     'fake_ambe.py usb-FTDI_ThumbDV_FAKE0001-if00-port0 --tty ttyUSB8 & sleep 1;
+#      while true; do tcd /cfg/tcd.ini; echo "tcd exit $?"; sleep 2; done'
+ARG TAG=latest
+FROM urfd-e2e-tcd:${TAG}
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends python3 gcc libc6-dev >/dev/null \
+    && rm -rf /var/lib/apt/lists/*
+COPY fake_ambe.py fake_serial_shim.c /usr/local/bin/
+RUN chmod +x /usr/local/bin/fake_ambe.py \
+    && gcc -shared -fPIC -O2 /usr/local/bin/fake_serial_shim.c -o /usr/local/lib/fake_serial_shim.so -ldl

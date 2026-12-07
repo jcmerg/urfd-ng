@@ -6,7 +6,7 @@ OP25, as packaged in [nostar/imbe_vocoder](https://github.com/nostar/imbe_vocode
 to be installed.
 
 License: GNU General Public License version 3 or later, as stated in each file,
-the same as tcd (see ../LICENSE). The files are unchanged apart from this README and one fix (tcd 0.23.3): the
+the same as tcd (see ../LICENSE). The files are unchanged apart from this README and one fix: the
 32-bit arithmetic that wraps around on purpose (the overflow check of `L_add`,
 `L_sub` and the carry versions, `L_deposit_h`, the phase accumulators of
 `v_synt.cc`, one product in `pitch_est.cc`) is done in unsigned arithmetic
