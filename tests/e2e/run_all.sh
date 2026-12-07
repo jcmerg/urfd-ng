@@ -106,8 +106,11 @@ run_group() {
     # links6: urfd-a's connectors and the URF interlink to urfd-b's IPv6 address, and back
     if [ "$g" = links6 ]; then
         c="out/stacks/$g/config"
-        sed -i '' "s/172\.30\.$octet\.20/fd00:30:$octet::20/g" "$c/urfd-a/urfd.ini" "$c/urfd-a/urfd.interlink"
-        sed -i '' "s/172\.30\.$octet\.10/fd00:30:$octet::10/g" "$c/urfd-b/urfd.interlink"
+        # (sed -i.bak and rm: the form BSD and GNU sed both take)
+        for f in "$c/urfd-a/urfd.ini" "$c/urfd-a/urfd.interlink"; do
+            sed -i.bak "s/172\.30\.$octet\.20/fd00:30:$octet::20/g" "$f" && rm -f "$f.bak"
+        done
+        sed -i.bak "s/172\.30\.$octet\.10/fd00:30:$octet::10/g" "$c/urfd-b/urfd.interlink" && rm -f "$c/urfd-b/urfd.interlink.bak"
         # (wait_ready.sh would see the lines of before the restart): the links' retries
         ./stack.sh restart "$g" urfd-a >/dev/null && ./stack.sh restart "$g" urfd-b >/dev/null && sleep 20
     fi

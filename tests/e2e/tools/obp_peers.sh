@@ -25,6 +25,8 @@ PEERS="hblink3|https://github.com/HBlink-org/hblink3.git|1db27305c29024a47f6c224
 hblink4|https://github.com/n0mjs710/HBlink4.git|72cf6423f54ce8e8ee78418a8ab2d057fd934f9c|n0mjs710_HBlink4
 freedmr|https://gitlab.hacknix.net/hacknix/FreeDMR.git|13abcb5b8da2264b06c359d38f9bfb66a1db0392|FreeDMR"
 LONG_PASS="obp-secret-0123456789-xyz"
+# sed in place on one file (-i.bak and rm: the form BSD and GNU sed both take)
+sedi() { sed -i.bak "$1" "$2" && rm -f "$2.bak"; }
 
 case "$cmd" in
 build)
@@ -49,12 +51,12 @@ up)
     rm -rf "$dir"; mkdir -p "$dir/logs"
     cp -R config/obp/. "$dir/"
     cp -R "$dir/hblink3" "$dir/hblink3-long"
-    sed -i '' "s/^PASSPHRASE: obp-secret$/PASSPHRASE: $LONG_PASS/" "$dir/hblink3-long/hblink.cfg"
+    sedi "s/^PASSPHRASE: obp-secret$/PASSPHRASE: $LONG_PASS/" "$dir/hblink3-long/hblink.cfg"
     cp -R "$dir/freedmr" "$dir/freedmr1"
-    sed -i '' 's/^PROTO_VER: 5$/PROTO_VER: 1/; s/^ENHANCED_OBP: True$/ENHANCED_OBP: False/' "$dir/freedmr1/freedmr.cfg"
+    sedi 's/^PROTO_VER: 5$/PROTO_VER: 1/; s/^ENHANCED_OBP: True$/ENHANCED_OBP: False/' "$dir/freedmr1/freedmr.cfg"
     cp -R "$dir/freedmr" "$dir/freedmr4"
-    sed -i '' 's/^PROTO_VER: 5$/PROTO_VER: 4/' "$dir/freedmr4/freedmr.cfg"
-    find "$dir" -type f \( -name '*.cfg' -o -name '*.json' \) -exec sed -i '' "s/172\.30\.0\./$net./g" {} +
+    sedi 's/^PROTO_VER: 5$/PROTO_VER: 4/' "$dir/freedmr4/freedmr.cfg"
+    find "$dir" -type f \( -name '*.cfg' -o -name '*.json' \) | while read -r f; do sedi "s/172\.30\.0\./$net./g" "$f"; done
     run() {   # <container suffix> <octet> <image> <cfg dir> [cmd...]
         local n=$1 c="$proj-obp-$1" ip="$net.$2" img=$3 cfg=$4; shift 4
         docker rm -f "$c" >/dev/null 2>&1 || true

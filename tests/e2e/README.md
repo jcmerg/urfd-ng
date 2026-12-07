@@ -8,9 +8,8 @@ plugins checked out under `plugins/` and `tcd/plugins/`; plugins bring their own
 
 ## Requirements
 
-- Docker with Compose v2 (BuildKit), bash, rsync and python3 on the host. The host scripts
-  are written for macOS (bash 3.2, BSD `sed -i ''` in `run_all.sh`, `stack.sh` and
-  `tools/obp_peers.sh`); on Linux those `sed` calls need GNU sed's `sed -i`.
+- Docker with Compose v2 (BuildKit), bash, rsync and python3 on the host, Linux or macOS
+  (the scripts keep to bash 3.2 and to what BSD and GNU tools both take).
 - For AMBE transcoding (D-Star, DMR, YSF, NXDN through tcd) a tcd codec plugin with e2e
   tests, checked out under `tcd/plugins/<dir>` (for example the mbelib-neo plugin, see
   [tcd/plugins/README.md](../../tcd/plugins/README.md)). Without one, the tests marked

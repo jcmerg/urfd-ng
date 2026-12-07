@@ -94,7 +94,10 @@ up)
     if e2e_is_plugin_group "$g" && [ -n "$(e2e_group OVERLAY "$g")" ] && [ -z "$(e2e_group_skip "$g")" ]; then
         overlay "$(e2e_group PLUGIN "$g")" "$(e2e_group DIR "$g")/$(e2e_group OVERLAY "$g")" all
     fi
-    find "$cfg" -type f \( -name '*.ini' -o -name '*.interlink' \) -exec sed -i '' "s/172\.30\.0\./$net./g; s/fd00:30:0::/$net6::/g" {} +
+    # (sed -i.bak and rm: the form BSD and GNU sed both take)
+    find "$cfg" -type f \( -name '*.ini' -o -name '*.interlink' \) | while read -r f; do
+        sed -i.bak "s/172\.30\.0\./$net./g; s/fd00:30:0::/$net6::/g" "$f" && rm -f "$f.bak"
+    done
     # the plugins' tests in the runner
     pp=/e2e/lib; mc=""
     {
