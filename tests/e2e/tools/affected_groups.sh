@@ -12,7 +12,7 @@
 # its own directory. Before a release all groups run anyway.
 cd "$(dirname "$0")/.."
 base=${1:-main}
-src=$(cd "${2:-${URFD_NG:-$(git rev-parse --show-toplevel)}}" && pwd)
+src=$(cd "${2:-${URFD_NG:-$(pwd)/../..}}" && pwd)
 . lib/discover.sh
 URFD_NG=$src e2e_discover
 set -f   # the paths and globs below are patterns, not files here

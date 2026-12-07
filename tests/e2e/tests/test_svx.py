@@ -2,7 +2,7 @@
 and urfd-a's [SvxReflector] client to urfd-b's SVXServer (TG 9022, module V).
 
 Users on urfd-a: DL1AAA/DL1BBB/DL1CCC = secret (a suffix like DL1CCC-2 logs in
-with the base callsign's password). urfd-b: DB0URF-SVX (urfd-a), DL1AAA.
+with the base callsign's password). urfd-b: DB0XYZ-SVX (urfd-a), DL1AAA.
 Mapped TGs on urfd-a: 9001=A, 9002=B, 9026=Z (echo), 9022=V (added in this stack's
 config copy, see findings/svx.md). urfd-b: 9001=A, 9022=V.
 
@@ -419,7 +419,7 @@ def test_keepalive_and_timeouts():
 # ---------------------------------------------------------------- urfd-a <-> urfd-b (SvxReflector client)
 
 def wait_link(timeout=30):
-    """urfd-a's SvxReflector client (DB0URF-SVX) logged in on urfd-b with TG 9022 selected."""
+    """urfd-a's SvxReflector client (DB0XYZ-SVX) logged in on urfd-b with TG 9022 selected."""
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         try:
@@ -427,14 +427,14 @@ def wait_link(timeout=30):
         except Exception:
             peers = []
         for p in peers:
-            if p["callsign"] == "DB0URF-SVX" and 9022 in p.get("subscribed_tgs", []) and p.get("udp_discovered"):
+            if p["callsign"] == "DB0XYZ-SVX" and 9022 in p.get("subscribed_tgs", []) and p.get("udp_discovered"):
                 return p
         time.sleep(1)
     return None
 
 
 def link_b_to_a(nodes, name):
-    """Node on urfd-b TG 9022 -> urfd-b relays to DB0URF-SVX (urfd-a's connector)
+    """Node on urfd-b TG 9022 -> urfd-b relays to DB0XYZ-SVX (urfd-a's connector)
     -> urfd-a module V -> urfd-a SVXServer TG 9022 -> node on urfd-a."""
     link = wait_link()
     assert link, "urfd-a's SvxReflector client is not linked on urfd-b"
@@ -499,7 +499,7 @@ def test_link_a_to_b(nodes):
     save("test_link_a_to_b", res, rx)
     check_audio(q, FLOOR_TANDEM)
     # SvxReflector semantics: the talker is the node that sends, i.e. urfd-a's connector
-    assert st and st["callsign"] == "DB0URF-SVX", res
+    assert st and st["callsign"] == "DB0XYZ-SVX", res
 
 
 def test_admin_log_since():

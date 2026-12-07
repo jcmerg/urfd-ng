@@ -85,7 +85,7 @@ services:
         urfdng: ../..
       args:
         TCD_IMAGE: urfd-e2e-tcd:${E2E_TAG:-latest}
-    image: urfd-e2e-runner:latest
+    image: urfd-e2e-runner:${E2E_TAG:-latest}
     hostname: runner
     networks:
       e2e:

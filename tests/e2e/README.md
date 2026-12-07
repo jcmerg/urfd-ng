@@ -8,8 +8,10 @@ plugins checked out under `plugins/` and `tcd/plugins/`; plugins bring their own
 
 ## Requirements
 
-- Docker with Compose v2 (BuildKit), bash, rsync and python3 on the host, Linux or macOS
-  (the scripts keep to bash 3.2 and to what BSD and GNU tools both take).
+- Docker with Compose v2 (BuildKit), bash, rsync and python3 on the host. It is tested on
+  macOS with Docker Desktop (the scripts keep to bash 3.2 and to what BSD and GNU tools both take).
+  On Linux the containers write parts of `out/` as root, so a later run may need
+  `sudo rm -rf tests/e2e/out` first.
 - For AMBE transcoding (D-Star, DMR, YSF, NXDN through tcd) a tcd codec plugin with e2e
   tests, checked out under `tcd/plugins/<dir>` (for example the mbelib-neo plugin, see
   [tcd/plugins/README.md](../../tcd/plugins/README.md)). Without one, the tests marked
@@ -129,7 +131,8 @@ every key:
 # A codec plugin: tcd-a and tcd-b load it (overlay/base), the core groups use it for AMBE
 E2E_CODEC_AMBE=1
 # path globs, relative to the urfd-ng checkout, whose change selects this plugin's groups in
-# tools/affected_groups.sh (the plugin's own directory always does)
+# tools/affected_groups.sh. Plugins are separate git-ignored checkouts, so their own path never
+# shows in urfd-ng's `git diff`: declare the urfd-ng paths that affect the plugin here
 E2E_AFFECTS="tcd/CodecPlugin* tcd/Controller*"
 # a client the cross-protocol matrix (tests/matrix.py) adds as one more protocol:
 # module:Class in clients/ (interface in lib/plugins.py)

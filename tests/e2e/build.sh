@@ -23,7 +23,7 @@
 set -e
 cd "$(dirname "$0")"
 E2E=$(pwd)
-SRC=$(cd "${1:-${URFD_NG:-$(git rev-parse --show-toplevel)}}" && pwd)
+SRC=$(cd "${1:-${URFD_NG:-$E2E/../..}}" && pwd)
 . lib/discover.sh
 URFD_NG=$SRC e2e_discover
 TAG=${2:-latest}
