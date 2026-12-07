@@ -17,6 +17,10 @@
 // that their states stay apart: their frames must be identical. Each state gets
 // start before its first frame and stop after its last, as tcd does.
 //
+// A plugin with an encoder delay (plugin API 6, encode_delay) is compensated
+// as tcd does: the fillers at the start are dropped and the encoder is fed
+// silence after the last frame, so the frames line up with the audio.
+//
 // Built with "make" here (or: g++ -O2 -std=c++17 -I.. codectest.cpp -o codectest -ldl).
 
 #include <chrono>
@@ -40,6 +44,31 @@ static std::vector<int16_t> ReadPcm(const char *path)
 	return pcm;
 }
 
+// the frames the plugin's encoder lags its input by (CodecPlugin.h, api 6)
+static uint32_t Delay(const tcd_codec_plugin *p, uint32_t codec)
+{
+	return p->api >= 6 && p->encode_delay ? p->encode_delay(codec) : 0;
+}
+
+// encode frame i of pcm (frames of 160 samples) as tcd does: with a delay,
+// the encoder's output for an earlier frame goes to that frame; after the
+// last frame the encoder gets silence until every frame has its own. Returns
+// the errors
+static int EncodeAll(const tcd_codec_plugin *p, void *s, uint32_t codec, const std::vector<int16_t> &pcm, size_t fsize, std::vector<uint8_t> &out)
+{
+	const size_t frames = pcm.size() / 160, d = Delay(p, codec);
+	static const int16_t silence[160] = {};
+	std::vector<uint8_t> f(fsize);
+	int errors = 0;
+	for (size_t i = 0; i < frames + d; i++)
+	{
+		errors += p->encode(s, i < frames ? &pcm[i * 160] : silence, f.data()) != 0;
+		if (i >= d)
+			memcpy(&out[(i - d) * fsize], f.data(), fsize);
+	}
+	return errors;
+}
+
 // from:to, the direct path: encode as `from`, decode, transcode each decoded
 // frame into `to` and decode that; the same audio also through decode and a
 // `to` encoder, for the time per frame
@@ -53,14 +82,13 @@ static int Transcode(const tcd_codec_plugin *p, uint32_t from, uint32_t to, cons
 	if (!enc || !dec || !xc || !reenc || !out) { fprintf(stderr, "open failed\n"); return 1; }
 	for (void *s : { enc, dec, xc, reenc, out })
 		if (p->start) p->start(s);
-	std::vector<uint8_t> f(fsize), t(tsize), r(tsize), tf(frames * tsize);
+	std::vector<uint8_t> fa(frames * fsize), t(tsize), r(tsize), tf(frames * tsize);
 	std::vector<int16_t> mid(160), res(pcm.size());
 	double ttc = 0, tre = 0;
-	int errors = 0;
+	int errors = EncodeAll(p, enc, from, pcm, fsize, fa);
 	for (size_t i = 0; i < frames; i++)
 	{
-		errors += p->encode(enc, &pcm[i * 160], f.data()) != 0;
-		errors += p->decode(dec, f.data(), mid.data()) != 0;
+		errors += p->decode(dec, &fa[i * fsize], mid.data()) != 0;
 		auto t0 = std::chrono::steady_clock::now();
 		errors += p->transcode(dec, xc, 0.0f, t.data()) != 0;
 		auto t1 = std::chrono::steady_clock::now();
@@ -132,13 +160,25 @@ int main(int argc, char *argv[])
 	std::vector<int16_t> out(pcm.size()), out2(pcm.size());
 	double tenc = 0, tdec = 0;
 	int errors = 0;
-	for (size_t i = 0; i < frames; i++)
 	{
-		auto t0 = std::chrono::steady_clock::now();
-		errors += p->encode(s1, &pcm[i * 160], &f1[i * fsize]) != 0;
-		auto t1 = std::chrono::steady_clock::now();
-		errors += p->encode(s2, &pcm[i * 160], &f2[i * fsize]) != 0;
-		tenc += std::chrono::duration<double, std::milli>(t1 - t0).count();
+		// interleaved, with the delay compensated as in EncodeAll
+		const size_t d = Delay(p, codec);
+		static const int16_t silence[160] = {};
+		std::vector<uint8_t> a(fsize), b(fsize);
+		for (size_t i = 0; i < frames + d; i++)
+		{
+			const int16_t *in = i < frames ? &pcm[i * 160] : silence;
+			auto t0 = std::chrono::steady_clock::now();
+			errors += p->encode(s1, in, a.data()) != 0;
+			auto t1 = std::chrono::steady_clock::now();
+			errors += p->encode(s2, in, b.data()) != 0;
+			tenc += std::chrono::duration<double, std::milli>(t1 - t0).count();
+			if (i >= d)
+			{
+				memcpy(&f1[(i - d) * fsize], a.data(), fsize);
+				memcpy(&f2[(i - d) * fsize], b.data(), fsize);
+			}
+		}
 	}
 	void *d1 = p->open(codec), *d2 = p->open(codec);
 	if (p->start) { p->start(d1); p->start(d2); }

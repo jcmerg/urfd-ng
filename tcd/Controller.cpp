@@ -1297,6 +1297,7 @@ void CController::ReadReflectorThread()
 				m_agcDigital.Purge();
 				m_agcAnalog.Purge();
 				m_ambeGain.Purge();
+				PurgeHeld();
 			}
 		}
 
@@ -1916,6 +1917,17 @@ void CController::AudiotoSWAMBE2(std::shared_ptr<CTranscoderPacket> packet)
 		ApplyGain(gained, 160, in_num);	// clipped
 	}
 	auto *sw = SwCodec(TCD_CODEC_DMR, packet, nullptr, nullptr, false);	// ToDmr counted the frame
+	if (sw->Delay())
+	{
+		SwStat(sw, packet->GetModule(), &SwVocoderStats::encodes);
+		EncodeHeld(kChoiceDMR, sw, packet, gained, [this, bs](const std::shared_ptr<CTranscoderPacket> &p, uint8_t *f, bool gain) {
+			if (gain && bs != 0)
+				m_ambeGain.Process(f, p->GetStreamKey(), float(bs), 1.2f);
+			p->SetDMRData(f);
+			SendIfDone(p);
+		});
+		return;
+	}
 	sw->Encode(packet->GetStreamKey(), packet->GetSequence(), packet->IsLast(), gained, ambe2);
 	SwStat(sw, packet->GetModule(), &SwVocoderStats::encodes);
 	if (bs != 0)
@@ -1924,6 +1936,61 @@ void CController::AudiotoSWAMBE2(std::shared_ptr<CTranscoderPacket> packet)
 
 	// we might be all done...
 	SendIfDone(packet);
+}
+
+// A delayed encoder (CSoftCodec::Delay) gives the frame of a packet some packets
+// later: each packet waits here until its frame comes, so every frame goes out
+// in its own packet and the stream is the delay later. A transmission that begins
+// afresh on the encoder (its last frame got lost) leaves packets whose frames will
+// not come: they go out with silence.
+void CController::EncodeHeld(int k, CSoftCodec *sw, const std::shared_ptr<CTranscoderPacket> &packet, const int16_t *pcm, const SetFrame &set)
+{
+	uint8_t frames[(CSoftCodec::kMaxDelay + 1) * 9];
+	bool restarted = false;
+	const int n = sw->EncodeDelayed(packet->GetStreamKey(), packet->GetSequence(), packet->IsLast(), pcm, frames, restarted);
+	std::vector<std::shared_ptr<CTranscoderPacket>> stale, ready;
+	{
+		auto &ms = StateOf(packet->GetStreamKey());
+		std::lock_guard<std::mutex> lock(ms.mx);
+		auto &held = ms.held[k][packet->GetStreamKey()];
+		if (restarted)
+		{
+			stale.assign(held.packets.begin(), held.packets.end());
+			held.packets.clear();
+		}
+		held.packets.push_back(packet);
+		held.last = std::chrono::steady_clock::now();
+		for (int i = 0; i < n && !held.packets.empty(); i++)
+		{
+			ready.push_back(held.packets.front());
+			held.packets.pop_front();
+		}
+		if (packet->IsLast())
+		{
+			stale.insert(stale.end(), held.packets.begin(), held.packets.end());	// none: the encoder gave them all
+			ms.held[k].erase(packet->GetStreamKey());
+		}
+	}
+	for (auto &p : stale)
+	{
+		uint8_t silence[9];
+		memcpy(silence, k == kChoiceDStar ? AmbeFrameCheck::DSTAR_SILENCE : AMBE72_SILENCE, 9);
+		set(p, silence, false);
+	}
+	for (size_t i = 0; i < ready.size(); i++)
+		set(ready[i], frames + i * 9, true);
+}
+
+void CController::PurgeHeld(void)
+{
+	const auto now = std::chrono::steady_clock::now();
+	for (auto &ms : module_state)
+	{
+		std::lock_guard<std::mutex> lock(ms.mx);
+		for (auto &held : ms.held)
+			for (auto it = held.begin(); it != held.end();)
+				it = now - it->second.last > std::chrono::seconds(2) ? held.erase(it) : std::next(it);
+	}
 }
 
 void CController::SWAMBE2toAudio(std::shared_ptr<CTranscoderPacket> packet)
@@ -1992,6 +2059,17 @@ void CController::AudioToSWDStar(std::shared_ptr<CTranscoderPacket> packet)
 	ApplyGain(pcm, 160, dstar_in_num);
 	uint8_t frame[9] = {};
 	auto *sw = SwCodec(TCD_CODEC_DSTAR, packet, nullptr, nullptr, false);	// ToDStar counted the frame
+	if (sw->Delay())
+	{
+		SwStat(sw, packet->GetModule(), &SwVocoderStats::encodes);
+		EncodeHeld(kChoiceDStar, sw, packet, pcm, [this, bs](const std::shared_ptr<CTranscoderPacket> &p, uint8_t *f, bool gain) {
+			if (gain && bs != 0)
+				DStarAmbe::Gain(f, float(bs));
+			p->SetDStarData(f);
+			SendIfDone(p);
+		});
+		return;
+	}
 	sw->Encode(packet->GetStreamKey(), packet->GetSequence(), packet->IsLast(), pcm, frame);
 	SwStat(sw, packet->GetModule(), &SwVocoderStats::encodes);
 	if (bs != 0)

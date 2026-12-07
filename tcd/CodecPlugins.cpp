@@ -4,6 +4,7 @@
 // Licensed under the GNU General Public License v3 or later
 
 #include <algorithm>
+#include <cstring>
 #include <unordered_set>
 #include <dlfcn.h>
 #include <iostream>
@@ -76,7 +77,7 @@ CSoftCodec::SState *CSoftCodec::State(SShard &shard, uint32_t key, uint32_t sequ
 			return nullptr;
 		}
 		shard.failed.erase(key);
-		it = states.emplace(key, SState{ state, now, sequence, false, kUnused, 0, 0 }).first;
+		it = states.emplace(key, SState{ state, now, sequence, false, kUnused, 0, 0, 0 }).first;
 	}
 	if (it->second.running && (NewTransmission(it->second.sequence, sequence) || now - it->second.last_used > STATE_IDLE))
 		it->second.running = false;
@@ -87,6 +88,7 @@ CSoftCodec::SState *CSoftCodec::State(SShard &shard, uint32_t key, uint32_t sequ
 		it->second.running = true;
 		it->second.use = kUnused;
 		it->second.start = ++shard.starts;
+		it->second.pending = 0;
 	}
 	it->second.last_used = now;
 	it->second.sequence = sequence;
@@ -112,6 +114,49 @@ bool CSoftCodec::Encode(uint32_t stream, uint32_t sequence, bool last, const int
 	const bool ok = s && 0 == m_Plugin->encode(s->state, pcm, frame);
 	Stop(s, last);
 	return ok;
+}
+
+int CSoftCodec::EncodeDelayed(uint32_t stream, uint32_t sequence, bool last, const int16_t *pcm, uint8_t *frames, bool &restarted)
+{
+	const uint32_t bytes = 9;	// D-Star and DMR only have a Delay
+	const uint32_t key = Key(stream, true);
+	const int sh = SPluginLocks::Shard(key);
+	CLock lock(*m_Locks, sh);
+	const uint64_t starts = m_Shards[sh].starts;
+	SState *s = State(m_Shards[sh], key, sequence);
+	restarted = m_Shards[sh].starts != starts;
+	if (!s)
+	{
+		// no state: an empty frame for this one, as Encode gives
+		memset(frames, 0, bytes);
+		return 1;
+	}
+	int n = 0;
+	auto code = [&](const int16_t *in)
+	{
+		uint8_t *frame = frames + size_t(n) * bytes;
+		if (0 != m_Plugin->encode(s->state, in, frame))
+			memset(frame, 0, bytes);
+		if (s->pending < m_Delay)
+			s->pending++;	// a filler: the frame of this input comes later
+		else
+			n++;
+	};
+	code(pcm);
+	if (last)
+	{
+		static const int16_t silence[160] = {};
+		for (uint32_t i = s->pending; i > 0; i--)
+		{
+			s->pending--;	// counted as owed: this call's frame is that of an earlier input
+			uint8_t *frame = frames + size_t(n) * bytes;
+			if (0 != m_Plugin->encode(s->state, silence, frame))
+				memset(frame, 0, bytes);
+			n++;
+		}
+	}
+	Stop(s, last);
+	return n;
 }
 
 bool CSoftCodec::Decode(uint32_t stream, uint32_t sequence, bool last, const uint8_t *frame, int16_t *pcm, tcd_frame_info *info, bool hold)

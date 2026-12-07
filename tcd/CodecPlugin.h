@@ -44,7 +44,7 @@
 extern "C" {
 #endif
 
-#define TCD_CODEC_API     5	// 2: start and stop; 3: decode_info, frame_format; 4: transcode; 5: flags
+#define TCD_CODEC_API     6	// 2: start and stop; 3: decode_info, frame_format; 4: transcode; 5: flags; 6: encode_delay
 #define TCD_CODEC_API_MIN 2	// the oldest api tcd still loads
 
 // the codecs, also as bits in tcd_codec_plugin.codecs
@@ -126,6 +126,17 @@ struct tcd_codec_plugin
 	// api 5: TCD_PLUGIN_* bits; tcd reads it only from a plugin built for api 5
 	// or later, an older one is called from one thread at a time
 	uint32_t flags;
+
+	// api 6: may be NULL (no delay). encode_delay: the frames by which encode's
+	// output lags its input for a codec, 0 to 8: the frame encode writes is that
+	// of the pcm encode_delay calls before, the first encode_delay frames of a
+	// transmission are fillers. tcd holds each packet of such a stream until its
+	// frame comes, drops the fillers, and after the last frame of a transmission
+	// calls encode encode_delay more times with silence (160 zero samples) before
+	// stop, so every frame goes out in its own packet; the stream is that much
+	// later. Only encode lags: decode and transcode answer at once. tcd takes it
+	// for D-Star and DMR; for the other codecs it must be 0.
+	uint32_t (*encode_delay)(uint32_t codec);
 };
 
 typedef const struct tcd_codec_plugin *(*tcd_codec_plugin_func)(void);
