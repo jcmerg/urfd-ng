@@ -33,12 +33,14 @@ MONITOR = f"http://{A}:8080"
 INI = os.environ.get("TCDCODECS_INI", "")
 RES = f"/e2e/out/results/tcdcodecs/{CONFIG}"
 
-# PESQ floors per path, the lowest of the codec plugins (en_male, 6 s: p25_to_dmr 2.67,
-# p25_to_dstar 2.58, p25_to_m17 2.71, dmr_to_p25 2.44, dstar_to_p25 2.38, m17_to_p25 2.67)
-# minus the room the floors had before; P25 <-> M17 is OP25 and Codec2 only, the others go
-# through the AMBE plugin
-FLOOR = {"p25_to_dmr": 2.19, "p25_to_dstar": 2.08, "p25_to_m17": 2.34,
-         "dmr_to_p25": 2.17, "dstar_to_p25": 2.05, "m17_to_p25": 2.32}
+# PESQ floors per path: the lowest measured with either codec plugin leading (en_male, 6 s)
+# minus 0.3; P25 <-> M17 is OP25 and Codec2 only, the others go through the AMBE plugin
+FLOOR = {"p25_to_dmr": 2.37,     # 2.67
+         "p25_to_dstar": 2.28,   # 2.58
+         "p25_to_m17": 2.41,     # 2.71
+         "dmr_to_p25": 2.14,     # 2.44
+         "dstar_to_p25": 2.08,   # 2.38
+         "m17_to_p25": 2.37}     # 2.67
 # P25 -> DMR level with OP25, dB of the received against the fixture (-13.9 measured)
 LEVEL_P25_TO_DMR = -14.0
 

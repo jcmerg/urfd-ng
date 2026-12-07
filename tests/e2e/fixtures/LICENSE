@@ -36,6 +36,7 @@ de_female.raw, de_female.wav
   Licence: CC0 1.0 Universal (public domain dedication),
            https://creativecommons.org/publicdomain/zero/1.0/
   Credit:  Mozilla Common Voice, https://commonvoice.mozilla.org (not required by CC0).
+  Note:    Common Voice's terms ask users not to attempt to identify the speakers.
 
 tone1k_-20dBFS.raw
   A 1 kHz sine, peak -20 dBFS, 3 s, computed by make.py. No third-party material.

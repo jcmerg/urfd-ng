@@ -227,7 +227,7 @@ def test_replugged_device_gives_the_lane_up():
     # runs before test_burst_passes_a_kept_pair_over: no other module keeps a lane yet
     ls = lanes()
     assert next(x for x in ls if x["name"] == kept)["module"].strip() != "A", ("the lost lane is still A's (not given up)", ls)
-    free = [x["name"] for x in ls if x["name"] != kept and x["module"].strip() in ("", "A")]
+    free = [x["name"] for x in ls if x["name"] != kept and x["module"].strip() == ""]
     assert free, ("no other lane free, the test needs one (another module keeps every lane?)", ls)
     transmit("A")
     again = module_lane("A")
