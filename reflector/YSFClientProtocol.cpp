@@ -728,7 +728,7 @@ bool CYsfClientProtocol::EncodeYSFHeaderPacket(const CDvHeaderPacket &Header, ui
 	Buffer->Append(fichd, YSF_FICH_LENGTH_BYTES);
 	// payload: csd1 = radio(10) + source callsign(10), csd2 = unused(20)
 	unsigned char csd1[20U], csd2[20U];
-	// radio field: reflector callsign (e.g. "URF363    ")
+	// radio field: reflector callsign (e.g. "URF123    ")
 	memset(csd1, ' ', YSF_CALLSIGN_LENGTH);
 	g_Reflector.GetCallsign().GetCallsignString((char *)csd1);
 	csd1[::strlen((char *)csd1)] = ' ';

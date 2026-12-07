@@ -201,9 +201,9 @@ ask_mode() {
 ask_reflector() {
     echo
     bold "Reflector"
-    echo "Reflector callsigns are URF plus 3 letters or digits, e.g. URF363."
+    echo "Reflector callsigns are URF plus 3 letters or digits, e.g. URF123."
     echo "Pick one that is not taken yet, see https://xlxapi.rlx.lu/api/exportreflectors."
-    ask CALLSIGN "Reflector callsign" "" '^URF[A-Z0-9]{3}$' "Use URF followed by 3 capital letters or digits, e.g. URF363."
+    ask CALLSIGN "Reflector callsign" "" '^URF[A-Z0-9]{3}$' "Use URF followed by 3 capital letters or digits, e.g. URF123."
     ask EMAIL "Sysop e-mail address" "" '^[^@ ]+@[^@ ]+\.[^@ ]+$' "Please enter a valid e-mail address."
     ask COUNTRY "Country code (2 letters, e.g. DE, AT, US)" "" '^[A-Z]{2}$' "Two capital letters, e.g. DE."
     ask SPONSOR "Sponsor or club (shown on the dashboard)" "$CALLSIGN"
