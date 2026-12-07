@@ -4,6 +4,6 @@
   "description": "Screenshots of the urfd-ng dashboard and the tcd monitor with sample data",
   "dependencies": {
     "playwright-core": "^1.65.0",
-    "ws": "^8.22.2"
+    "ws": "^8.23.0"
   }
 }
