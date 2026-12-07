@@ -170,6 +170,21 @@ static std::vector<std::string> json_arr_items(const std::string &arr)
 	return items;
 }
 
+// The strings of an array of strings (no escapes: module labels)
+static std::vector<std::string> json_arr_strings(const std::string &arr)
+{
+	std::vector<std::string> out;
+	for (size_t i = arr.find('"'); i != std::string::npos; i = arr.find('"', i))
+	{
+		const size_t end = arr.find('"', i + 1);
+		if (end == std::string::npos)
+			break;
+		out.push_back(arr.substr(i + 1, end - i - 1));
+		i = end + 1;
+	}
+	return out;
+}
+
 // A module label: the letter ("F") with one reflector, "name/Letter" ("club/F",
 // name of 1-8 letters or digits) with several
 static bool is_module_label(const std::string &k)
@@ -1030,8 +1045,11 @@ int main(int argc, char *argv[])
 				break;
 			std::string name = json_str(sw_json, "name");
 			std::string codec = codec_name(json_str(sw_json, "codec"));
-			std::string active_mod = json_str(sw_json, "active_module");
-			bool active = !active_mod.empty();
+			// the modules on it in the last 2 s (an older tcd: the last one only)
+			std::vector<std::string> mods = json_arr_strings(json_arr(sw_json, "active_modules"));
+			if (mods.empty() && sw_json.find("\"active_modules\"") == std::string::npos && !json_str(sw_json, "active_module").empty())
+				mods.push_back(json_str(sw_json, "active_module"));
+			bool active = !mods.empty();
 			bool builtin = json_bool(sw_json, "builtin");
 			int cached = json_int(sw_json, "cached_streams");
 			int enc = json_int(sw_json, "encodes");
@@ -1044,8 +1062,11 @@ int main(int argc, char *argv[])
 			else
 				snprintf(head, sizeof(head), "  %s (codec plugin) [%s]  active:%d", name.c_str(), codec.c_str(), cached);
 			std::vector<Item> items { { { active ? ">>" : "OK", active ? attr_t(COLOR_PAIR(7) | A_BOLD) : attr_t(COLOR_PAIR(1)) }, { head, A_NORMAL } } };
-			if (active)
-				items.push_back({ { "  " + active_mod, attr_t(COLOR_PAIR(7)) } });
+			// at most 6, then +k; each its own item, so a long list goes on the following row
+			for (size_t i = 0; i < mods.size() && i < 6; i++)
+				items.push_back({ { (i ? " " : "  ") + mods[i], attr_t(COLOR_PAIR(7)) } });
+			if (mods.size() > 6)
+				items.push_back({ { " +" + std::to_string(mods.size() - 6), A_NORMAL } });
 			items.push_back({ { std::string("  dec:") + TS(dec) + " enc:" + TS(enc) + (direct ? std::string(" direct:") + TS(direct) : std::string()), attr_t(COLOR_PAIR(5)) } });
 			// how the decoded frames came out (plugins of codec API 3 report it)
 			{
