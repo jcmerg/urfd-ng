@@ -6,6 +6,7 @@
 // Copyright (C) 2026
 // Licensed under the GNU General Public License v3 or later
 
+#include <algorithm>
 #include <chrono>
 #include <map>
 #include <memory>
@@ -37,7 +38,9 @@ struct SPluginLocks
 class CSoftCodec
 {
 public:
-	CSoftCodec(const tcd_codec_plugin *plugin, uint32_t codec, std::shared_ptr<SPluginLocks> locks, bool builtin) : m_Plugin(plugin), m_Codec(codec), m_Locks(locks), m_Builtin(builtin) {}
+	CSoftCodec(const tcd_codec_plugin *plugin, uint32_t codec, std::shared_ptr<SPluginLocks> locks, bool builtin)
+		: m_Plugin(plugin), m_Codec(codec), m_Locks(locks), m_Builtin(builtin),
+		  m_Delay(plugin->api >= 6 && plugin->encode_delay && (codec & (TCD_CODEC_DSTAR | TCD_CODEC_DMR)) ? std::min<uint32_t>(plugin->encode_delay(codec), kMaxDelay) : 0) {}
 	~CSoftCodec();
 
 	const char *GetName(void) const { return m_Plugin->name; }
@@ -48,6 +51,18 @@ public:
 	// false on an error of the plugin; the frame has the size of the codec.
 	// sequence and last of the packet: where a transmission begins and ends
 	bool Encode(uint32_t stream, uint32_t sequence, bool last, const int16_t *pcm, uint8_t *frame);
+	// api 6: the frames the plugin's encoder lags its input by (encode_delay), 0 for
+	// none; D-Star and DMR only (frames of 9 bytes), other codecs have none
+	static constexpr uint32_t kMaxDelay = 8;
+	uint32_t Delay(void) const { return m_Delay; }
+	// Encode for a codec with a Delay: writes the frames that came out of the
+	// encoder at this call into frames (room for Delay() + 1 frames), oldest
+	// first, and returns their count: none while the delay fills, one per call
+	// after, and at the last frame the frames still in the encoder too (it is
+	// fed silence for them). A frame the plugin failed on is all zero bytes.
+	// restarted: the state began a transmission here, so the frames still owed
+	// for frames before this one will not come
+	int EncodeDelayed(uint32_t stream, uint32_t sequence, bool last, const int16_t *pcm, uint8_t *frames, bool &restarted);
 	// info, when not nullptr, gets how the frame was decoded (a plugin before
 	// api 3 reports nothing: errors 0, no flags)
 	// hold: a last frame does not stop the state yet, Transcode still needs it
@@ -92,7 +107,8 @@ private:
 	// (kTranscode) or left it for the audio path (kAudio), and source, the start
 	// of the decoder's state it codes from (another start there: a new transmission)
 	enum EUse : uint8_t { kUnused, kTranscode, kAudio };
-	struct SState { void *state; std::chrono::steady_clock::time_point last_used; uint32_t sequence; bool running; EUse use; uint64_t start; uint64_t source; };
+	// pending: frames given to a delayed encoder (Delay) whose output is still to come
+	struct SState { void *state; std::chrono::steady_clock::time_point last_used; uint32_t sequence; bool running; EUse use; uint64_t start; uint64_t source; uint32_t pending; };
 	// a state per stream and direction: decoding and encoding the same stream each
 	// begin and end on their own, a start resets the plugin's state
 	// stream: CTranscoderPacket::GetStreamKey, the module above the stream id (bits 16-23)
@@ -131,6 +147,7 @@ private:
 	uint32_t m_Codec;
 	std::shared_ptr<SPluginLocks> m_Locks;	// the plugin's, for all its codecs
 	bool m_Builtin;
+	uint32_t m_Delay;
 	SShard m_Shards[SPluginLocks::kShards];	// by SPluginLocks::Shard of the key
 };
 
