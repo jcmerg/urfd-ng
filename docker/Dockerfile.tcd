@@ -24,8 +24,8 @@ RUN rm -f /etc/apt/apt.conf.d/docker-clean \
     && if [ -n "$APT_MIRROR" ]; then \
         sed -i "s|^URIs: .*|URIs: $APT_MIRROR|" /etc/apt/sources.list.d/ubuntu.sources \
         && echo "apt: $APT_MIRROR"; fi
-# the compiler without build-essential (perl, the Debian packaging tools); cmake
-# and curl for the codec plugins (a plugin may build or download its library;
+# the compiler without build-essential (perl, the Debian packaging tools); cmake,
+# curl and xz for the codec plugins (a plugin may build or download its library;
 # no git: a plugin that clones its library does that on the host first)
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked --mount=type=cache,target=/var/lib/apt,sharing=locked \
     { apt-get update -o Acquire::Retries=3 \
@@ -36,6 +36,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked --mount=type=cache,t
     make \
     cmake \
     curl \
+    xz-utils \
     ca-certificates \
     libspeexdsp-dev \
     libwebsockets-dev \

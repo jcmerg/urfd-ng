@@ -86,8 +86,8 @@ PLUGINS=()
 for d in "$TCD_DIR"/plugins/*/; do
     [ -f "$d/Makefile" ] || continue
     if [ "${#PLUGINS[@]}" -eq 0 ]; then
-        for cmd in cmake curl; do
-            command -v $cmd &>/dev/null || { apt-get update && apt-get install -y cmake curl; break; }
+        for cmd in cmake curl xz; do
+            command -v $cmd &>/dev/null || { apt-get update && apt-get install -y cmake curl xz-utils; break; }
         done
     fi
     echo "Compiling the codec plugin in ${d%/}..."
