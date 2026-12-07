@@ -325,6 +325,10 @@ tr.grp th span { font-weight: 500; }
 /* every mark with a name beneath its letter as wide as the longest name (--rn-w, set by rnWidth) */
 .mod-tag.two, .chs.multi .ch, .mbox.two, .key.lane b.two { box-sizing: border-box; width: var(--rn-w, 1.5rem); text-align: center; }
 .mod-tag.two { vertical-align: middle; line-height: 1.05; padding: 0.15rem 0 0.1rem; }
+/* a software vocoder's modules: wrap inside the cell; the rest beyond 6 as one dimmed mark */
+.sw-mods { display: inline-flex; flex-wrap: wrap; row-gap: 0.2rem; max-width: 100%; }
+.sw-mods .mod-tag.two { align-self: center; }
+.mod-tag.more { background: none; color: var(--graphite); box-shadow: inset 0 0 0 1px var(--graphite); }
 .chs.multi .ch { display: inline-flex; flex-direction: column; justify-content: center; height: auto; min-height: 1.3rem; line-height: 1.05; padding: 0.15rem 0.05rem; }
 .mbox .rn { margin-top: 1px; }
 .mbox.two { padding-inline: 1px; }
@@ -599,6 +603,17 @@ function rnWidth() {
   root.setProperty('--rn-w', Math.max(1.5, w / rem + 0.45).toFixed(3) + 'rem');
   // measured again until the font is in
   if (!document.fonts || document.fonts.status === 'loaded') rnShown = key;
+}
+// a software vocoder's modules as marks: at most 6, then a dimmed "+k" for the rest
+function swMods(mods) {
+  if (!mods.length) return '';
+  var two = mods.some(function (m) { return refOf(m); }) ? ' two' : '';
+  var out = mods.slice(0, 6).map(function (m) { return '<span class="mod-tag' + two + '">' + modMark(m) + '</span>'; }).join('');
+  if (mods.length > 6) {
+    var all = 'On this vocoder now: ' + esc(mods.join(', '));
+    out += '<span class="mod-tag more' + two + '" title="' + all + '" aria-label="' + all + '">+' + (mods.length - 6) + (two ? '<small class="rn">more</small>' : '') + '</span>';
+  }
+  return '<span class="sw-mods">' + out + '</span>';
 }
 // a list of modules as the stats give it: letters ("AE") or labels with a space between
 function modList(v) { return Array.isArray(v) ? v.slice() : String(v || '').indexOf('/') >= 0 ? String(v).split(' ').filter(Boolean) : String(v || '').split(''); }
@@ -1005,12 +1020,16 @@ function render() {
   if ((data.swvocoders || []).length)
     rows += '<tr class="grp"><th colspan="' + ncol + '">Software <span>- codec plugins and built-in vocoders, as many streams as the CPU takes; on codec plugins now: ' + swStreams + '</span></th></tr>';
   (data.swvocoders || []).forEach(function (x) {
-    var act = x.active_module && x.active_module.length > 0;
+    // the modules on it in the last 2 s (an older tcd: the last one only)
+    var mods = Array.isArray(x.active_modules) ? x.active_modules : x.active_module ? [x.active_module] : [];
+    var act = mods.length > 0;
     var frames = swFrames(x);
     rows += '<tr><td><b>' + esc(x.name) + '</b></td><td class="opt">' + (x.builtin ? 'Built in' : 'Plugin') + ' <span class="muted">' + esc(codecName(x.codec)) + '</span></td>' +
       '<td>' + (act ? '<span class="state-use">in use</span>' : '<span class="state-ok">ready</span>') + '</td>' +
-      '<td class="nowrap">' + (act ? '<span class="mod-tag' + (refOf(x.active_module) ? ' two" title="Module ' + esc(x.active_module) : '') + '">' + modMark(x.active_module) + '</span>' : '') +
-      '<span class="muted">' + (x.builtin ? 'every module' : num(x.cached_streams) + ' stream' + (num(x.cached_streams) === 1 ? '' : 's')) + '</span></td>' +
+      // one mark and its text in one line as before; several may wrap, the text after them
+      '<td' + (mods.length < 2 ? ' class="nowrap"' : '') + (act ? ' title="On this vocoder now: ' + esc(mods.join(', ')) + '" aria-label="On this vocoder now: ' + esc(mods.join(', ')) + '"' : '') + '>' +
+      swMods(mods) + (mods.length > 1 ? '<wbr>' : '') +
+      '<span class="muted nowrap">' + (x.builtin ? 'every module' : num(x.cached_streams) + ' stream' + (num(x.cached_streams) === 1 ? '' : 's')) + '</span></td>' +
       group(frames, nFrames, true) +
       // how the decoded frames came out (plugins of codec API 3 report it)
       group([[x.error_frames, 'fec', true], [x.repeats, 'rep', true], [x.mutes, 'mute', true]], nErrors, false) +

@@ -20,6 +20,7 @@
 #include "CodecPlugin.h"
 #include "Configure.h"
 #include "ModuleMap.h"
+#include "SteadyClock.h"
 #include "Version.h"
 #include <libwebsockets.h>
 #include <algorithm>
@@ -212,6 +213,7 @@ std::string CMonitorServer::BuildStatsJson()
 	js << "],\"swvocoders\":[";
 	{
 		bool first = true;
+		const auto now_ms = (uint64_t)SteadyMs();
 		for (int i = 0; i < g_Stats.num_sw; i++)
 		{
 			const auto *sw = &g_Stats.sw[i];
@@ -226,7 +228,19 @@ std::string CMonitorServer::BuildStatsJson()
 			   << ",\"repeats\":" << sw->repeats.load(std::memory_order_relaxed)
 			   << ",\"mutes\":" << sw->mutes.load(std::memory_order_relaxed)
 			   << ",\"cached_streams\":" << sw->cached_streams.load(std::memory_order_relaxed)
-			   << ",\"active_module\":\"" << jlabel(mod) << "\"}";
+			   << ",\"active_module\":\"" << jlabel(mod) << "\""
+			   << ",\"active_modules\":[";
+			// the modules it worked for in the last 2 s, in slot order
+			bool firstmod = true;
+			for (int slot = 0; slot < kMaxModules; slot++)
+			{
+				const uint64_t last = sw->module_ms[slot].load(std::memory_order_relaxed);
+				if (last == 0 || (last < now_ms && now_ms - last > 2000))
+					continue;	// never, or not in the last 2 s (a newer one than now_ms counts)
+				js << (firstmod ? "\"" : ",\"") << jlabel(g_Modules.CodeOfSlot(slot)) << "\"";
+				firstmod = false;
+			}
+			js << "]}";
 			first = false;
 		}
 	}

@@ -198,6 +198,7 @@ def test_builtin_rows(clients):
     # tcd's once-a-second stats: 2 s after the last frame the rows are idle again
     time.sleep(3.5)
     assert builtin_stats("p25")["active_module"] == "" and m17_stats()["active_module"] == ""
+    assert builtin_stats("p25")["active_modules"] == [] and m17_stats()["active_modules"] == []
 
 
 @pytest.mark.needs_ambe

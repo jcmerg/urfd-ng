@@ -10,7 +10,8 @@ phase (MULTIREF_PHASE):
 
   both     a stream on module A of urfd-a and one on module A of urfd-b at the same
            time: each comes out as DMR on its own reflector only; the monitor shows
-           the modules ra/A and rb/A and both reflectors
+           the modules ra/A and rb/A and both reflectors, a codec plugin both
+           modules at once while the streams run (active_modules), none 3 s after
   bdown    urfd-b stopped: the stream on urfd-a passes on time, tcd tries rb again
   bback    urfd-b started: rb/A linked again within 10 s, a stream on urfd-b passes
   hung     urfd-b paused (docker pause) during a stream on urfd-a (and one on urfd-b):
@@ -233,10 +234,31 @@ def test_phase():
         refl = [(x["name"], x["linked"], x["modules"]) for x in st.get("reflectors", [])]
         assert refl == [("ra", 1, 1), ("rb", 1, 1)], st.get("reflectors")
         assert sorted(" ".join(w["modules"] for w in st["workers"]).split()) == ["ra/A", "rb/A"], st["workers"]
-        r = run(["a", "b"])
+        # the codec plugins' modules (active_modules) while both streams run
+        seen, stop = [], threading.Event()
+
+        def sample():
+            while not stop.wait(0.2):
+                try:
+                    seen.append([x.get("active_modules") for x in monitor().get("swvocoders", []) if not x.get("builtin")])
+                except Exception:
+                    pass
+        sampler = threading.Thread(target=sample)
+        sampler.start()
+        try:
+            r = run(["a", "b"])
+        finally:
+            stop.set()
+            sampler.join(10)
         for s in ("a", "b"):
             assert_audio(r[s])
             assert_own(r[s], s)
+        # a plugin with both modules at once, in slot order, not just the last frame's
+        assert any(mods == ["ra/A", "rb/A"] for rows in seen for mods in rows), seen
+        # and none after 3 s without a stream (run waits 1 s after the streams)
+        time.sleep(2.5)
+        rows = [x for x in monitor().get("swvocoders", []) if not x.get("builtin")]
+        assert rows and all(x.get("active_modules") == [] for x in rows), rows
     elif PHASE == "bdown":
         r = run(["a"])
         assert_audio(r["a"], coverage=0.95)
