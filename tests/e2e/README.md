@@ -9,13 +9,15 @@ Requirements: Docker (with Compose), bash, rsync, python3 on the host.
 
 ```sh
 cd tests/e2e
-E2E_FIXTURES=/path/to/fixtures ./run_all.sh -q svx ipv6 obp   # some groups
-./run_all.sh -p -q                                            # all groups, four stacks at a time
+./run_all.sh -q svx ipv6 obp   # some groups
+./run_all.sh -p -q             # all groups, four stacks at a time
 ```
 
-- `E2E_FIXTURES`: the directory of the speech samples (`en_male.raw`, `en_female.raw`,
-  `de_female.raw`, `tone1k_-20dBFS.raw`: 8 kHz mono s16le), default `fixtures/`; it is
-  mounted at `/e2e/fixtures` in the runner.
+- The speech samples (`en_male`, `en_female`, `de_female`: 8 kHz mono, `.raw` s16le and
+  `.wav`, active speech at -20 dBFS) are in `fixtures/`, made by `fixtures/make.sh` from
+  LibriSpeech (CC BY 4.0) and Mozilla Common Voice (CC0); sources, attribution and
+  licences in `fixtures/LICENSE`. `E2E_FIXTURES=<dir>` mounts other samples with the same
+  names at `/e2e/fixtures` in the runner instead.
 - `URFD_NG`: build the images from another checkout; `E2E_NO_BUILD=1`: use the images as
   they are.
 - AMBE (D-Star, DMR/YSF/NXDN) comes from a codec plugin: the base configuration loads only

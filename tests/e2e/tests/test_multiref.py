@@ -53,7 +53,7 @@ AMBE_CTL = (A, 4999)   # the pretend stick (fixed phases), see tools/fake_ambe.p
 FIRST = os.environ.get("MULTIREF_FIRST", "")
 FRAMES_PER_S = 50
 RES = "/e2e/out/results/multiref"
-FLOOR = floors.get("dstar_dmr_tandem")   # as the standby group: the dstar -> dmr tandem 2.77 (measured) minus a margin
+FLOOR = floors.get("dstar_dmr_tandem")   # as the standby group: the dstar -> dmr tandem (lib/floors.py)
 
 # D-Star -> DMR through tcd, the frames from the runner's AMBE vocoder
 pytestmark = [pytest.mark.skipif(not PHASE, reason="run by tools/multiref_run.sh (MULTIREF_PHASE)"),

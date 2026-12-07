@@ -10,21 +10,23 @@ import importlib.util
 import os
 
 DEFAULTS = {
-    "dstar_exact": 3.0,           # test_dstar: D-Star bit-exact (loopback 3.06 on en_male)
-    "dstar_tc": 2.8,              # test_dstar: D-Star through tcd (re-encoded)
-    "ysfnxdn_exact": 2.95,        # test_ysf_nxdn: AMBE+2 bit-exact (loopback 3.05)
-    "ysfnxdn_tc": 2.7,            # test_ysf_nxdn: AMBE+2 through tcd
+    # the mbelib-neo plugin's values; measured on the fixtures/ samples, each floor the lowest
+    # PESQ of its tests minus the room it had before (the comments: that lowest PESQ)
+    "dstar_exact": 2.73,          # test_dstar: D-Star bit-exact (2.98, S passthrough on en_male)
+    "dstar_tc": 2.62,             # test_dstar: D-Star through tcd (re-encoded, 2.95)
+    "ysfnxdn_exact": 2.88,        # test_ysf_nxdn: AMBE+2 bit-exact (2.94 on en_male, 3.07 on the RAN test's 4 s)
+    "ysfnxdn_tc": 2.48,           # test_ysf_nxdn: AMBE+2 through tcd (2.82)
     "dmr_loopback_margin": 0.5,   # test_dmr: DMR through tcd, floor = loopback - this
-    "dmr_echo": 2.4,              # test_dmr: the echo (decode/re-encode tandem)
+    "dmr_echo": 2.02,             # test_dmr: the echo (decode/re-encode tandem, 2.78)
     "obp_loopback_margin": 0.5,   # test_openbridge: DMR through tcd, floor = loopback - this
-    "imbe": 2.85,                 # IMBE same codec (P25 -> P25, YSF VW)
-    "c2_3200": 2.85,              # Codec2 3200 same codec (M17 -> M17)
-    "cross": 2.4,                 # one transcoding between two codecs
-    "ysfvw_dmr": 2.1,             # test_ysf_vw: YSF VW -> DMR
-    "ysfvw_dstar": 2.5,           # test_ysf_vw: YSF VW -> D-Star
-    "ysfvw_m17": 2.1,             # test_ysf_vw: YSF VW -> M17
-    "ysfvw_ysfdn": 2.0,           # test_ysf_vw: YSF VW -> YSF DN
-    "dstar_dmr_tandem": 2.4,      # D-Star -> DMR through tcd (2.77 measured, a margin)
+    "imbe": 2.62,                 # IMBE same codec (P25 -> P25, YSF VW; 2.98)
+    "c2_3200": 2.74,              # Codec2 3200 same codec (M17 -> M17; 2.85)
+    "cross": 2.33,                # one transcoding between two codecs (2.68)
+    "ysfvw_dmr": 2.23,            # test_ysf_vw: YSF VW -> DMR (2.68)
+    "ysfvw_dstar": 2.34,          # test_ysf_vw: YSF VW -> D-Star (2.73)
+    "ysfvw_m17": 1.82,            # test_ysf_vw: YSF VW -> M17 (2.24)
+    "ysfvw_ysfdn": 2.06,          # test_ysf_vw: YSF VW -> YSF DN (2.54)
+    "dstar_dmr_tandem": 2.01,     # D-Star -> DMR through tcd (2.45, test_tcd_direct)
     "clip_percent": 2,            # test_stream_report: clipped samples of a clean stream, at most
 }
 

@@ -36,7 +36,7 @@ A_2 = canon(os.environ.get("URFD_A_2", "172.30.0.11"))
 A6_2 = canon(os.environ.get("URFD_A6_2", "fd00:30:0::11"))
 GROUP = "ipv6"
 RES = f"/e2e/out/results/{GROUP}"
-FLOOR_C2 = floors.get("c2_3200")     # c2_3200 loopback 3.25, same codec pass-through
+FLOOR_C2 = floors.get("c2_3200")     # c2_3200 same codec pass-through (lib/floors.py)
 
 
 def save(test, data):

@@ -1,0 +1,43 @@
+Speech samples of the e2e suite: sources and licences
+=====================================================
+
+The files in this directory are made by make.sh from the recordings below: decoded,
+resampled to 8 kHz mono, trimmed to the speech, joined (de_female), scaled so the active
+speech is at -20 dBFS, framed with silence and written as 16-bit PCM (.raw, s16le, and the
+same samples as .wav). make.sh pins every source by URL and sha256.
+
+en_male.raw, en_male.wav
+  Source:  LibriSpeech ASR corpus, test-clean, utterance 7729-102255-0024 (speaker 7729, male)
+  Text:    "The Free State men clung to their prairie towns and prairie ravines with all the
+           obstinacy and courage of true defenders of their homes and firesides."
+  Licence: Creative Commons Attribution 4.0 International (CC BY 4.0),
+           https://creativecommons.org/licenses/by/4.0/
+  Credit:  LibriSpeech, Vassil Panayotov, Guoguo Chen, Daniel Povey and Sanjeev Khudanpur,
+           https://www.openslr.org/12 (from LibriVox public domain audiobook recordings).
+           Changed as described above.
+
+en_female.raw, en_female.wav
+  Source:  LibriSpeech ASR corpus, test-clean, utterance 4992-41806-0011 (speaker 4992, female)
+  Text:    "Mother Carey poured coffee, Nancy chocolate, and the others helped serve the
+           sandwiches and cake, doughnuts and tarts."
+  Licence: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+  Credit:  LibriSpeech, Vassil Panayotov, Guoguo Chen, Daniel Povey and Sanjeev Khudanpur,
+           https://www.openslr.org/12 (from LibriVox public domain audiobook recordings).
+           Changed as described above.
+
+de_female.raw, de_female.wav
+  Source:  Mozilla Common Voice 17.0, German, test split, three clips of one speaker
+           (female, in her twenties), joined in this order:
+             common_voice_de_17868905  "Wen müssen wir schmieren, damit dieser Grünschnabel nix sagt?"
+             common_voice_de_17868906  "Kannst du uns ein Lokal empfehlen?"
+             common_voice_de_17868903  "Der Typ hat doch einen an der Klatsche!"
+           Downloaded from the Hugging Face mirror fsicoli/common_voice_17_0 (revision
+           8262c16bf297c87a9cd88c51997c4758ed7a8ba2).
+  Licence: CC0 1.0 Universal (public domain dedication),
+           https://creativecommons.org/publicdomain/zero/1.0/
+  Credit:  Mozilla Common Voice, https://commonvoice.mozilla.org (not required by CC0).
+
+tone1k_-20dBFS.raw
+  A 1 kHz sine, peak -20 dBFS, 3 s, computed by make.py. No third-party material.
+
+make.sh and make.py are part of urfd-ng and under its licence.
