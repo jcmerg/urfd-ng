@@ -61,7 +61,7 @@ trap cleanup EXIT
 
 # the peers are up, URF and DCS, on both sides
 for _ in $(seq 60); do
-    grep -q "New peer URF002" "$OUT/a/urfd.log" && grep -q "New peer DCS002" "$OUT/a/urfd.log" && grep -q "New peer DCS001" "$OUT/b/urfd.log" && break
+    grep -q "New peer URF002" "$OUT/a/urfd.log" && grep -q "New peer DCS002" "$OUT/a/urfd.log" && grep -q "New peer URF001" "$OUT/b/urfd.log" && grep -q "New peer DCS001" "$OUT/b/urfd.log" && break
     sleep 1
 done
 for p in a:URF002 a:DCS002 b:URF001 b:DCS001; do
