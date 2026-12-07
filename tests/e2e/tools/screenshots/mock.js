@@ -309,7 +309,6 @@ const tcd = http.createServer((req, res) => {
           res.statusCode = 400; return res.end(JSON.stringify({ status: 'error', message: 'modules: an array of ' + multiMods.join(' ') + ' expected, each once' }));
         }
         multiOrder = m.concat(multiMods.filter(x => !m.includes(x)));
-        console.log('devmods', multiOrder.join(' '));
         return res.end(toPage(JSON.stringify({ status: 'ok', modules: multiOrder })));
       }
       res.end('{"status":"ok"}');
