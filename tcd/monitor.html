@@ -1026,9 +1026,10 @@ function render() {
     var frames = swFrames(x);
     rows += '<tr><td><b>' + esc(x.name) + '</b></td><td class="opt">' + (x.builtin ? 'Built in' : 'Plugin') + ' <span class="muted">' + esc(codecName(x.codec)) + '</span></td>' +
       '<td>' + (act ? '<span class="state-use">in use</span>' : '<span class="state-ok">ready</span>') + '</td>' +
-      '<td class="nowrap"' + (act ? ' title="On this vocoder now: ' + esc(mods.join(', ')) + '" aria-label="On this vocoder now: ' + esc(mods.join(', ')) + '"' : '') + '>' +
-      swMods(mods) +
-      '<span class="muted">' + (x.builtin ? 'every module' : num(x.cached_streams) + ' stream' + (num(x.cached_streams) === 1 ? '' : 's')) + '</span></td>' +
+      // one mark and its text in one line as before; several may wrap, the text after them
+      '<td' + (mods.length < 2 ? ' class="nowrap"' : '') + (act ? ' title="On this vocoder now: ' + esc(mods.join(', ')) + '" aria-label="On this vocoder now: ' + esc(mods.join(', ')) + '"' : '') + '>' +
+      swMods(mods) + (mods.length > 1 ? '<wbr>' : '') +
+      '<span class="muted nowrap">' + (x.builtin ? 'every module' : num(x.cached_streams) + ' stream' + (num(x.cached_streams) === 1 ? '' : 's')) + '</span></td>' +
       group(frames, nFrames, true) +
       // how the decoded frames came out (plugins of codec API 3 report it)
       group([[x.error_frames, 'fec', true], [x.repeats, 'rep', true], [x.mutes, 'mute', true]], nErrors, false) +
