@@ -140,7 +140,7 @@ After editing, restart the reflector (`sudo ~/urfd/setup.sh restart urfd`) or th
 sudo ~/urfd/setup.sh check
 ```
 
-The transcoded modules are listed in `tcd.ini` (`Modules`); `urfd.ini` says `[Transcoder] Modules = auto` (written by the setup script since 4.25.0), so urfd follows tcd. An older `urfd.ini` with a list there needs the same modules as `tcd.ini`.
+The transcoded modules are listed in `tcd.ini` (`Modules`); `urfd.ini` says `[Transcoder] Modules = auto` (the setup script writes it), so urfd follows tcd. An older `urfd.ini` with a list there needs the same modules as `tcd.ini`.
 
 **DMR hotspots** (Pi-Star, WPSD and other MMDVM hotspots) link through the MMDVM server, which is off after setup. To offer it, uncomment the `[MMDVM]` section in `urfd.ini`, map talkgroups to modules (e.g. `TG9 = A,TS2`), and either add users with passwords or set `RequireAuth = false` for open access. Then open port 62030/udp and restart the reflector.
 
