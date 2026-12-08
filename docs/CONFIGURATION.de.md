@@ -54,7 +54,7 @@ Ein tcd kann auch für mehrere Reflektoren transcodieren, jeder mit einer `Refle
 
 ### Eingeschaltete Protokolle
 
-Jedes Protokoll lässt sich ein- und ausschalten. Ohne `Enable` sind DCS, DExtra, DPlus, DMRPlus, M17, YSF und URF an (NXDN und P25, wenn sie einen `Port` haben); MMDVM, OpenBridge, SvxReflector, SVXServer, Echo, Admin und die Client-Anbindungen sind aus; XLXPeer, G3 und USRP brauchen die Zeile. Ein abgeschaltetes Protokoll braucht trotzdem seinen `Port`.
+Jedes Protokoll lässt sich ein- und ausschalten. Ohne `Enable` sind DCS, DExtra, DPlus, DMRPlus, M17, YSF und URF an (NXDN und P25, wenn sie einen `Port` haben); MMDVM, OpenBridge, SvxReflector, SVXServer, Echo, Admin und die Client-Anbindungen sind aus; XLXPeer, G3 und USRP brauchen die Zeile. Ein abgeschaltetes Protokoll braucht keinen `Port`.
 
 ```ini
 [DPlus]

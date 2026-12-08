@@ -1455,13 +1455,18 @@ bool CConfigure::ReadData(const std::string &path)
 		}
 	}
 
-	// "simple" protocols with only a Port
-	isDefined(ErrorLevel::fatal, JDCS, JPORT, g_Keys.dcs.port, rval);
-	isDefined(ErrorLevel::fatal, JDEXTRA, JPORT, g_Keys.dextra.port, rval);
-	isDefined(ErrorLevel::fatal, JDMRPLUS, JPORT, g_Keys.dmrplus.port, rval);
-	isDefined(ErrorLevel::fatal, JDPLUS, JPORT, g_Keys.dplus.port, rval);
-	isDefined(ErrorLevel::fatal, JM17, JPORT, g_Keys.m17.port, rval);
-	isDefined(ErrorLevel::fatal, JURF, JPORT, g_Keys.urf.port, rval);
+	// "simple" protocols with only a Port: on without Enable, the Port only when on
+	auto portIfOn = [&](const std::string &section, const std::string &enable, const std::string &port)
+	{
+		if (!data.contains(enable) || data[enable].get<bool>())
+			isDefined(ErrorLevel::fatal, section, JPORT, port, rval);
+	};
+	portIfOn(JDCS, g_Keys.dcs.enable, g_Keys.dcs.port);
+	portIfOn(JDEXTRA, g_Keys.dextra.enable, g_Keys.dextra.port);
+	portIfOn(JDMRPLUS, g_Keys.dmrplus.enable, g_Keys.dmrplus.port);
+	portIfOn(JDPLUS, g_Keys.dplus.enable, g_Keys.dplus.port);
+	portIfOn(JM17, g_Keys.m17.enable, g_Keys.m17.port);
+	portIfOn(JURF, g_Keys.urf.enable, g_Keys.urf.port);
 
 	// XLXPeer (legacy: Brandmeister)
 	if (isDefined(ErrorLevel::fatal, JXLXPEER, JENABLE, g_Keys.xlxpeer.enable, rval))
@@ -2048,7 +2053,7 @@ bool CConfigure::ReadData(const std::string &path)
 	}
 
 	// YSF
-	isDefined(ErrorLevel::fatal, JYSF, JPORT, g_Keys.ysf.port, rval);
+	portIfOn(JYSF, g_Keys.ysf.enable, g_Keys.ysf.port);
 	isDefined(ErrorLevel::mild, JYSF, JENABLEDGID, g_Keys.ysf.enabledgid, rval);
 	checkAutoLink(JYSF, JAUTOLINKMODULE, g_Keys.ysf.autolinkmod, rval);
 	isDefined(ErrorLevel::fatal, JYSF, JDEFAULTRXFREQ, g_Keys.ysf.defaultrxfreq, rval);
