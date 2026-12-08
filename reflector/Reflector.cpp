@@ -1449,17 +1449,18 @@ void CReflector::PutDHTConfig()
 	cfg.ysffreq[toUType(EUrfdTxRx::tx)]    = g_Configure.GetUnsigned(g_Keys.ysf.defaulttxfreq);
 	cfg.refid[toUType(EUrfdRefId::nxdn)]   = g_Configure.GetUnsigned(g_Keys.nxdn.reflectorid);
 	cfg.refid[toUType(EUrfdRefId::p25)]    = g_Configure.GetUnsigned(g_Keys.p25.reflectorid);
-	cfg.port[toUType(EUrfdPorts::dcs)]     = (uint16_t)g_Configure.GetUnsigned(g_Keys.dcs.port);
-	cfg.port[toUType(EUrfdPorts::dextra)]  = (uint16_t)g_Configure.GetUnsigned(g_Keys.dextra.port);
-	cfg.port[toUType(EUrfdPorts::dmrplus)] = (uint16_t)g_Configure.GetUnsigned(g_Keys.dmrplus.port);
-	cfg.port[toUType(EUrfdPorts::dplus)]   = (uint16_t)g_Configure.GetUnsigned(g_Keys.dplus.port);
-	cfg.port[toUType(EUrfdPorts::m17)]     = (uint16_t)g_Configure.GetUnsigned(g_Keys.m17.port);
-	// [MMDVM] is commented out in the template, so the port may be missing
-	cfg.port[toUType(EUrfdPorts::mmdvm)]   = g_Configure.Contains(g_Keys.mmdvm.port) ? (uint16_t)g_Configure.GetUnsigned(g_Keys.mmdvm.port) : 0;
-	cfg.port[toUType(EUrfdPorts::nxdn)]    = (uint16_t)g_Configure.GetUnsigned(g_Keys.nxdn.port);
-	cfg.port[toUType(EUrfdPorts::p25)]     = (uint16_t)g_Configure.GetUnsigned(g_Keys.p25.port);
-	cfg.port[toUType(EUrfdPorts::urf)]     = (uint16_t)g_Configure.GetUnsigned(g_Keys.urf.port);
-	cfg.port[toUType(EUrfdPorts::ysf)]     = (uint16_t)g_Configure.GetUnsigned(g_Keys.ysf.port);
+	// a switched off protocol needs no Port line: 0 then
+	auto port = [](const std::string &key) { return g_Configure.Contains(key) ? (uint16_t)g_Configure.GetUnsigned(key) : (uint16_t)0; };
+	cfg.port[toUType(EUrfdPorts::dcs)]     = port(g_Keys.dcs.port);
+	cfg.port[toUType(EUrfdPorts::dextra)]  = port(g_Keys.dextra.port);
+	cfg.port[toUType(EUrfdPorts::dmrplus)] = port(g_Keys.dmrplus.port);
+	cfg.port[toUType(EUrfdPorts::dplus)]   = port(g_Keys.dplus.port);
+	cfg.port[toUType(EUrfdPorts::m17)]     = port(g_Keys.m17.port);
+	cfg.port[toUType(EUrfdPorts::mmdvm)]   = port(g_Keys.mmdvm.port);
+	cfg.port[toUType(EUrfdPorts::nxdn)]    = port(g_Keys.nxdn.port);
+	cfg.port[toUType(EUrfdPorts::p25)]     = port(g_Keys.p25.port);
+	cfg.port[toUType(EUrfdPorts::urf)]     = port(g_Keys.urf.port);
+	cfg.port[toUType(EUrfdPorts::ysf)]     = port(g_Keys.ysf.port);
 	cfg.g3enabled = g_Configure.GetBoolean(g_Keys.g3.enable);
 	for (const auto m : cfg.modules)
 		cfg.description[m] = g_Configure.GetString(g_Keys.modules.descriptor[m-'A']);
