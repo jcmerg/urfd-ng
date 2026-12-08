@@ -78,6 +78,16 @@ sudo certbot --nginx -d urf123.example.com
 
 certbot erneuert das Zertifikat selbst.
 
+## Ein Proxy in einem Docker-Netz
+
+Der nginx im urfd-Container übernimmt `X-Real-IP` nur von einem Proxy auf Loopback (`127.0.0.1`, `::1`). Ein Proxy in einem eigenen Docker-Netz (haproxy, Traefik, nginx Proxy Manager ...) kommt an Port 8363 dagegen mit der Adresse dieses Netzes an, dann haben alle Browser diese eine Adresse. Die Adresse oder das Netz des Proxys gehört dann kommagetrennt in `URFD_TRUSTED_PROXIES`, in der Umgebung von `docker/build.sh` (jedes Mal: es legt den Container neu an):
+
+```sh
+URFD_TRUSTED_PROXIES=172.25.0.0/16 docker/build.sh
+```
+
+Nur das eigene Netz des Proxys eintragen: Wer Port 8363 von einer vertrauten Adresse aus erreicht, kann als `X-Real-IP` jede Adresse angeben.
+
 ## Danach
 
 - `DashboardUrl` in `[Names]` der `urfd.ini` auf die neue Adresse setzen (`https://urf123.example.com`). Das XLX-Verzeichnis verlinkt darauf. Danach urfd neu starten.
