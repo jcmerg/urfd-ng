@@ -563,8 +563,8 @@ URF.pages.users = {
         if (!f) filter = { m: null, cs: '' };
         el.addEventListener('click', function (e) {
             var k = e.target.closest('#keys button.key');
-            if (k) { filter.m = (filter.m === k.dataset.m) ? null : k.dataset.m; applyFilter(); return; }
-            if (e.target.closest('#f-clear')) { filter = { m: null, cs: '' }; $('f-call').value = ''; applyFilter(); }
+            if (k) { filter.m = (filter.m === k.dataset.m) ? null : k.dataset.m; applyFilter(); moduleLink(); return; }
+            if (e.target.closest('#f-clear')) { filter = { m: null, cs: '' }; $('f-call').value = ''; applyFilter(); moduleLink(); }
             if (e.target.closest('#f-short')) {
                 hideShort = !hideShort;
                 try { localStorage.setItem('urf-hide-short', hideShort ? '1' : '0'); } catch (e2) {}
@@ -635,7 +635,22 @@ URF.pages.users = {
     }
 };
 
+// ?show=users&module=<M>: last heard filtered on a module, a link to share; the
+// module chosen here goes into the address bar (no new history entry)
+function linkedModule() {
+    var m = new URLSearchParams(location.search).get('module');
+    return (m && /^[A-Z]$/.test(m) && options().filter) ? m : null;
+}
+function moduleLink() {
+    if (!history.replaceState) return;
+    var url = new URL(location.href);
+    if (filter.m) url.searchParams.set('module', filter.m); else url.searchParams.delete('module');
+    if (url.href !== location.href) history.replaceState(history.state, '', url.href);
+}
+
 function applyFilter() {
+    // a module the reflector does not have (a link, an old session): all of them
+    if (filter.m && S.modules && Object.keys(S.modules).length && !S.modules[filter.m]) { filter.m = null; moduleLink(); }
     var input = $('f-call');
     if (input && input !== document.activeElement) input.value = filter.cs;
     document.querySelectorAll('#keys button.key').forEach(function (k) { k.setAttribute('aria-pressed', String(k.dataset.m === filter.m)); });
@@ -723,7 +738,7 @@ URF.pages.modules = {
         mods.forEach(function (m) {
             var info = S.modules[m], nodes = linkedNodes(m), air = S.onAir[m];
             var val = function (v) { return (v === undefined || v === null || v === '') ? missing() : h(v); };
-            out += '<tr><td class="nw"><span class="mod' + (nodes.length ? ' on' : '') + '">' + h(m) + '</span>' + (air ? ' <span class="txtag" title="' + h(air.cs) + ' is transmitting">TX</span>' : '') + '</td>'
+            out += '<tr><td class="nw"><a class="mod' + (nodes.length ? ' on' : '') + '" href="./?show=users&amp;module=' + encodeURIComponent(m) + '" data-nav="users" title="Last heard on module ' + h(m) + '">' + h(m) + '</a>' + (air ? ' <span class="txtag" title="' + h(air.cs) + ' is transmitting">TX</span>' : '') + '</td>'
                 + '<td>' + (info.description ? h(info.description) : missing()) + (info.echo ? ' <span class="muted">(echo test)</span>' : '') + '</td>'
                 + '<td class="r">' + nodes.length + '</td>'
                 + (showDmrPlus ? '<td>' + val(info.DMRplus) + '</td>' : '') + (showYsf ? '<td>' + val(info.YSFDGID) + (info.ysf_vw ? ' <span class="tag" title="' + (info.transcoded ? 'VW transmissions go out as VW; everything else as DN' : 'No transcoder: VW and P25 transmissions go out as VW') + '">VW</span>' : '') + '</td>' : '')
@@ -1007,7 +1022,9 @@ function route() {
     var show = new URLSearchParams(location.search).get('show') || 'users';
     if (show === 'modulesd') show = 'modules';   // the old module overview is part of Modules now
     if (pageNames.indexOf(show) < 0 || !URF.pages[show]) show = 'users';
-    if (show === currentName) return;
+    var linked = (show === 'users') ? linkedModule() : null;
+    if (linked) filter = { m: linked, cs: '' };
+    if (show === currentName) { if (linked) applyFilter(); return; }
     if (current && current.unmount) current.unmount();
     currentName = show;
     current = URF.pages[show];

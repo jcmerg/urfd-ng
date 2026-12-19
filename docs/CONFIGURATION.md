@@ -879,7 +879,7 @@ Everything the dashboard shows comes from here: clients, peers and talking stati
 # Admin = false                # the admin page, with [Admin] Enable
 ```
 
-The footer names `[Names] SysopEmail` (obfuscated against bots). The dashboard has no JSON API of its own (`/json/*` answers 410); its data is in the WebSocket's messages. Old links (`index.php?show=...`) lead to the same pages. The reflector list comes from the XLX directory through the dashboard's nginx, which keeps a copy for 5 minutes and serves an older one while the directory is down; the QuadNet feed goes through nginx as well. A tab left open reloads itself after an update.
+The footer names `[Names] SysopEmail` (obfuscated against bots). The dashboard has no JSON API of its own (`/json/*` answers 410); its data is in the WebSocket's messages. Old links (`index.php?show=...`) lead to the same pages. `?show=users&module=D` opens Last heard filtered on module D (with `Filter = true`); choosing a module there puts it into the address, and the module letters on the Modules page link there. The reflector list comes from the XLX directory through the dashboard's nginx, which keeps a copy for 5 minutes and serves an older one while the directory is down; the QuadNet feed goes through nginx as well. A tab left open reloads itself after an update.
 
 ## SIGHUP configuration reload
 

@@ -879,7 +879,7 @@ Alles, was das Dashboard zeigt, kommt von hier: Clients, Peers und sprechende St
 # Admin = false                # the admin page, with [Admin] Enable
 ```
 
-Die Fußzeile nennt `[Names] SysopEmail` (gegen Bots verschleiert). Das Dashboard hat keine eigene JSON-API (`/json/*` antwortet 410); seine Daten stehen in den Nachrichten des WebSockets. Alte Links (`index.php?show=...`) führen zu denselben Seiten. Die Reflektorliste kommt aus dem XLX-Verzeichnis über das nginx des Dashboards, das 5 Minuten lang eine Kopie hält und eine ältere ausliefert, solange das Verzeichnis ausfällt; der QuadNet-Feed geht ebenfalls über nginx. Ein offen gelassener Tab lädt sich nach einem Update selbst neu.
+Die Fußzeile nennt `[Names] SysopEmail` (gegen Bots verschleiert). Das Dashboard hat keine eigene JSON-API (`/json/*` antwortet 410); seine Daten stehen in den Nachrichten des WebSockets. Alte Links (`index.php?show=...`) führen zu denselben Seiten. `?show=users&module=D` öffnet Last Heard gefiltert auf Modul D (mit `Filter = true`); wer dort ein Modul wählt, hat es in der Adresse, und die Modulbuchstaben auf der Modules-Seite verlinken dorthin. Die Reflektorliste kommt aus dem XLX-Verzeichnis über das nginx des Dashboards, das 5 Minuten lang eine Kopie hält und eine ältere ausliefert, solange das Verzeichnis ausfällt; der QuadNet-Feed geht ebenfalls über nginx. Ein offen gelassener Tab lädt sich nach einem Update selbst neu.
 
 ## Konfiguration per SIGHUP neu laden
 
