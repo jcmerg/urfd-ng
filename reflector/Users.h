@@ -69,10 +69,15 @@ public:
 	void   StationRenamed(char module, const CCallsign &from, const CCallsign &to);
 	// a position a protocol read from a stream: to the talker's last heard entry
 	void   Location(const SPosition &pos);
+	// the same for last heard only: never reported anywhere else (kept for plugins)
+	void   Location(const CCallsign &my, double lat, double lon);
 	// [Modules] HideUnlisted: a talker on such a module the ID databases do not know is not shown
 	static bool IsHidden(const CCallsign &my, char module);
 
 protected:
+	// the locator, rounding and user_heard of both Location()
+	void   LastHeardLocation(const CCallsign &my, double lat, double lon);
+
 	// data
 	std::mutex                       m_Mutex;
 	std::list<CUser>                 m_Users;

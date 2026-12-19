@@ -71,14 +71,24 @@ Each plugin gets an `EProtocol` of its own after `EProtocol::plugin`
 The gatekeeper treats plugin clients like nodes (`IsNodeListedOk`) in
 `MayLink` and `MayTransmit`.
 
-### DMR GPS
+### Positions
 
-`CProtocol::OnDvFramePacketIn` reads a DMR radio's GPS Info LC from the
-embedded LCs of a stream's frames when `ReadsDmrGps()` is true. By default it
-is true for the built-in DMR protocols only (`IsDmrProtocol()`). A plugin whose
-frames carry DMR bursts overrides it (`bool ReadsDmrGps(void) const override
-{ return true; }`); its positions then go to the last heard list like those of
-the built-in DMR protocols and count as DMR positions.
+A position a protocol reads goes to `CUsers::Location(const SPosition &)`
+(`reflector/Position.h`): the talker, the module of its stream, the source and
+the exact coordinates. From there it reaches the last heard list and every
+other use of positions.
+
+- DMR GPS: `CProtocol::OnDvFramePacketIn` reads a DMR radio's GPS Info LC from
+  the embedded LCs of a stream's frames when `ReadsDmrGps()` is true. By
+  default it is true for the built-in DMR protocols only (`IsDmrProtocol()`).
+  A plugin whose frames carry DMR bursts overrides it
+  (`bool ReadsDmrGps(void) const override { return true; }`) and reads no GPS
+  itself; its positions then count as DMR positions.
+- Any other position: the plugin builds an `SPosition` and calls
+  `Location(const SPosition &)` itself.
+- The older `Location(const CCallsign &, double lat, double lon)` stays for
+  existing plugins. It only updates the last heard list; such a position is
+  not used anywhere else.
 
 ### Logins
 
