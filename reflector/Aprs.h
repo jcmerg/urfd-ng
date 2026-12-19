@@ -47,6 +47,8 @@ public:
 	void Report(const SPosition &pos);
 	// {"enabled","connected","server","sent","last_sent"}: last_sent unix seconds or null
 	nlohmann::json Status(void) const;
+	// the modules whose stations are reported now, empty when [APRS] is off
+	std::string Modules(void) const;
 
 private:
 	// [APRS] as read at Start and Reload

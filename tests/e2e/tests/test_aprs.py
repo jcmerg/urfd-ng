@@ -19,7 +19,7 @@ import time
 import pytest
 
 sys.path.insert(0, "/e2e/tools")
-from base import env_host, last_heard_list  # noqa: E402
+from base import Admin, env_host, last_heard_list  # noqa: E402
 from clients.dmr import MMDVMClient, load_dmrid  # noqa: E402
 from clients.dstar import DExtraClient, NULL_AMBE, gpsa_line, nmea_line  # noqa: E402
 from clients.m17 import M17Client  # noqa: E402
@@ -379,6 +379,77 @@ def test_interlink_not_reported(aprsis):
     assert local == f"Q0APO-10>APURFD,TCPIP*:!485 .  N/0021 .  E[via {reflector_name()} I", local
     assert heard and heard.get("locator") == GPS_LOCATOR, heard
     assert linked is None, linked
+
+
+PASSCODE = "13023"
+
+
+def aprs_server():
+    """[APRS] Server of urfd-a as it runs: 172.30.0.100:14580, its subnet moved in a parallel
+    stack (the stack's urfd.ini has the address)."""
+    section = None
+    with open(stack_ini()) as f:
+        for line in f:
+            s = line.strip()
+            m = re.fullmatch(r"\[([^\]]+)\]", s)
+            if m:
+                section = m.group(1)
+            elif section == "APRS" and re.match(r"Server\s*=", s):
+                return s.split("=", 1)[1].split("#")[0].strip()
+    raise AssertionError("no [APRS] Server in urfd-a's urfd.ini")
+
+
+def ws_messages(timeout=5.0):
+    """The raw text of the WebSocket's (:10102) first messages: initial_connect and state_snapshot."""
+    import asyncio
+    import websockets
+
+    async def go():
+        texts = []
+        async with websockets.connect(f"ws://{HOST}:10102", open_timeout=timeout) as ws:
+            end = time.monotonic() + timeout
+            while time.monotonic() < end and len(texts) < 2:
+                texts.append(await asyncio.wait_for(ws.recv(), timeout))
+        return texts
+    return asyncio.run(go())
+
+
+def test_admin_status(aprsis):
+    """The admin status says APRS is connected, to which server and how many packets went out;
+    the passcode is nowhere in the reply."""
+    admin, end = Admin(HOST), time.monotonic() + 10
+    raw = admin.cmd("status")
+    while not raw.get("aprs", {}).get("connected") and time.monotonic() < end:
+        time.sleep(0.5)
+        raw = admin.cmd("status")
+    text = json.dumps(raw)
+    aprs = raw.get("aprs", {})
+    save("admin_status", {"aprs": aprs, "passcode_in_reply": PASSCODE in text})
+    assert raw.get("status") == "ok", raw
+    assert aprs.get("enabled") is True, aprs
+    assert aprs.get("connected") is True, aprs
+    assert re.fullmatch(r"172\.30\.\d+\.100:14580", aprs.get("server", "")), aprs
+    assert aprs.get("server") == aprs_server(), aprs
+    assert aprs.get("sent", 0) >= 1, aprs
+    assert isinstance(aprs.get("last_sent"), int), aprs
+    assert PASSCODE not in text, "the passcode is in the admin status"
+
+
+def test_dashboard_flag(aprsis):
+    """The WebSocket's modules: A and B report to APRS-IS, C does not; the top-level "aprs" says
+    it is connected; the passcode is in no message."""
+    texts = ws_messages()
+    msgs = [json.loads(t) for t in texts]
+    init = next((m["payload"] for m in msgs if m.get("event_type") == "initial_connect"), None)
+    assert init is not None, [m.get("event_type") for m in msgs]
+    mods = {m["name"]: m for m in init["modules"]}
+    save("dashboard_flag", {"aprs": init.get("aprs"), "modules": {k: v.get("aprs") for k, v in mods.items()},
+                            "passcode_in_messages": any(PASSCODE in t for t in texts)})
+    assert mods["A"].get("aprs") is True, mods["A"]
+    assert mods["B"].get("aprs") is True, mods["B"]
+    assert mods["C"].get("aprs") is False, mods["C"]
+    assert init.get("aprs") == {"connected": True}, init.get("aprs")
+    assert not any(PASSCODE in t for t in texts), "the passcode is in a WebSocket message"
 
 
 def test_reconnect(aprsis):

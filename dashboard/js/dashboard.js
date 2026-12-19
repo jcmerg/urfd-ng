@@ -6,7 +6,7 @@
 (function () {
 'use strict';
 
-var DASHBOARD_VERSION = '4.47.1';   // the urfd-ng release (urfd, tcd and dashboard share one version)
+var DASHBOARD_VERSION = '4.48.1';   // the urfd-ng release (urfd, tcd and dashboard share one version)
 var REPO_URL = 'https://github.com/jcmerg/urfd-ng';
 
 var $ = function (id) { return document.getElementById(id); };
@@ -752,7 +752,8 @@ URF.pages.modules = {
             var info = S.modules[m], nodes = linkedNodes(m), air = S.onAir[m];
             var val = function (v) { return (v === undefined || v === null || v === '') ? missing() : h(v); };
             out += '<tr><td class="nw"><a class="mod' + (nodes.length ? ' on' : '') + '" href="./?show=users&amp;module=' + encodeURIComponent(m) + '" data-nav="users" title="Last heard on module ' + h(m) + '">' + h(m) + '</a>' + (air ? ' <span class="txtag" title="' + h(air.cs) + ' is transmitting">TX</span>' : '') + '</td>'
-                + '<td>' + (info.description ? h(info.description) : missing()) + (info.echo ? ' <span class="muted">(echo test)</span>' : '') + '</td>'
+                + '<td>' + (info.description ? h(info.description) : missing()) + (info.echo ? ' <span class="muted">(echo test)</span>' : '')
+                    + (info.aprs ? ' <span class="tag" title="Positions of stations heard here go to APRS-IS' + (S.info.aprs && !S.info.aprs.connected ? ' (not connected when this page loaded)' : '') + '">APRS</span>' : '') + '</td>'
                 + '<td class="r">' + nodes.length + '</td>'
                 + (showDmrPlus ? '<td>' + val(info.DMRplus) + '</td>' : '') + (showYsf ? '<td>' + val(info.YSFDGID) + (info.ysf_vw ? ' <span class="tag" title="' + (info.transcoded ? 'VW transmissions go out as VW; everything else as DN' : 'No transcoder: VW and P25 transmissions go out as VW') + '">VW</span>' : '') + '</td>' : '')
                 + (showRan ? '<td>' + val(info.NXDNRAN) + '</td>' : '') + (showDst ? '<td>' + val(info.NXDNDstId) + '</td>' : '')

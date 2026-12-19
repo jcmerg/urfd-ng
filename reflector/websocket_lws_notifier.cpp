@@ -70,6 +70,12 @@ static nlohmann::json BuildInitialConnectPayload()
 	}
 	g_Reflector.ReleaseClients();
 
+	// APRS-IS: the modules whose stations' positions go there, and whether it is connected (only when on)
+	const std::string aprsModules = g_Reflector.GetAprs().Modules();
+	const auto aprs = g_Reflector.GetAprs().Status();
+	if (aprs.value("enabled", false))
+		payload["aprs"] = { { "connected", aprs.value("connected", false) } };
+
 	payload["modules"] = nlohmann::json::array();
 	auto modules = g_Configure.GetString(g_Keys.modules.modules);
 	for (char module : modules)
@@ -84,6 +90,7 @@ static nlohmann::json BuildInitialConnectPayload()
 			moduleEntry["description"] = g_Configure.GetString(descKey);
 
 		moduleEntry["echo"] = g_Configure.Contains(g_Keys.echo.module) && g_Configure.GetString(g_Keys.echo.module)[0] == module;
+		moduleEntry["aprs"] = std::string::npos != aprsModules.find(module);
 
 		moduleEntry["linked_nodes"] = nodeCount[module - 'A'];
 		moduleEntry["mappings"] = g_Reflector.GetModuleMappings(module);

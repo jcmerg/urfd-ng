@@ -275,6 +275,12 @@ nlohmann::json CAprs::Status(void) const
 	return j;
 }
 
+std::string CAprs::Modules(void) const
+{
+	std::lock_guard<std::mutex> lock(m_Mutex);
+	return m_Settings.enabled ? m_Settings.modules : std::string();
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////
 // the connection thread
 

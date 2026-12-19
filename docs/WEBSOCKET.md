@@ -65,6 +65,7 @@ Every message from the server is a JSON object with the following shape:
         "name": "A",
         "description": "Main reflector module",
         "echo": true,
+        "aprs": true,
         "linked_nodes": 1,
         "on_air": "N0CALL",
         "transcoded": false,
@@ -72,6 +73,7 @@ Every message from the server is a JSON object with the following shape:
         "YSFDGID": 10
       }
     ],
+    "aprs": { "connected": true },
     "protocols": [
       { "name": "YSF", "port": 42000 },
       { "name": "DCS", "port": 50001 }
@@ -100,8 +102,9 @@ This contains static descriptor data for the reflector and the startup timing me
 - `version`: urfd's version, e.g. `4.38.0`
 - `reflector`: callsign, and country, sponsor, dashboard URL and `email` (`[Names] SysopEmail`) when configured
 - `dashboard`: what the dashboard shows, from `[Dashboard]`: `motd`, `last_heard_rows` (kept for each module), `last_heard_module_rows` (of one module at most without a filter, 0: no limit), `links_rows`, `peers_rows` (rows), `filter`, `links_ip` / `peers_ip` (whether IP addresses are shown at all) and `admin` (`[Admin] Enable` and `[Dashboard] Admin`: the admin page can log in)
-- `modules`: the configured module list, including description, echo flag, linked node count, on-air user (`on_air`, with `on_air_name`), transcoded flag, `ysf_vw` (the module sends a VW transmission out as VW: it is in `[YSF] VWModules` or not transcoded), per-module protocol IDs, and `mappings`: the module's bridges, see `module_mappings`
+- `modules`: the configured module list, including description, echo flag, `aprs` (the positions of stations heard on the module go to APRS-IS, `[APRS] Modules`), linked node count, on-air user (`on_air`, with `on_air_name`), transcoded flag, `ysf_vw` (the module sends a VW transmission out as VW: it is in `[YSF] VWModules` or not transcoded), per-module protocol IDs, and `mappings`: the module's bridges, see `module_mappings`
 - `protocols`: the enabled protocol list and their configured ports; a plugin's with its `description`
+- `aprs`: only with `[APRS] Enable = true`: `connected`, whether urfd was connected to APRS-IS when the message was built
 - `server_started`: Unix timestamp when the reflector process started
 - `current_time`: Unix timestamp at the moment the initial packet was built
 - `uptime_seconds`: elapsed time since startup
