@@ -516,6 +516,10 @@ bool CConfigure::ReadData(const std::string &path)
 							m += char(toupper((unsigned char)c));
 					data[ModuleHideUnlistedKey] = m;
 				}
+				else if (0 == key.compare("MaxTx"))
+					data[ModuleMaxTxKey] = getUnsigned(value, key, 0, 3600, 0);
+				else if (6 == key.size() && 0 == key.compare(0, 5, "MaxTx") && isupper(key[5]))
+					data[ModuleMaxTxKeyOf(key[5])] = getUnsigned(value, key, 0, 3600, 0);
 				else if (10 == key.size() && 0 == key.compare(0, 9, "Protocols") && isupper(key[9]))
 					data[ModuleProtocolsKey(key[9])] = value;	// the protocols the module is open to, checked at the end
 				else
@@ -2162,6 +2166,11 @@ bool CConfigure::ReadData(const std::string &path)
 		}
 		for (char m = 'A'; m <= 'Z'; m++)
 		{
+			if (data.contains(ModuleMaxTxKeyOf(m)) && std::string::npos == mods.find(m))
+			{
+				std::cout << "WARNING: [" << JMODULES << "] MaxTx" << m << " is for an unconfigured module. Deleting..." << std::endl;
+				data.erase(ModuleMaxTxKeyOf(m));
+			}
 			const std::string key = ModuleProtocolsKey(m);
 			if (!data.contains(key))
 				continue;

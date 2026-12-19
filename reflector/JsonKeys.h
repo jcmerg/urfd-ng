@@ -26,6 +26,9 @@ inline std::string ModuleTGKey(char module) { return std::string("ModuleTG") + m
 inline std::string ModuleProtocolsKey(char module) { return std::string("ModuleProtocols") + module; }
 // [Modules] HideUnlisted: the modules whose talkers without an ID database entry are not shown
 inline const std::string ModuleHideUnlistedKey = "ModuleHideUnlisted";
+// [Modules] MaxTx and MaxTx<M>: the seconds a transmission may last (0 = no limit)
+inline const std::string ModuleMaxTxKey = "ModuleMaxTx";
+inline std::string ModuleMaxTxKeyOf(char module) { return ModuleMaxTxKey + module; }
 
 // configuration key names
 struct SJsonKeys {

@@ -62,6 +62,9 @@ public:
 	std::shared_ptr<CClient> GetOwnerClient(void)   { return std::atomic_load(&m_OwnerClient); }
 	const CIp       *GetOwnerIp(void);
 	bool             IsExpired(void) const          { return (m_LastPacketTime.time() > STREAM_TIMEOUT); }
+	// longer than [Modules] MaxTx allows (an echo playback has no limit)
+	bool             IsOverMaxTx(void) const        { return m_uiMaxTx && !m_bEcho && m_OpenTime.time() >= m_uiMaxTx; }
+	unsigned         GetMaxTx(void) const           { return m_uiMaxTx; }
 	double           GetIdleSeconds(void) const     { return m_LastPacketTime.time(); }	// since its last packet
 	// its last packet has been pushed / has been routed to the protocols
 	bool             IsLastPushed(void) const       { return m_bLastPushed; }
@@ -109,6 +112,8 @@ protected:
 	std::atomic<uint16_t> m_uiStreamId;
 	uint32_t            m_uiPacketCntr;
 	CTimer              m_LastPacketTime;
+	CTimer              m_OpenTime;		// since the stream opened
+	unsigned            m_uiMaxTx = 0;	// [Modules] MaxTx of the module, 0 = no limit
 	CDvHeaderPacket     m_DvHeader;
 	mutable std::mutex  m_UserMutex;	// its MY may change while the stream runs
 	std::shared_ptr<CClient> m_OwnerClient;

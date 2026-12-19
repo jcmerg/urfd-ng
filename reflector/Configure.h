@@ -46,6 +46,12 @@ class CConfigure
 public:
 	// a module's talkgroup ([Modules] TG<M> = <number>), 0 for none
 	unsigned GetModuleTG(char module) const { return Contains(ModuleTGKey(module)) ? GetUnsigned(ModuleTGKey(module)) : 0; }
+	// [Modules] MaxTx<M>, else MaxTx: seconds a transmission on the module may last, 0 = no limit
+	unsigned GetModuleMaxTx(char module) const
+	{
+		if (Contains(ModuleMaxTxKeyOf(module))) return GetUnsigned(ModuleMaxTxKeyOf(module));
+		return Contains(ModuleMaxTxKey) ? GetUnsigned(ModuleMaxTxKey) : 0;
+	}
 	CConfigure();
 	// fills this object from the ini; not while other threads read it: a reload
 	// reads into a new CConfigure and hands its data over with SetData

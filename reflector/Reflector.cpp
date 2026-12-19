@@ -501,6 +501,28 @@ CCallsign CReflector::DStarMy(const CCallsign &my, EProtocol src)
 }
 
 // clients MUST have bee locked by the caller so we can freely access it within the function
+void CReflector::CutTalker(const CClient *client, char module)
+{
+	std::lock_guard<std::mutex> lock(m_CutMutex);
+	m_Cut[{client, module}].start();
+}
+
+// every try restarts the time: it is over once the talker stopped for STREAM_TIMEOUT
+bool CReflector::IsCut(const CClient *client, char module)
+{
+	std::lock_guard<std::mutex> lock(m_CutMutex);
+	auto it = m_Cut.find({client, module});
+	if (it == m_Cut.end())
+		return false;
+	if (it->second.time() > STREAM_TIMEOUT)
+	{
+		m_Cut.erase(it);
+		return false;
+	}
+	it->second.start();
+	return true;
+}
+
 std::shared_ptr<CPacketStream> CReflector::OpenStream(std::unique_ptr<CDvHeaderPacket> &DvHeader, std::shared_ptr<CClient>client)
 {
 	// check sid is not zero; logged once a minute: a client caught in a loop sent
@@ -576,6 +598,9 @@ std::shared_ptr<CPacketStream> CReflector::OpenStream(std::unique_ptr<CDvHeaderP
 	DvHeader->SetPacketModule(packetMod);
 	// get the module's queue
 	module = DvHeader->GetPacketModule();
+	// a talker cut by MaxTx still sending: nothing until it releases PTT
+	if ( IsCut(client.get(), module) )
+		return nullptr;
 	auto stream = GetStream(module);
 	if ( stream == nullptr )
 	{

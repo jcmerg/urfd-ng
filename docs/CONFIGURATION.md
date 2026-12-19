@@ -4,7 +4,7 @@
 
 Each feature of urfd-ng with its settings in `urfd.ini`. The commented template [config/urfd.ini](../config/urfd.ini) lists every key; `inicheck` checks a file (see the [README](../README.md#inicheck)). The transcoder's `tcd.ini` is described in [tcd/README.md](../tcd/README.md).
 
-- [Basics](#basics)
+- [Basics](#basics), [transmission time limit](#transmission-time-limit)
 - [XLX directory registration (CallingHome)](#xlx-directory-registration-callinghome), [Ham-DHT](#ham-dht)
 - DMR: [MMDVM server](#mmdvm-server), [MMDVMClient](#mmdvmclient), [OpenBridge](#openbridge), [DMR+](#dmr), [dynamic talkgroups](#dynamic-talkgroups)
 - D-Star: [client connectors](#d-star-client-connectors-dcs-dextra-dplus), [slow data](#d-star-slow-data-for-transcoded-streams), [G3](#g3)
@@ -152,6 +152,16 @@ HideUnlisted = P           # talkers without an ID database entry stay off the d
 - **Reload**: SIGHUP reads the lines again; a station linked before keeps its link but hears and sends nothing on a module now closed to it.
 
 `HideUnlisted = <modules>` keeps the talkers on these modules that are in neither ID database (DMR, NXDN) off the dashboard: no last heard entry, no on air, no position, in the WebSocket as in the admin's data, as if the module were quiet. Listed talkers are shown. A peer that has the module open (`URF`, `XLXPeer`) gets the streams and shows them on its own dashboard, so keep interlinks off such a module. The admin page still shows who talks.
+
+## Transmission time limit
+
+```ini
+[Modules]
+MaxTx = 300                # every module: a transmission is cut after 5 minutes
+MaxTxD = 180               # module D: after 3 minutes
+```
+
+`MaxTx = <seconds>` limits how long one transmission may last, `MaxTx<M>` sets it for module M and comes before `MaxTx`; 0, the default, is no limit (1 to 3600). When the time is up urfd ends the stream for every listener as if its end had been lost and logs `Stream of <callsign> on module <M> cut after <seconds> s (MaxTx)`. What the station still sends of that transmission goes nowhere; once it has stopped sending for 1.6 s (PTT released) its next transmission is taken as usual. It holds for every protocol and for streams from interlinked reflectors; the echo's playback has no limit. A SIGHUP applies new values from the next transmission on.
 
 ## XLX directory registration (CallingHome)
 
@@ -886,6 +896,7 @@ sudo pkill -HUP -x urfd
 - Whitelist, blacklist and interlink files
 - Transcoded modules (`[Transcoder] Modules`, also to and from `auto`); a tcd connection for a module no longer listed is closed
 - Module access by protocol and hidden talkers (`[Modules] Protocols<M>`, `HideUnlisted`)
+- The transmission time limit (`[Modules] MaxTx`, `MaxTx<M>`), from the next transmission on
 - The plugins' sections, and logins changed in the credential database (its cache is flushed; `[Credentials]` itself needs a restart)
 - `[Dashboard]` and the reflector metadata (sponsor, country, URLs) for dashboards that connect from then on; the XLX directory keeps `DashboardUrl` until a restart
 

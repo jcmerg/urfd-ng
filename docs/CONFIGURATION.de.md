@@ -4,7 +4,7 @@
 
 Jede Funktion von urfd-ng mit ihren Einstellungen in der `urfd.ini`. Die kommentierte Vorlage [config/urfd.ini](../config/urfd.ini) führt jeden Schlüssel auf; `inicheck` prüft eine Datei (siehe [README](../README.de.md#inicheck)). Die `tcd.ini` des Transcoders beschreibt [tcd/README.de.md](../tcd/README.de.md).
 
-- [Grundlagen](#grundlagen)
+- [Grundlagen](#grundlagen), [Begrenzung der Sendezeit](#begrenzung-der-sendezeit)
 - [XLX-Verzeichnis (CallingHome)](#xlx-verzeichnis-callinghome), [Ham-DHT](#ham-dht)
 - DMR: [MMDVM-Server](#mmdvm-server), [MMDVMClient](#mmdvmclient), [OpenBridge](#openbridge), [DMR+](#dmr), [dynamische Sprechgruppen](#dynamische-sprechgruppen)
 - D-Star: [Client-Anbindungen](#d-star-client-anbindungen-dcs-dextra-dplus), [Slow Data](#d-star-slow-data-für-transcodierte-streams), [G3](#g3)
@@ -152,6 +152,16 @@ HideUnlisted = P           # talkers without an ID database entry stay off the d
 - **Neu laden**: SIGHUP liest die Zeilen neu; eine vorher verbundene Station bleibt verbunden, hört und sendet auf einem jetzt gesperrten Modul aber nichts.
 
 `HideUnlisted = <Module>` hält die Sprecher auf diesen Modulen, die in keiner ID-Datenbank (DMR, NXDN) stehen, vom Dashboard fern: kein Last-Heard-Eintrag, kein „auf Sendung“, keine Position, im WebSocket wie in den Admin-Daten, als wäre das Modul still. Gelistete Sprecher werden gezeigt. Ein Partner, der das Modul offen hat (`URF`, `XLXPeer`), bekommt die Streams und zeigt sie auf seinem eigenen Dashboard, also Interlinks von so einem Modul fernhalten. Die Admin-Seite zeigt weiter, wer spricht.
+
+## Begrenzung der Sendezeit
+
+```ini
+[Modules]
+MaxTx = 300                # jedes Modul: ein Durchgang endet nach 5 Minuten
+MaxTxD = 180               # Modul D: nach 3 Minuten
+```
+
+`MaxTx = <Sekunden>` begrenzt, wie lange ein Durchgang dauern darf, `MaxTx<M>` legt es für Modul M fest und geht `MaxTx` vor; 0, die Voreinstellung, heißt keine Grenze (1 bis 3600). Ist die Zeit um, beendet urfd den Stream für alle Hörer, als wäre sein Ende verloren gegangen, und schreibt `Stream of <Rufzeichen> on module <M> cut after <Sekunden> s (MaxTx)` ins Log. Was die Station von diesem Durchgang noch sendet, geht nirgendwohin; hat sie 1,6 s lang nicht gesendet (PTT losgelassen), wird ihr nächster Durchgang wie gewohnt angenommen. Das gilt für jedes Protokoll und für Streams von verbundenen Reflektoren; die Wiedergabe des Echos hat keine Grenze. Ein SIGHUP setzt neue Werte ab dem nächsten Durchgang ein.
 
 ## XLX-Verzeichnis (CallingHome)
 
@@ -886,6 +896,7 @@ sudo pkill -HUP -x urfd
 - Whitelist, Blacklist und Interlink-Datei
 - Transcodierte Module (`[Transcoder] Modules`, auch von und zu `auto`); eine tcd-Verbindung für ein nicht mehr genanntes Modul wird geschlossen
 - Modulzugang je Protokoll und verborgene Sprecher (`[Modules] Protocols<M>`, `HideUnlisted`)
+- Die Begrenzung der Sendezeit (`[Modules] MaxTx`, `MaxTx<M>`), ab dem nächsten Durchgang
 - Die Abschnitte der Plugins und in der Zugangsdatenbank geänderte Logins (ihr Zwischenspeicher wird geleert; `[Credentials]` selbst braucht einen Neustart)
 - `[Dashboard]` und die Metadaten des Reflektors (Sponsor, Land, URLs) für Dashboards, die sich danach verbinden; das XLX-Verzeichnis behält `DashboardUrl` bis zum Neustart
 

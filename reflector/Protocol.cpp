@@ -349,8 +349,21 @@ void CProtocol::CheckStreamsTimeout(void)
 {
 	for ( auto it=m_Streams.begin(); it!=m_Streams.end(); )
 	{
+		// longer than [Modules] MaxTx allows: ended like a lost end, the rest of the
+		// transmission is dropped until the talker releases PTT
+		if ( !it->second->IsEnded() && it->second->IsOverMaxTx() )
+		{
+			auto owner = it->second->GetOwnerClient();
+			std::cout << "Stream of " << it->second->GetUserCallsign() << " on module " << it->second->GetModule()
+					  << " cut after " << it->second->GetMaxTx() << " s (MaxTx)" << std::endl;
+			if ( owner )
+				g_Reflector.CutTalker(owner.get(), it->second->GetModule());
+			g_Reflector.EndStream(it->second);
+			HandleQueue();
+			it = CloseStreamAt(it);
+		}
 		// its last packet has gone out to the protocols, or it timed out (end lost)?
-		if ( it->second->IsEnded() || it->second->IsExpired() )
+		else if ( it->second->IsEnded() || it->second->IsExpired() )
 		{
 			// the end out first (a lost one is made up), and sent by this protocol
 			// while the talker is still the master: it doesn't get it back

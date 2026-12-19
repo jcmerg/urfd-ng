@@ -772,6 +772,66 @@ def test_ysf_fill_values_for_other_sources():
     assert s.meta.get("dch", {}).get("5") == "     G0gBJ", s.meta
 
 
+# -- [Modules] MaxTxT = 3 on urfd-a: a transmission on T is cut after 3 s ------------------------
+
+def maxtx_send(seconds, again_after=None, module="T"):
+    """DL1AAA sends `seconds` on module, DL1BBB listens there (with again_after: a 1 s
+    transmission that many seconds after the first): the capture and the new log lines."""
+    tx, rx = ysf("DL1AAA"), ysf("DL1BBB")
+    with Linked(tx, rx):
+        ysf_select(rx, module=module)
+        mark = log_lines()
+        rx.start_capture()
+        tx.send_frames(audio.encode("dmr", fixture(seconds)), dgid=DGID[module])
+        if again_after is not None:
+            time.sleep(again_after)
+            tx.send_frames(audio.encode("dmr", fixture(1.0)), dgid=DGID[module])
+        rx.wait_quiet(1.5, timeout=seconds + 10)
+        cap = rx.stop_capture()
+        new = log_since(mark)
+    return cap, new
+
+
+@pytest.mark.needs_ambe
+def test_maxtx_cut():
+    """6 s on T: the listener gets 3 s and an end, the log says so once."""
+    cap, new = maxtx_send(6.0)
+    s = longest(cap)
+    cut = [l for l in new if "cut after 3 s (MaxTx)" in l]
+    save("maxtx_cut", {"summary": cap.summary(), "log": new[-20:]})
+    assert s and s.ended, cap.summary()
+    assert len(s.frames) <= 3.6 * 50, len(s.frames)    # 50 AMBE frames a second
+    assert len(cut) == 1 and "DL1AAA" in cut[0] and "module T" in cut[0], new
+
+
+@pytest.mark.needs_ambe
+def test_maxtx_cut_stays_cut():
+    """The rest of the 6 s opens no second stream, and the log gets no line per packet."""
+    cap, new = maxtx_send(6.0)
+    save("maxtx_cut_stays_cut", {"summary": cap.summary(), "log": new[-20:]})
+    assert len(cap.streams) == 1, cap.summary()
+    assert len([l for l in new if "DL1AAA" in l]) <= 3, new
+
+
+@pytest.mark.needs_ambe
+def test_maxtx_cut_then_new_tx():
+    """Released PTT (2 s quiet) after the cut: the next transmission gets through."""
+    cap, new = maxtx_send(6.0, again_after=2.0)
+    save("maxtx_cut_then_new_tx", {"summary": cap.summary()})
+    assert len(cap.streams) == 2, cap.summary()
+    assert len(cap.streams[1].frames) >= 0.8 * 50, cap.summary()
+
+
+@pytest.mark.needs_ambe
+def test_maxtx_off_elsewhere():
+    """No MaxTx on D: 6 s arrive whole."""
+    cap, new = maxtx_send(6.0, module="D")
+    s = longest(cap)
+    save("maxtx_off_elsewhere", {"summary": cap.summary()})
+    assert s and len(s.frames) >= 5.5 * 50, cap.summary()
+    assert not [l for l in new if "(MaxTx)" in l], new
+
+
 @pytest.mark.needs_ambe
 def test_ysf_late_entry():
     """Voice without a header (late entry / lost header): urfd builds the header from the
