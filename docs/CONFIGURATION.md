@@ -4,7 +4,7 @@
 
 Each feature of urfd-ng with its settings in `urfd.ini`. The commented template [config/urfd.ini](../config/urfd.ini) lists every key; `inicheck` checks a file (see the [README](../README.md#inicheck)). The transcoder's `tcd.ini` is described in [tcd/README.md](../tcd/README.md).
 
-- [Basics](#basics)
+- [Basics](#basics), [transmission time limit](#transmission-time-limit)
 - [XLX directory registration (CallingHome)](#xlx-directory-registration-callinghome), [Ham-DHT](#ham-dht)
 - DMR: [MMDVM server](#mmdvm-server), [MMDVMClient](#mmdvmclient), [OpenBridge](#openbridge), [DMR+](#dmr), [dynamic talkgroups](#dynamic-talkgroups)
 - D-Star: [client connectors](#d-star-client-connectors-dcs-dextra-dplus), [slow data](#d-star-slow-data-for-transcoded-streams), [G3](#g3)
@@ -153,6 +153,16 @@ HideUnlisted = P           # talkers without an ID database entry stay off the d
 
 `HideUnlisted = <modules>` keeps the talkers on these modules that are in neither ID database (DMR, NXDN) off the dashboard: no last heard entry, no on air, no position, in the WebSocket as in the admin's data, as if the module were quiet. Listed talkers are shown. A peer that has the module open (`URF`, `XLXPeer`) gets the streams and shows them on its own dashboard, so keep interlinks off such a module. The admin page still shows who talks.
 
+## Transmission time limit
+
+```ini
+[Modules]
+MaxTx = 300                # every module: a transmission is cut after 5 minutes
+MaxTxD = 180               # module D: after 3 minutes
+```
+
+`MaxTx = <seconds>` limits how long one transmission may last, `MaxTx<M>` sets it for module M and comes before `MaxTx`; 0, the default, is no limit (1 to 3600). When the time is up urfd ends the stream for every listener as if its end had been lost and logs `Stream of <callsign> on module <M> cut after <seconds> s (MaxTx)`. What a station linked here still sends of that transmission goes nowhere; once it has stopped sending for 1.6 s (PTT released) its next transmission is taken as usual. A stream from an interlinked reflector or a client connector (MMDVMClient, OpenBridge, the D-Star and YSF connectors, SvxReflector), which carry other stations too, is only ended. It holds for every protocol; the echo's playback has no limit. A SIGHUP applies new values from the next transmission on.
+
 ## XLX directory registration (CallingHome)
 
 The reflector registers itself in the XLX directory, which lists it in Pi-Star, WPSD and other hotspot software. The dashboard is not needed for that.
@@ -262,6 +272,8 @@ A timeslot can carry several modules, one call at a time: the first call takes t
 **TGs of the MMDVMClient links**: a group call on a TG the server does not map goes to the module an MMDVMClient link booked it on as its primary TG on the admin page (e.g. TG91 → A on the BrandMeister link: a hotspot keying up on TG91 links A as its dynamic module and hears it on TG91). Not a secondary TG, not the links' TGs from `urfd.ini` (map those in `[MMDVM]`), not a module closed to MMDVM and not a TG two links booked on different modules. The server's own TGs win.
 
 **Talker alias**: every call reaches the hotspots with a talker alias as from BrandMeister: callsign and first name from the DMR ID database (`N0CALL Max`), at most 13 characters in UTF-16, which Motorola radios need. An alias the DMR source sends (BrandMeister, the radio) is passed on once it is complete, re-encoded in UTF-16. It goes in every other superframe, so MMDVMHost can put its voice LC into the others for radios that join late. The service options in the voice LC (OVCM, emergency, privacy) are always 0.
+
+**Positions**: the GPS position a DMR radio sends among its embedded LCs (GPS Info) shows up as a locator in last heard, like D-Star, YSF and M17 positions; this holds for the MMDVM server, DMR+, the MMDVMClient and OpenBridge.
 
 **Calls without voice**: some devices key up on their own after a talkgroup change with about 3 s of all-zero voice frames. A call opens its stream only with its first real voice frame; one without any is dropped and logged (`call from ... without voice ... ignored`). The slot still follows the talkgroup, so switching by keying up works.
 
@@ -492,6 +504,7 @@ URF is a YSF master providing Wires-X rooms, one per module. Hotspot software (P
 Port = 42000
 AutoLinkModule = A             # module YSF clients land on at connect
 EnableDGID = false             # module switching via DG-ID 10-35 (10 = A, 11 = B, ... 35 = Z)
+# DGIDReturn = 10              # minutes until a hotspot switched by DG-ID goes back (0 = never)
 # VWModules = AB               # transcoded modules that keep VW (default: none, all DN)
 DefaultTxFreq = 446500000
 DefaultRxFreq = 446500000
@@ -501,6 +514,8 @@ RegistrationDescription = URF Reflector  # max 16 characters
 ```
 
 - **DG-ID**: with `EnableDGID = true` users switch modules by DG-ID, and the reflector sends each module with its DG-ID, so radios that filter on it hear the module.
+- **Back after a DG-ID switch**: `DGIDReturn = <minutes>` (default 0, never; up to 1440) sends a hotspot that a DG-ID moved to another module back to the module it was on before, once it has not transmitted on the new one for that long; traffic of others does not keep it there, as with the MMDVM server's [dynamic talkgroups](#dynamic-talkgroups). Moving on by DG-ID keeps the first module as the one to go back to; coming back to it by DG-ID or choosing a module by Wires-X ends the wait. The log says `YSF: DG-ID return of <callsign> from <module> to <module>`.
+- **Radio id and GPS**: a DN talker's data channel (the radio id, the GPS position) goes to the YSF listeners as the radio sent it, so their radios show who talks from where; a talker from another mode gets the usual fill values.
 - **DN and VW**: DN and V/D mode 1 are taken like DMR's AMBE+2. VW (Voice Wide, IMBE full rate) is P25's codec: the transcoder makes the other modes from it as from P25, P25 listeners get the very frames, YSF listeners on a transcoded module get DN. On a module without transcoder an IMBE stream (VW or P25) goes to YSF as VW. VW speech reaches the other modes about 85 ms later than DN. The YSF client connector carries no VW.
 - **VW on transcoded modules**: `VWModules = <modules>` (default none) lets two stations talk in VW on a transcoded module and hear each other in VW: the sender's IMBE frames, not transcoded, levelled by tcd as P25 → P25 is (`P25GainMode`, see [docs/AUDIO.md](AUDIO.md#even-levels-across-all-modes)); radios with AMS follow the sender's mode, and a station answering in DN is heard in DN. The other modes keep getting the transcoded audio. What YSF listeners get on such a module:
 
@@ -854,7 +869,8 @@ Everything the dashboard shows comes from here: clients, peers and talking stati
 ```ini
 [Dashboard]
 # Motd = Scheduled maintenance on Sunday 12:00-14:00 UTC   # a banner on every page
-# LastHeard = 40               # rows of the last heard list
+# LastHeard = 40               # rows of the last heard list, kept for each module
+# LastHeardModule = 10         # of them one module at most without a filter (0: no limit)
 # Filter = true                # module keys and callsign filter on Last heard
 # Links = 100                  # rows on the Links page
 # Peers = 100                  # rows on the Peers page
@@ -864,7 +880,7 @@ Everything the dashboard shows comes from here: clients, peers and talking stati
 # Admin = false                # the admin page, with [Admin] Enable
 ```
 
-The footer names `[Names] SysopEmail` (obfuscated against bots). The dashboard has no JSON API of its own (`/json/*` answers 410); its data is in the WebSocket's messages. Old links (`index.php?show=...`) lead to the same pages. The reflector list comes from the XLX directory through the dashboard's nginx, which keeps a copy for 5 minutes and serves an older one while the directory is down; the QuadNet feed goes through nginx as well. A tab left open reloads itself after an update.
+urfd keeps the last `LastHeard` calls of each module, so a busy module (a BrandMeister talkgroup, say) does not push the others out of the list. Last heard shows the newest `LastHeard` of them, at most `LastHeardModule` of one module; filtered on a module (or a callsign) it shows all urfd keeps of it, and the display of each module its own last call. The footer names `[Names] SysopEmail` (obfuscated against bots). The dashboard has no JSON API of its own (`/json/*` answers 410); its data is in the WebSocket's messages. Old links (`index.php?show=...`) lead to the same pages. `?show=users&module=D` opens Last heard filtered on module D (with `Filter = true`); choosing a module there puts it into the address, and the module letters on the Modules page link there. The reflector list comes from the XLX directory through the dashboard's nginx, which keeps a copy for 5 minutes and serves an older one while the directory is down; the QuadNet feed goes through nginx as well. A tab left open reloads itself after an update.
 
 ## SIGHUP configuration reload
 
@@ -886,6 +902,7 @@ sudo pkill -HUP -x urfd
 - Whitelist, blacklist and interlink files
 - Transcoded modules (`[Transcoder] Modules`, also to and from `auto`); a tcd connection for a module no longer listed is closed
 - Module access by protocol and hidden talkers (`[Modules] Protocols<M>`, `HideUnlisted`)
+- The transmission time limit (`[Modules] MaxTx`, `MaxTx<M>`), from the next transmission on
 - The plugins' sections, and logins changed in the credential database (its cache is flushed; `[Credentials]` itself needs a restart)
 - `[Dashboard]` and the reflector metadata (sponsor, country, URLs) for dashboards that connect from then on; the XLX directory keeps `DashboardUrl` until a restart
 

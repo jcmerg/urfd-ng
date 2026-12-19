@@ -27,7 +27,7 @@ import pytest
 
 import audio
 import floors
-from base import Admin, ConnectError
+from base import Admin, ConnectError, last_heard_list
 from clients.ambe49 import ambe72_to_int49
 from clients.nxdn import NXDNClient
 from clients.ysf import YSFClient
@@ -246,6 +246,43 @@ def test_nxdn_invalid_callsign():
         c.connect(timeout=2)
     save("nxdn_invalid_callsign", {"acks": c.acks})
     c.stop()
+
+
+# -- [YSF] DGIDReturn = 1 on urfd-a: back to the module before a DG-ID switch -------------------
+
+@pytest.mark.slow
+@pytest.mark.needs_ambe
+def test_dgid_return():
+    """Autolinked to A, a transmission with DG-ID 13 moves the hotspot to D; after a minute
+    without its own transmission it is back on A and hears A again."""
+    y, tx = ysf("DL1UUU"), ysf("DL1AAA")
+    with Linked(y):
+        mark = log_lines()
+        y.send_frames(audio.encode("dmr", fixture(1.0)), dgid=DGID["D"])
+        time.sleep(70)
+        new = log_since(mark)
+        with Linked(tx):
+            res, caps, _ = run_audio("dgid_return", tx, [y], fixture(2.0), 0)
+    save("dgid_return", {"log": new[-20:]})
+    assert any("DGID module switch for DL1UUU" in l and "to D" in l for l in new), new
+    assert any("DG-ID return of DL1UUU" in l and "from D to A" in l for l in new), new
+    assert caps[0].streams, res
+
+
+@pytest.mark.slow
+@pytest.mark.needs_ambe
+def test_dgid_back_by_dgid_no_return():
+    """Back on A by DG-ID 10 before the minute is up: nothing to return, no return line."""
+    y = ysf("DL1SSS")
+    with Linked(y):
+        mark = log_lines()
+        y.send_frames(audio.encode("dmr", fixture(1.0)), dgid=DGID["D"])
+        time.sleep(2.2)
+        y.send_frames(audio.encode("dmr", fixture(1.0)), dgid=DGID["A"])
+        time.sleep(70)
+        new = log_since(mark)
+    save("dgid_back_by_dgid_no_return", {"log": new[-20:]})
+    assert not [l for l in new if "DG-ID return of DL1SSS" in l], new
 
 
 @pytest.mark.slow
@@ -715,6 +752,123 @@ def test_ysf_fich_fn_within_ft():
     assert comm and all(fn <= ft for fn, ft in comm), comm[:20]
 
 
+# -- the data channel of a DN talker (radio id, GPS) reaches the YSF listeners as sent -----------
+
+# a position as a Yaesu radio sends it (see test_ysf_vw.py)
+GPS_DT1 = bytes.fromhex("1b22625f355438555155")
+GPS_DT2 = bytes.fromhex("30782d626c201c2003bc")
+
+
+def ysf_dn_capture(tx, rx, **send_kw):
+    """tx sends 2 s on D (DG-ID 13), rx listens on D: rx's longest stream."""
+    with Linked(tx, rx):
+        ysf_select(rx, module="D")
+        rx.start_capture()
+        tx.send_frames(audio.encode("dmr", fixture(2.0)), dgid=DGID["D"], **send_kw)
+        rx.wait_quiet(1.0, timeout=8)
+        cap = rx.stop_capture()
+    return longest(cap)
+
+
+@pytest.mark.needs_ambe
+def test_ysf_dn_radio_id_and_gps_passed():
+    """Rem3/4 (radio id) and DT1/DT2 (GPS) go out as the talker's radio sent them."""
+    s = ysf_dn_capture(ysf("DL1AAA"), ysf("DL1BBB"),
+                       dch={5: b"     Ab1Cd", 6: GPS_DT1, 7: GPS_DT2})
+    save("ysf_dn_radio_id_and_gps", {"meta": s.meta})
+    dch = s.meta.get("dch", {})
+    assert dch.get("5") == "     Ab1Cd", dch
+    assert dch.get("6") == GPS_DT1.decode("latin-1"), dch
+    assert dch.get("7") == GPS_DT2.decode("latin-1"), dch
+    assert s.meta.get("ft") == 7, s.meta
+
+
+@pytest.mark.needs_ambe
+def test_ysf_dn_ft6_kept():
+    """A radio with a DCH cycle of 7 frames (FT 6): the listeners get FT 6, FN within it."""
+    tx, rx = ysf("DL1AAA"), ysf("DL1BBB")
+    s = ysf_dn_capture(tx, rx, ft=6)
+    comm = [(fn, ft) for fi, fn, ft, dg, ok in rx.rx_fich if fi == 1]
+    save("ysf_dn_ft6_kept", {"fn_ft": comm[:20]})
+    assert comm and all(ft == 6 and fn <= 6 for fn, ft in comm), comm[:20]
+    assert s.ended, s.meta
+
+
+@pytest.mark.needs_ambe
+def test_ysf_fill_values_for_other_sources():
+    """A talker from another mode has no YSF data channel: the fill radio id as before."""
+    tx, rx = nxdn("DL1AAA", module="D", hdr_style="urfd"), ysf("DL1BBB")
+    with Linked(tx, rx):
+        ysf_select(rx, module="D")
+        rx.start_capture()
+        tx.send_pcm(fixture(2.0))
+        rx.wait_quiet(1.0, timeout=8)
+        cap = rx.stop_capture()
+    s = longest(cap)
+    save("ysf_fill_values_for_other_sources", {"meta": s.meta})
+    assert s.meta.get("dch", {}).get("5") == "     G0gBJ", s.meta
+
+
+# -- [Modules] MaxTxT = 3 on urfd-a: a transmission on T is cut after 3 s ------------------------
+
+def maxtx_send(seconds, again_after=None, module="T"):
+    """DL1AAA sends `seconds` on module, DL1BBB listens there (with again_after: a 1 s
+    transmission that many seconds after the first): the capture and the new log lines."""
+    tx, rx = ysf("DL1AAA"), ysf("DL1BBB")
+    with Linked(tx, rx):
+        ysf_select(rx, module=module)
+        mark = log_lines()
+        rx.start_capture()
+        tx.send_frames(audio.encode("dmr", fixture(seconds)), dgid=DGID[module])
+        if again_after is not None:
+            time.sleep(again_after)
+            tx.send_frames(audio.encode("dmr", fixture(1.0)), dgid=DGID[module])
+        rx.wait_quiet(1.5, timeout=seconds + 10)
+        cap = rx.stop_capture()
+        new = log_since(mark)
+    return cap, new
+
+
+@pytest.mark.needs_ambe
+def test_maxtx_cut():
+    """6 s on T: the listener gets 3 s and an end, the log says so once."""
+    cap, new = maxtx_send(6.0)
+    s = longest(cap)
+    cut = [l for l in new if "cut after 3 s (MaxTx)" in l]
+    save("maxtx_cut", {"summary": cap.summary(), "log": new[-20:]})
+    assert s and s.ended, cap.summary()
+    assert len(s.frames) <= 3.6 * 50, len(s.frames)    # 50 AMBE frames a second
+    assert len(cut) == 1 and "DL1AAA" in cut[0] and "module T" in cut[0], new
+
+
+@pytest.mark.needs_ambe
+def test_maxtx_cut_stays_cut():
+    """The rest of the 6 s opens no second stream, and the log gets no line per packet."""
+    cap, new = maxtx_send(6.0)
+    save("maxtx_cut_stays_cut", {"summary": cap.summary(), "log": new[-20:]})
+    assert len(cap.streams) == 1, cap.summary()
+    assert len([l for l in new if "DL1AAA" in l]) <= 3, new
+
+
+@pytest.mark.needs_ambe
+def test_maxtx_cut_then_new_tx():
+    """Released PTT (2 s quiet) after the cut: the next transmission gets through."""
+    cap, new = maxtx_send(6.0, again_after=2.0)
+    save("maxtx_cut_then_new_tx", {"summary": cap.summary()})
+    assert len(cap.streams) == 2, cap.summary()
+    assert len(cap.streams[1].frames) >= 0.8 * 50, cap.summary()
+
+
+@pytest.mark.needs_ambe
+def test_maxtx_off_elsewhere():
+    """No MaxTx on D: 6 s arrive whole."""
+    cap, new = maxtx_send(6.0, module="D")
+    s = longest(cap)
+    save("maxtx_off_elsewhere", {"summary": cap.summary()})
+    assert s and len(s.frames) >= 5.5 * 50, cap.summary()
+    assert not [l for l in new if "(MaxTx)" in l], new
+
+
 @pytest.mark.needs_ambe
 def test_ysf_late_entry():
     """Voice without a header (late entry / lost header): urfd builds the header from the
@@ -747,3 +901,27 @@ def test_usrp_not_sent_to_nxdn():
         cap = n.stop_capture()
     save("test_usrp_not_sent_to_nxdn", {"rx": f"nxdn:{n.callsign}", "streams": cap.summary()})
     assert not cap.streams, cap.summary()
+
+
+@pytest.mark.slow
+@pytest.mark.needs_ambe
+def test_last_heard_kept_per_module():
+    """41 calls on T after one on D: T keeps its newest 40 ([Dashboard] LastHeard), D's
+    call stays in the list (each module keeps its own)."""
+    tx = ysf("DL1AAA")
+    frames = audio.encode("dmr", fixture(0.3))
+    calls = ["DL2" + chr(65 + i // 26) + chr(65 + i % 26) + "X" for i in range(41)]
+    with Linked(tx):
+        tx.send_frames(frames, src="DL2OLD", dgid=DGID["D"])
+        time.sleep(0.5)
+        for c in calls:
+            tx.send_frames(frames, src=c, dgid=DGID["T"])
+            time.sleep(0.3)
+        time.sleep(1.0)
+        heard = last_heard_list(HOST)
+    on_t = [e["callsign"].strip() for e in heard if e.get("on_module") == "T"]
+    save("last_heard_per_module", {"T": on_t, "all": len(heard)})
+    assert len(on_t) == 40, on_t
+    assert calls[0] not in on_t and calls[-1] in on_t, on_t
+    assert any(e["callsign"].strip() == "DL2OLD" and e.get("on_module") == "D" for e in heard), heard
+

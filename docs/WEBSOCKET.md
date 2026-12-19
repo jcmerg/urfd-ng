@@ -99,7 +99,7 @@ This contains static descriptor data for the reflector and the startup timing me
 
 - `version`: urfd's version, e.g. `4.38.0`
 - `reflector`: callsign, and country, sponsor, dashboard URL and `email` (`[Names] SysopEmail`) when configured
-- `dashboard`: what the dashboard shows, from `[Dashboard]`: `motd`, `last_heard_rows`, `links_rows`, `peers_rows` (rows), `filter`, `links_ip` / `peers_ip` (whether IP addresses are shown at all) and `admin` (`[Admin] Enable` and `[Dashboard] Admin`: the admin page can log in)
+- `dashboard`: what the dashboard shows, from `[Dashboard]`: `motd`, `last_heard_rows` (kept for each module), `last_heard_module_rows` (of one module at most without a filter, 0: no limit), `links_rows`, `peers_rows` (rows), `filter`, `links_ip` / `peers_ip` (whether IP addresses are shown at all) and `admin` (`[Admin] Enable` and `[Dashboard] Admin`: the admin page can log in)
 - `modules`: the configured module list, including description, echo flag, linked node count, on-air user (`on_air`, with `on_air_name`), transcoded flag, `ysf_vw` (the module sends a VW transmission out as VW: it is in `[YSF] VWModules` or not transcoded), per-module protocol IDs, and `mappings`: the module's bridges, see `module_mappings`
 - `protocols`: the enabled protocol list and their configured ports; a plugin's with its `description`
 - `server_started`: Unix timestamp when the reflector process started
@@ -120,7 +120,7 @@ This includes the current dynamic state of the reflector:
 - `transcoded`: the modules transcoded right now, e.g. `"AD"` (with `[Transcoder] Modules = auto` they follow tcd)
 - `ysf_vw`: the modules that send a VW transmission out as VW (in `[YSF] VWModules`, or not transcoded), e.g. `"AB"`: a string of module letters like `transcoded`, where each of `initial_connect`'s `modules` has a bool
 - `links`: the nodes linked to the reflector, as `client_added` has them: not the pseudo clients of the connectors and bridges (MMDVMClient, OpenBridge, SvxReflector, DCS/DExtra/DPlus/YSF clients, USRP; those are in the module's `mappings`) and not the clients of interlinked peers (those are in `peers`); `client_added` and `client_removed` cover the same nodes
-- `last_heard`: recent heard stations, newest first, as `user_heard` has them
+- `last_heard`: recent heard stations, newest first, as `user_heard` has them; `last_heard_rows` of each module
 - `open_channels`: active streams currently transmitting on a module, with the operator's `name`
 - `peers`: linked peer reflectors with their clients, like `peer_added`
 

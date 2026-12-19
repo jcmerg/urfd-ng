@@ -516,6 +516,10 @@ bool CConfigure::ReadData(const std::string &path)
 							m += char(toupper((unsigned char)c));
 					data[ModuleHideUnlistedKey] = m;
 				}
+				else if (0 == key.compare("MaxTx"))
+					data[ModuleMaxTxKey] = getUnsigned(value, key, 0, 3600, 0);
+				else if (6 == key.size() && 0 == key.compare(0, 5, "MaxTx") && isupper(key[5]))
+					data[ModuleMaxTxKeyOf(key[5])] = getUnsigned(value, key, 0, 3600, 0);
 				else if (10 == key.size() && 0 == key.compare(0, 9, "Protocols") && isupper(key[9]))
 					data[ModuleProtocolsKey(key[9])] = value;	// the protocols the module is open to, checked at the end
 				else
@@ -694,6 +698,8 @@ bool CConfigure::ReadData(const std::string &path)
 					setAutolink(JYSF, g_Keys.ysf.autolinkmod, value);
 				else if (0 == key.compare(JENABLEDGID))
 					data[g_Keys.ysf.enabledgid] = IS_TRUE(value[0]);
+				else if (0 == key.compare("DGIDReturn"))
+					data[g_Keys.ysf.dgidreturn] = getUnsigned(value, "YSF DGIDReturn", 0, 1440, 0);	// minutes, 0 = never
 				else if (0 == key.compare(JDEFAULTTXFREQ))
 					data[g_Keys.ysf.defaulttxfreq] = getUnsigned(value, "YSF DefaultTxFreq", 40000000, 2600000000, 439000000);
 				else if (0 == key.compare(JDEFAULTRXFREQ))
@@ -1101,6 +1107,8 @@ bool CConfigure::ReadData(const std::string &path)
 					data[g_Keys.dashboard.motd] = value;
 				else if (0 == key.compare("LastHeard"))
 					data[g_Keys.dashboard.lastheard] = getUnsigned(value, "Dashboard LastHeard", 1, 1000, 40);
+				else if (0 == key.compare("LastHeardModule"))
+					data[g_Keys.dashboard.lastheardmodule] = getUnsigned(value, "Dashboard LastHeardModule", 0, 1000, 10);
 				else if (0 == key.compare("Filter"))
 					data[g_Keys.dashboard.filter] = IS_TRUE(value[0]);
 				else if (0 == key.compare("Admin"))
@@ -1750,7 +1758,7 @@ bool CConfigure::ReadData(const std::string &path)
 	// Dashboard: optional as well; an IP that is not set is not shown, the admin
 	// page logs in only when asked for (the TCP admin socket may be for scripts alone)
 	const std::pair<const std::string &, nlohmann::json> dashDefaults[] = {
-		{ g_Keys.dashboard.motd, "" }, { g_Keys.dashboard.lastheard, 40u }, { g_Keys.dashboard.filter, true },
+		{ g_Keys.dashboard.motd, "" }, { g_Keys.dashboard.lastheard, 40u }, { g_Keys.dashboard.lastheardmodule, 10u }, { g_Keys.dashboard.filter, true },
 		{ g_Keys.dashboard.links, 100u }, { g_Keys.dashboard.peers, 100u },
 		{ g_Keys.dashboard.linksip, "HideIP" }, { g_Keys.dashboard.peersip, "HideIP" }, { g_Keys.dashboard.ipmask, "*" },
 		{ g_Keys.dashboard.admin, false } };
@@ -2162,6 +2170,11 @@ bool CConfigure::ReadData(const std::string &path)
 		}
 		for (char m = 'A'; m <= 'Z'; m++)
 		{
+			if (data.contains(ModuleMaxTxKeyOf(m)) && std::string::npos == mods.find(m))
+			{
+				std::cout << "WARNING: [" << JMODULES << "] MaxTx" << m << " is for an unconfigured module. Deleting..." << std::endl;
+				data.erase(ModuleMaxTxKeyOf(m));
+			}
 			const std::string key = ModuleProtocolsKey(m);
 			if (!data.contains(key))
 				continue;

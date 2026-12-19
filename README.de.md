@@ -4,7 +4,7 @@
 
 Basiert auf [urfd](https://github.com/n7tae/urfd) von Thomas Early N7TAE, mit erweiterten Funktionen, dem hybriden Transcoder [tcd](tcd/) und einem Setup-Script, das beides installiert.
 
-**Version 4.46.3** (urfd, tcd und Dashboard)
+**Version 4.47.1** (urfd, tcd und Dashboard)
 
 **Neu hier? Mit dem Setup-Script installieren, siehe [docs/INSTALL.de.md](docs/INSTALL.de.md):**
 
@@ -163,7 +163,7 @@ Eine statische Seite (HTML und reines JavaScript, kein PHP), die den Zustand des
 - **Reflektorliste** (XLX-Verzeichnis) und **QuadNet live** (D-Star-Routing-Feed), beide über nginx mit Zwischenspeicher, so legt ein Ausfall des Verzeichnisses die Seite nicht lahm.
 - **Admin** (versteckt): siehe oben.
 
-Helles und dunkles Design, die Schrift vom Dashboard selbst ausgeliefert (keine Google Fonts), Locator von Stationen, die eine Position senden (M17 GNSS, D-Star DPRS, YSF GPS), mit Link zu OpenStreetMap, ein Banner aus `[Dashboard] Motd`, Modulnamen aus der `urfd.ini`. Einstellungen: [Dashboard](docs/CONFIGURATION.de.md#dashboard).
+Helles und dunkles Design, die Schrift vom Dashboard selbst ausgeliefert (keine Google Fonts), Locator von Stationen, die eine Position senden (M17 GNSS, D-Star DPRS, YSF- und DMR-GPS), mit Link zu OpenStreetMap, ein Banner aus `[Dashboard] Motd`, Modulnamen aus der `urfd.ini`. Einstellungen: [Dashboard](docs/CONFIGURATION.de.md#dashboard).
 
 ## Firewall
 
@@ -221,7 +221,7 @@ Was sich in jeder Version geändert hat, steht in den [Release Notes](https://gi
 - **Routing**: Sprechgruppen-Zuordnung je Modul und Zeitschlitz, dynamische Sprechgruppen, Modul-Sprechgruppen, Modulzugang je Protokoll, Protokollsperren, NXDN-Modulwahl per RAN und Ziel-ID, YSF DG-ID und VW
 - **Audio**: eine AGC für alle Betriebsarten in tcd, Codec-Plugins, aufgefüllte verlorene Frames, stummgeschaltete Wiederholungen, Verstärkung je SvxLink-/AllStar-Verbindung
 - **Betrieb**: Admin-Seite und -Socket, WebSocket, Neuladen per SIGHUP, Zugangsdatenbank, inicheck, Eintrag im XLX-Verzeichnis durch den Reflektor, externe Adresse im laufenden Betrieb verfolgt, ID-Datenbanken mit Ausweichquellen und Zwischenspeicher
-- **Anzeige**: DMR Talker Alias, D-Star Slow Data mit Name und Quelle, Positionen aus M17, D-Star und YSF, ein Klangbericht zu jedem Durchgang
+- **Anzeige**: DMR Talker Alias, D-Star Slow Data mit Name und Quelle, Positionen aus M17, D-Star, YSF und von DMR-Geräten, ein Klangbericht zu jedem Durchgang
 - **Übernommen aus [dbehnke/urfd](https://github.com/dbehnke/urfd)**: Bereinigung von Rufzeichen, Korrektur von YSF-Radio-ID-Kollisionen, Durchsetzung der Transcoder-Modul-ID, Modulwahl per DG-ID
 
 Dank an Jason Kendall (coolacid) für den WebSocket-Notifier, die POSIX-Anbindung von tcd und die Idee der Zugangsdatenbank.

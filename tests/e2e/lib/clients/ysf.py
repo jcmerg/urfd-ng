@@ -374,11 +374,11 @@ class YSFClient(UdpClient):
         fich = fich_encode(fi=fi, fn=0, ft=7, dgid=dgid, dt=dt)
         return self._packet(src, dst, fich, fr_payload(csd1, csd2), end=(fi == FI_TERM))
 
-    def build_voice(self, src, dst, frames5, fn, dgid=0, dch=None):
+    def build_voice(self, src, dst, frames5, fn, dgid=0, dch=None, ft=7):
         if dch is None:
             dch = {0: cs10(b"*" * 10 if dst == "ALL" else dst), 1: cs10(src),
                    2: cs10(self.gateway), 3: cs10(self.gateway)}.get(fn, b" " * 10)
-        fich = fich_encode(fi=FI_COMM, fn=fn, ft=7, dgid=dgid)
+        fich = fich_encode(fi=FI_COMM, fn=fn, ft=ft, dgid=dgid)
         return self._packet(src, dst, fich, vd2_payload(frames5, dch))
 
     def send_pcm(self, pcm, **kw):
@@ -386,8 +386,9 @@ class YSFClient(UdpClient):
         return self.send_frames(frames, **kw)
 
     def send_frames(self, frames, src=None, dst="ALL", dgid=None, end=True, header=True,
-                    pace=True, dch=None):
-        """Transmit 72-bit DMR frames as one YSF VD2 transmission (5 frames per 100 ms)."""
+                    pace=True, dch=None, ft=7):
+        """Transmit 72-bit DMR frames as one YSF VD2 transmission (5 frames per 100 ms);
+        FN runs 0..ft through the DCH cycle (ft 7, or 6 as some radios send)."""
         src = src or self.callsign
         dgid = self.dgid if dgid is None else dgid
         frames = list(frames)
@@ -400,8 +401,9 @@ class YSFClient(UdpClient):
             sent += 1
             pacer.wait()
         for k in range(len(frames) // 5):
-            self.send(self.build_voice(src, dst, frames[5 * k:5 * k + 5], k % 8, dgid,
-                                       dch=(dch or {}).get(k % 8)))
+            fn = k % (ft + 1)
+            self.send(self.build_voice(src, dst, frames[5 * k:5 * k + 5], fn, dgid,
+                                       dch=(dch or {}).get(fn), ft=ft))
             sent += 1
             if pace:
                 pacer.wait()

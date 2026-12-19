@@ -296,3 +296,37 @@ def canon(addr):
 
 def env_host(name="URFD_A"):
     return os.environ.get(name, "172.30.0.10")
+
+
+def last_heard_list(host, timeout=5.0):
+    """The last heard list of urfd's WebSocket (:10102) snapshot, newest first."""
+    import asyncio
+    import websockets
+
+    def find(o):
+        if isinstance(o, dict):
+            if "last_heard" in o:
+                return o["last_heard"]
+            for v in o.values():
+                r = find(v)
+                if r is not None:
+                    return r
+        return None
+
+    async def go():
+        async with websockets.connect(f"ws://{host}:10102", open_timeout=timeout) as ws:
+            end = time.monotonic() + timeout
+            while time.monotonic() < end:
+                lh = find(json.loads(await asyncio.wait_for(ws.recv(), timeout)))
+                if lh is not None:
+                    return lh
+        return []
+    return asyncio.run(go())
+
+
+def last_heard(host, callsign, timeout=5.0):
+    """The callsign's entry of the last heard list in urfd's WebSocket (:10102) snapshot."""
+    for e in last_heard_list(host, timeout):
+        if e.get("callsign", "").strip() == callsign:
+            return e
+    return None

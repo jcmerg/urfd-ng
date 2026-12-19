@@ -4,7 +4,7 @@
 
 Based on [urfd](https://github.com/n7tae/urfd) by Thomas Early N7TAE, with extended features, the hybrid transcoder [tcd](tcd/) and a setup script that installs both.
 
-**Version 4.46.3** (urfd, tcd and dashboard)
+**Version 4.47.1** (urfd, tcd and dashboard)
 
 **New to this? Install with the setup script, see [docs/INSTALL.md](docs/INSTALL.md):**
 
@@ -163,7 +163,7 @@ A static page (HTML and plain JavaScript, no PHP) that gets the reflector's stat
 - **Reflector list** (XLX directory) and **QuadNet live** (D-Star routing feed), both through nginx with a cache, so a directory outage does not break the page.
 - **Admin** (hidden): see above.
 
-Light and dark theme, its font served by itself (no Google Fonts), locators of stations that send a position (M17 GNSS, D-Star DPRS, YSF GPS) linked to OpenStreetMap, a banner from `[Dashboard] Motd`, module names from `urfd.ini`. Settings: [Dashboard](docs/CONFIGURATION.md#dashboard).
+Light and dark theme, its font served by itself (no Google Fonts), locators of stations that send a position (M17 GNSS, D-Star DPRS, YSF and DMR GPS) linked to OpenStreetMap, a banner from `[Dashboard] Motd`, module names from `urfd.ini`. Settings: [Dashboard](docs/CONFIGURATION.md#dashboard).
 
 ## Firewall
 
@@ -221,7 +221,7 @@ What changed in each version is in the [release notes](https://github.com/jcmerg
 - **Routing**: talkgroup mappings per module and timeslot, dynamic talkgroups, module talkgroups, module access per protocol, protocol blocking, NXDN module selection by RAN and destination ID, YSF DG-ID and VW
 - **Audio**: one AGC for all modes in tcd, codec plugins, lost frames filled in, repeated frames muted, gains per SvxLink/AllStar connection
 - **Operation**: admin page and socket, WebSocket, SIGHUP reload, credential database, inicheck, XLX directory registration by the reflector, external address followed while running, ID databases with fallback sources and a cache
-- **Display**: DMR talker alias, D-Star slow data with name and source, positions from M17, D-Star and YSF, an audio report of each transmission
+- **Display**: DMR talker alias, D-Star slow data with name and source, positions from M17, D-Star, YSF and DMR radios, an audio report of each transmission
 - **Cherry-picked from [dbehnke/urfd](https://github.com/dbehnke/urfd)**: callsign sanitization, YSF radio ID collision fix, transcoder module ID enforcement, DG-ID module selection
 
 Thanks to Jason Kendall (coolacid) for the WebSocket notifier, the POSIX serial backend of tcd and the idea of the credential database.

@@ -63,6 +63,9 @@ public:
 	// a stream with this id open on any module (a loop), or closed lately (its
 	// transcoder answers may still come): no id for a new one (CProtocol::NewStreamId)
 	bool IsStreamIdOpen(uint16_t streamid);
+	// [Modules] MaxTx: the client's transmission on the module was cut; it opens no
+	// stream there until it has stopped trying for STREAM_TIMEOUT (released PTT)
+	void CutTalker(const CClient *client, char module);
 	bool IsStreamIdRecent(uint16_t streamid);
 	bool IsStreamIdInUse(uint16_t streamid) { return IsStreamIdOpen(streamid) || IsStreamIdRecent(streamid); }
 	void ReloadConfig(const std::string &configPath);
@@ -156,6 +159,10 @@ protected:
 	void EchoThread(void);
 	char m_EchoModule;
 	std::mutex m_EchoMutex;
+	// the talkers MaxTx cut, with the time of their last try (CutTalker)
+	std::mutex m_CutMutex;
+	std::map<std::pair<const CClient *, char>, CTimer> m_Cut;
+	bool IsCut(const CClient *client, char module);
 	std::vector<std::unique_ptr<CPacket>> m_EchoBuffer;
 	CDvHeaderPacket m_EchoHeader;
 	bool m_EchoHasHeader;

@@ -25,6 +25,7 @@
 #include "Client.h"
 #include "CodecStream.h"
 #include "DStarDprs.h"
+#include "DMREmbeddedLC.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////
 
@@ -61,6 +62,9 @@ public:
 	std::shared_ptr<CClient> GetOwnerClient(void)   { return std::atomic_load(&m_OwnerClient); }
 	const CIp       *GetOwnerIp(void);
 	bool             IsExpired(void) const          { return (m_LastPacketTime.time() > STREAM_TIMEOUT); }
+	// longer than [Modules] MaxTx allows (an echo playback has no limit)
+	bool             IsOverMaxTx(void) const        { return m_uiMaxTx && !m_bEcho && m_OpenTime.time() >= m_uiMaxTx; }
+	unsigned         GetMaxTx(void) const           { return m_uiMaxTx; }
 	double           GetIdleSeconds(void) const     { return m_LastPacketTime.time(); }	// since its last packet
 	// its last packet has been pushed / has been routed to the protocols
 	bool             IsLastPushed(void) const       { return m_bLastPushed; }
@@ -82,6 +86,7 @@ public:
 	CCodecStream    *GetCodecStream(void) const     { return m_CodecStream.get(); }
 	// a D-Star frame's slow data, true with a new DPRS position
 	bool             DprsIn(const CDvFramePacket &frame, double &lat, double &lon) { return m_Dprs.Add(frame.GetDstarPacketId(), frame.GetDvData(), lat, lon); }
+	bool             DmrGpsIn(const CDvFramePacket &frame, double &lat, double &lon) { return m_DmrGps.Collect(frame.GetDmrPacketId(), frame.GetDvSync(), lat, lon); }
 	bool             HasCodecStream(void) const      { return m_CodecStream != nullptr; }
 	// whether the open stream goes through the transcoder, fixed when it opened
 	bool             IsTranscoding(void) const      { return m_Transcode; }
@@ -107,6 +112,8 @@ protected:
 	std::atomic<uint16_t> m_uiStreamId;
 	uint32_t            m_uiPacketCntr;
 	CTimer              m_LastPacketTime;
+	CTimer              m_OpenTime;		// since the stream opened
+	unsigned            m_uiMaxTx = 0;	// [Modules] MaxTx of the module, 0 = no limit
 	CDvHeaderPacket     m_DvHeader;
 	mutable std::mutex  m_UserMutex;	// its MY may change while the stream runs
 	std::shared_ptr<CClient> m_OwnerClient;
@@ -118,6 +125,7 @@ protected:
 	std::atomic<bool> m_bEcho { false };
 	std::atomic<uint32_t> m_uiSourceTG { 0 };	// set by the protocol after the stream opened, read by the others
 	CDStarDprs          m_Dprs;
+	CDmrGpsIn           m_DmrGps;
 
 private:
 	// lost frames: the position the next frame should have in its protocol's

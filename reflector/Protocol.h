@@ -123,6 +123,8 @@ public:
 	// the MMDVMClient connection this is (1 to 9), 0 for every other protocol
 	virtual unsigned GetMmdvmConnection(void) const { return 0; }
 	EProtocol GetProtocolType(void) const { return m_ProtocolType; }
+	// its frames carry DMR bursts (EMB and embedded LCs)
+	bool IsDmrProtocol(void) const { return m_ProtocolType == EProtocol::dmrmmdvm || m_ProtocolType == EProtocol::dmrplus || m_ProtocolType == EProtocol::mmdvmclient || m_ProtocolType == EProtocol::openbridge; }
 
 protected:
 	// stream helpers

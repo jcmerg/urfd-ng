@@ -14,12 +14,14 @@
 #pragma once
 
 #include <cstdint>
+#include <cstring>
 
 class CYsfGps
 {
 public:
 	// a new transmission
-	void Reset(void) { m_bDone = false; }
+	// a new transmission: no fragment of the last one is left to combine with
+	void Reset(void) { m_bDone = false; memset(m_Buffer, 0, sizeof(m_Buffer)); }
 	// the data of a DN frame (10 bytes) or of a V/D mode 1 frame (20 bytes); true with a position,
 	// once per transmission
 	bool AddVD2(uint8_t fn, uint8_t ft, const uint8_t *dt10, double &lat, double &lon);

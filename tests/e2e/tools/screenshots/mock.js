@@ -106,12 +106,17 @@ if (!OLD) lastHeard.forEach(u => { if (u.protocol === 'YSF') u.ysf_mode = u.on_m
 const onAir = { callsign: cs('N1CALL'), suffix: 'ID51', name: 'Anna', via_node: cs('N1CALL', 'C'), via_peer: 'URF123  ', on_module: 'A',
   protocol: 'DExtra', last_heard_time: T0 - 12, locator: 'JO40fd', latitude: 50.14583, longitude: 8.375 };
 lastHeard.unshift(Object.assign({}, onAir));
+// MOCK_FLOOD=1: 45 calls on module A within the last minutes, newer than all others: the
+// log without filter keeps room for the other modules (last_heard_module_rows), for checking only
+if (process.env.MOCK_FLOOD) for (let i = 45; i >= 1; i--)
+  lastHeard.splice(1, 0, { callsign: cs('N' + (i % 10) + 'CALL'), name: names[i % names.length], via_node: cs('N0CALL', 'A'), via_peer: 'URF123  ',
+    on_module: 'A', protocol: 'MMDVM', last_heard_time: T0 - 14 - i, duration_ms: 6400, audio: audio(-20) });
 
 function ev(type, payload) { return JSON.stringify({ event_type: type, timestamp: now(), payload }); }
 function initial() {
   return ev('initial_connect', { version: ver, server_started: started, current_time: now(), uptime_seconds: now() - started,
     reflector: { callsign: 'URF123', country: 'US', sponsor: 'Example club', dashboard_url: 'https://urf123.example.org', email: 'sysop@example.org' },
-    dashboard: { motd: 'Welcome to URF123. Module Z is the echo test.', last_heard_rows: 40, links_rows: 100, peers_rows: 100, filter: true,
+    dashboard: { motd: 'Welcome to URF123. Module Z is the echo test.', last_heard_rows: 40, last_heard_module_rows: 10, links_rows: 100, peers_rows: 100, filter: true,
       links_ip: true, peers_ip: true, admin: true },
     modules: modules.map(m => Object.assign({}, m, OLD ? {} : { ysf_vw: ysfVw.includes(m.name) }, { on_air: m.name === 'A' ? onAir.callsign : '', on_air_name: m.name === 'A' ? 'Anna' : '' })),
     protocols });

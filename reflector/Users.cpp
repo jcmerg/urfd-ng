@@ -39,11 +39,17 @@ void CUsers::AddUser(const CUser &user)
 	// add
 	m_Users.push_front(user);
 
-	// as long as the dashboard shows it ([Dashboard] LastHeard), the oldest goes
+	// each module keeps as many as the dashboard shows ([Dashboard] LastHeard), so a
+	// busy module does not push the others out; the module's oldest goes
 	const size_t max = std::max(1u, g_Configure.GetUnsigned(g_Keys.dashboard.lastheard));
-	if ( m_Users.size() > max )
+	size_t n = 0;
+	for (auto it = m_Users.begin(); it != m_Users.end(); ++it)
 	{
-		m_Users.resize(max);
+		if (it->GetOnModule() == user.GetOnModule() && ++n > max)
+		{
+			m_Users.erase(it);
+			break;
+		}
 	}
 }
 

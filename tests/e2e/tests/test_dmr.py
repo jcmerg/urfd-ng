@@ -26,7 +26,7 @@ import pytest
 
 import audio
 import floors
-from base import Admin, ConnectError
+from base import Admin, ConnectError, last_heard
 from clients.dmr import (MMDVMClient, DMRPlusClient, encode_pcm, voice_lc, data_burst, full_lc,
                          VOICE_LC_HEADER_CRC_MASK, DT_VOICE_LC_HEADER, SYNC_MS_DATA)
 
@@ -642,6 +642,19 @@ def test_source_talker_alias_passed_on():
         hist = s.meta.get("talker_aliases", [])
         assert "DL1AAA Radio7" in hist, hist
         assert s.meta.get("talker_alias") == "DL1AAA Radio7"
+
+
+@pytest.mark.needs_ambe
+def test_dmr_radio_gps():
+    """A radio's GPS Info LC (embedded, in turn with nothing else) is a locator in last heard,
+    as D-Star's, YSF's and M17's positions: 48°51.50' N 2°17.70' E is JN18du."""
+    a = mk(1234001, module="D")
+    with Session(a):
+        a.send_pcm(fixture(4), gps=(48.8583, 2.295))
+        time.sleep(1.5)
+    e = last_heard(HOST, "DL1AAA")
+    save("dmr_radio_gps", {"last_heard": e})
+    assert e and e.get("locator") == "JN18du", e
 
 
 @pytest.mark.needs_ambe

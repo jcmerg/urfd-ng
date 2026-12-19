@@ -75,7 +75,10 @@ bool CPacketStream::OpenPacketStream(const CDvHeaderPacket &DvHeader, std::share
 		}
 		std::atomic_store(&m_OwnerClient, client);
 		m_Dprs.Reset();
+		m_DmrGps.Reset();
 		m_LastPacketTime.start();
+		m_OpenTime.start();
+		m_uiMaxTx = g_Configure.GetModuleMaxTx(m_PSModule);
 		// with [Transcoder] Modules = auto a module is transcoded only while tcd is connected for it;
 		// an echo playback was recorded after the transcoder and has every codec already;
 		// a codec tcd has no vocoder for (D-Star, DMR) passes as on a module without it

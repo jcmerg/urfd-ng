@@ -22,7 +22,7 @@ from clients.dmr import MMDVMClient
 from clients.dstar import DExtraClient
 from clients.m17 import M17Client
 from clients.p25 import P25Client
-from base import Admin
+from base import Admin, last_heard as _last_heard
 from clients.ysf import YSFClient
 from tcdgain import mask_imbe_b2, tcd_mode
 
@@ -294,32 +294,7 @@ GPS_LOCATOR = "JN18du"
 
 
 def last_heard(callsign, timeout=5.0):
-    """The callsign's entry of the last heard list in urfd's WebSocket (:10102) snapshot."""
-    import asyncio
-    import websockets
-
-    def find(o):
-        if isinstance(o, dict):
-            if "last_heard" in o:
-                return o["last_heard"]
-            for v in o.values():
-                r = find(v)
-                if r is not None:
-                    return r
-        return None
-
-    async def go():
-        async with websockets.connect(f"ws://{HOST}:10102", open_timeout=timeout) as ws:
-            end = time.monotonic() + timeout
-            while time.monotonic() < end:
-                lh = find(json.loads(await asyncio.wait_for(ws.recv(), timeout)))
-                if lh is not None:
-                    return lh
-        return []
-    for e in asyncio.run(go()):
-        if e.get("callsign", "").strip() == callsign:
-            return e
-    return None
+    return _last_heard(HOST, callsign, timeout)
 
 
 @pytest.mark.needs_ambe

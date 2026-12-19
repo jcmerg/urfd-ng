@@ -4,7 +4,7 @@
 
 Jede Funktion von urfd-ng mit ihren Einstellungen in der `urfd.ini`. Die kommentierte Vorlage [config/urfd.ini](../config/urfd.ini) führt jeden Schlüssel auf; `inicheck` prüft eine Datei (siehe [README](../README.de.md#inicheck)). Die `tcd.ini` des Transcoders beschreibt [tcd/README.de.md](../tcd/README.de.md).
 
-- [Grundlagen](#grundlagen)
+- [Grundlagen](#grundlagen), [Begrenzung der Sendezeit](#begrenzung-der-sendezeit)
 - [XLX-Verzeichnis (CallingHome)](#xlx-verzeichnis-callinghome), [Ham-DHT](#ham-dht)
 - DMR: [MMDVM-Server](#mmdvm-server), [MMDVMClient](#mmdvmclient), [OpenBridge](#openbridge), [DMR+](#dmr), [dynamische Sprechgruppen](#dynamische-sprechgruppen)
 - D-Star: [Client-Anbindungen](#d-star-client-anbindungen-dcs-dextra-dplus), [Slow Data](#d-star-slow-data-für-transcodierte-streams), [G3](#g3)
@@ -153,6 +153,16 @@ HideUnlisted = P           # talkers without an ID database entry stay off the d
 
 `HideUnlisted = <Module>` hält die Sprecher auf diesen Modulen, die in keiner ID-Datenbank (DMR, NXDN) stehen, vom Dashboard fern: kein Last-Heard-Eintrag, kein „auf Sendung“, keine Position, im WebSocket wie in den Admin-Daten, als wäre das Modul still. Gelistete Sprecher werden gezeigt. Ein Partner, der das Modul offen hat (`URF`, `XLXPeer`), bekommt die Streams und zeigt sie auf seinem eigenen Dashboard, also Interlinks von so einem Modul fernhalten. Die Admin-Seite zeigt weiter, wer spricht.
 
+## Begrenzung der Sendezeit
+
+```ini
+[Modules]
+MaxTx = 300                # jedes Modul: ein Durchgang endet nach 5 Minuten
+MaxTxD = 180               # Modul D: nach 3 Minuten
+```
+
+`MaxTx = <Sekunden>` begrenzt, wie lange ein Durchgang dauern darf, `MaxTx<M>` legt es für Modul M fest und geht `MaxTx` vor; 0, die Voreinstellung, heißt keine Grenze (1 bis 3600). Ist die Zeit um, beendet urfd den Stream für alle Hörer, als wäre sein Ende verloren gegangen, und schreibt `Stream of <Rufzeichen> on module <M> cut after <Sekunden> s (MaxTx)` ins Log. Was eine hier verbundene Station von diesem Durchgang noch sendet, geht nirgendwohin; hat sie 1,6 s lang nicht gesendet (PTT losgelassen), wird ihr nächster Durchgang wie gewohnt angenommen. Ein Stream von einem verbundenen Reflektor oder einer Client-Anbindung (MMDVMClient, OpenBridge, die D-Star- und YSF-Anbindungen, SvxReflector), die auch andere Stationen tragen, wird nur beendet. Das gilt für jedes Protokoll; die Wiedergabe des Echos hat keine Grenze. Ein SIGHUP setzt neue Werte ab dem nächsten Durchgang ein.
+
 ## XLX-Verzeichnis (CallingHome)
 
 Der Reflektor trägt sich selbst im XLX-Verzeichnis ein, über das ihn Pi-Star, WPSD und andere Hotspot-Software anbieten. Das Dashboard ist dafür nicht nötig.
@@ -262,6 +272,8 @@ Ein Zeitschlitz kann mehrere Module tragen, einen Ruf zur Zeit: Der erste Ruf be
 **TGs der MMDVMClient-Verbindungen**: Ein Gruppenruf auf einer TG, die der Server nicht zuordnet, geht an das Modul, auf dem eine MMDVMClient-Verbindung sie auf der Admin-Seite als primäre TG gebucht hat (z.B. TG91 → A auf der BrandMeister-Verbindung: Ein Hotspot, der auf TG91 tastet, verbindet A als sein dynamisches Modul und hört es auf TG91). Keine sekundäre TG, nicht die TGs der Verbindungen aus der `urfd.ini` (diese in `[MMDVM]` zuordnen), kein für MMDVM gesperrtes Modul und keine TG, die zwei Verbindungen auf verschiedenen Modulen gebucht haben. Die eigenen TGs des Servers haben Vorrang.
 
 **Talker Alias**: Jeder Ruf erreicht die Hotspots mit einem Talker Alias wie von BrandMeister: Rufzeichen und Vorname aus der DMR-ID-Datenbank (`N0CALL Max`), höchstens 13 Zeichen in UTF-16, das Motorola-Geräte brauchen. Einen Alias, den die DMR-Quelle sendet (BrandMeister, das Funkgerät), reicht urfd weiter, sobald er vollständig ist, neu kodiert in UTF-16. Er geht in jedem zweiten Superframe, so kann MMDVMHost in die anderen seinen Voice-LC für spät einsteigende Geräte legen. Die Service-Optionen im Voice-LC (OVCM, Notruf, Privacy) sind immer 0.
+
+**Positionen**: Die GPS-Position, die ein DMR-Funkgerät in seinen Embedded LCs sendet (GPS Info), erscheint als Locator im Last Heard, wie die Positionen von D-Star, YSF und M17; das gilt für den MMDVM-Server, DMR+, den MMDVMClient und OpenBridge.
 
 **Rufe ohne Sprache**: Manche Geräte tasten nach einem Sprechgruppenwechsel von selbst, mit etwa 3 s Sprachframes, die nur aus Nullen bestehen. Ein Ruf öffnet seinen Stream erst mit dem ersten echten Sprachframe; einer ohne wird verworfen und protokolliert (`call from ... without voice ... ignored`). Der Slot folgt der Sprechgruppe trotzdem, Wechseln durch Tasten geht also.
 
@@ -492,6 +504,7 @@ URF ist ein YSF-Master mit Wires-X-Räumen, einem je Modul. Hotspot-Software (Pi
 Port = 42000
 AutoLinkModule = A             # module YSF clients land on at connect
 EnableDGID = false             # module switching via DG-ID 10-35 (10 = A, 11 = B, ... 35 = Z)
+# DGIDReturn = 10              # minutes until a hotspot switched by DG-ID goes back (0 = never)
 # VWModules = AB               # transcoded modules that keep VW (default: none, all DN)
 DefaultTxFreq = 446500000
 DefaultRxFreq = 446500000
@@ -501,6 +514,8 @@ RegistrationDescription = URF Reflector  # max 16 characters
 ```
 
 - **DG-ID**: Mit `EnableDGID = true` wechseln Benutzer das Modul per DG-ID, und der Reflektor sendet jedes Modul mit seiner DG-ID, so hören Geräte, die darauf filtern, das Modul.
+- **Zurück nach einem DG-ID-Wechsel**: `DGIDReturn = <Minuten>` (Standard 0, nie; bis 1440) schickt einen Hotspot, den eine DG-ID auf ein anderes Modul gebracht hat, auf das Modul davor zurück, sobald er auf dem neuen so lange nicht gesendet hat; Verkehr anderer hält ihn dort nicht, wie bei den [dynamischen Sprechgruppen](#dynamische-sprechgruppen) des MMDVM-Servers. Ein weiterer Wechsel per DG-ID behält das erste Modul als Ziel; zurück per DG-ID oder eine Modulwahl per Wires-X beendet das Warten. Im Log steht `YSF: DG-ID return of <Rufzeichen> from <Modul> to <Modul>`.
+- **Geräte-ID und GPS**: Der Datenkanal eines DN-Sprechers (Geräte-ID, GPS-Position) geht so an die YSF-Hörer, wie das Gerät ihn gesendet hat, so zeigen ihre Geräte, wer von wo spricht; ein Sprecher aus einer anderen Betriebsart bekommt die üblichen Füllwerte.
 - **DN und VW**: DN und V/D-Modus 1 werden wie DMRs AMBE+2 angenommen. VW (Voice Wide, IMBE Full Rate) ist der Codec von P25: Der Transcoder macht daraus die anderen Betriebsarten wie aus P25, P25-Hörer bekommen genau diese Frames, YSF-Hörer auf einem transcodierten Modul DN. Auf einem Modul ohne Transcoder geht ein IMBE-Stream (VW oder P25) als VW an YSF. VW-Sprache erreicht die anderen Betriebsarten etwa 85 ms später als DN. Die YSF-Client-Anbindung trägt kein VW.
 - **VW auf transcodierten Modulen**: Mit `VWModules = <Module>` (Standard keines) sprechen zwei Stationen auf einem transcodierten Modul in VW und hören sich in VW: die IMBE-Frames des Senders, nicht transcodiert, von tcd im Pegel angeglichen wie P25 → P25 (`P25GainMode`, siehe [docs/AUDIO.de.md](AUDIO.de.md#gleicher-pegel-in-allen-betriebsarten)); Geräte mit AMS folgen der Betriebsart des Senders, und wer in DN antwortet, wird in DN gehört. Die anderen Betriebsarten bekommen weiter den transcodierten Ton. Was YSF-Hörer auf so einem Modul bekommen:
 
@@ -854,7 +869,8 @@ Alles, was das Dashboard zeigt, kommt von hier: Clients, Peers und sprechende St
 ```ini
 [Dashboard]
 # Motd = Scheduled maintenance on Sunday 12:00-14:00 UTC   # a banner on every page
-# LastHeard = 40               # rows of the last heard list
+# LastHeard = 40               # rows of the last heard list, kept for each module
+# LastHeardModule = 10         # of them one module at most without a filter (0: no limit)
 # Filter = true                # module keys and callsign filter on Last heard
 # Links = 100                  # rows on the Links page
 # Peers = 100                  # rows on the Peers page
@@ -864,7 +880,7 @@ Alles, was das Dashboard zeigt, kommt von hier: Clients, Peers und sprechende St
 # Admin = false                # the admin page, with [Admin] Enable
 ```
 
-Die Fußzeile nennt `[Names] SysopEmail` (gegen Bots verschleiert). Das Dashboard hat keine eigene JSON-API (`/json/*` antwortet 410); seine Daten stehen in den Nachrichten des WebSockets. Alte Links (`index.php?show=...`) führen zu denselben Seiten. Die Reflektorliste kommt aus dem XLX-Verzeichnis über das nginx des Dashboards, das 5 Minuten lang eine Kopie hält und eine ältere ausliefert, solange das Verzeichnis ausfällt; der QuadNet-Feed geht ebenfalls über nginx. Ein offen gelassener Tab lädt sich nach einem Update selbst neu.
+urfd behält die letzten `LastHeard` Durchgänge jedes Moduls, so dass ein belebtes Modul (etwa eine BrandMeister-Sprechgruppe) die anderen nicht aus der Liste drängt. Last heard zeigt davon die neuesten `LastHeard`, von einem Modul höchstens `LastHeardModule`; auf ein Modul (oder ein Rufzeichen) gefiltert zeigt es alles, was urfd davon behält, und die Anzeige jedes Moduls dessen eigenen letzten Durchgang. Die Fußzeile nennt `[Names] SysopEmail` (gegen Bots verschleiert). Das Dashboard hat keine eigene JSON-API (`/json/*` antwortet 410); seine Daten stehen in den Nachrichten des WebSockets. Alte Links (`index.php?show=...`) führen zu denselben Seiten. `?show=users&module=D` öffnet Last Heard gefiltert auf Modul D (mit `Filter = true`); wer dort ein Modul wählt, hat es in der Adresse, und die Modulbuchstaben auf der Modules-Seite verlinken dorthin. Die Reflektorliste kommt aus dem XLX-Verzeichnis über das nginx des Dashboards, das 5 Minuten lang eine Kopie hält und eine ältere ausliefert, solange das Verzeichnis ausfällt; der QuadNet-Feed geht ebenfalls über nginx. Ein offen gelassener Tab lädt sich nach einem Update selbst neu.
 
 ## Konfiguration per SIGHUP neu laden
 
@@ -886,6 +902,7 @@ sudo pkill -HUP -x urfd
 - Whitelist, Blacklist und Interlink-Datei
 - Transcodierte Module (`[Transcoder] Modules`, auch von und zu `auto`); eine tcd-Verbindung für ein nicht mehr genanntes Modul wird geschlossen
 - Modulzugang je Protokoll und verborgene Sprecher (`[Modules] Protocols<M>`, `HideUnlisted`)
+- Die Begrenzung der Sendezeit (`[Modules] MaxTx`, `MaxTx<M>`), ab dem nächsten Durchgang
 - Die Abschnitte der Plugins und in der Zugangsdatenbank geänderte Logins (ihr Zwischenspeicher wird geleert; `[Credentials]` selbst braucht einen Neustart)
 - `[Dashboard]` und die Metadaten des Reflektors (Sponsor, Land, URLs) für Dashboards, die sich danach verbinden; das XLX-Verzeichnis behält `DashboardUrl` bis zum Neustart
 

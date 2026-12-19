@@ -1032,6 +1032,13 @@ void CMMDVMClientProtocol::OnDMRDVoiceFrameIn(const CBuffer &Buffer, uint32_t sr
 			&dmr3ambe[i * 9], dmrsync,
 			urfStreamId, (uint8_t)(pid % 6), (uint8_t)(i + 1), false));
 		frame->SetPacketModule(stream->GetOwnerClient()->GetReflectorModule());
+		// a radio's GPS Info LC among the embedded LCs, once per burst
+		double lat, lon;
+		if (0 == i && stream->DmrGpsIn(*frame, lat, lon))
+		{
+			g_Reflector.GetUsers()->Location(stream->GetUserCallsign(), lat, lon);
+			g_Reflector.ReleaseUsers();
+		}
 		stream->Push(std::move(frame));
 	}
 }

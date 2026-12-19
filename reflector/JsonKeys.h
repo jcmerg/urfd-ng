@@ -26,6 +26,9 @@ inline std::string ModuleTGKey(char module) { return std::string("ModuleTG") + m
 inline std::string ModuleProtocolsKey(char module) { return std::string("ModuleProtocols") + module; }
 // [Modules] HideUnlisted: the modules whose talkers without an ID database entry are not shown
 inline const std::string ModuleHideUnlistedKey = "ModuleHideUnlisted";
+// [Modules] MaxTx and MaxTx<M>: the seconds a transmission may last (0 = no limit)
+inline const std::string ModuleMaxTxKey = "ModuleMaxTx";
+inline std::string ModuleMaxTxKeyOf(char module) { return ModuleMaxTxKey + module; }
 
 // configuration key names
 struct SJsonKeys {
@@ -76,9 +79,9 @@ struct SJsonKeys {
 
 	struct YSF { const std::string port, autolinkmod, enabledgid, defaulttxfreq, defaultrxfreq, enable;
 		struct YSLREG { const std::string id, name, description; } ysfreflectordb;
-		const std::string vwmodules; }
+		const std::string vwmodules, dgidreturn; }
 	ysf { "YSFPort", "YSFAutoLinkMod", "YSFEnableDGID", "YSFDefaultTxFreq", "YSFDefaultRxFreq", "YSFEnable",
-		{ "ysfrefdbid", "ysfrefdbname", "ysfrefdbdesc" }, "YSFVWModules" };
+		{ "ysfrefdbid", "ysfrefdbname", "ysfrefdbdesc" }, "YSFVWModules", "YSFDGIDReturn" };
 
 	struct DB { const std::string url, mode, refreshmin, filepath; }
 	dmriddb   {  "dmrIdDbUrl",  "dmrIdDbMode",  "dmrIdDbRefresh",  "dmrIdDbFilePath" },
@@ -123,8 +126,8 @@ struct SJsonKeys {
 	ws { "wsEnable", "wsPort", "wsBindAddress", "wsMaxClients", "wsQueueLen", "wsPingInterval", "wsIdleTimeout" };
 
 	// what the dashboard shows, sent to it over the WebSocket
-	struct DASHBOARD { const std::string motd, lastheard, filter, links, peers, linksip, peersip, ipmask, admin; }
-	dashboard { "dashMotd", "dashLastHeard", "dashFilter", "dashLinks", "dashPeers", "dashLinksIP", "dashPeersIP", "dashIPMask", "dashAdmin" };
+	struct DASHBOARD { const std::string motd, lastheard, lastheardmodule, filter, links, peers, linksip, peersip, ipmask, admin; }
+	dashboard { "dashMotd", "dashLastHeard", "dashLastHeardModule", "dashFilter", "dashLinks", "dashPeers", "dashLinksIP", "dashPeersIP", "dashIPMask", "dashAdmin" };
 
 	// the Ham-DHT (URF/mrefd interlinks by name, QuadNet Live): on unless [DHT] Enable = false
 	struct DHT { const std::string enable; }

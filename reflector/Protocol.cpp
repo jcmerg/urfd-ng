@@ -222,6 +222,12 @@ void CProtocol::OnDvFramePacketIn(std::unique_ptr<CDvFramePacket> &Frame, const 
 			g_Reflector.GetUsers()->Location(stream->GetUserCallsign(), lat, lon);
 			g_Reflector.ReleaseUsers();
 		}
+		// a DMR radio's GPS Info LC among the embedded LCs, once per burst
+		if ( IsDmrProtocol() && (1 == Frame->GetDmrPacketSubid()) && stream->DmrGpsIn(*Frame, lat, lon) )
+		{
+			g_Reflector.GetUsers()->Location(stream->GetUserCallsign(), lat, lon);
+			g_Reflector.ReleaseUsers();
+		}
 		// and push
 		stream->Push(std::move(Frame));
 	}
@@ -343,8 +349,23 @@ void CProtocol::CheckStreamsTimeout(void)
 {
 	for ( auto it=m_Streams.begin(); it!=m_Streams.end(); )
 	{
+		// longer than [Modules] MaxTx allows: ended like a lost end, the rest of the
+		// transmission is dropped until the talker releases PTT
+		if ( !it->second->IsEnded() && it->second->IsOverMaxTx() )
+		{
+			auto owner = it->second->GetOwnerClient();
+			std::cout << "Stream of " << it->second->GetUserCallsign() << " on module " << it->second->GetModule()
+					  << " cut after " << it->second->GetMaxTx() << " s (MaxTx)" << std::endl;
+			// a station waits for its PTT release; a peer or a connector carries others
+			// too, its next stream is taken (an AllStar node is one station)
+			if ( owner && !owner->IsPeer() && (!owner->IsLink() || owner->GetProtocol() == EProtocol::usrp) )
+				g_Reflector.CutTalker(owner.get(), it->second->GetModule());
+			g_Reflector.EndStream(it->second);
+			HandleQueue();
+			it = CloseStreamAt(it);
+		}
 		// its last packet has gone out to the protocols, or it timed out (end lost)?
-		if ( it->second->IsEnded() || it->second->IsExpired() )
+		else if ( it->second->IsEnded() || it->second->IsExpired() )
 		{
 			// the end out first (a lost one is made up), and sent by this protocol
 			// while the talker is still the master: it doesn't get it back
