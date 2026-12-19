@@ -691,6 +691,9 @@ bool CYsfProtocol::IsValidDvFramePacket(const CIp &Ip, const CYSFFICH &Fich, con
 
 		// the position in the data channel (DT1/DT2 of DN, DT1.. of V/D mode 1) goes to the
 		// last heard list, as D-Star's DPRS and M17's GNSS
+		// a DN frame's data channel also goes on to the YSF listeners (radio id, GPS)
+		uint8_t dch[10];
+		bool dchOk = false;
 		{
 			CYSFPayload payload;
 			uint8_t dt[20];
@@ -699,7 +702,10 @@ bool CYsfProtocol::IsValidDvFramePacket(const CIp &Ip, const CYSFFICH &Fich, con
 			if ( Fich.getDT() == YSF_DT_VD_MODE1 )
 				got = payload.readVDMode1Data(&(Buffer.data()[35]), dt) && m_Gps.Of(uiStreamId).AddVD1(Fich.getFN(), Fich.getFT(), dt, lat, lon);
 			else
-				got = payload.readVDMode2Data(&(Buffer.data()[35]), dt) && m_Gps.Of(uiStreamId).AddVD2(Fich.getFN(), Fich.getFT(), dt, lat, lon);
+			{
+				dchOk = payload.readVDMode2Data(&(Buffer.data()[35]), dch);
+				got = dchOk && m_Gps.Of(uiStreamId).AddVD2(Fich.getFN(), Fich.getFT(), dch, lat, lon);
+			}
 			if ( got )
 			{
 				g_Reflector.GetUsers()->Location(csMY, lat, lon);
@@ -714,6 +720,8 @@ bool CYsfProtocol::IsValidDvFramePacket(const CIp &Ip, const CYSFFICH &Fich, con
 		frames[2] = std::unique_ptr<CDvFramePacket>(new CDvFramePacket(ambe2, uiStreamId, Fich.getFN(), 2, fid, csMY, false));
 		frames[3] = std::unique_ptr<CDvFramePacket>(new CDvFramePacket(ambe3, uiStreamId, Fich.getFN(), 3, fid, csMY, false));
 		frames[4] = std::unique_ptr<CDvFramePacket>(new CDvFramePacket(ambe4, uiStreamId, Fich.getFN(), 4, fid, csMY, false));
+		if ( Fich.getDT() == YSF_DT_VD_MODE2 )
+			frames[0]->SetYsfData(Fich.getFT(), dchOk ? dch : nullptr);
 
 		// check validity of packets
 		if ( frames[0] && frames[0]->IsValid() && frames[1] && frames[1]->IsValid() && frames[2] && frames[2]->IsValid() && frames[3] && frames[3]->IsValid() && frames[4] && frames[4]->IsValid() )
@@ -852,10 +860,15 @@ bool CYsfProtocol::EncodeYSFPacket(const CDvHeaderPacket &Header, const CDvFrame
 	CYSFFICH fich;
 	fich.setFI(YSF_FI_COMMUNICATIONS);
 	fich.setCS(2U);
-	fich.setFN(DvFrames[0].GetYsfPacketId());
+	// a stream from YSF DN keeps the source's frame total, the data channel (radio id,
+	// GPS) goes with it
+	const uint8_t fn = DvFrames[0].GetYsfPacketId();
+	const uint8_t srcFT = DvFrames[0].GetYsfFT();
+	const uint8_t *dch = DvFrames[0].GetYsfDch();
+	fich.setFN(fn);
 	// FN runs 0..7 through the VD mode 2 DCH cycle (dest, src, down, up, rem1/2,
 	// rem3/4, DT1, DT2), so the frame total is 7
-	fich.setFT(7U);
+	fich.setFT((srcFT >= fn && srcFT > 0) ? srcFT : 7U);
 	fich.setDev(0U);
 	fich.setMR(YSF_MR_BUSY);
 	fich.setDT(YSF_DT_VD_MODE2);
@@ -873,7 +886,10 @@ bool CYsfProtocol::EncodeYSFPacket(const CDvHeaderPacket &Header, const CDvFrame
 		CYsfUtils::EncodeVD2Vch((unsigned char *)DvFrames[i].GetCodecData(ECodecType::dmr), temp+35+(18*i));
 	}
 	// data
-	switch (DvFrames[0].GetYsfPacketId())
+	// up, rem1-4 (radio id) and DT1/2 (GPS) of the source as they came in
+	if ( dch && fn >= 3U )
+		payload.writeVDMode2Data(temp, dch);
+	else switch (fn)
 	{
 	case 0:
 		// Dest

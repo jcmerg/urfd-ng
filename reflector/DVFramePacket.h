@@ -80,12 +80,17 @@ public:
 	const uint8_t *GetDvData(void) const { return m_uiDvData; }
 	const uint8_t *GetNonce(void)  const { return m_Nonce; }
 	const CCallsign &GetMyCallsign(void) const { return m_Callsign; }
+	// YSF DN: the frame total and the data channel (10 bytes) of the frame it came in as,
+	// for the YSF listeners (radio id, GPS); FT 0 when it did not come from YSF DN
+	uint8_t GetYsfFT(void) const          { return m_uiYsfFT; }
+	const uint8_t *GetYsfDch(void) const  { return m_bYsfDch ? m_YsfDch : nullptr; }
 
 	// set
 	void SetDvData(const uint8_t *);
 	void SetCodecData(const STCPacket *pack);
 	void SetDmrData(const uint8_t *ambe2);	// the 9 bytes of the AMBE+2 frame
 	void SetTCParams(uint32_t seq, char module);
+	void SetYsfData(uint8_t ft, const uint8_t *dch);	// dch nullptr: its FEC failed
 
 	// the round-trip timer
 	CTimer m_rtTimer;
@@ -100,4 +105,8 @@ protected:
 	// the transcoder packet
 	STCPacket m_TCPack;
 	CCallsign m_Callsign;
+	// YSF DN
+	uint8_t m_uiYsfFT = 0;
+	bool    m_bYsfDch = false;
+	uint8_t m_YsfDch[10] = {};
 };

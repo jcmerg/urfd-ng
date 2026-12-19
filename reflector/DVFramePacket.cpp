@@ -161,6 +161,14 @@ CDvFramePacket::CDvFramePacket(const int16_t *usrp, uint16_t streamid, bool isla
 	m_TCPack.codec_in = type;
 }
 
+void CDvFramePacket::SetYsfData(uint8_t ft, const uint8_t *dch)
+{
+	m_uiYsfFT = ft;
+	m_bYsfDch = (dch != nullptr);
+	if ( dch )
+		::memcpy(m_YsfDch, dch, sizeof(m_YsfDch));
+}
+
 std::unique_ptr<CPacket> CDvFramePacket::Copy(void)
 {
 	return std::unique_ptr<CPacket>(new CDvFramePacket(*this));
