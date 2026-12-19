@@ -59,7 +59,11 @@ public:
 	void SetSlotDynamic(uint8_t slot, char mod, uint32_t tg);
 	void ClearSlotDynamic(uint8_t slot);
 	// the dynamic module expires after DynamicTimeout without a call of the
-	// hotspot on it ([MMDVM] DynamicTimeout, set by the protocol; 0: never)
+	// hotspot on it ([MMDVM] DynamicTimeout, set by the protocol; 0: never).
+	// DynamicTimeout() is that time in seconds, for IsSlotDynamicExpired and
+	// GetSlotDynamicLeft (the dashboard); a plugin's client whose protocol has a
+	// DynamicTimeout of its own overrides it
+	virtual unsigned DynamicTimeout(void) const  { return s_DynamicTimeout; }
 	void TouchSlotDynamic(uint8_t slot)          { if (ValidSlot(slot)) m_Slot[slot-1].dynamicTime.start(); }
 	int GetSlotDynamicLeft(uint8_t slot) const;	// seconds, -1: no dynamic module or no timeout
 	bool IsSlotDynamicExpired(uint8_t slot) const;

@@ -111,7 +111,7 @@ void CDmrmmdvmClient::SetSlotDynamic(uint8_t slot, char mod, uint32_t tg)
 
 bool CDmrmmdvmClient::IsSlotDynamicExpired(uint8_t slot) const
 {
-	const unsigned timeout = s_DynamicTimeout;
+	const unsigned timeout = DynamicTimeout();
 	return ValidSlot(slot) && m_Slot[slot-1].dynamic != ' ' && timeout != 0 && m_Slot[slot-1].dynamicTime.time() >= timeout;
 }
 
@@ -126,7 +126,7 @@ bool CDmrmmdvmClient::SwapSlotDynamicTalking(uint8_t slot, bool on)
 
 int CDmrmmdvmClient::GetSlotDynamicLeft(uint8_t slot) const
 {
-	const unsigned timeout = s_DynamicTimeout;
+	const unsigned timeout = DynamicTimeout();
 	if (!ValidSlot(slot) || m_Slot[slot-1].dynamic == ' ' || timeout == 0)
 		return -1;
 	const double left = timeout - m_Slot[slot-1].dynamicTime.time();

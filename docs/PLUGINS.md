@@ -117,6 +117,20 @@ other use of positions.
   existing plugins. It only updates the last heard list; such a position is
   not used anywhere else.
 
+### Dynamic modules of DMR clients
+
+A plugin whose clients derive from `CDmrmmdvmClient` gets its slots, static
+and dynamic modules and their display on the dashboard. The time a dynamic
+module stays linked comes from `CDmrmmdvmClient::DynamicTimeout()` (seconds,
+0: never), which `IsSlotDynamicExpired()` and `GetSlotDynamicLeft()` (the
+expiry the dashboard shows) use. By default it is `[MMDVM] DynamicTimeout`.
+A plugin with a timeout of its own overrides it in its client, e.g. with the
+value its protocol read from its ini section:
+
+```cpp
+unsigned DynamicTimeout(void) const override { return m_Protocol->DynamicTimeoutSeconds(); }
+```
+
 ### Logins
 
 `ECredService` takes any service name of 1 to 16 lower case letters and
