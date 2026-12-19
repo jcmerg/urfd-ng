@@ -196,8 +196,8 @@ def test_object(aprsis):
     assert objects, timed
     t, line = objects[0]
     assert t - login <= 10.0, (t - login, line)
-    assert "4851.50N\\00217.70E&Modules A,B" in line, line
-    assert re.fullmatch(re.escape(head) + r"\d{6}z4851\.50N\\00217\.70E&Modules A,B( \S+)?", line), line
+    assert "4851.50N\\00217.70E&Modules AB" in line, line
+    assert re.fullmatch(re.escape(head) + r"\d{6}z4851\.50N\\00217\.70E&Modules AB( \S+)?", line), line
 
 
 def test_dmr_gps_module_a(aprsis):
@@ -365,7 +365,7 @@ def test_interlink_not_reported(aprsis):
     The reload changed Modules: the object goes out again at once, with I."""
     mark = len(aprsis.lines())
     with ini_changed("[APRS]\nModules = ABI\n"):
-        obj = aprsis.wait_for(lambda l: l.startswith(OBJECT_SRC) and "&Modules A,B,I" in l, 5, mark)
+        obj = aprsis.wait_for(lambda l: l.startswith(OBJECT_SRC) and "&Modules ABI" in l, 5, mark)
         start = len(aprsis.lines())
         dstar_gps("Q0APO", "I", [gpsa_line("Q0APO-9>API51,DSTAR*:!4851.50N/00217.70E>")])
         local = wait_position(aprsis, start)
@@ -375,7 +375,7 @@ def test_interlink_not_reported(aprsis):
         linked = wait_position(aprsis, mid, 5.0)
         save("interlink_not_reported", {"object": obj, "local": local, "linked": linked, "heard": heard,
                                         "sent": positions(aprsis, start)})
-    assert obj, "no object with Modules A,B,I after the reload"
+    assert obj, "no object with Modules ABI after the reload"
     assert local == f"Q0APO-10>APURFD,TCPIP*:!485 .  N/0021 .  E[via {reflector_name()} I", local
     assert heard and heard.get("locator") == GPS_LOCATOR, heard
     assert linked is None, linked

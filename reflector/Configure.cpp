@@ -2439,9 +2439,11 @@ void CConfigure::checkAprs(bool &rval)
 
 	if (isDefined(ErrorLevel::fatal, JAPRS, JCALLSIGN, k.callsign, rval))
 	{
-		// the login and the object's source: an APRS-IS callsign, with an SSID or without
-		static const std::regex login("^[A-Z0-9]{1,9}(-[A-Z0-9]{1,2})?$", std::regex::extended);
-		if (!std::regex_match(data[k.callsign].get<std::string>(), login))
+		// the login and the object's source: an APRS-IS callsign, with an SSID 0 to 15 or without,
+		// at most 9 characters in all
+		static const std::regex login("^[A-Z0-9]{1,9}(-([0-9]|1[0-5]))?$", std::regex::extended);
+		const std::string callsign = data[k.callsign].get<std::string>();
+		if (callsign.size() > 9 || !std::regex_match(callsign, login))
 		{
 			std::cerr << "ERROR: [" << JAPRS << "] Callsign '" << data[k.callsign].get<std::string>() << "' is no APRS callsign" << std::endl;
 			rval = true;

@@ -248,12 +248,14 @@ Modules = AB                   # the modules whose stations are reported
 # Longitude = 2.295
 ```
 
-`Callsign` (up to 9 letters and digits, with an SSID of one or two letters or digits or without) and `Passcode` (0 to 32767) are needed with `Enable = true`; an error stops urfd at start, `inicheck` shows it before. Without `Modules` nothing is reported, with a warning. A key of a module urfd does not have is deleted with a warning. urfd logs in as `Callsign` with its version, reconnects after 5 s, doubling up to 5 minutes, and logs each change of the connection once. A station heard while it is not connected is dropped, not queued. Voice never waits for APRS-IS: a thread of its own does the network.
+`Callsign` (letters and digits, with an SSID of 0 to 15 or without, at most 9 characters in all: `N0CALL-10`) and `Passcode` (0 to 32767) are needed with `Enable = true`; an error stops urfd at start, `inicheck` shows it before. Without `Modules` nothing is reported, with a warning. A key of a module urfd does not have is deleted with a warning. urfd logs in as `Callsign` with its version, reconnects after 5 s, doubling up to 5 minutes, and logs each change of the connection once. A station heard while it is not connected is dropped, not queued. Voice never waits for APRS-IS: a thread of its own does the network.
 
 **Sources.** On a module listed in `Modules`, the positions of D-Star (DPRS) and of DMR radios (GPS, from hotspots, DMR+, MMDVMClient, OpenBridge and plugins that read DMR GPS) always go out. YSF and M17 positions only where `Sources<M>` (or, without it, `Sources`) lists them: their hotspot gateways often upload them already, and APRS-IS would then show the station twice. A name other than `YSF` and `M17` there is an error. Never uploaded:
 
-- positions that come over a reflector interlink (URF, XLX, DCS, M17 peers): the reflector the station talks on reports it
+- positions that come over a reflector interlink (URF and XLX peers, a DCS or M17 reflector from the interlink file): the reflector the station talks on reports it
 - stations without a valid callsign: a DMR ID the ID database does not know, a callsign of more than 6 characters before its SSID
+
+Stations that reach a module through a connector (DCSClient, DExtraClient, DPlusClient, YSFClient, MMDVMClient, OpenBridge) are no interlink: they are reported like local ones, with the same sources, precision and rate.
 
 **Callsign of the packet.** A station is sent as its callsign with `Ssid` (`N0CALL-10`; 10 is the APRS SSID for an Internet gateway, so the station's home position stays as it is); a D-Star suffix (`N0CALL B`) is not taken as an SSID. The comment is `via <[Names] Callsign> <module>`. D-Star sends a finished APRS packet (GPS-A) in its slow data. urfd passes it through as the radio sent it (only the path becomes `TCPIP*`) on a module with precision 0, and only when the packet's source is the station's own callsign from the D-Star header; APRS-IS then drops it as a duplicate of what the station's hotspot gateway sends. Every other D-Star position (rounded module, NMEA, another source in the packet) is built anew from the header callsign with `Ssid`.
 
@@ -271,7 +273,7 @@ The default, 3, is coarser than the locator the dashboard shows (6 characters, 5
 
 **Rate.** A station is sent at most once every 60 s. After that it goes out again only when it moved out of the field of its precision (100 m at precision 0); a station that did not move is repeated at most every 30 minutes while it talks. Heard on two modules, each packet has the precision of the module it was heard on.
 
-**The reflector as an object.** With `Latitude` and `Longitude` (decimal degrees, both or neither) the reflector is an APRS object named `[Names] Callsign`, from `Callsign`, at that position (always exact, it is the operator's own), with the comment `Modules A,B <DashboardUrl>`. It is sent after each login and every 30 minutes.
+**The reflector as an object.** With `Latitude` and `Longitude` (decimal degrees, both or neither) the reflector is an APRS object named `[Names] Callsign`, from `Callsign`, at that position (always exact, it is the operator's own), with the comment `Modules AB <DashboardUrl>`; the URL only when all of it fits in the 43 characters of an APRS comment, it is never cut. It is sent after each login and every 30 minutes.
 
 **Reload.** A SIGHUP rereads `[APRS]`: `Enable = false` or no section closes the connection; a new `Callsign`, `Passcode` or `Server` connects again at once; a changed object is sent again at once. The stations' rate stays.
 

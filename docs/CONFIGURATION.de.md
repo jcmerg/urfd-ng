@@ -248,12 +248,14 @@ Modules = AB                   # die Module, deren Stationen gemeldet werden
 # Longitude = 2.295
 ```
 
-`Callsign` (bis zu 9 Buchstaben und Ziffern, mit einer SSID aus ein oder zwei Buchstaben oder Ziffern oder ohne) und `Passcode` (0 bis 32767) sind mit `Enable = true` Pflicht; ein Fehler hält urfd beim Start an, `inicheck` zeigt ihn vorher. Ohne `Modules` wird nichts gemeldet, mit einer Warnung. Ein Schlüssel für ein Modul, das urfd nicht hat, wird mit einer Warnung gelöscht. urfd meldet sich als `Callsign` mit seiner Version an, verbindet sich nach 5 s neu, verdoppelt bis 5 Minuten, und schreibt jede Änderung der Verbindung einmal ins Log. Eine Station, die gehört wird, während keine Verbindung besteht, wird verworfen, nicht gestaut. Sprache wartet nie auf APRS-IS: Ein eigener Thread erledigt das Netz.
+`Callsign` (Buchstaben und Ziffern, mit einer SSID von 0 bis 15 oder ohne, insgesamt höchstens 9 Zeichen: `N0CALL-10`) und `Passcode` (0 bis 32767) sind mit `Enable = true` Pflicht; ein Fehler hält urfd beim Start an, `inicheck` zeigt ihn vorher. Ohne `Modules` wird nichts gemeldet, mit einer Warnung. Ein Schlüssel für ein Modul, das urfd nicht hat, wird mit einer Warnung gelöscht. urfd meldet sich als `Callsign` mit seiner Version an, verbindet sich nach 5 s neu, verdoppelt bis 5 Minuten, und schreibt jede Änderung der Verbindung einmal ins Log. Eine Station, die gehört wird, während keine Verbindung besteht, wird verworfen, nicht gestaut. Sprache wartet nie auf APRS-IS: Ein eigener Thread erledigt das Netz.
 
 **Quellen.** Auf einem Modul aus `Modules` gehen die Positionen von D-Star (DPRS) und von DMR-Geräten (GPS, von Hotspots, DMR+, MMDVMClient, OpenBridge und Plugins, die DMR-GPS lesen) immer hinaus. YSF- und M17-Positionen nur, wo `Sources<M>` (ohne es `Sources`) sie nennt: Deren Hotspot-Gateways laden sie oft schon hoch, und APRS-IS zeigte die Station dann doppelt. Ein anderer Name als `YSF` und `M17` ist dort ein Fehler. Nie hochgeladen werden:
 
-- Positionen, die über eine Reflektor-Kopplung kommen (URF-, XLX-, DCS-, M17-Peers): Der Reflektor, auf dem die Station spricht, meldet sie
+- Positionen, die über eine Reflektor-Kopplung kommen (URF- und XLX-Peers, ein DCS- oder M17-Reflektor aus der Interlink-Datei): Der Reflektor, auf dem die Station spricht, meldet sie
 - Stationen ohne gültiges Rufzeichen: eine DMR-ID, die die ID-Datenbank nicht kennt, ein Rufzeichen mit mehr als 6 Zeichen vor seiner SSID
+
+Stationen, die über einen Connector auf ein Modul kommen (DCSClient, DExtraClient, DPlusClient, YSFClient, MMDVMClient, OpenBridge), sind keine Kopplung: Sie werden wie lokale gemeldet, mit denselben Quellen, derselben Genauigkeit und demselben Takt.
 
 **Rufzeichen im Paket.** Eine Station geht mit ihrem Rufzeichen und `Ssid` hinaus (`N0CALL-10`; 10 ist die APRS-SSID für ein Internet-Gateway, so bleibt die Heimposition der Station, wie sie ist); ein D-Star-Suffix (`N0CALL B`) wird keine SSID. Der Kommentar ist `via <[Names] Callsign> <Modul>`. D-Star sendet in seinen Slow Data ein fertiges APRS-Paket (GPS-A). urfd reicht es so durch, wie das Funkgerät es gesendet hat (nur der Pfad wird `TCPIP*`), auf einem Modul mit Precision 0 und nur, wenn der Absender des Pakets das eigene Rufzeichen der Station aus dem D-Star-Header ist; APRS-IS verwirft es dann als Doppel dessen, was das Hotspot-Gateway der Station schickt. Jede andere D-Star-Position (gerundetes Modul, NMEA, ein anderer Absender im Paket) wird aus dem Rufzeichen des Headers mit `Ssid` neu gebaut.
 
@@ -271,7 +273,7 @@ Der Standard 3 ist gröber als der Locator, den das Dashboard zeigt (6 Stellen, 
 
 **Takt.** Eine Station wird höchstens alle 60 s gesendet. Danach geht sie erst wieder hinaus, wenn sie das Feld ihrer Genauigkeit verlassen hat (100 m bei Precision 0); eine Station, die sich nicht bewegt, wird höchstens alle 30 Minuten wiederholt, solange sie spricht. Auf zwei Modulen gehört, hat jedes Paket die Genauigkeit des Moduls, auf dem es gehört wurde.
 
-**Der Reflektor als Objekt.** Mit `Latitude` und `Longitude` (Dezimalgrad, beide oder keins) ist der Reflektor ein APRS-Objekt namens `[Names] Callsign`, von `Callsign`, an dieser Position (immer genau, es ist die eigene des Betreibers), mit dem Kommentar `Modules A,B <DashboardUrl>`. Es geht nach jeder Anmeldung und alle 30 Minuten hinaus.
+**Der Reflektor als Objekt.** Mit `Latitude` und `Longitude` (Dezimalgrad, beide oder keins) ist der Reflektor ein APRS-Objekt namens `[Names] Callsign`, von `Callsign`, an dieser Position (immer genau, es ist die eigene des Betreibers), mit dem Kommentar `Modules AB <DashboardUrl>`; die URL nur, wenn sie ganz in die 43 Zeichen eines APRS-Kommentars passt, sie wird nie abgeschnitten. Es geht nach jeder Anmeldung und alle 30 Minuten hinaus.
 
 **Neu laden.** Ein SIGHUP liest `[APRS]` neu: `Enable = false` oder kein Abschnitt schließt die Verbindung; ein neues `Callsign`, `Passcode` oder `Server` verbindet sofort neu; ein geändertes Objekt geht sofort wieder hinaus. Der Takt der Stationen bleibt.
 

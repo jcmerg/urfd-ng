@@ -149,15 +149,14 @@ bool CAprs::Due(const std::string &src, unsigned level, double lat, double lon)
 	return true;
 }
 
-// ";NAME     *DDHHMMz" exact position, "Modules A,B <DashboardUrl>"; empty without coordinates
+// ";NAME     *DDHHMMz" exact position, "Modules AB <DashboardUrl>"; empty without coordinates.
+// The URL only when all of it fits in the comment: a cut one would be a broken link.
 std::string CAprs::ObjectLine(const SSettings &s)
 {
 	if (!s.object)
 		return std::string();
-	std::string comment = "Modules ";
-	for (size_t i = 0; i < s.modules.size(); i++)
-		comment += (i ? "," : "") + std::string(1, s.modules[i]);
-	if (!s.url.empty())
+	std::string comment = "Modules " + s.modules;
+	if (!s.url.empty() && comment.size() + 1 + s.url.size() <= APRS_COMMENT_LEN)
 		comment += " " + s.url;
 	return AprsObject(s.callsign, s.reflector, std::time(nullptr), s.lat, s.lon, comment);
 }
