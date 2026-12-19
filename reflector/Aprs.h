@@ -6,7 +6,8 @@
 // out (module, source, callsign, rate) and queues the packet. A station (its APRS
 // source) is sent at most once a minute, and only when it left the field of the
 // module's precision (100 m when exact), else every 30 minutes. D-Star's own
-// GPS-A packet goes out as the radio sent it on an exact module. With [APRS]
+// GPS-A packet goes out as the radio sent it on an exact module when its source is
+// the talker; any other position is built from the stream's callsign with Ssid. With [APRS]
 // Latitude and Longitude the reflector is an object, sent at every login and every
 // 30 minutes. A thread of its own
 // resolves the server, logs in, sends the queue and reads what the server says
@@ -97,6 +98,7 @@ private:
 	bool m_Run = false;
 	bool m_Connected = false;
 	bool m_ReconnectNow = false;        // Reload: drop the connection (if any) and connect again now
+	bool m_ObjectNow = false;           // Reload changed the object: send it again now
 	unsigned m_Backoff = 5;
 	uint64_t m_Sent = 0;
 	std::time_t m_LastSent = 0;

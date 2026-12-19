@@ -289,11 +289,39 @@ def test_dstar_passthrough(aprsis):
     assert sent == [want], sent
 
 
+def test_dstar_passthrough_no_ssid(aprsis):
+    """A GPS-A source without SSID is the talker too: passed through unchanged."""
+    start = len(aprsis.lines())
+    dstar_gps("Q0APR", "B", [gpsa_line("Q0APR>API51,DSTAR*:!4851.50N/00217.70E>")])
+    want = "Q0APR>API51,TCPIP*:!4851.50N/00217.70E>"
+    got = wait_position(aprsis, start)
+    time.sleep(1.0)
+    sent = positions(aprsis, start)
+    save("dstar_passthrough_no_ssid", {"want": want, "sent": sent})
+    assert got == want, sent
+    assert sent == [want], sent
+
+
+def test_dstar_foreign_source(aprsis):
+    """A GPS-A packet whose source is not the talker (header Q0APP, packet Q0APQ-9) is not passed
+    through on an exact module: rebuilt from the header's callsign with SSID 10."""
+    start = len(aprsis.lines())
+    dstar_gps("Q0APP", "B", [gpsa_line("Q0APQ-9>API51,DSTAR*:!4851.50N/00217.70E>")])
+    want = f"Q0APP-10>APURFD,TCPIP*:!4851.50N/00217.70E[via {reflector_name()} B"
+    got = wait_position(aprsis, start)
+    time.sleep(1.0)
+    sent = positions(aprsis, start)
+    save("dstar_foreign_source", {"want": want, "sent": sent})
+    assert got == want, sent
+    assert sent == [want], sent
+
+
 def test_dstar_rebuilt_a(aprsis):
-    """D-Star GPS-A on a module with precision 3: rebuilt, from the packet's source (its SSID)."""
+    """D-Star GPS-A on a module with precision 3: rebuilt from the header's callsign with SSID 10,
+    not under the radio's own source (its gateway may send that one exact: two places on aprs.fi)."""
     start = len(aprsis.lines())
     dstar_gps("Q0APJ", "A", [gpsa_line("Q0APJ-9>API51,DSTAR*:!4851.50N/00217.70E>")])
-    want = f"Q0APJ-9>APURFD,TCPIP*:!485 .  N/0021 .  E[via {reflector_name()} A"
+    want = f"Q0APJ-10>APURFD,TCPIP*:!485 .  N/0021 .  E[via {reflector_name()} A"
     got = wait_position(aprsis, start)
     time.sleep(1.0)
     sent = positions(aprsis, start)
@@ -333,8 +361,11 @@ def test_rate_limit(aprsis):
 def test_interlink_not_reported(aprsis):
     """A station heard over the URF interlink (module I, from urfd-b) is not reported: the
     reflector it talks on does that. Module I reports here (Modules = ABI): a station on
-    urfd-a's I is sent, and the linked one reaches urfd-a's last heard with its locator."""
+    urfd-a's I is sent, and the linked one reaches urfd-a's last heard with its locator.
+    The reload changed Modules: the object goes out again at once, with I."""
+    mark = len(aprsis.lines())
     with ini_changed("[APRS]\nModules = ABI\n"):
+        obj = aprsis.wait_for(lambda l: l.startswith(OBJECT_SRC) and "&Modules A,B,I" in l, 5, mark)
         start = len(aprsis.lines())
         dstar_gps("Q0APO", "I", [gpsa_line("Q0APO-9>API51,DSTAR*:!4851.50N/00217.70E>")])
         local = wait_position(aprsis, start)
@@ -342,9 +373,10 @@ def test_interlink_not_reported(aprsis):
         dstar_gps("Q0APN", "I", [gpsa_line("Q0APN-9>API51,DSTAR*:!4851.50N/00217.70E>")], host=HOST_B)
         heard = lh_entry(HOST, "Q0APN")
         linked = wait_position(aprsis, mid, 5.0)
-        save("interlink_not_reported", {"local": local, "linked": linked, "heard": heard,
+        save("interlink_not_reported", {"object": obj, "local": local, "linked": linked, "heard": heard,
                                         "sent": positions(aprsis, start)})
-    assert local == f"Q0APO-9>APURFD,TCPIP*:!485 .  N/0021 .  E[via {reflector_name()} I", local
+    assert obj, "no object with Modules A,B,I after the reload"
+    assert local == f"Q0APO-10>APURFD,TCPIP*:!485 .  N/0021 .  E[via {reflector_name()} I", local
     assert heard and heard.get("locator") == GPS_LOCATOR, heard
     assert linked is None, linked
 

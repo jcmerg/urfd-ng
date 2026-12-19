@@ -1146,15 +1146,22 @@ bool CConfigure::ReadData(const std::string &path)
 					data[AprsPrecisionKeyOf(key[9])] = getUnsigned(value, "APRS " + key, 0, 4, 3);
 				else if (0 == key.compare("Ssid"))
 					data[g_Keys.aprs.ssid] = getUnsigned(value, "APRS Ssid", 0, 15, 10);
-				else if (0 == key.compare("Latitude"))
+				else if (0 == key.compare("Latitude") || 0 == key.compare("Longitude"))
 				{
-					if (isDecimal(value, "APRS Latitude"))
-						data[g_Keys.aprs.latitude] = value;
-				}
-				else if (0 == key.compare("Longitude"))
-				{
-					if (isDecimal(value, "APRS Longitude"))
-						data[g_Keys.aprs.longitude] = value;
+					// the reflector's object: in range, or a configuration error
+					const bool lat = ('L' == key[0] && 'a' == key[1]);
+					const double limit = lat ? 90.0 : 180.0;
+					if (isDecimal(value, "APRS " + key))
+					{
+						const double d = std::stod(value);
+						if (d < -limit || d > limit)
+						{
+							std::cerr << "ERROR: line #" << counter << ": [" << JAPRS << "] " << key << " is from " << -limit << " to " << limit << std::endl;
+							rval = true;
+						}
+						else
+							data[lat ? g_Keys.aprs.latitude : g_Keys.aprs.longitude] = value;
+					}
 				}
 				else
 					badParam(key);
@@ -2469,15 +2476,6 @@ void CConfigure::checkAprs(bool &rval)
 		std::cout << "WARNING: [" << JAPRS << "] Latitude and Longitude go together, the reflector is not sent as an object" << std::endl;
 		data.erase(k.latitude);
 		data.erase(k.longitude);
-	}
-	else if (hasLat)
-	{
-		const double lat = std::stod(data[k.latitude].get<std::string>()), lon = std::stod(data[k.longitude].get<std::string>());
-		if (lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0)
-		{
-			std::cerr << "ERROR: [" << JAPRS << "] Latitude is from -90 to 90, Longitude from -180 to 180" << std::endl;
-			rval = true;
-		}
 	}
 }
 

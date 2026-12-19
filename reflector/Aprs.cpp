@@ -99,6 +99,15 @@ unsigned CAprs::Precision(const SSettings &s, char module) const
 	return (s.modulePrecision.end() == it) ? s.precision : it->second;
 }
 
+// the callsign of a GPS-A packet without SSID, upper case: "n0call-9>API51,..." -> "N0CALL"
+static std::string GpsaBase(const std::string &gpsa)
+{
+	std::string b = gpsa.substr(0, std::min(gpsa.find('>'), gpsa.find('-')));
+	for (auto &c : b)
+		c = char(std::toupper((unsigned char)c));
+	return b;
+}
+
 int64_t CAprs::Now(void)
 {
 	return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -173,8 +182,10 @@ void CAprs::Start(void)
 	}
 	catch (const std::exception &e)
 	{
-		std::lock_guard<std::mutex> lock(m_Mutex);
-		m_Run = false;
+		{
+			std::lock_guard<std::mutex> lock(m_Mutex);
+			m_Run = false;
+		}
 		std::cerr << "APRS: cannot start its thread: " << e.what() << std::endl;
 	}
 }
@@ -198,6 +209,10 @@ void CAprs::Reload(void)
 		std::lock_guard<std::mutex> lock(m_Mutex);
 		const bool login = s.callsign != m_Settings.callsign || s.passcode != m_Settings.passcode || s.server != m_Settings.server;
 		const bool was = m_Settings.enabled;
+		// the object changed: sent again at once
+		if (s.object != m_Settings.object || s.lat != m_Settings.lat || s.lon != m_Settings.lon
+		 || s.modules != m_Settings.modules || s.reflector != m_Settings.reflector || s.url != m_Settings.url)
+			m_ObjectNow = true;
 		m_Settings = s;	// the stations' rate (m_Rate) stays
 		if (!s.enabled)
 		{
@@ -225,26 +240,19 @@ void CAprs::Report(const SPosition &pos)
 		return;
 	const unsigned level = Precision(m_Settings, pos.module);
 	const std::string comment = "via " + m_Settings.reflector + " " + std::string(1, pos.module);
+	const std::string base = pos.callsign.GetBase();
 	std::string src, packet;
-	if (EPositionSource::dstar == pos.source && !pos.aprs.empty())
+	// D-Star GPS-A on an exact module: the radio's own packet, when it is the talker's
+	if (EPositionSource::dstar == pos.source && !pos.aprs.empty() && 0 == level && GpsaBase(pos.aprs) == base)
 	{
-		// D-Star GPS-A: the radio's own packet when exact, else rebuilt from its source
-		if (0 == level)
-		{
-			packet = AprsPassThrough(pos.aprs);
-			src = packet.substr(0, packet.find('>'));
-		}
-		else
-		{
-			src = AprsSource(pos.aprs.substr(0, pos.aprs.find('>')), 0);
-			if (!src.empty())
-				packet = AprsPosition(src, pos.lat, pos.lon, level, comment);
-		}
+		packet = AprsPassThrough(pos.aprs);
+		src = packet.substr(0, packet.find('>'));
 	}
-	else
+	// else rebuilt from the stream's callsign with Ssid, whatever the source: a station is
+	// never on APRS-IS under two sources (rounded here, exact from its own gateway)
+	if (packet.empty())
 	{
-		// D-Star NMEA, DMR, YSF, M17: the stream's callsign with Ssid
-		src = AprsSource(pos.callsign.GetBase(), m_Settings.ssid);
+		src = AprsSource(base, m_Settings.ssid);
 		if (!src.empty())
 			packet = AprsPosition(src, pos.lat, pos.lon, level, comment);
 	}
@@ -416,10 +424,10 @@ bool CAprs::SendLine(int fd, const std::string &line)
 		{
 			// in slices, so Stop and Reload do not wait for a stuck send
 			struct pollfd p { fd, POLLOUT, 0 };
-			int left = APRS_CONNECT_TIMEOUT * 4, n = 0;
-			while (left-- > 0 && !Interrupted() && 0 == (n = poll(&p, 1, 250)))
+			int left = APRS_CONNECT_TIMEOUT * 4, ready = 0;
+			while (left-- > 0 && !Interrupted() && 0 == (ready = poll(&p, 1, 250)))
 				;
-			if (n > 0 || (n < 0 && EINTR == errno))
+			if (ready > 0 || (ready < 0 && EINTR == errno))
 				continue;
 		}
 		return false;
@@ -434,7 +442,8 @@ void CAprs::Session(int fd, const SSettings &s)
 	// the login holds the passcode: never logged
 	if (!SendLine(fd, "user " + s.callsign + " pass " + s.passcode + " vers urfd " + version.str()))
 	{
-		LogState("lost the connection to " + s.server);
+		if (!Interrupted())	// Stop or Reload: nothing lost
+			LogState("lost the connection to " + s.server);
 		return;
 	}
 	{
@@ -503,9 +512,9 @@ void CAprs::Session(int fd, const SSettings &s)
 			if (!off && !again)
 			{
 				// the reflector first, at login and every 30 minutes (Modules as reloaded)
-				if (objectDue || Now() - objectSent >= APRS_OBJECT_EVERY)
+				if (objectDue || m_ObjectNow || Now() - objectSent >= APRS_OBJECT_EVERY)
 				{
-					objectDue = false;
+					objectDue = m_ObjectNow = false;
 					const std::string object = ObjectLine(m_Settings);
 					if (!object.empty())
 						out.push_back(object);
@@ -525,6 +534,8 @@ void CAprs::Session(int fd, const SSettings &s)
 		{
 			if (!SendLine(fd, packet))
 			{
+				if (Interrupted())
+					break;	// Stop or Reload: the next round says which
 				LogState("lost the connection to " + s.server + ", trying again");
 				return;
 			}
