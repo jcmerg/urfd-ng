@@ -298,8 +298,8 @@ def env_host(name="URFD_A"):
     return os.environ.get(name, "172.30.0.10")
 
 
-def last_heard(host, callsign, timeout=5.0):
-    """The callsign's entry of the last heard list in urfd's WebSocket (:10102) snapshot."""
+def last_heard_list(host, timeout=5.0):
+    """The last heard list of urfd's WebSocket (:10102) snapshot, newest first."""
     import asyncio
     import websockets
 
@@ -321,7 +321,12 @@ def last_heard(host, callsign, timeout=5.0):
                 if lh is not None:
                     return lh
         return []
-    for e in asyncio.run(go()):
+    return asyncio.run(go())
+
+
+def last_heard(host, callsign, timeout=5.0):
+    """The callsign's entry of the last heard list in urfd's WebSocket (:10102) snapshot."""
+    for e in last_heard_list(host, timeout):
         if e.get("callsign", "").strip() == callsign:
             return e
     return None

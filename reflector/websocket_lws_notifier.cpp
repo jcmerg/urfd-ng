@@ -47,6 +47,7 @@ static nlohmann::json BuildInitialConnectPayload()
 	payload["dashboard"] = {
 		{ "motd", g_Configure.GetString(g_Keys.dashboard.motd) },
 		{ "last_heard_rows", g_Configure.GetUnsigned(g_Keys.dashboard.lastheard) },
+		{ "last_heard_module_rows", g_Configure.GetUnsigned(g_Keys.dashboard.lastheardmodule) },
 		{ "filter", g_Configure.GetBoolean(g_Keys.dashboard.filter) },
 		{ "links_rows", g_Configure.GetUnsigned(g_Keys.dashboard.links) },
 		{ "peers_rows", g_Configure.GetUnsigned(g_Keys.dashboard.peers) },

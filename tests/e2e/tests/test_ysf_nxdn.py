@@ -27,7 +27,7 @@ import pytest
 
 import audio
 import floors
-from base import Admin, ConnectError
+from base import Admin, ConnectError, last_heard_list
 from clients.ambe49 import ambe72_to_int49
 from clients.nxdn import NXDNClient
 from clients.ysf import YSFClient
@@ -255,7 +255,7 @@ def test_nxdn_invalid_callsign():
 def test_dgid_return():
     """Autolinked to A, a transmission with DG-ID 13 moves the hotspot to D; after a minute
     without its own transmission it is back on A and hears A again."""
-    y, tx = ysf("DL1RRR"), ysf("DL1AAA")
+    y, tx = ysf("DL1UUU"), ysf("DL1AAA")
     with Linked(y):
         mark = log_lines()
         y.send_frames(audio.encode("dmr", fixture(1.0)), dgid=DGID["D"])
@@ -264,8 +264,8 @@ def test_dgid_return():
         with Linked(tx):
             res, caps, _ = run_audio("dgid_return", tx, [y], fixture(2.0), 0)
     save("dgid_return", {"log": new[-20:]})
-    assert any("DGID module switch for DL1RRR" in l and "to D" in l for l in new), new
-    assert any("DG-ID return of DL1RRR" in l and "from D to A" in l for l in new), new
+    assert any("DGID module switch for DL1UUU" in l and "to D" in l for l in new), new
+    assert any("DG-ID return of DL1UUU" in l and "from D to A" in l for l in new), new
     assert caps[0].streams, res
 
 
@@ -901,3 +901,27 @@ def test_usrp_not_sent_to_nxdn():
         cap = n.stop_capture()
     save("test_usrp_not_sent_to_nxdn", {"rx": f"nxdn:{n.callsign}", "streams": cap.summary()})
     assert not cap.streams, cap.summary()
+
+
+@pytest.mark.slow
+@pytest.mark.needs_ambe
+def test_last_heard_kept_per_module():
+    """41 calls on T after one on D: T keeps its newest 40 ([Dashboard] LastHeard), D's
+    call stays in the list (each module keeps its own)."""
+    tx = ysf("DL1AAA")
+    frames = audio.encode("dmr", fixture(0.3))
+    calls = ["DL2" + chr(65 + i // 26) + chr(65 + i % 26) + "X" for i in range(41)]
+    with Linked(tx):
+        tx.send_frames(frames, src="DL2OLD", dgid=DGID["D"])
+        time.sleep(0.5)
+        for c in calls:
+            tx.send_frames(frames, src=c, dgid=DGID["T"])
+            time.sleep(0.3)
+        time.sleep(1.0)
+        heard = last_heard_list(HOST)
+    on_t = [e["callsign"].strip() for e in heard if e.get("on_module") == "T"]
+    save("last_heard_per_module", {"T": on_t, "all": len(heard)})
+    assert len(on_t) == 40, on_t
+    assert calls[0] not in on_t and calls[-1] in on_t, on_t
+    assert any(e["callsign"].strip() == "DL2OLD" and e.get("on_module") == "D" for e in heard), heard
+

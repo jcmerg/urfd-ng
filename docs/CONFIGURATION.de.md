@@ -869,7 +869,8 @@ Alles, was das Dashboard zeigt, kommt von hier: Clients, Peers und sprechende St
 ```ini
 [Dashboard]
 # Motd = Scheduled maintenance on Sunday 12:00-14:00 UTC   # a banner on every page
-# LastHeard = 40               # rows of the last heard list
+# LastHeard = 40               # rows of the last heard list, kept for each module
+# LastHeardModule = 10         # of them one module at most without a filter (0: no limit)
 # Filter = true                # module keys and callsign filter on Last heard
 # Links = 100                  # rows on the Links page
 # Peers = 100                  # rows on the Peers page
@@ -879,7 +880,7 @@ Alles, was das Dashboard zeigt, kommt von hier: Clients, Peers und sprechende St
 # Admin = false                # the admin page, with [Admin] Enable
 ```
 
-Die Fußzeile nennt `[Names] SysopEmail` (gegen Bots verschleiert). Das Dashboard hat keine eigene JSON-API (`/json/*` antwortet 410); seine Daten stehen in den Nachrichten des WebSockets. Alte Links (`index.php?show=...`) führen zu denselben Seiten. `?show=users&module=D` öffnet Last Heard gefiltert auf Modul D (mit `Filter = true`); wer dort ein Modul wählt, hat es in der Adresse, und die Modulbuchstaben auf der Modules-Seite verlinken dorthin. Die Reflektorliste kommt aus dem XLX-Verzeichnis über das nginx des Dashboards, das 5 Minuten lang eine Kopie hält und eine ältere ausliefert, solange das Verzeichnis ausfällt; der QuadNet-Feed geht ebenfalls über nginx. Ein offen gelassener Tab lädt sich nach einem Update selbst neu.
+urfd behält die letzten `LastHeard` Durchgänge jedes Moduls, so dass ein belebtes Modul (etwa eine BrandMeister-Sprechgruppe) die anderen nicht aus der Liste drängt. Last heard zeigt davon die neuesten `LastHeard`, von einem Modul höchstens `LastHeardModule`; auf ein Modul (oder ein Rufzeichen) gefiltert zeigt es alles, was urfd davon behält, und die Anzeige jedes Moduls dessen eigenen letzten Durchgang. Die Fußzeile nennt `[Names] SysopEmail` (gegen Bots verschleiert). Das Dashboard hat keine eigene JSON-API (`/json/*` antwortet 410); seine Daten stehen in den Nachrichten des WebSockets. Alte Links (`index.php?show=...`) führen zu denselben Seiten. `?show=users&module=D` öffnet Last Heard gefiltert auf Modul D (mit `Filter = true`); wer dort ein Modul wählt, hat es in der Adresse, und die Modulbuchstaben auf der Modules-Seite verlinken dorthin. Die Reflektorliste kommt aus dem XLX-Verzeichnis über das nginx des Dashboards, das 5 Minuten lang eine Kopie hält und eine ältere ausliefert, solange das Verzeichnis ausfällt; der QuadNet-Feed geht ebenfalls über nginx. Ein offen gelassener Tab lädt sich nach einem Update selbst neu.
 
 ## Konfiguration per SIGHUP neu laden
 

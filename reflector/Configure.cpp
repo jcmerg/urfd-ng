@@ -1107,6 +1107,8 @@ bool CConfigure::ReadData(const std::string &path)
 					data[g_Keys.dashboard.motd] = value;
 				else if (0 == key.compare("LastHeard"))
 					data[g_Keys.dashboard.lastheard] = getUnsigned(value, "Dashboard LastHeard", 1, 1000, 40);
+				else if (0 == key.compare("LastHeardModule"))
+					data[g_Keys.dashboard.lastheardmodule] = getUnsigned(value, "Dashboard LastHeardModule", 0, 1000, 10);
 				else if (0 == key.compare("Filter"))
 					data[g_Keys.dashboard.filter] = IS_TRUE(value[0]);
 				else if (0 == key.compare("Admin"))
@@ -1756,7 +1758,7 @@ bool CConfigure::ReadData(const std::string &path)
 	// Dashboard: optional as well; an IP that is not set is not shown, the admin
 	// page logs in only when asked for (the TCP admin socket may be for scripts alone)
 	const std::pair<const std::string &, nlohmann::json> dashDefaults[] = {
-		{ g_Keys.dashboard.motd, "" }, { g_Keys.dashboard.lastheard, 40u }, { g_Keys.dashboard.filter, true },
+		{ g_Keys.dashboard.motd, "" }, { g_Keys.dashboard.lastheard, 40u }, { g_Keys.dashboard.lastheardmodule, 10u }, { g_Keys.dashboard.filter, true },
 		{ g_Keys.dashboard.links, 100u }, { g_Keys.dashboard.peers, 100u },
 		{ g_Keys.dashboard.linksip, "HideIP" }, { g_Keys.dashboard.peersip, "HideIP" }, { g_Keys.dashboard.ipmask, "*" },
 		{ g_Keys.dashboard.admin, false } };

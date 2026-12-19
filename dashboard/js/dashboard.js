@@ -48,7 +48,7 @@ function reflectorName() {
 }
 
 function options() {
-    return (S.info && S.info.dashboard) || { last_heard_rows: 40, filter: true, links_rows: 100, peers_rows: 100 };
+    return (S.info && S.info.dashboard) || { last_heard_rows: 40, last_heard_module_rows: 10, filter: true, links_rows: 100, peers_rows: 100 };
 }
 
 // "just now", "4 min ago", "2 h 5 min ago", "3 d ago"
@@ -192,9 +192,10 @@ var handlers = {
         var i = 0;
         while (i < S.lastHeard.length && S.lastHeard[i].time > st.time) i++;
         S.lastHeard.splice(i, 0, st);
-        // as long as urfd keeps it, so a reload shows the same list
-        var max = options().last_heard_rows || 40;
-        if (S.lastHeard.length > max) S.lastHeard.length = max;
+        // as long as urfd keeps it (per module), so a reload shows the same list
+        var max = options().last_heard_rows || 40, n = 0;
+        for (var j = 0; j < S.lastHeard.length; j++)
+            if (S.lastHeard[j].module === st.module && ++n > max) { S.lastHeard.splice(j, 1); break; }
         // the station on the air now has its position as well
         var air = S.onAir[st.module];
         if (air && air.cs === st.cs && st.locator) { air.locator = st.locator; air.lat = st.lat; air.lon = st.lon; }
@@ -413,16 +414,26 @@ function hideable(st) {
     var muted = a.network_lost > 0 || (a.fec && a.fec.uncorrectable > 0);
     return speechMs(a) < HIDE_SPEECH_MS && !muted;
 }
-// the entries the log has room for
-function logList() { return S.lastHeard.slice(0, options().last_heard_rows || 40); }
-// the last heard entries a visitor sees: those of the log, without the kerchunks when they are hidden
+// the log without a module filter: the newest LastHeard rows, of each module at most
+// LastHeardModule (0: no limit), so a busy module leaves room for the others. Filtered on
+// a module or a callsign the log shows all urfd keeps (LastHeard rows of each module)
+function inLog(list) {
+    var o = options(), max = o.last_heard_rows || 40, perMod = o.last_heard_module_rows === undefined ? 10 : o.last_heard_module_rows;
+    var count = Object.create(null), out = [];
+    for (var i = 0; i < list.length && out.length < max; i++) {
+        var m = list[i].module;
+        count[m] = (count[m] || 0) + 1;
+        if (!perMod || count[m] <= perMod) out.push(list[i]);
+    }
+    return out;
+}
+// the last heard entries a visitor sees, without the kerchunks when they are hidden
 function visibleHeard() {
-    var list = logList();
-    return hideShort ? list.filter(function (st) { return !hideable(st); }) : list;
+    return hideShort ? S.lastHeard.filter(function (st) { return !hideable(st); }) : S.lastHeard;
 }
 // kerchunks hidden where nothing else was heard (all modules for key '')
 function onlyShort(key) {
-    return hideShort && logList().some(function (st) { return (!key || st.module === key) && hideable(st); });
+    return hideShort && S.lastHeard.some(function (st) { return (!key || st.module === key) && hideable(st); });
 }
 
 // the input level for the log and the LCD: none without speech (it would read -100 dB)
@@ -605,11 +616,12 @@ URF.pages.users = {
         while (n === 0 || n % cols) { out += '<span class="key blank" aria-hidden="true"></span>'; n++; }
         keys.innerHTML = out;
 
-        var rows = '', live = Object.create(null), list = logList();
+        var rows = '', live = Object.create(null), list = S.lastHeard, inLogs = inLog(visibleHeard());
         list.forEach(function (st) {
             var on = S.onAir[st.module], isLive = !!on && on.cs === st.cs && !live[st.module];
             if (isLive) live[st.module] = true;
             rows += '<tr' + (isLive ? ' class="live"' : '') + ' data-m="' + h(st.module) + '" data-cs="' + h(st.cs) + '"'
+                + (inLogs.indexOf(st) >= 0 ? ' data-log="1"' : '')
                 + (!isLive && hideable(st) ? ' data-short="1"' : '') + '>'
                 + '<td class="state">' + (isLive ? '<span class="txtag">TX</span>' : '') + '</td>'
                 + '<td class="cs"><a href="https://www.qrz.com/db/' + encodeURIComponent(st.cs) + '" target="_blank" rel="noopener">' + h(st.cs) + '</a>'
@@ -656,7 +668,8 @@ function applyFilter() {
     document.querySelectorAll('#keys button.key').forEach(function (k) { k.setAttribute('aria-pressed', String(k.dataset.m === filter.m)); });
     var shown = 0, short = 0, rows = document.querySelectorAll('#log tbody tr[data-m]');
     rows.forEach(function (tr) {
-        var match = (!filter.m || tr.dataset.m === filter.m) && glob(filter.cs, tr.dataset.cs);
+        // without filters only the rows of the log (inLog); with one all urfd keeps
+        var match = (filter.m ? tr.dataset.m === filter.m : filter.cs || tr.dataset.log === '1') && glob(filter.cs, tr.dataset.cs);
         var ok = match && !(hideShort && tr.dataset.short === '1');
         if (match && !ok) short++;
         tr.hidden = !ok; if (ok) shown++;
