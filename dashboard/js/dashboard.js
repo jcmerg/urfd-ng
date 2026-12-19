@@ -6,7 +6,7 @@
 (function () {
 'use strict';
 
-var DASHBOARD_VERSION = '4.48.1';   // the urfd-ng release (urfd, tcd and dashboard share one version)
+var DASHBOARD_VERSION = '4.48.2';   // the urfd-ng release (urfd, tcd and dashboard share one version)
 var REPO_URL = 'https://github.com/jcmerg/urfd-ng';
 
 var $ = function (id) { return document.getElementById(id); };
