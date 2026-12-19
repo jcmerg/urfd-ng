@@ -715,6 +715,63 @@ def test_ysf_fich_fn_within_ft():
     assert comm and all(fn <= ft for fn, ft in comm), comm[:20]
 
 
+# -- the data channel of a DN talker (radio id, GPS) reaches the YSF listeners as sent -----------
+
+# a position as a Yaesu radio sends it (see test_ysf_vw.py)
+GPS_DT1 = bytes.fromhex("1b22625f355438555155")
+GPS_DT2 = bytes.fromhex("30782d626c201c2003bc")
+
+
+def ysf_dn_capture(tx, rx, **send_kw):
+    """tx sends 2 s on D (DG-ID 13), rx listens on D: rx's longest stream."""
+    with Linked(tx, rx):
+        ysf_select(rx, module="D")
+        rx.start_capture()
+        tx.send_frames(audio.encode("dmr", fixture(2.0)), dgid=DGID["D"], **send_kw)
+        rx.wait_quiet(1.0, timeout=8)
+        cap = rx.stop_capture()
+    return longest(cap)
+
+
+@pytest.mark.needs_ambe
+def test_ysf_dn_radio_id_and_gps_passed():
+    """Rem3/4 (radio id) and DT1/DT2 (GPS) go out as the talker's radio sent them."""
+    s = ysf_dn_capture(ysf("DL1AAA"), ysf("DL1BBB"),
+                       dch={5: b"     Ab1Cd", 6: GPS_DT1, 7: GPS_DT2})
+    save("ysf_dn_radio_id_and_gps", {"meta": s.meta})
+    dch = s.meta.get("dch", {})
+    assert dch.get("5") == "     Ab1Cd", dch
+    assert dch.get("6") == GPS_DT1.decode("latin-1"), dch
+    assert dch.get("7") == GPS_DT2.decode("latin-1"), dch
+    assert s.meta.get("ft") == 7, s.meta
+
+
+@pytest.mark.needs_ambe
+def test_ysf_dn_ft6_kept():
+    """A radio with a DCH cycle of 7 frames (FT 6): the listeners get FT 6, FN within it."""
+    tx, rx = ysf("DL1AAA"), ysf("DL1BBB")
+    s = ysf_dn_capture(tx, rx, ft=6)
+    comm = [(fn, ft) for fi, fn, ft, dg, ok in rx.rx_fich if fi == 1]
+    save("ysf_dn_ft6_kept", {"fn_ft": comm[:20]})
+    assert comm and all(ft == 6 and fn <= 6 for fn, ft in comm), comm[:20]
+    assert s.ended, s.meta
+
+
+@pytest.mark.needs_ambe
+def test_ysf_fill_values_for_other_sources():
+    """A talker from another mode has no YSF data channel: the fill radio id as before."""
+    tx, rx = nxdn("DL1AAA", module="D", hdr_style="urfd"), ysf("DL1BBB")
+    with Linked(tx, rx):
+        ysf_select(rx, module="D")
+        rx.start_capture()
+        tx.send_pcm(fixture(2.0))
+        rx.wait_quiet(1.0, timeout=8)
+        cap = rx.stop_capture()
+    s = longest(cap)
+    save("ysf_fill_values_for_other_sources", {"meta": s.meta})
+    assert s.meta.get("dch", {}).get("5") == "     G0gBJ", s.meta
+
+
 @pytest.mark.needs_ambe
 def test_ysf_late_entry():
     """Voice without a header (late entry / lost header): urfd builds the header from the
