@@ -17,11 +17,13 @@ class CDStarDprs
 public:
 	void Reset(void);
 	// one frame's 3 slow data bytes and its D-Star frame number (0-20);
-	// true when the frame completed a position that differs from the last one
-	bool Add(uint8_t frame, const uint8_t *dvdata, double &lat, double &lon);
+	// true when the frame completed a position that differs from the last one;
+	// aprs: its GPS-A packet "CALL>DEST,PATH:info" without "$$CRCxxxx,",
+	// empty for an NMEA sentence
+	bool Add(uint8_t frame, const uint8_t *dvdata, double &lat, double &lon, std::string &aprs);
 
 private:
-	bool ParseLine(const std::string &line, double &lat, double &lon) const;
+	bool ParseLine(const std::string &line, double &lat, double &lon, std::string &aprs) const;
 
 	uint8_t     m_Block[6] = {};
 	uint8_t     m_Frame = 0xFF;	// frame of the first half in m_Block, 0xFF = none

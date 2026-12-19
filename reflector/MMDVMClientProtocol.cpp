@@ -1036,7 +1036,7 @@ void CMMDVMClientProtocol::OnDMRDVoiceFrameIn(const CBuffer &Buffer, uint32_t sr
 		double lat, lon;
 		if (0 == i && stream->DmrGpsIn(*frame, lat, lon))
 		{
-			g_Reflector.GetUsers()->Location(stream->GetUserCallsign(), lat, lon);
+			g_Reflector.GetUsers()->Location(SPosition{ stream->GetUserCallsign(), stream->GetModule(), EPositionSource::dmr, lat, lon, "" });
 			g_Reflector.ReleaseUsers();
 		}
 		stream->Push(std::move(frame));

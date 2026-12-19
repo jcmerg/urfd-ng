@@ -80,7 +80,7 @@ void CDStarDprs::Reset(void)
 	m_HavePos = false;
 }
 
-bool CDStarDprs::Add(uint8_t frame, const uint8_t *dvdata, double &lat, double &lon)
+bool CDStarDprs::Add(uint8_t frame, const uint8_t *dvdata, double &lat, double &lon, std::string &aprs)
 {
 	// slow data comes in 6 byte blocks over frames 1+2, 3+4 ... 19+20;
 	// the protocols pass the frame byte on, with 0x40 set on the last one
@@ -113,11 +113,13 @@ bool CDStarDprs::Add(uint8_t frame, const uint8_t *dvdata, double &lat, double &
 		if ('\r' == c || '\n' == c)
 		{
 			double la, lo;
-			if (!m_Line.empty() && ParseLine(m_Line, la, lo) && (!m_HavePos || la != m_Lat || lo != m_Lon))
+			std::string packet;
+			if (!m_Line.empty() && ParseLine(m_Line, la, lo, packet) && (!m_HavePos || la != m_Lat || lo != m_Lon))
 			{
 				m_HavePos = true;
 				m_Lat = lat = la;
 				m_Lon = lon = lo;
+				aprs = packet;
 				found = true;
 			}
 			m_Line.clear();
@@ -130,8 +132,9 @@ bool CDStarDprs::Add(uint8_t frame, const uint8_t *dvdata, double &lat, double &
 	return found;
 }
 
-bool CDStarDprs::ParseLine(const std::string &line, double &lat, double &lon) const
+bool CDStarDprs::ParseLine(const std::string &line, double &lat, double &lon, std::string &aprs) const
 {
+	aprs.clear();
 	// GPS-A: "$$CRCxxxx," and an APRS packet "CALL>DEST,PATH:info"
 	if (0 == line.compare(0, 5, "$$CRC"))
 	{
@@ -156,8 +159,11 @@ bool CDStarDprs::ParseLine(const std::string &line, double &lat, double &lon) co
 		// "ddmm.mmN" symbol table "dddmm.mmE" symbol
 		if (info.size() < pos + 19)
 			return false;
-		return Coordinate(info.substr(pos, 7), 2, info[pos + 7], lat)
-		    && Coordinate(info.substr(pos + 9, 8), 3, info[pos + 17], lon);
+		if (!Coordinate(info.substr(pos, 7), 2, info[pos + 7], lat)
+		 || !Coordinate(info.substr(pos + 9, 8), 3, info[pos + 17], lon))
+			return false;
+		aprs = packet;
+		return true;
 	}
 
 	// NMEA: "$GPRMC,..." or "$GPGGA,...", any talker (GP, GN, GL, ...), with checksum

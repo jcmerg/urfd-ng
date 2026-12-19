@@ -79,7 +79,7 @@ protected:
 	bool IsListenOnlyClient(const CIp &);
 
 	// position helpers
-	void OnGnssIn(const CCallsign &, const uint8_t *);
+	void OnGnssIn(const CCallsign &, char module, const uint8_t *);
 
 	// echo helpers
 	bool IsEchoPlaybackFor(const CClient &, char) const;

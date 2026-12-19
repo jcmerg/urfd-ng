@@ -628,7 +628,7 @@ bool CYsfClientProtocol::IsValidDvFramePacket(const CIp &Ip, const CYSFFICH &Fic
 			dchOk = payload.readVDMode2Data((unsigned char *)&(Buffer.data()[35]), dch);
 			if ( dchOk && m_Gps.Of(uiStreamId).AddVD2(Fich.getFN(), Fich.getFT(), dch, lat, lon) )
 			{
-				g_Reflector.GetUsers()->Location(csMY, lat, lon);
+				g_Reflector.GetUsers()->Location(SPosition{ csMY, stream ? stream->GetModule() : ' ', EPositionSource::ysf, lat, lon, "" });
 				g_Reflector.ReleaseUsers();
 			}
 		}

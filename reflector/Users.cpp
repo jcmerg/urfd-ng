@@ -324,8 +324,10 @@ CUser *CUsers::StreamEntry(char module, const CCallsign &talker, std::time_t sta
 	return nullptr;
 }
 
-void CUsers::Location(const CCallsign &my, double lat, double lon)
+void CUsers::Location(const SPosition &pos)
 {
+	const CCallsign &my = pos.callsign;
+	double lat = pos.lat, lon = pos.lon;
 	if ( (lat < -90.0) || (lat >= 90.0) || (lon < -180.0) || (lon >= 180.0) )
 		return;
 	const auto loc = CUser::Locator(lat, lon);

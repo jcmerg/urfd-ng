@@ -24,6 +24,7 @@
 #include <map>
 #include <mutex>
 
+#include "Position.h"
 #include "User.h"
 #include "TCPacketDef.h"
 
@@ -66,7 +67,8 @@ public:
 	// the talker on a module turned out to be someone else: the live station
 	// and its last heard entry take the new callsign
 	void   StationRenamed(char module, const CCallsign &from, const CCallsign &to);
-	void   Location(const CCallsign &, double lat, double lon);
+	// a position a protocol read from a stream: to the talker's last heard entry
+	void   Location(const SPosition &pos);
 	// [Modules] HideUnlisted: a talker on such a module the ID databases do not know is not shown
 	static bool IsHidden(const CCallsign &my, char module);
 

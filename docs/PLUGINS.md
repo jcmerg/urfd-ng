@@ -71,6 +71,15 @@ Each plugin gets an `EProtocol` of its own after `EProtocol::plugin`
 The gatekeeper treats plugin clients like nodes (`IsNodeListedOk`) in
 `MayLink` and `MayTransmit`.
 
+### DMR GPS
+
+`CProtocol::OnDvFramePacketIn` reads a DMR radio's GPS Info LC from the
+embedded LCs of a stream's frames when `ReadsDmrGps()` is true. By default it
+is true for the built-in DMR protocols only (`IsDmrProtocol()`). A plugin whose
+frames carry DMR bursts overrides it (`bool ReadsDmrGps(void) const override
+{ return true; }`); its positions then go to the last heard list like those of
+the built-in DMR protocols and count as DMR positions.
+
 ### Logins
 
 `ECredService` takes any service name of 1 to 16 lower case letters and

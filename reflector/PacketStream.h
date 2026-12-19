@@ -85,7 +85,7 @@ public:
 	char             GetRpt2Module(void) const      { return m_DvHeader.GetRpt2Module(); }
 	CCodecStream    *GetCodecStream(void) const     { return m_CodecStream.get(); }
 	// a D-Star frame's slow data, true with a new DPRS position
-	bool             DprsIn(const CDvFramePacket &frame, double &lat, double &lon) { return m_Dprs.Add(frame.GetDstarPacketId(), frame.GetDvData(), lat, lon); }
+	bool             DprsIn(const CDvFramePacket &frame, double &lat, double &lon, std::string &aprs) { return m_Dprs.Add(frame.GetDstarPacketId(), frame.GetDvData(), lat, lon, aprs); }
 	bool             DmrGpsIn(const CDvFramePacket &frame, double &lat, double &lon) { return m_DmrGps.Collect(frame.GetDmrPacketId(), frame.GetDvSync(), lat, lon); }
 	bool             HasCodecStream(void) const      { return m_CodecStream != nullptr; }
 	// whether the open stream goes through the transcoder, fixed when it opened
