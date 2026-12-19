@@ -71,6 +71,29 @@ Each plugin gets an `EProtocol` of its own after `EProtocol::plugin`
 The gatekeeper treats plugin clients like nodes (`IsNodeListedOk`) in
 `MayLink` and `MayTransmit`.
 
+### Codec
+
+The router passes a module's streams to every protocol, but without a
+transcoder on the module a frame carries only the codec it came in with (the
+others are zeros, which decode as noise or silence). So it gives a built-in
+protocol only the streams of its codec, and with a transcoder nothing in a
+codec its tcd has no vocoder for. A plugin's protocol says its codec with
+`CProtocol::GetCodec()`:
+
+```cpp
+// a protocol whose frames carry DMR bursts (AMBE+2)
+ECodecType GetCodec(void) const override { return ECodecType::dmr; }
+```
+
+- With a codec (`dmr`, `dstar`, `p25`, `c2_1600`/`c2_3200`, `usrp`/`svx`) it
+  is routed like a built-in protocol of that codec: on a module without a
+  transcoder it gets only the streams of its codec, and its streams go only to
+  protocols that carry that codec; on a module with one it gets no stream when
+  that module's tcd has no vocoder for its codec (D-Star, DMR).
+- `ECodecType::none`, the default: it gets every stream as it comes and its
+  streams go to every protocol, as before 4.48.2. That suits a plugin that
+  only carries streams on, e.g. a link to another reflector.
+
 ### Positions
 
 A position a protocol reads goes to `CUsers::Location(const SPosition &)`

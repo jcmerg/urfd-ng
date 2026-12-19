@@ -128,6 +128,12 @@ public:
 	// OnDvFramePacketIn reads a DMR radio's GPS from its frames' embedded LCs;
 	// a plugin whose frames carry DMR bursts overrides it to return true
 	virtual bool ReadsDmrGps(void) const { return IsDmrProtocol(); }
+	// the voice codec a plugin's protocol sends and takes (ECodecType::dmr for DMR
+	// bursts, dstar, p25, ...): the router gives it and takes from it the streams
+	// as to a built-in protocol of that codec (Reflector.cpp), without a transcoder
+	// only those of its codec. ECodecType::none, the default: every stream as it
+	// comes, and its streams go everywhere (as before 4.48.2)
+	virtual ECodecType GetCodec(void) const { return ECodecType::none; }
 
 protected:
 	// stream helpers

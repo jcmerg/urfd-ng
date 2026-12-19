@@ -780,11 +780,26 @@ bool CReflector::MayLinkModule(char module, EProtocol p) const
 // router threads
 
 
-// The codec a stream from this protocol carries, none where it is not known
-// (interlinks carry every codec, plugins their own): a YSF header or frame says
-// VW (IMBE, as P25), else YSF is DN (AMBE+2); M17 says 1600 or 3200.
-static ECodecType SourceCodec(EProtocol p, ECodecType packetCodec)
+// Two codecs one protocol sends both of: M17's two Codec 2 rates, and the PCM of
+// USRP and SvxLink
+static bool SameVoice(ECodecType a, ECodecType b)
 {
+	auto c2 = [](ECodecType c) { return ECodecType::c2_1600 == c || ECodecType::c2_3200 == c; };
+	auto pcm = [](ECodecType c) { return ECodecType::usrp == c || ECodecType::svx == c; };
+	return a == b || (c2(a) && c2(b)) || (pcm(a) && pcm(b));
+}
+
+// The codec a stream from this protocol carries, none where it is not known
+// (interlinks carry every codec, a plugin the one it declares, CProtocol::GetCodec,
+// proto is its protocol): a YSF header or frame says VW (IMBE, as P25), else YSF
+// is DN (AMBE+2); M17 says 1600 or 3200.
+static ECodecType SourceCodec(EProtocol p, ECodecType packetCodec, const CProtocol *proto)
+{
+	if (IsPluginProtocol(p))
+	{
+		const ECodecType own = proto ? proto->GetCodec() : ECodecType::none;
+		return (ECodecType::none != own && SameVoice(own, packetCodec)) ? packetCodec : own;
+	}
 	switch (p)
 	{
 	case EProtocol::dextra: case EProtocol::dplus: case EProtocol::dcs: case EProtocol::g3:
@@ -808,8 +823,11 @@ static ECodecType SourceCodec(EProtocol p, ECodecType packetCodec)
 }
 
 // whether a protocol can send a stream of this codec as it came (no transcoder)
-static bool CarriesCodec(EProtocol p, ECodecType c)
+static bool CarriesCodec(const CProtocol &proto, ECodecType c)
 {
+	const EProtocol p = proto.GetProtocolType();
+	if (IsPluginProtocol(p))
+		return ECodecType::none == proto.GetCodec() || SameVoice(proto.GetCodec(), c);
 	switch (p)
 	{
 	case EProtocol::dextra: case EProtocol::dplus: case EProtocol::dcs: case EProtocol::g3:
@@ -826,15 +844,19 @@ static bool CarriesCodec(EProtocol p, ECodecType c)
 	case EProtocol::usrp: case EProtocol::svx: case EProtocol::svxreflector:
 		return ECodecType::usrp == c || ECodecType::svx == c;	// PCM both
 	default:
-		return true;	// interlinks and plugins take every stream
+		return true;	// interlinks take every stream
 	}
 }
 
 // whether the stream's tcd codes what protocol p sends of a transcoded stream:
 // not D-Star, or DMR (AMBE+2, also for NXDN), when it has no vocoder for it (as
-// the stream opened). YSF gets VW (IMBE) then (YSFProtocol)
-static bool TcdCodesFor(EProtocol p, const CPacketStream &stream)
+// the stream opened). YSF gets VW (IMBE) then (YSFProtocol); a plugin is asked
+// for the codec it declares
+static bool TcdCodesFor(const CProtocol &proto, const CPacketStream &stream)
 {
+	const EProtocol p = proto.GetProtocolType();
+	if (IsPluginProtocol(p))
+		return stream.TcdCodes(proto.GetCodec());
 	switch (p)
 	{
 	case EProtocol::dextra: case EProtocol::dplus: case EProtocol::dcs: case EProtocol::g3:
@@ -897,10 +919,13 @@ void CReflector::RouterThread(const char ThisModule)
 			srcInstance = ownerClient->GetOwnerProtocol();
 		}
 
-		const ECodecType srcCodec = SourceCodec(srcProto, packet->GetCodecIn());
-
 		// iterate on all protocols
 		m_Protocols.Lock();
+		// a plugin's client names no protocol instance: its protocol, the one of its type
+		const CProtocol *srcCodecProto = srcInstance;
+		if (!srcCodecProto && IsPluginProtocol(srcProto))
+			srcCodecProto = m_Protocols.FindByType(srcProto);
+		const ECodecType srcCodec = SourceCodec(srcProto, packet->GetCodecIn(), srcCodecProto);
 		for ( auto it=m_Protocols.begin(); it!=m_Protocols.end(); it++ )
 		{
 			// bidirectional block: skip if target blocks source or vice versa
@@ -950,10 +975,10 @@ void CReflector::RouterThread(const char ThisModule)
 			// without the transcoder a module carries only the source's codec: a
 			// protocol of another one would send empty frames (zeros, which decode
 			// as noise), so it gets no stream
-			if (!streamIn->IsTranscoding() && packet->IsLocalOrigin() && ECodecType::none != srcCodec && !CarriesCodec(dstProto, srcCodec))
+			if (!streamIn->IsTranscoding() && packet->IsLocalOrigin() && ECodecType::none != srcCodec && !CarriesCodec(**it, srcCodec))
 				continue;
 			// with it, a codec tcd has no vocoder for stays silence: its protocols get no stream
-			if (streamIn->IsTranscoding() && packet->IsLocalOrigin() && !TcdCodesFor(dstProto, *streamIn))
+			if (streamIn->IsTranscoding() && packet->IsLocalOrigin() && !TcdCodesFor(**it, *streamIn))
 				continue;
 
 			auto copy = packet->Copy();
