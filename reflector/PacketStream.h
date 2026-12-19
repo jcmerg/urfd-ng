@@ -61,6 +61,8 @@ public:
 	// read by other protocols' threads while the stream opens and closes
 	std::shared_ptr<CClient> GetOwnerClient(void)   { return std::atomic_load(&m_OwnerClient); }
 	const CIp       *GetOwnerIp(void);
+	// opened by a peer reflector (URF, XLX, DCS or M17 interlink)
+	bool             IsFromPeer(void)               { const auto c = GetOwnerClient(); return c && c->IsPeer(); }
 	bool             IsExpired(void) const          { return (m_LastPacketTime.time() > STREAM_TIMEOUT); }
 	// longer than [Modules] MaxTx allows (an echo playback has no limit)
 	bool             IsOverMaxTx(void) const        { return m_uiMaxTx && !m_bEcho && m_OpenTime.time() >= m_uiMaxTx; }

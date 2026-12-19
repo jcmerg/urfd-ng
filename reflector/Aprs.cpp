@@ -32,6 +32,10 @@
 #define APRS_BACKOFF_MAX    300u
 #define APRS_CONNECT_TIMEOUT 10     // seconds for the TCP connect and a send
 #define APRS_SILENCE        120     // seconds without a line from the server (it sends one every 20 s): gone
+#define APRS_RATE_MIN       60      // seconds between two packets of a station
+#define APRS_RATE_REPEAT    1800    // seconds after which a station that did not move is sent again
+#define APRS_MOVED_M        100.0   // metres a station moves to count as moved, when exact
+#define APRS_OBJECT_EVERY   1800    // seconds between two objects of the reflector
 
 ////////////////////////////////////////////////////////////////////////////////////////
 // settings
@@ -59,14 +63,22 @@ CAprs::SSettings CAprs::Read(void)
 			s.modulePrecision[m] = g_Configure.GetUnsigned(AprsPrecisionKeyOf(m));
 	}
 	s.reflector = str(g_Keys.names.callsign);
+	s.url = str(g_Keys.names.url);
+	s.object = g_Configure.Contains(k.latitude) && g_Configure.Contains(k.longitude);
+	if (s.object)
+	{
+		s.lat = std::stod(g_Configure.GetString(k.latitude));
+		s.lon = std::stod(g_Configure.GetString(k.longitude));
+	}
 	return s;
 }
 
 // on a module of Modules, from D-Star or DMR, or from YSF or M17 where Sources<M>
-// (else Sources) has them; never a station without a callsign
+// (else Sources) has them; never a station without a callsign, nor one heard over an
+// interlink (the reflector it talks on reports it)
 bool CAprs::Reports(const SSettings &s, const SPosition &pos) const
 {
-	if (!s.enabled || ' ' == pos.module || std::string::npos == s.modules.find(pos.module))
+	if (!s.enabled || pos.interlink || ' ' == pos.module || std::string::npos == s.modules.find(pos.module))
 		return false;
 	if (EPositionSource::ysf == pos.source || EPositionSource::m17 == pos.source)
 	{
@@ -85,6 +97,60 @@ unsigned CAprs::Precision(const SSettings &s, char module) const
 {
 	const auto it = s.modulePrecision.find(module);
 	return (s.modulePrecision.end() == it) ? s.precision : it->second;
+}
+
+int64_t CAprs::Now(void)
+{
+	return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// metres between two positions (haversine)
+static double Distance(double lat1, double lon1, double lat2, double lon2)
+{
+	const double r = 3.14159265358979323846 / 180.0;
+	const double dlat = (lat2 - lat1) * r, dlon = (lon2 - lon1) * r;
+	const double a = std::sin(dlat / 2) * std::sin(dlat / 2) + std::cos(lat1 * r) * std::cos(lat2 * r) * std::sin(dlon / 2) * std::sin(dlon / 2);
+	return 2.0 * 6371000.0 * std::asin(std::min(1.0, std::sqrt(a)));
+}
+
+// once a minute at most; again only when it left the field of the precision (moved
+// 100 m when exact), else after 30 minutes
+bool CAprs::Due(const std::string &src, unsigned level, double lat, double lon)
+{
+	const int64_t now = Now();
+	// a station last sent 30 minutes ago would go out anyway: forget it
+	if (now - m_RatePruned >= APRS_RATE_MIN)
+	{
+		m_RatePruned = now;
+		for (auto it = m_Rate.begin(); it != m_Rate.end();)
+			it = (now - it->second.sent >= APRS_RATE_REPEAT) ? m_Rate.erase(it) : std::next(it);
+	}
+	const std::string field = level ? AprsLat(lat, level) + AprsLon(lon, level) : std::string();
+	const auto it = m_Rate.find(src);
+	if (m_Rate.end() != it)
+	{
+		const SRate &r = it->second;
+		if (now - r.sent < APRS_RATE_MIN)
+			return false;
+		const bool moved = level ? (field != r.field) : (!r.field.empty() || Distance(r.lat, r.lon, lat, lon) >= APRS_MOVED_M);
+		if (!moved && now - r.sent < APRS_RATE_REPEAT)
+			return false;
+	}
+	m_Rate[src] = SRate{ now, field, lat, lon };
+	return true;
+}
+
+// ";NAME     *DDHHMMz" exact position, "Modules A,B <DashboardUrl>"; empty without coordinates
+std::string CAprs::ObjectLine(const SSettings &s)
+{
+	if (!s.object)
+		return std::string();
+	std::string comment = "Modules ";
+	for (size_t i = 0; i < s.modules.size(); i++)
+		comment += (i ? "," : "") + std::string(1, s.modules[i]);
+	if (!s.url.empty())
+		comment += " " + s.url;
+	return AprsObject(s.callsign, s.reflector, std::time(nullptr), s.lat, s.lon, comment);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////
@@ -127,15 +193,15 @@ void CAprs::Stop(void)
 void CAprs::Reload(void)
 {
 	SSettings s = Read();
+	bool off = false;
 	{
 		std::lock_guard<std::mutex> lock(m_Mutex);
 		const bool login = s.callsign != m_Settings.callsign || s.passcode != m_Settings.passcode || s.server != m_Settings.server;
 		const bool was = m_Settings.enabled;
-		m_Settings = s;
+		m_Settings = s;	// the stations' rate (m_Rate) stays
 		if (!s.enabled)
 		{
-			if (was)
-				std::cout << "APRS: switched off" << std::endl;
+			off = was;
 			m_LastState.clear();	// switched on again, the state is logged anew
 			m_ReconnectNow = true;	// ends the connection
 			m_Queue.clear();
@@ -147,6 +213,9 @@ void CAprs::Reload(void)
 		}
 	}
 	m_Wake.notify_all();
+	// not under m_Mutex: a stalled stdout must not hold Report (voice) up
+	if (off)
+		std::cout << "APRS: switched off" << std::endl;
 }
 
 void CAprs::Report(const SPosition &pos)
@@ -154,11 +223,34 @@ void CAprs::Report(const SPosition &pos)
 	std::lock_guard<std::mutex> lock(m_Mutex);
 	if (!m_Connected || !Reports(m_Settings, pos))
 		return;
-	const std::string src = AprsSource(pos.callsign.GetBase(), m_Settings.ssid);
-	if (src.empty())
-		return;
+	const unsigned level = Precision(m_Settings, pos.module);
 	const std::string comment = "via " + m_Settings.reflector + " " + std::string(1, pos.module);
-	m_Queue.push_back(AprsPosition(src, pos.lat, pos.lon, Precision(m_Settings, pos.module), comment));
+	std::string src, packet;
+	if (EPositionSource::dstar == pos.source && !pos.aprs.empty())
+	{
+		// D-Star GPS-A: the radio's own packet when exact, else rebuilt from its source
+		if (0 == level)
+		{
+			packet = AprsPassThrough(pos.aprs);
+			src = packet.substr(0, packet.find('>'));
+		}
+		else
+		{
+			src = AprsSource(pos.aprs.substr(0, pos.aprs.find('>')), 0);
+			if (!src.empty())
+				packet = AprsPosition(src, pos.lat, pos.lon, level, comment);
+		}
+	}
+	else
+	{
+		// D-Star NMEA, DMR, YSF, M17: the stream's callsign with Ssid
+		src = AprsSource(pos.callsign.GetBase(), m_Settings.ssid);
+		if (!src.empty())
+			packet = AprsPosition(src, pos.lat, pos.lon, level, comment);
+	}
+	if (src.empty() || packet.empty() || !Due(src, level, pos.lat, pos.lon))
+		return;
+	m_Queue.push_back(packet);
 	while (m_Queue.size() > APRS_QUEUE_MAX)
 		m_Queue.pop_front();
 }
@@ -180,11 +272,20 @@ nlohmann::json CAprs::Status(void) const
 
 void CAprs::LogState(const std::string &state)
 {
-	std::lock_guard<std::mutex> lock(m_Mutex);
-	if (state == m_LastState)
-		return;
-	m_LastState = state;
+	{
+		std::lock_guard<std::mutex> lock(m_Mutex);
+		if (state == m_LastState)
+			return;
+		m_LastState = state;
+	}
+	// not under m_Mutex: a stalled stdout must not hold Report (voice) up
 	std::cout << "APRS: " << state << std::endl;
+}
+
+bool CAprs::Interrupted(void)
+{
+	std::lock_guard<std::mutex> lock(m_Mutex);
+	return !m_Run || m_ReconnectNow;
 }
 
 bool CAprs::Wait(unsigned seconds)
@@ -270,11 +371,8 @@ int CAprs::Connect(const SSettings &s)
 			errno = ETIMEDOUT;
 			while (left-- > 0)
 			{
-				{
-					std::lock_guard<std::mutex> lock(m_Mutex);
-					if (!m_Run || m_ReconnectNow)
-						break;
-				}
+				if (Interrupted())
+					break;
 				const int n = poll(&p, 1, 250);
 				if (n > 0)
 				{
@@ -316,8 +414,12 @@ bool CAprs::SendLine(int fd, const std::string &line)
 		}
 		if (n < 0 && (EAGAIN == errno || EWOULDBLOCK == errno || EINTR == errno))
 		{
+			// in slices, so Stop and Reload do not wait for a stuck send
 			struct pollfd p { fd, POLLOUT, 0 };
-			if (poll(&p, 1, APRS_CONNECT_TIMEOUT * 1000) > 0)
+			int left = APRS_CONNECT_TIMEOUT * 4, n = 0;
+			while (left-- > 0 && !Interrupted() && 0 == (n = poll(&p, 1, 250)))
+				;
+			if (n > 0 || (n < 0 && EINTR == errno))
 				continue;
 		}
 		return false;
@@ -343,6 +445,8 @@ void CAprs::Session(int fd, const SSettings &s)
 
 	std::string rx;
 	auto heard = std::chrono::steady_clock::now();
+	bool objectDue = true;
+	int64_t objectSent = 0;
 	while (true)
 	{
 		struct pollfd p { fd, POLLIN, 0 };
@@ -397,7 +501,20 @@ void CAprs::Session(int fd, const SSettings &s)
 			off = !m_Settings.enabled;
 			again = m_ReconnectNow;
 			if (!off && !again)
-				out.swap(m_Queue);
+			{
+				// the reflector first, at login and every 30 minutes (Modules as reloaded)
+				if (objectDue || Now() - objectSent >= APRS_OBJECT_EVERY)
+				{
+					objectDue = false;
+					const std::string object = ObjectLine(m_Settings);
+					if (!object.empty())
+						out.push_back(object);
+					objectSent = Now();
+				}
+				for (auto &packet : m_Queue)
+					out.push_back(std::move(packet));
+				m_Queue.clear();
+			}
 		}
 		if (off || again)
 		{

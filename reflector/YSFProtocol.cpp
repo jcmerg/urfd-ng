@@ -759,7 +759,7 @@ bool CYsfProtocol::IsValidDvFramePacket(const CIp &Ip, const CYSFFICH &Fich, con
 			{
 				// the stream a late entry opened above, if any
 				const auto talking = stream ? stream : GetStream(uiStreamId, &Ip);
-				g_Reflector.GetUsers()->Location(SPosition{ csMY, talking ? talking->GetModule() : ' ', EPositionSource::ysf, lat, lon, "" });
+				g_Reflector.GetUsers()->Location(SPosition{ csMY, talking ? talking->GetModule() : ' ', EPositionSource::ysf, lat, lon, "", false });
 				g_Reflector.ReleaseUsers();
 			}
 		}

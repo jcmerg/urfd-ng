@@ -1117,7 +1117,7 @@ bool CConfigure::ReadData(const std::string &path)
 				else if (0 == key.compare("Passcode"))
 				{
 					// never in a message: it is the password of the callsign on APRS-IS
-					if (!value.empty() && value.size() <= 5 && std::all_of(value.begin(), value.end(), ::isdigit) && std::stoul(value) <= 32767)
+					if (!value.empty() && value.size() <= 5 && std::all_of(value.begin(), value.end(), [](unsigned char c) { return std::isdigit(c); }) && std::stoul(value) <= 32767)
 						data[g_Keys.aprs.passcode] = value;
 					else
 					{
@@ -1133,7 +1133,7 @@ bool CConfigure::ReadData(const std::string &path)
 					checkModules(m);
 					data[g_Keys.aprs.modules] = m;
 				}
-				else if (0 == key.compare("Sources") || (8 == key.size() && 0 == key.compare(0, 7, "Sources") && isupper(key[7])))
+				else if (0 == key.compare("Sources") || (8 == key.size() && 0 == key.compare(0, 7, "Sources") && std::isupper((unsigned char)key[7])))
 				{
 					std::string list;
 					if (aprsSources(value, list))
@@ -1142,7 +1142,7 @@ bool CConfigure::ReadData(const std::string &path)
 				}
 				else if (0 == key.compare("Precision"))
 					data[g_Keys.aprs.precision] = getUnsigned(value, "APRS Precision", 0, 4, 3);
-				else if (10 == key.size() && 0 == key.compare(0, 9, "Precision") && isupper(key[9]))
+				else if (10 == key.size() && 0 == key.compare(0, 9, "Precision") && std::isupper((unsigned char)key[9]))
 					data[AprsPrecisionKeyOf(key[9])] = getUnsigned(value, "APRS " + key, 0, 4, 3);
 				else if (0 == key.compare("Ssid"))
 					data[g_Keys.aprs.ssid] = getUnsigned(value, "APRS Ssid", 0, 15, 10);
@@ -2497,7 +2497,7 @@ bool CConfigure::SplitAprsServer(const std::string &server, std::string &host, u
 	else if (std::string::npos != host.find(':'))
 		return false;	// IPv6 needs its brackets
 	const std::string p = server.substr(colon + 1);
-	if (p.size() > 5 || !std::all_of(p.begin(), p.end(), ::isdigit))
+	if (p.size() > 5 || !std::all_of(p.begin(), p.end(), [](unsigned char c) { return std::isdigit(c); }))
 		return false;
 	const unsigned long n = std::stoul(p);
 	if (0 == n || n > 65535)

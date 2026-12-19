@@ -99,7 +99,7 @@ void CM17Protocol::Task(void)
 				{
 					// the module of the stream my talks on, ' ' when none is open
 					const auto stream = GetStream(Frame->GetStreamId(), &Ip);
-					OnGnssIn(my, stream ? stream->GetModule() : ' ', Frame->GetNonce());
+					OnGnssIn(my, stream ? stream->GetModule() : ' ', stream && stream->IsFromPeer(), Frame->GetNonce());
 				}
 
 				// xrf needs a voice frame every 20 ms and an M17 frame is 40 ms, so we need a duplicate
@@ -664,13 +664,13 @@ bool CM17Protocol::IsListenOnlyClient(const CIp &Ip)
 ////////////////////////////////////////////////////////////////////////////////////////
 // position helpers
 
-void CM17Protocol::OnGnssIn(const CCallsign &my, char module, const uint8_t *meta)
+void CM17Protocol::OnGnssIn(const CCallsign &my, char module, bool interlink, const uint8_t *meta)
 {
 	double lat, lon;
 	if ( !CM17Packet::GnssPosition(meta, lat, lon) )
 		return;
 
-	g_Reflector.GetUsers()->Location(SPosition{ my, module, EPositionSource::m17, lat, lon, "" });
+	g_Reflector.GetUsers()->Location(SPosition{ my, module, EPositionSource::m17, lat, lon, "", interlink });
 	g_Reflector.ReleaseUsers();
 }
 

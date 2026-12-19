@@ -7,8 +7,8 @@ Shared parts:
   * voice frames: 9 bytes AMBE (the 72-bit D-Star AMBE incl. FEC, as the
     `vocoder dstar` codec and the AMBE chips produce it) + 3 bytes slow data,
     20 ms each, packet id 0..20; id 0 carries the sync pattern 55 2D 16,
-  * slow data (scrambled with 70 4F 93): text message blocks 0x40..0x43 and the
-    radio header blocks 0x55, filler 0x66,
+  * slow data (scrambled with 70 4F 93): text message blocks 0x40..0x43, the
+    radio header blocks 0x55, GPS data (DPRS) blocks 0x3n with n characters, filler 0x66,
   * the end of a transmission: packet id | 0x40.
 
 Wire formats (public references: ircDDBGateway DExtra/DPlus/DCSProtocolHandler,
@@ -141,19 +141,44 @@ def header_frames(hdr41):
     return fr + [FILL] * (20 - len(fr))
 
 
+def gpsa_line(packet):
+    """An APRS packet as a D-Star radio sends it in GPS mode (GPS-A): "$$CRCxxxx," (CRC-16/X.25
+    of the packet, as Icom radios and ircDDBGateway compute it) + packet + CR."""
+    return f"$$CRC{crc_ccitt(packet.encode('ascii')):04X},{packet}\r"
+
+
+def nmea_line(body):
+    """'GPRMC,...' -> '$GPRMC,...*CS' + CR (the XOR checksum of the body)."""
+    cs = 0
+    for c in body.encode("ascii"):
+        cs ^= c
+    return f"${body}*{cs:02X}\r"
+
+
+def gps_blocks(lines):
+    """GPS data (DPRS) as blocks 0x30 | count + 5 bytes (the rest filler)."""
+    data = "".join(lines).encode("ascii")
+    return [bytes([0x30 | len(c)]) + c.ljust(5, b"\x66") for c in (data[i:i + 5] for i in range(0, len(data), 5))]
+
+
 class SlowDataEncoder:
     """Superframe 0, 2, 4.. carry the text message (if any), the others the header,
-    as ircDDBGateway's / the radios' encoders do (text first)."""
+    as ircDDBGateway's / the radios' encoders do (text first). With gps (lines of GPS
+    data, CR at the end) every superframe carries them instead, over and over, as a radio
+    in GPS mode does."""
 
-    def __init__(self, text=None, hdr41=None):
+    def __init__(self, text=None, hdr41=None, gps=None):
         self.text = text_frames(text) if text else None
         self.hdr = header_frames(hdr41) if hdr41 else None
+        self.gps = _blocks_to_frames(gps_blocks(gps)) if gps else None
 
     def frame(self, n):
         seq = n % 21
         if seq == 0:
             return SYNC
         sf = n // 21
+        if self.gps:
+            return scramble(self.gps[(sf * 20 + seq - 1) % len(self.gps)])
         table = None
         if self.text and (sf % 2 == 0 or not self.hdr):
             table = self.text
@@ -270,18 +295,19 @@ class DStarClient(UdpClient):
 
     def send_ambe(self, frames, text=None, my=None, suffix=None, ur=None, module=None, sid=None,
                   lose_end=False, no_header=False, header_at=(), header_repeat=1, first_seq=0,
-                  stop_event=None, slow_header=True, drop=(), late=None, repeat=()):
+                  stop_event=None, slow_header=True, drop=(), late=None, repeat=(), gps=None):
         """Send one transmission in real time. Returns a record of what went out.
         drop: indices of voice frames not sent (lost on the network): their
         time and sequence number pass as if they had been sent.
         late: {index: k} voice frames sent only after the next k frames
         (reordered on the network); a frame still held at the end goes out
         before the end frame. repeat: indices of voice frames sent a second
-        time after the next frame (duplicated on the network)."""
+        time after the next frame (duplicated on the network). gps: lines of
+        GPS data in the slow data (gpsa_line, nmea_line) in place of text and header."""
         sid = sid or random.randint(1, 0xFFFE)
         hdr = self.tx_header(my, suffix, ur, module)
         h41 = hdr.pack()
-        enc = SlowDataEncoder(text, h41 if slow_header else None)
+        enc = SlowDataEncoder(text, h41 if slow_header else None, gps)
         pacer = Pacer(0.02)
         if not no_header:
             for _ in range(header_repeat):

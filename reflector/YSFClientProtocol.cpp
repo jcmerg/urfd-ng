@@ -266,7 +266,7 @@ void CYsfClientProtocol::HandleIncoming(const CBuffer &Buffer, const CIp &Ip)
 
 			// the header carries no voice: its two frames are not pushed (as YSFProtocol)
 		}
-		else if (IsValidDvFramePacket(Ip, Fich, Buffer, Header, Frames))
+		else if (std::optional<SPosition> position; IsValidDvFramePacket(Ip, Fich, Buffer, Header, Frames, position))
 		{
 			// late entry header?
 			if (Header)
@@ -280,6 +280,16 @@ void CYsfClientProtocol::HandleIncoming(const CBuffer &Buffer, const CIp &Ip)
 				{
 					OnDvHeaderPacketIn(Header, Ip);
 				}
+			}
+
+			// the position to the last heard list, with the module of the stream (a late
+			// entry opened it just now)
+			if (position)
+			{
+				const auto stream = GetStream(Frames[0]->GetStreamId(), &Ip);
+				position->module = stream ? stream->GetModule() : ' ';
+				g_Reflector.GetUsers()->Location(*position);
+				g_Reflector.ReleaseUsers();
 			}
 
 			// push 5 voice frames
@@ -581,7 +591,7 @@ bool CYsfClientProtocol::IsValidDvHeaderPacket(const CIp &Ip, const CYSFFICH &Fi
 }
 
 bool CYsfClientProtocol::IsValidDvFramePacket(const CIp &Ip, const CYSFFICH &Fich, const CBuffer &Buffer,
-	std::unique_ptr<CDvHeaderPacket> &header, std::array<std::unique_ptr<CDvFramePacket>, 5> &frames)
+	std::unique_ptr<CDvHeaderPacket> &header, std::array<std::unique_ptr<CDvFramePacket>, 5> &frames, std::optional<SPosition> &position)
 {
 	if (Fich.getFI() == YSF_FI_COMMUNICATIONS)
 	{
@@ -626,11 +636,9 @@ bool CYsfClientProtocol::IsValidDvFramePacket(const CIp &Ip, const CYSFFICH &Fic
 			CYSFPayload payload;
 			double lat, lon;
 			dchOk = payload.readVDMode2Data((unsigned char *)&(Buffer.data()[35]), dch);
+			// reported by the caller, after a late entry header
 			if ( dchOk && m_Gps.Of(uiStreamId).AddVD2(Fich.getFN(), Fich.getFT(), dch, lat, lon) )
-			{
-				g_Reflector.GetUsers()->Location(SPosition{ csMY, stream ? stream->GetModule() : ' ', EPositionSource::ysf, lat, lon, "" });
-				g_Reflector.ReleaseUsers();
-			}
+				position = SPosition{ csMY, ' ', EPositionSource::ysf, lat, lon, "", false };
 		}
 
 		uint8_t fid = Buffer.data()[34];

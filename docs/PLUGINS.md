@@ -86,6 +86,10 @@ other use of positions.
   itself; its positions then count as DMR positions.
 - Any other position: the plugin builds an `SPosition` and calls
   `Location(const SPosition &)` itself.
+- `SPosition::interlink` is true for a position that came from another
+  reflector (a peer's stream). It reaches the last heard list but is not sent
+  to APRS-IS; the reflector the station talks on reports it. A plugin that
+  links reflectors sets it for what it receives from them.
 - The older `Location(const CCallsign &, double lat, double lon)` stays for
   existing plugins. It only updates the last heard list; such a position is
   not used anywhere else.
