@@ -356,7 +356,9 @@ void CProtocol::CheckStreamsTimeout(void)
 			auto owner = it->second->GetOwnerClient();
 			std::cout << "Stream of " << it->second->GetUserCallsign() << " on module " << it->second->GetModule()
 					  << " cut after " << it->second->GetMaxTx() << " s (MaxTx)" << std::endl;
-			if ( owner )
+			// a station waits for its PTT release; a peer or a connector carries others
+			// too, its next stream is taken (an AllStar node is one station)
+			if ( owner && !owner->IsPeer() && (!owner->IsLink() || owner->GetProtocol() == EProtocol::usrp) )
 				g_Reflector.CutTalker(owner.get(), it->second->GetModule());
 			g_Reflector.EndStream(it->second);
 			HandleQueue();

@@ -261,7 +261,15 @@ void CYsfProtocol::ReturnDgidClients(void)
 	for ( const auto &client : clients->OfProtocol(EProtocol::ysf) )
 	{
 		auto ysf = std::dynamic_pointer_cast<CYsfClient>(client);
-		if ( !ysf || ' ' == ysf->GetHomeModule() || client->IsAMaster() || ysf->DgidIdle() < 60.0 * m_DgidReturn )
+		if ( !ysf || ' ' == ysf->GetHomeModule() )
+			continue;
+		// the time starts when its own transmission ends
+		if ( client->IsAMaster() )
+		{
+			ysf->OwnTx();
+			continue;
+		}
+		if ( ysf->DgidIdle() < 60.0 * m_DgidReturn )
 			continue;
 		const char home = ysf->GetHomeModule();
 		ysf->ClearHome();

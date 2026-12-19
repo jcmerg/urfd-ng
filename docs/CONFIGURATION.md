@@ -161,7 +161,7 @@ MaxTx = 300                # every module: a transmission is cut after 5 minutes
 MaxTxD = 180               # module D: after 3 minutes
 ```
 
-`MaxTx = <seconds>` limits how long one transmission may last, `MaxTx<M>` sets it for module M and comes before `MaxTx`; 0, the default, is no limit (1 to 3600). When the time is up urfd ends the stream for every listener as if its end had been lost and logs `Stream of <callsign> on module <M> cut after <seconds> s (MaxTx)`. What the station still sends of that transmission goes nowhere; once it has stopped sending for 1.6 s (PTT released) its next transmission is taken as usual. It holds for every protocol and for streams from interlinked reflectors; the echo's playback has no limit. A SIGHUP applies new values from the next transmission on.
+`MaxTx = <seconds>` limits how long one transmission may last, `MaxTx<M>` sets it for module M and comes before `MaxTx`; 0, the default, is no limit (1 to 3600). When the time is up urfd ends the stream for every listener as if its end had been lost and logs `Stream of <callsign> on module <M> cut after <seconds> s (MaxTx)`. What a station linked here still sends of that transmission goes nowhere; once it has stopped sending for 1.6 s (PTT released) its next transmission is taken as usual. A stream from an interlinked reflector or a client connector (MMDVMClient, OpenBridge, the D-Star and YSF connectors, SvxReflector), which carry other stations too, is only ended. It holds for every protocol; the echo's playback has no limit. A SIGHUP applies new values from the next transmission on.
 
 ## XLX directory registration (CallingHome)
 

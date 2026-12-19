@@ -1024,7 +1024,7 @@ function route() {
     if (pageNames.indexOf(show) < 0 || !URF.pages[show]) show = 'users';
     var linked = (show === 'users') ? linkedModule() : null;
     if (linked) filter = { m: linked, cs: '' };
-    if (show === currentName) { if (linked) applyFilter(); return; }
+    if (show === currentName) { if (linked) applyFilter(); else if (show === 'users') moduleLink(); return; }
     if (current && current.unmount) current.unmount();
     currentName = show;
     current = URF.pages[show];

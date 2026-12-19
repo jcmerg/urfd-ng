@@ -500,10 +500,12 @@ CCallsign CReflector::DStarMy(const CCallsign &my, EProtocol src)
 	return cs;
 }
 
-// clients MUST have bee locked by the caller so we can freely access it within the function
 void CReflector::CutTalker(const CClient *client, char module)
 {
 	std::lock_guard<std::mutex> lock(m_CutMutex);
+	// the cut ones that stopped trying are over (a link may never try again)
+	for (auto it = m_Cut.begin(); it != m_Cut.end(); )
+		it = (it->second.time() > STREAM_TIMEOUT) ? m_Cut.erase(it) : std::next(it);
 	m_Cut[{client, module}].start();
 }
 
@@ -523,6 +525,7 @@ bool CReflector::IsCut(const CClient *client, char module)
 	return true;
 }
 
+// clients MUST have bee locked by the caller so we can freely access it within the function
 std::shared_ptr<CPacketStream> CReflector::OpenStream(std::unique_ptr<CDvHeaderPacket> &DvHeader, std::shared_ptr<CClient>client)
 {
 	// check sid is not zero; logged once a minute: a client caught in a loop sent
