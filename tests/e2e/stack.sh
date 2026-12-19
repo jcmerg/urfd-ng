@@ -15,6 +15,7 @@
 # codec plugins of E2E_CODECS, tcd-a in their order and tcd-b in reverse order (the +Key appends in
 # that order, the other lines in the opposite one: the leading plugin's Codec* lines win), then the
 # other plugins alphabetical; last the E2E_OVERLAY of the group (E2E_GROUP, default the stack's name).
+# A codec plugin's own group puts that plugin first in E2E_CODECS (lib/discover.sh e2e_lead_codec).
 # out/stacks/<name>/compose.override.yml mounts each plugin's tests/e2e at /e2e/plugins/<dir> in
 # the runner and puts their clients/ on PYTHONPATH.
 # With a codec plugin (E2E_CODECS) the runner gets E2E_AMBE=1, VOCODER_PLUGIN (the first one's .so)
@@ -68,6 +69,9 @@ up)
     octet=$3; [ -n "$octet" ] || { echo "octet missing"; exit 1; }
     net="172.30.$octet"; net6="fd00:30:$octet"
     e2e_discover
+    g=${E2E_GROUP:-$name}
+    # a codec plugin's own group: that plugin leads tcd-a and is the runner's vocoder
+    e2e_lead_codec "$g"
     rm -rf "$cfg"; mkdir -p "$cfg"
     cp -R config/. "$cfg/"
     if [ -n "$E2E_VARIANT" ]; then   # config-variants/<name>/<dir>__<file>, see its README
@@ -90,7 +94,6 @@ up)
         [ "$(e2e_plugin CODEC_AMBE "$p")" = 1 ] && continue
         overlay "$p" "$(e2e_plugin DIR "$p")/overlay/base" all
     done
-    g=${E2E_GROUP:-$name}
     if e2e_is_plugin_group "$g" && [ -n "$(e2e_group OVERLAY "$g")" ] && [ -z "$(e2e_group_skip "$g")" ]; then
         overlay "$(e2e_group PLUGIN "$g")" "$(e2e_group DIR "$g")/$(e2e_group OVERLAY "$g")" all
     fi

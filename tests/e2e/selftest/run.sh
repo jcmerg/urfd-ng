@@ -109,6 +109,23 @@ else
 fi
 command rm -rf out/stacks/selftest
 
+# codec_group_lead: a codec plugin's own group runs with that plugin first (tcd-a leads with it,
+# the runner's vocoder), the others in their order; a core group keeps the default order
+lead() {   # <group>
+    E2E_PLUGIN_DIRS="$P/b_codec:$P/a_codec" E2E_GROUP=$1 ./stack.sh --dry-run up selftest 99 >/dev/null 2>&1 || echo "rc $?"
+    grep -E 'E2E_CODECS=|VOCODER_PLUGIN=' out/stacks/selftest/compose.override.yml 2>/dev/null | sed 's/^ *- //' | tr '\n' ' '
+    grep '^CodecDStar' out/stacks/selftest/config/tcd-a/tcd.ini 2>/dev/null
+}
+lb=$(lead b-codec); la=$(lead a-codec); lc=$(lead dmr)
+if [ "$lb" = "E2E_CODECS=b_codec a_codec VOCODER_PLUGIN=/usr/local/lib/tcd/b_codec.so CodecDStar = b_codec" ] &&
+   [ "$la" = "E2E_CODECS=a_codec b_codec VOCODER_PLUGIN=/usr/local/lib/tcd/a_codec.so CodecDStar = a_codec" ] &&
+   [ "$lc" = "$la" ]; then
+    ok codec_group_lead
+else
+    fail codec_group_lead "b-codec '$lb' a-codec '$la' dmr '$lc'"
+fi
+command rm -rf out/stacks/selftest
+
 # matrix_clients: a plugin's E2E_MATRIX_CLIENT reaches the runner as E2E_MATRIX_CLIENTS (stack.sh) and
 # lib/plugins.py loads it; without one the list is empty
 out=$(E2E_PLUGIN_DIRS="$P/matrix:$P/good" E2E_GROUP=selfgood ./stack.sh --dry-run up selftest 99 2>&1); rc=$?

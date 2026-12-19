@@ -91,6 +91,10 @@ E2E_CODEC="plugin-x mbelib-neo" ./run_all.sh -p -q
   different one leading on each transcoder.
 - The first one is also the runner's reference vocoder for AMBE (`VOCODER_PLUGIN`) and
   sets the quality floors (see [Quality floors](#quality-floors)).
+- A codec plugin's own groups run with that plugin first and the others in their order, so
+  they measure the plugin they belong to (`stack.sh` up, `e2e_lead_codec` in
+  [lib/discover.sh](lib/discover.sh)). The core groups and the groups of the other plugins
+  keep the order above.
 - The groups of a codec plugin that `E2E_CODEC` leaves out are skipped with one line
   each (`skip <group>: codec plugin <dir> is not in E2E_CODEC`), and its overlays stay out
   of tcd.
