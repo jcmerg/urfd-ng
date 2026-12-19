@@ -163,6 +163,9 @@ protected:
 	// config data
 	char m_AutolinkModule;
 	bool m_EnableDGID;
+	unsigned m_DgidReturn = 0;	// [YSF] DGIDReturn, minutes, 0 = never
+	CTimer m_DgidReturnCheck;
+	void ReturnDgidClients(void);
 	unsigned m_RegistrationId;
 	std::string m_RegistrationName, m_RegistrationDesc;
 };

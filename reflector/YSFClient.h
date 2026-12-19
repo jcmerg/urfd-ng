@@ -39,4 +39,16 @@ public:
 
 	// status
 	bool IsAlive(void) const;
+
+	// [YSF] DGIDReturn, under the clients lock: the module the client was on before
+	// its first DG-ID switch (' ' none), and the time since its own last transmission
+	char GetHomeModule(void) const { return m_HomeModule; }
+	void DgidSwitched(char from)   { if (' ' == m_HomeModule) m_HomeModule = from; m_DgidTx.start(); }
+	void OwnTx(void)               { m_DgidTx.start(); }
+	void ClearHome(void)           { m_HomeModule = ' '; }
+	double DgidIdle(void) const    { return m_DgidTx.time(); }
+
+private:
+	char   m_HomeModule = ' ';
+	CTimer m_DgidTx;
 };

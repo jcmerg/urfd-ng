@@ -248,6 +248,43 @@ def test_nxdn_invalid_callsign():
     c.stop()
 
 
+# -- [YSF] DGIDReturn = 1 on urfd-a: back to the module before a DG-ID switch -------------------
+
+@pytest.mark.slow
+@pytest.mark.needs_ambe
+def test_dgid_return():
+    """Autolinked to A, a transmission with DG-ID 13 moves the hotspot to D; after a minute
+    without its own transmission it is back on A and hears A again."""
+    y, tx = ysf("DL1RRR"), ysf("DL1AAA")
+    with Linked(y):
+        mark = log_lines()
+        y.send_frames(audio.encode("dmr", fixture(1.0)), dgid=DGID["D"])
+        time.sleep(70)
+        new = log_since(mark)
+        with Linked(tx):
+            res, caps, _ = run_audio("dgid_return", tx, [y], fixture(2.0), 0)
+    save("dgid_return", {"log": new[-20:]})
+    assert any("DGID module switch for DL1RRR" in l and "to D" in l for l in new), new
+    assert any("DG-ID return of DL1RRR" in l and "from D to A" in l for l in new), new
+    assert caps[0].streams, res
+
+
+@pytest.mark.slow
+@pytest.mark.needs_ambe
+def test_dgid_back_by_dgid_no_return():
+    """Back on A by DG-ID 10 before the minute is up: nothing to return, no return line."""
+    y = ysf("DL1SSS")
+    with Linked(y):
+        mark = log_lines()
+        y.send_frames(audio.encode("dmr", fixture(1.0)), dgid=DGID["D"])
+        time.sleep(2.2)
+        y.send_frames(audio.encode("dmr", fixture(1.0)), dgid=DGID["A"])
+        time.sleep(70)
+        new = log_since(mark)
+    save("dgid_back_by_dgid_no_return", {"log": new[-20:]})
+    assert not [l for l in new if "DG-ID return of DL1SSS" in l], new
+
+
 @pytest.mark.slow
 @pytest.mark.needs_ambe
 def test_keepalive_idle_70s():

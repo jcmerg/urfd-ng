@@ -273,6 +273,8 @@ A timeslot can carry several modules, one call at a time: the first call takes t
 
 **Talker alias**: every call reaches the hotspots with a talker alias as from BrandMeister: callsign and first name from the DMR ID database (`N0CALL Max`), at most 13 characters in UTF-16, which Motorola radios need. An alias the DMR source sends (BrandMeister, the radio) is passed on once it is complete, re-encoded in UTF-16. It goes in every other superframe, so MMDVMHost can put its voice LC into the others for radios that join late. The service options in the voice LC (OVCM, emergency, privacy) are always 0.
 
+**Positions**: the GPS position a DMR radio sends among its embedded LCs (GPS Info) shows up as a locator in last heard, like D-Star, YSF and M17 positions; this holds for the MMDVM server, DMR+, the MMDVMClient and OpenBridge.
+
 **Calls without voice**: some devices key up on their own after a talkgroup change with about 3 s of all-zero voice frames. A call opens its stream only with its first real voice frame; one without any is dropped and logged (`call from ... without voice ... ignored`). The slot still follows the talkgroup, so switching by keying up works.
 
 **Hotspot setup**: point the hotspot at the reflector's address, port 62030. In WPSD/Pi-Star use "MMDVM_BRIDGE", single-network mode, or a custom network of DMRGateway. DMRGateway passes a network only what its rules send there: give the reflector's section `PassAllTG=1`, `PassAllTG=2`, `PassAllPC=1` and `PassAllPC=2` instead of rewrites, so the radio dials the reflector's talkgroups as they are. WPSD's custom network writes rewrites of 9000001-9999999 (the radio dials 9000000 + TG); turning off `WPSD_AutoRewrites` leaves those lines in `/etc/dmrgateway`, replace them by hand (Configuration → Expert → DMR GW). An empty `Address=` in a DMRGateway network makes DMRGateway end at its start, and the hotspot logs out of the reflector.
@@ -502,6 +504,7 @@ URF is a YSF master providing Wires-X rooms, one per module. Hotspot software (P
 Port = 42000
 AutoLinkModule = A             # module YSF clients land on at connect
 EnableDGID = false             # module switching via DG-ID 10-35 (10 = A, 11 = B, ... 35 = Z)
+# DGIDReturn = 10              # minutes until a hotspot switched by DG-ID goes back (0 = never)
 # VWModules = AB               # transcoded modules that keep VW (default: none, all DN)
 DefaultTxFreq = 446500000
 DefaultRxFreq = 446500000
@@ -511,6 +514,8 @@ RegistrationDescription = URF Reflector  # max 16 characters
 ```
 
 - **DG-ID**: with `EnableDGID = true` users switch modules by DG-ID, and the reflector sends each module with its DG-ID, so radios that filter on it hear the module.
+- **Back after a DG-ID switch**: `DGIDReturn = <minutes>` (default 0, never; up to 1440) sends a hotspot that a DG-ID moved to another module back to the module it was on before, once it has not transmitted on the new one for that long; traffic of others does not keep it there, as with the MMDVM server's [dynamic talkgroups](#dynamic-talkgroups). Moving on by DG-ID keeps the first module as the one to go back to; coming back to it by DG-ID or choosing a module by Wires-X ends the wait. The log says `YSF: DG-ID return of <callsign> from <module> to <module>`.
+- **Radio id and GPS**: a DN talker's data channel (the radio id, the GPS position) goes to the YSF listeners as the radio sent it, so their radios show who talks from where; a talker from another mode gets the usual fill values.
 - **DN and VW**: DN and V/D mode 1 are taken like DMR's AMBE+2. VW (Voice Wide, IMBE full rate) is P25's codec: the transcoder makes the other modes from it as from P25, P25 listeners get the very frames, YSF listeners on a transcoded module get DN. On a module without transcoder an IMBE stream (VW or P25) goes to YSF as VW. VW speech reaches the other modes about 85 ms later than DN. The YSF client connector carries no VW.
 - **VW on transcoded modules**: `VWModules = <modules>` (default none) lets two stations talk in VW on a transcoded module and hear each other in VW: the sender's IMBE frames, not transcoded, levelled by tcd as P25 → P25 is (`P25GainMode`, see [docs/AUDIO.md](AUDIO.md#even-levels-across-all-modes)); radios with AMS follow the sender's mode, and a station answering in DN is heard in DN. The other modes keep getting the transcoded audio. What YSF listeners get on such a module:
 

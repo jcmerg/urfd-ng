@@ -273,6 +273,8 @@ Ein Zeitschlitz kann mehrere Module tragen, einen Ruf zur Zeit: Der erste Ruf be
 
 **Talker Alias**: Jeder Ruf erreicht die Hotspots mit einem Talker Alias wie von BrandMeister: Rufzeichen und Vorname aus der DMR-ID-Datenbank (`N0CALL Max`), höchstens 13 Zeichen in UTF-16, das Motorola-Geräte brauchen. Einen Alias, den die DMR-Quelle sendet (BrandMeister, das Funkgerät), reicht urfd weiter, sobald er vollständig ist, neu kodiert in UTF-16. Er geht in jedem zweiten Superframe, so kann MMDVMHost in die anderen seinen Voice-LC für spät einsteigende Geräte legen. Die Service-Optionen im Voice-LC (OVCM, Notruf, Privacy) sind immer 0.
 
+**Positionen**: Die GPS-Position, die ein DMR-Funkgerät in seinen Embedded LCs sendet (GPS Info), erscheint als Locator im Last Heard, wie die Positionen von D-Star, YSF und M17; das gilt für den MMDVM-Server, DMR+, den MMDVMClient und OpenBridge.
+
 **Rufe ohne Sprache**: Manche Geräte tasten nach einem Sprechgruppenwechsel von selbst, mit etwa 3 s Sprachframes, die nur aus Nullen bestehen. Ein Ruf öffnet seinen Stream erst mit dem ersten echten Sprachframe; einer ohne wird verworfen und protokolliert (`call from ... without voice ... ignored`). Der Slot folgt der Sprechgruppe trotzdem, Wechseln durch Tasten geht also.
 
 **Hotspot einrichten**: den Hotspot auf die Adresse des Reflektors, Port 62030, richten. In WPSD/Pi-Star „MMDVM_BRIDGE“, den Ein-Netz-Modus oder ein eigenes Netz von DMRGateway nehmen. DMRGateway gibt einem Netz nur, was seine Regeln dorthin schicken: dem Abschnitt des Reflektors `PassAllTG=1`, `PassAllTG=2`, `PassAllPC=1` und `PassAllPC=2` statt Rewrites geben, so wählt das Funkgerät die Sprechgruppen des Reflektors, wie sie sind. Das eigene Netz von WPSD schreibt Rewrites für 9000001-9999999 (das Funkgerät wählt 9000000 + TG); `WPSD_AutoRewrites` abzuschalten lässt diese Zeilen in `/etc/dmrgateway`, sie müssen von Hand ersetzt werden (Configuration → Expert → DMR GW). Ein leeres `Address=` in einem DMRGateway-Netz lässt DMRGateway beim Start enden, und der Hotspot meldet sich beim Reflektor ab.
@@ -502,6 +504,7 @@ URF ist ein YSF-Master mit Wires-X-Räumen, einem je Modul. Hotspot-Software (Pi
 Port = 42000
 AutoLinkModule = A             # module YSF clients land on at connect
 EnableDGID = false             # module switching via DG-ID 10-35 (10 = A, 11 = B, ... 35 = Z)
+# DGIDReturn = 10              # minutes until a hotspot switched by DG-ID goes back (0 = never)
 # VWModules = AB               # transcoded modules that keep VW (default: none, all DN)
 DefaultTxFreq = 446500000
 DefaultRxFreq = 446500000
@@ -511,6 +514,8 @@ RegistrationDescription = URF Reflector  # max 16 characters
 ```
 
 - **DG-ID**: Mit `EnableDGID = true` wechseln Benutzer das Modul per DG-ID, und der Reflektor sendet jedes Modul mit seiner DG-ID, so hören Geräte, die darauf filtern, das Modul.
+- **Zurück nach einem DG-ID-Wechsel**: `DGIDReturn = <Minuten>` (Standard 0, nie; bis 1440) schickt einen Hotspot, den eine DG-ID auf ein anderes Modul gebracht hat, auf das Modul davor zurück, sobald er auf dem neuen so lange nicht gesendet hat; Verkehr anderer hält ihn dort nicht, wie bei den [dynamischen Sprechgruppen](#dynamische-sprechgruppen) des MMDVM-Servers. Ein weiterer Wechsel per DG-ID behält das erste Modul als Ziel; zurück per DG-ID oder eine Modulwahl per Wires-X beendet das Warten. Im Log steht `YSF: DG-ID return of <Rufzeichen> from <Modul> to <Modul>`.
+- **Geräte-ID und GPS**: Der Datenkanal eines DN-Sprechers (Geräte-ID, GPS-Position) geht so an die YSF-Hörer, wie das Gerät ihn gesendet hat, so zeigen ihre Geräte, wer von wo spricht; ein Sprecher aus einer anderen Betriebsart bekommt die üblichen Füllwerte.
 - **DN und VW**: DN und V/D-Modus 1 werden wie DMRs AMBE+2 angenommen. VW (Voice Wide, IMBE Full Rate) ist der Codec von P25: Der Transcoder macht daraus die anderen Betriebsarten wie aus P25, P25-Hörer bekommen genau diese Frames, YSF-Hörer auf einem transcodierten Modul DN. Auf einem Modul ohne Transcoder geht ein IMBE-Stream (VW oder P25) als VW an YSF. VW-Sprache erreicht die anderen Betriebsarten etwa 85 ms später als DN. Die YSF-Client-Anbindung trägt kein VW.
 - **VW auf transcodierten Modulen**: Mit `VWModules = <Module>` (Standard keines) sprechen zwei Stationen auf einem transcodierten Modul in VW und hören sich in VW: die IMBE-Frames des Senders, nicht transcodiert, von tcd im Pegel angeglichen wie P25 → P25 (`P25GainMode`, siehe [docs/AUDIO.de.md](AUDIO.de.md#gleicher-pegel-in-allen-betriebsarten)); Geräte mit AMS folgen der Betriebsart des Senders, und wer in DN antwortet, wird in DN gehört. Die anderen Betriebsarten bekommen weiter den transcodierten Ton. Was YSF-Hörer auf so einem Modul bekommen:
 

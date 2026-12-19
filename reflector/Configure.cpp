@@ -698,6 +698,8 @@ bool CConfigure::ReadData(const std::string &path)
 					setAutolink(JYSF, g_Keys.ysf.autolinkmod, value);
 				else if (0 == key.compare(JENABLEDGID))
 					data[g_Keys.ysf.enabledgid] = IS_TRUE(value[0]);
+				else if (0 == key.compare("DGIDReturn"))
+					data[g_Keys.ysf.dgidreturn] = getUnsigned(value, "YSF DGIDReturn", 0, 1440, 0);	// minutes, 0 = never
 				else if (0 == key.compare(JDEFAULTTXFREQ))
 					data[g_Keys.ysf.defaulttxfreq] = getUnsigned(value, "YSF DefaultTxFreq", 40000000, 2600000000, 439000000);
 				else if (0 == key.compare(JDEFAULTRXFREQ))

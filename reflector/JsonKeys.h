@@ -79,9 +79,9 @@ struct SJsonKeys {
 
 	struct YSF { const std::string port, autolinkmod, enabledgid, defaulttxfreq, defaultrxfreq, enable;
 		struct YSLREG { const std::string id, name, description; } ysfreflectordb;
-		const std::string vwmodules; }
+		const std::string vwmodules, dgidreturn; }
 	ysf { "YSFPort", "YSFAutoLinkMod", "YSFEnableDGID", "YSFDefaultTxFreq", "YSFDefaultRxFreq", "YSFEnable",
-		{ "ysfrefdbid", "ysfrefdbname", "ysfrefdbdesc" }, "YSFVWModules" };
+		{ "ysfrefdbid", "ysfrefdbname", "ysfrefdbdesc" }, "YSFVWModules", "YSFDGIDReturn" };
 
 	struct DB { const std::string url, mode, refreshmin, filepath; }
 	dmriddb   {  "dmrIdDbUrl",  "dmrIdDbMode",  "dmrIdDbRefresh",  "dmrIdDbFilePath" },

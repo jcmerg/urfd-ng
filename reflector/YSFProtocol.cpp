@@ -46,6 +46,7 @@ bool CYsfProtocol::Initialize(const char *type, const EProtocol ptype, const uin
 	// config data
 	m_AutolinkModule = g_Configure.GetAutolinkModule(g_Keys.ysf.autolinkmod);
 	m_EnableDGID = g_Configure.GetBoolean(g_Keys.ysf.enabledgid);
+	m_DgidReturn = g_Configure.Contains(g_Keys.ysf.dgidreturn) ? g_Configure.GetUnsigned(g_Keys.ysf.dgidreturn) : 0;
 	m_RegistrationId = g_Configure.GetUnsigned(g_Keys.ysf.ysfreflectordb.id);
 	m_RegistrationName.assign(g_Configure.GetString(g_Keys.ysf.ysfreflectordb.name));
 	m_RegistrationDesc.assign(g_Configure.GetString(g_Keys.ysf.ysfreflectordb.description));
@@ -231,6 +232,13 @@ void CYsfProtocol::Task(void)
 	// handle queue from reflector
 	HandleQueue();
 
+	// [YSF] DGIDReturn: hotspots switched by DG-ID and quiet long enough go back
+	if ( m_EnableDGID && m_DgidReturn && m_DgidReturnCheck.time() >= 1.0 )
+	{
+		ReturnDgidClients();
+		m_DgidReturnCheck.start();
+	}
+
 	// keep client alive
 	if ( m_LastKeepaliveTime.time() > YSF_KEEPALIVE_PERIOD )
 	{
@@ -244,6 +252,26 @@ void CYsfProtocol::Task(void)
 
 ////////////////////////////////////////////////////////////////////////////////////////
 // streams helpers
+
+// a hotspot switched by DG-ID goes back to the module it was on after [YSF] DGIDReturn
+// minutes without its own transmission (as DMR's dynamic TGs, only its own keeps it)
+void CYsfProtocol::ReturnDgidClients(void)
+{
+	CClients *clients = g_Reflector.GetClients();
+	for ( const auto &client : clients->OfProtocol(EProtocol::ysf) )
+	{
+		auto ysf = std::dynamic_pointer_cast<CYsfClient>(client);
+		if ( !ysf || ' ' == ysf->GetHomeModule() || client->IsAMaster() || ysf->DgidIdle() < 60.0 * m_DgidReturn )
+			continue;
+		const char home = ysf->GetHomeModule();
+		ysf->ClearHome();
+		if ( !g_Reflector.MayLinkModule(home, EProtocol::ysf) )
+			continue;
+		std::cout << "YSF: DG-ID return of " << client->GetCallsign() << " from " << client->GetReflectorModule() << " to " << home << std::endl;
+		client->SetReflectorModule(home);
+	}
+	g_Reflector.ReleaseClients();
+}
 
 void CYsfProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header, const CIp &Ip, uint8_t dgid)
 {
@@ -273,6 +301,15 @@ void CYsfProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header, 
 				char newModule = 'A' + (dgid - 10);
 				if (client->GetReflectorModule() != newModule) {
 					std::cout << "YSF: DGID module switch for " << client->GetCallsign() << " from " << client->GetReflectorModule() << " to " << newModule << std::endl;
+					// [YSF] DGIDReturn: remember where it came from; back home by DG-ID, nothing to return to
+					auto ysf = std::dynamic_pointer_cast<CYsfClient>(client);
+					if (ysf && m_DgidReturn)
+					{
+						if (newModule == ysf->GetHomeModule())
+							ysf->ClearHome();
+						else if (' ' != client->GetReflectorModule())
+							ysf->DgidSwitched(client->GetReflectorModule());
+					}
 					client->SetReflectorModule(newModule);
 				}
 			}
@@ -287,6 +324,10 @@ void CYsfProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header, 
 			{
 				// keep the handle
 				m_Streams[stream->GetStreamId()] = stream;
+				// its own transmission keeps a DG-ID module
+				auto ysf = std::dynamic_pointer_cast<CYsfClient>(client);
+				if (ysf && ' ' != ysf->GetHomeModule())
+					ysf->OwnTx();
 			}
 		}
 		// release

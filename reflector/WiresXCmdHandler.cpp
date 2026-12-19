@@ -185,6 +185,9 @@ void CWiresxCmdHandler::Task(void)
 				client = clients->FindClient(Cmd.GetCallsign(), Cmd.GetIp(), EProtocol::ysf);
 				if ( client )
 				{
+					// a chosen module: no DG-ID return ([YSF] DGIDReturn)
+					if ( auto ysf = std::dynamic_pointer_cast<CYsfClient>(client) )
+						ysf->ClearHome();
 					client->SetReflectorModule(cModule);
 				}
 				g_Reflector.ReleaseClients();
@@ -204,6 +207,8 @@ void CWiresxCmdHandler::Task(void)
 				client = clients->FindClient(Cmd.GetCallsign(), Cmd.GetIp(), EProtocol::ysf);
 				if ( client != nullptr )
 				{
+					if ( auto ysf = std::dynamic_pointer_cast<CYsfClient>(client) )
+						ysf->ClearHome();
 					client->SetReflectorModule(' ');
 				}
 				g_Reflector.ReleaseClients();
