@@ -223,6 +223,9 @@ bool CReflector::Start(void)
 	// register in the XLX directory, if switched on
 	m_CallingHome.Start();
 
+	// the stations' positions to APRS-IS ([APRS]); its thread waits while it is off
+	m_Aprs.Start();
+
 	// follow the external addresses; a reload takes them from here
 	CConfigure::KnownExternalIp = [this](bool v6) { return v6 ? GetExternalIPv6() : GetExternalIPv4(); };
 	if (g_Configure.GetUnsigned(g_Keys.ip.checkinterval))
@@ -312,6 +315,7 @@ void CReflector::ReloadConfig(const std::string &configPath)
 		}
 		g_Configure.SetData(fresh.GetData());
 		LoadModuleProtocols();
+		m_Aprs.Reload();
 
 		// Reload TG mappings (preserve dynamic entries)
 		for (auto *mmdvm : m_Protocols.MmdvmClients())
@@ -402,6 +406,7 @@ void CReflector::Stop(void)
 	if (m_ExternalFuture.valid())
 		m_ExternalFuture.get();
 	m_CallingHome.Stop();
+	m_Aprs.Stop();
 
 	// stop echo thread
 	if ( m_EchoFuture.valid() )

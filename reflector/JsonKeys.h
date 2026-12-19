@@ -132,4 +132,12 @@ struct SJsonKeys {
 	// the Ham-DHT (URF/mrefd interlinks by name, QuadNet Live): on unless [DHT] Enable = false
 	struct DHT { const std::string enable; }
 	dht { "dhtEnable" };
+
+	// [APRS]: positions to APRS-IS (Aprs.h); Sources<M> and Precision<M> per module, see below
+	struct APRS { const std::string enable, callsign, passcode, server, modules, sources, precision, ssid, latitude, longitude; }
+	aprs { "aprsEnable", "aprsCallsign", "aprsPasscode", "aprsServer", "aprsModules", "aprsSources", "aprsPrecision", "aprsSsid", "aprsLatitude", "aprsLongitude" };
 };
+
+// [APRS] Sources<M> and Precision<M>: a module's own value, before Sources and Precision
+inline std::string AprsSourcesKeyOf(char module) { return std::string("aprsSources") + module; }
+inline std::string AprsPrecisionKeyOf(char module) { return std::string("aprsPrecision") + module; }

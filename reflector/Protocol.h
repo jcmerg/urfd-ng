@@ -125,6 +125,9 @@ public:
 	EProtocol GetProtocolType(void) const { return m_ProtocolType; }
 	// its frames carry DMR bursts (EMB and embedded LCs)
 	bool IsDmrProtocol(void) const { return m_ProtocolType == EProtocol::dmrmmdvm || m_ProtocolType == EProtocol::dmrplus || m_ProtocolType == EProtocol::mmdvmclient || m_ProtocolType == EProtocol::openbridge; }
+	// OnDvFramePacketIn reads a DMR radio's GPS from its frames' embedded LCs;
+	// a plugin whose frames carry DMR bursts overrides it to return true
+	virtual bool ReadsDmrGps(void) const { return IsDmrProtocol(); }
 
 protected:
 	// stream helpers

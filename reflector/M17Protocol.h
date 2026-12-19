@@ -79,7 +79,8 @@ protected:
 	bool IsListenOnlyClient(const CIp &);
 
 	// position helpers
-	void OnGnssIn(const CCallsign &, const uint8_t *);
+	// interlink: the stream came from a peer M17 reflector
+	void OnGnssIn(const CCallsign &, char module, bool interlink, const uint8_t *);
 
 	// echo helpers
 	bool IsEchoPlaybackFor(const CClient &, char) const;

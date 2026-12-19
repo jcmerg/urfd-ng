@@ -32,7 +32,7 @@
 
 enum class ErrorLevel { fatal, mild };
 enum class ERefreshType { file, http, both };
-enum class ESection { none, names, ip, modules, urf, dplus, dextra, dcs, g3, dmrplus, mmdvm, nxdn, bm, ysf, p25, m17, usrp, dmrid, nxdnid, ysffreq, files, tc, mmdvmclient, echo, svx, svxserver, plugins, extra, admin, dcsclient, ysfclient, dextraclient, dplusclient, callinghome, websocket, dashboard, credentials, openbridge, dht };
+enum class ESection { none, names, ip, modules, urf, dplus, dextra, dcs, g3, dmrplus, mmdvm, nxdn, bm, ysf, p25, m17, usrp, dmrid, nxdnid, ysffreq, files, tc, mmdvmclient, echo, svx, svxserver, plugins, extra, admin, dcsclient, ysfclient, dextraclient, dplusclient, callinghome, websocket, dashboard, credentials, openbridge, dht, aprs };
 
 // the lines of an ini section in the order of the file: key, value
 using CIniSection = std::vector<std::pair<std::string, std::string>>;
@@ -81,6 +81,8 @@ public:
 	void Set(const std::string &key, const nlohmann::json &value) { std::unique_lock<std::shared_mutex> lock(m_Lock); data[key] = value; }
 	// a plugin's number from min to max, def when it is out of range or no number (with a warning on label)
 	static unsigned ParseUnsigned(const std::string &value, const std::string &label, unsigned min, unsigned max, unsigned def);
+	// [APRS] Server: "host:port" or "[IPv6]:port"; false when it is neither
+	static bool SplitAprsServer(const std::string &server, std::string &host, uint16_t &port);
 
 private:
 	// CFGDATA data;
@@ -96,6 +98,8 @@ private:
 	bool isDecimal(const std::string &value, const std::string &label) const;
 	void badParam(const std::string &param) const;
 	bool checkModules(std::string &m) const;
+	bool aprsSources(const std::string &value, std::string &list) const;
+	void checkAprs(bool &rval);
 	void checkFile(const std::string &section, const std::string &key, const std::string &filepath) const;
 #ifdef INICHECK
 	void checkInterlinkWithoutDht(const std::string &filepath) const;

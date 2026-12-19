@@ -6,6 +6,8 @@
 // Copyright (C) 2026
 // Licensed under the GNU General Public License v3 or later
 
+#include <optional>
+
 #include "Defines.h"
 #include "Timer.h"
 #include "LinkRetry.h"
@@ -19,6 +21,7 @@
 #include "AmbeGain.h"
 #include "YSFGps.h"
 #include "PerStream.h"
+#include "Position.h"
 
 // YSF client protocol constants (aligned with g4klx YSFGateway)
 #define YSFCLI_POLL_PERIOD          5   // seconds between polls
@@ -83,7 +86,9 @@ protected:
 	bool IsValidPollPacket(const CBuffer &, CCallsign *);
 	bool IsValidDvPacket(const CBuffer &, CYSFFICH *);
 	bool IsValidDvHeaderPacket(const CIp &, const CYSFFICH &, const CBuffer &, std::unique_ptr<CDvHeaderPacket> &, std::array<std::unique_ptr<CDvFramePacket>, 5> &);
-	bool IsValidDvFramePacket(const CIp &, const CYSFFICH &, const CBuffer &, std::unique_ptr<CDvHeaderPacket> &, std::array<std::unique_ptr<CDvFramePacket>, 5> &);
+	// position: the GPS of the data channel, if this frame completed it (its module is not known
+	// before a late entry header is handled)
+	bool IsValidDvFramePacket(const CIp &, const CYSFFICH &, const CBuffer &, std::unique_ptr<CDvHeaderPacket> &, std::array<std::unique_ptr<CDvFramePacket>, 5> &, std::optional<SPosition> &position);
 	bool IsValidDvLastFramePacket(const CIp &, const CYSFFICH &, const CBuffer &, std::unique_ptr<CDvFramePacket> &, std::unique_ptr<CDvFramePacket> &);
 
 	// packet encoding (reuse YSF server encode methods)

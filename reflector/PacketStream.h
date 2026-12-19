@@ -61,6 +61,8 @@ public:
 	// read by other protocols' threads while the stream opens and closes
 	std::shared_ptr<CClient> GetOwnerClient(void)   { return std::atomic_load(&m_OwnerClient); }
 	const CIp       *GetOwnerIp(void);
+	// opened by a peer reflector (URF, XLX, DCS or M17 interlink)
+	bool             IsFromPeer(void)               { const auto c = GetOwnerClient(); return c && c->IsPeer(); }
 	bool             IsExpired(void) const          { return (m_LastPacketTime.time() > STREAM_TIMEOUT); }
 	// longer than [Modules] MaxTx allows (an echo playback has no limit)
 	bool             IsOverMaxTx(void) const        { return m_uiMaxTx && !m_bEcho && m_OpenTime.time() >= m_uiMaxTx; }
@@ -85,7 +87,7 @@ public:
 	char             GetRpt2Module(void) const      { return m_DvHeader.GetRpt2Module(); }
 	CCodecStream    *GetCodecStream(void) const     { return m_CodecStream.get(); }
 	// a D-Star frame's slow data, true with a new DPRS position
-	bool             DprsIn(const CDvFramePacket &frame, double &lat, double &lon) { return m_Dprs.Add(frame.GetDstarPacketId(), frame.GetDvData(), lat, lon); }
+	bool             DprsIn(const CDvFramePacket &frame, double &lat, double &lon, std::string &aprs) { return m_Dprs.Add(frame.GetDstarPacketId(), frame.GetDvData(), lat, lon, aprs); }
 	bool             DmrGpsIn(const CDvFramePacket &frame, double &lat, double &lon) { return m_DmrGps.Collect(frame.GetDmrPacketId(), frame.GetDvSync(), lat, lon); }
 	bool             HasCodecStream(void) const      { return m_CodecStream != nullptr; }
 	// whether the open stream goes through the transcoder, fixed when it opened

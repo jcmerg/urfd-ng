@@ -5,7 +5,7 @@
 Jede Funktion von urfd-ng mit ihren Einstellungen in der `urfd.ini`. Die kommentierte Vorlage [config/urfd.ini](../config/urfd.ini) führt jeden Schlüssel auf; `inicheck` prüft eine Datei (siehe [README](../README.de.md#inicheck)). Die `tcd.ini` des Transcoders beschreibt [tcd/README.de.md](../tcd/README.de.md).
 
 - [Grundlagen](#grundlagen), [Begrenzung der Sendezeit](#begrenzung-der-sendezeit)
-- [XLX-Verzeichnis (CallingHome)](#xlx-verzeichnis-callinghome), [Ham-DHT](#ham-dht)
+- [XLX-Verzeichnis (CallingHome)](#xlx-verzeichnis-callinghome), [Ham-DHT](#ham-dht), [APRS-IS](#aprs-is)
 - DMR: [MMDVM-Server](#mmdvm-server), [MMDVMClient](#mmdvmclient), [OpenBridge](#openbridge), [DMR+](#dmr), [dynamische Sprechgruppen](#dynamische-sprechgruppen)
 - D-Star: [Client-Anbindungen](#d-star-client-anbindungen-dcs-dextra-dplus), [Slow Data](#d-star-slow-data-für-transcodierte-streams), [G3](#g3)
 - [YSF](#ysf), [M17](#m17), [NXDN](#nxdn), [P25](#p25)
@@ -227,6 +227,57 @@ Aus betreibt urfd keinen DHT-Knoten (kein Port 17171/udp), und `Bootstrap` in `[
 | Das Dashboard dieses Reflektors | sein WebSocket | nicht betroffen |
 
 `inicheck` warnt bei abgeschalteter DHT vor jeder Interlink-Zeile ohne Adresse. Ein urfd ohne DHT gebaut (`DHT = false` in `urfd.mk`) hat sie aus, egal was `Enable` sagt.
+
+## APRS-IS
+
+urfd lädt die Positionen der Stationen, die auf ausgewählten Modulen sprechen, zu APRS-IS hoch, wo aprs.fi und andere APRS-Karten sie zeigen. Es sendet nur und liest nichts zurück. Aus, solange es nicht eingeschaltet ist:
+
+```ini
+[APRS]
+Enable = true
+Callsign = N0CALL-10           # Anmeldung und Absender des Objekts; Pflicht
+Passcode = 12345               # der APRS-IS-Passcode von Callsign; Pflicht
+# Server = rotate.aprs2.net:14580   # host:port, [IPv6]:port
+Modules = AB                   # die Module, deren Stationen gemeldet werden
+# Sources = YSF,M17            # auch YSF und M17 (D-Star und DMR melden immer)
+# SourcesB = YSF               # für Modul B, vor Sources
+# Precision = 3                # 0 (genau) bis 4 (1 Grad), siehe unten
+# PrecisionB = 0               # für Modul B, vor Precision
+# Ssid = 10                    # SSID im Paket einer Station, 0 bis 15 (0: keine)
+# Latitude = 48.8583           # mit Longitude: der Reflektor als Objekt
+# Longitude = 2.295
+```
+
+`Callsign` (Buchstaben und Ziffern, mit einer SSID von 0 bis 15 oder ohne, insgesamt höchstens 9 Zeichen: `N0CALL-10`) und `Passcode` (0 bis 32767) sind mit `Enable = true` Pflicht; ein Fehler hält urfd beim Start an, `inicheck` zeigt ihn vorher. Ohne `Modules` wird nichts gemeldet, mit einer Warnung. Ein Schlüssel für ein Modul, das urfd nicht hat, wird mit einer Warnung gelöscht. urfd meldet sich als `Callsign` mit seiner Version an, verbindet sich nach 5 s neu, verdoppelt bis 5 Minuten, und schreibt jede Änderung der Verbindung einmal ins Log. Eine Station, die gehört wird, während keine Verbindung besteht, wird verworfen, nicht gestaut. Sprache wartet nie auf APRS-IS: Ein eigener Thread erledigt das Netz.
+
+**Quellen.** Auf einem Modul aus `Modules` gehen die Positionen von D-Star (DPRS) und von DMR-Geräten (GPS, von Hotspots, DMR+, MMDVMClient, OpenBridge und Plugins, die DMR-GPS lesen) immer hinaus. YSF- und M17-Positionen nur, wo `Sources<M>` (ohne es `Sources`) sie nennt: Deren Hotspot-Gateways laden sie oft schon hoch, und APRS-IS zeigte die Station dann doppelt. Ein anderer Name als `YSF` und `M17` ist dort ein Fehler. Nie hochgeladen werden:
+
+- Positionen, die über eine Reflektor-Kopplung kommen (URF- und XLX-Peers, ein DCS- oder M17-Reflektor aus der Interlink-Datei): Der Reflektor, auf dem die Station spricht, meldet sie
+- Stationen ohne gültiges Rufzeichen: eine DMR-ID, die die ID-Datenbank nicht kennt, ein Rufzeichen mit mehr als 6 Zeichen vor seiner SSID
+
+Stationen, die über einen Connector auf ein Modul kommen (DCSClient, DExtraClient, DPlusClient, YSFClient, MMDVMClient, OpenBridge), sind keine Kopplung: Sie werden wie lokale gemeldet, mit denselben Quellen, derselben Genauigkeit und demselben Takt.
+
+**Rufzeichen im Paket.** Eine Station geht mit ihrem Rufzeichen und `Ssid` hinaus (`N0CALL-10`; 10 ist die APRS-SSID für ein Internet-Gateway, so bleibt die Heimposition der Station, wie sie ist); ein D-Star-Suffix (`N0CALL B`) wird keine SSID. Der Kommentar ist `via <[Names] Callsign> <Modul>`. D-Star sendet in seinen Slow Data ein fertiges APRS-Paket (GPS-A). urfd reicht es so durch, wie das Funkgerät es gesendet hat (nur der Pfad wird `TCPIP*`), auf einem Modul mit Precision 0 und nur, wenn der Absender des Pakets das eigene Rufzeichen der Station aus dem D-Star-Header ist; APRS-IS verwirft es dann als Doppel dessen, was das Hotspot-Gateway der Station schickt. Jede andere D-Star-Position (gerundetes Modul, NMEA, ein anderer Absender im Paket) wird aus dem Rufzeichen des Headers mit `Ssid` neu gebaut.
+
+**Genauigkeit.** `Precision<M>` (sonst `Precision`) blendet die letzten Stellen der Position aus (APRS Position Ambiguity); aprs.fi zeigt dann eine Fläche:
+
+| Precision | Gerundet auf | Etwa |
+|---|---|---|
+| 0 | genau | |
+| 1 | 0,1 Minuten | 185 m |
+| 2 | 1 Minute | 1,8 km |
+| 3 (Standard) | 10 Minuten | 18 km |
+| 4 | 1 Grad | 110 km |
+
+Der Standard 3 ist gröber als der Locator, den das Dashboard zeigt (6 Stellen, 5 × 2,5 Minuten); Stufe 2 wäre feiner. Eine genaue Position geht nur auf einem Modul mit 0 hinaus.
+
+**Takt.** Eine Station wird höchstens alle 60 s gesendet. Danach geht sie erst wieder hinaus, wenn sie das Feld ihrer Genauigkeit verlassen hat (100 m bei Precision 0); eine Station, die sich nicht bewegt, wird höchstens alle 30 Minuten wiederholt, solange sie spricht. Auf zwei Modulen gehört, hat jedes Paket die Genauigkeit des Moduls, auf dem es gehört wurde.
+
+**Der Reflektor als Objekt.** Mit `Latitude` und `Longitude` (Dezimalgrad, beide oder keins) ist der Reflektor ein APRS-Objekt namens `[Names] Callsign`, von `Callsign`, an dieser Position (immer genau, es ist die eigene des Betreibers), mit dem Kommentar `Modules AB <DashboardUrl>`; die URL nur, wenn sie ganz in die 43 Zeichen eines APRS-Kommentars passt, sie wird nie abgeschnitten. Es geht nach jeder Anmeldung und alle 30 Minuten hinaus.
+
+**Neu laden.** Ein SIGHUP liest `[APRS]` neu: `Enable = false` oder kein Abschnitt schließt die Verbindung; ein neues `Callsign`, `Passcode` oder `Server` verbindet sofort neu; ein geändertes Objekt geht sofort wieder hinaus. Der Takt der Stationen bleibt.
+
+Der Passcode erscheint nie im Log, im Admin-Status oder im Dashboard. Der Admin-Status (`status`) hat `aprs`: `enabled`, `connected`, `server`, `sent` (Pakete seit dem Start) und `last_sent` (Unix-Zeit oder `null`). Das Dashboard markiert die meldenden Module auf der Seite Modules mit **APRS** (nach einem Neuladen in Dashboards, die sich danach verbinden).
 
 ## MMDVM-Server
 
@@ -903,6 +954,7 @@ sudo pkill -HUP -x urfd
 - Transcodierte Module (`[Transcoder] Modules`, auch von und zu `auto`); eine tcd-Verbindung für ein nicht mehr genanntes Modul wird geschlossen
 - Modulzugang je Protokoll und verborgene Sprecher (`[Modules] Protocols<M>`, `HideUnlisted`)
 - Die Begrenzung der Sendezeit (`[Modules] MaxTx`, `MaxTx<M>`), ab dem nächsten Durchgang
+- `[APRS]`, siehe [APRS-IS](#aprs-is)
 - Die Abschnitte der Plugins und in der Zugangsdatenbank geänderte Logins (ihr Zwischenspeicher wird geleert; `[Credentials]` selbst braucht einen Neustart)
 - `[Dashboard]` und die Metadaten des Reflektors (Sponsor, Land, URLs) für Dashboards, die sich danach verbinden; das XLX-Verzeichnis behält `DashboardUrl` bis zum Neustart
 

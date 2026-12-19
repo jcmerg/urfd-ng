@@ -989,6 +989,8 @@ nlohmann::json CAdminSocket::CmdStatus(void)
 	status["modules"] = g_Reflector.GetModules();
 	status["tc_modules"] = g_Reflector.GetTranscodedModules();	// transcoded now
 	status["tc_auto"] = g_Configure.GetBoolean(g_Keys.tc.automatic);
+	// APRS-IS: whether it is on and connected, the server, packets sent; never the passcode
+	status["aprs"] = g_Reflector.GetAprs().Status();
 
 	// Report which protocols are active and their block lists
 	auto &protocols = g_Reflector.GetProtocols();

@@ -217,15 +217,16 @@ void CProtocol::OnDvFramePacketIn(std::unique_ptr<CDvFramePacket> &Frame, const 
 		Frame->SetPacketModule(stream->GetModule());
 		// D-Star positions (DPRS) in the slow data go to the last heard list
 		double lat, lon;
-		if ( (ECodecType::dstar == Frame->GetCodecIn()) && stream->DprsIn(*Frame, lat, lon) )
+		std::string aprs;
+		if ( (ECodecType::dstar == Frame->GetCodecIn()) && stream->DprsIn(*Frame, lat, lon, aprs) )
 		{
-			g_Reflector.GetUsers()->Location(stream->GetUserCallsign(), lat, lon);
+			g_Reflector.GetUsers()->Location(SPosition{ stream->GetUserCallsign(), stream->GetModule(), EPositionSource::dstar, lat, lon, aprs, stream->IsFromPeer() });
 			g_Reflector.ReleaseUsers();
 		}
 		// a DMR radio's GPS Info LC among the embedded LCs, once per burst
-		if ( IsDmrProtocol() && (1 == Frame->GetDmrPacketSubid()) && stream->DmrGpsIn(*Frame, lat, lon) )
+		if ( ReadsDmrGps() && (1 == Frame->GetDmrPacketSubid()) && stream->DmrGpsIn(*Frame, lat, lon) )
 		{
-			g_Reflector.GetUsers()->Location(stream->GetUserCallsign(), lat, lon);
+			g_Reflector.GetUsers()->Location(SPosition{ stream->GetUserCallsign(), stream->GetModule(), EPositionSource::dmr, lat, lon, "", stream->IsFromPeer() });
 			g_Reflector.ReleaseUsers();
 		}
 		// and push
