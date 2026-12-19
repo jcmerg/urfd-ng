@@ -67,7 +67,7 @@ public:
 	// the talker on a module turned out to be someone else: the live station
 	// and its last heard entry take the new callsign
 	void   StationRenamed(char module, const CCallsign &from, const CCallsign &to);
-	// a position a protocol read from a stream: to the talker's last heard entry
+	// a position a protocol read from a stream: to the talker's last heard entry and to APRS-IS (Aprs.h)
 	void   Location(const SPosition &pos);
 	// the same for last heard only: never reported anywhere else (kept for plugins)
 	void   Location(const CCallsign &my, double lat, double lon);

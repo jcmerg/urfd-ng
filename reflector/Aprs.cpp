@@ -1,0 +1,419 @@
+// Aprs -- the stations' positions to APRS-IS ([APRS])
+//
+// Copyright (C) 2026 Jens-Christian Merg (DL4JC)
+// Licensed under the GNU General Public License v3 or later
+
+#include <algorithm>
+#include <cerrno>
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <iostream>
+#include <sstream>
+
+#include <fcntl.h>
+#include <netdb.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <sys/types.h>
+#include <unistd.h>
+
+#include "Aprs.h"
+#include "AprsPacket.h"
+#include "Global.h"
+#include "ThreadName.h"
+
+#ifndef MSG_NOSIGNAL
+#define MSG_NOSIGNAL 0	// macOS: SIGPIPE is ignored (Main.cpp)
+#endif
+
+#define APRS_QUEUE_MAX      100     // packets waiting for the thread, the oldest dropped
+#define APRS_BACKOFF_MIN    5u      // seconds before the first reconnect, doubling
+#define APRS_BACKOFF_MAX    300u
+#define APRS_CONNECT_TIMEOUT 10     // seconds for the TCP connect and a send
+#define APRS_SILENCE        120     // seconds without a line from the server (it sends one every 20 s): gone
+
+////////////////////////////////////////////////////////////////////////////////////////
+// settings
+
+CAprs::SSettings CAprs::Read(void)
+{
+	const auto &k = g_Keys.aprs;
+	SSettings s;
+	s.enabled = g_Configure.Contains(k.enable) && g_Configure.GetBoolean(k.enable);
+	auto str = [](const std::string &key) { return g_Configure.Contains(key) ? g_Configure.GetString(key) : std::string(); };
+	s.callsign = str(k.callsign);
+	s.passcode = str(k.passcode);
+	s.server = str(k.server);
+	s.modules = str(k.modules);
+	s.sources = str(k.sources);
+	if (g_Configure.Contains(k.precision))
+		s.precision = g_Configure.GetUnsigned(k.precision);
+	if (g_Configure.Contains(k.ssid))
+		s.ssid = g_Configure.GetUnsigned(k.ssid);
+	for (char m = 'A'; m <= 'Z'; m++)
+	{
+		if (g_Configure.Contains(AprsSourcesKeyOf(m)))
+			s.moduleSources[m] = g_Configure.GetString(AprsSourcesKeyOf(m));
+		if (g_Configure.Contains(AprsPrecisionKeyOf(m)))
+			s.modulePrecision[m] = g_Configure.GetUnsigned(AprsPrecisionKeyOf(m));
+	}
+	s.reflector = str(g_Keys.names.callsign);
+	return s;
+}
+
+// on a module of Modules, from D-Star or DMR, or from YSF or M17 where Sources<M>
+// (else Sources) has them; never a station without a callsign
+bool CAprs::Reports(const SSettings &s, const SPosition &pos) const
+{
+	if (!s.enabled || ' ' == pos.module || std::string::npos == s.modules.find(pos.module))
+		return false;
+	if (EPositionSource::ysf == pos.source || EPositionSource::m17 == pos.source)
+	{
+		const auto it = s.moduleSources.find(pos.module);
+		const std::string &list = (s.moduleSources.end() == it) ? s.sources : it->second;
+		if (std::string::npos == list.find(EPositionSource::ysf == pos.source ? "YSF" : "M17"))
+			return false;
+	}
+	if (!std::isfinite(pos.lat) || !std::isfinite(pos.lon) || pos.lat < -90.0 || pos.lat >= 90.0 || pos.lon < -180.0 || pos.lon >= 180.0)
+		return false;
+	// a DMR ID the database does not know (yet) has the neutral callsign
+	return pos.callsign.GetBase() != UNKNOWN_CALLSIGN;
+}
+
+unsigned CAprs::Precision(const SSettings &s, char module) const
+{
+	const auto it = s.modulePrecision.find(module);
+	return (s.modulePrecision.end() == it) ? s.precision : it->second;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////
+// operation
+
+void CAprs::Start(void)
+{
+	{
+		std::lock_guard<std::mutex> lock(m_Mutex);
+		m_Settings = Read();
+		m_Run = true;
+		m_Backoff = APRS_BACKOFF_MIN;
+	}
+	if (m_Settings.enabled && m_Settings.modules.empty())
+		std::cout << "APRS: [APRS] Modules is empty, no position is reported" << std::endl;
+	try
+	{
+		// always: a reload may switch it on
+		m_Future = std::async(std::launch::async, &CAprs::Thread, this);
+	}
+	catch (const std::exception &e)
+	{
+		std::lock_guard<std::mutex> lock(m_Mutex);
+		m_Run = false;
+		std::cerr << "APRS: cannot start its thread: " << e.what() << std::endl;
+	}
+}
+
+void CAprs::Stop(void)
+{
+	{
+		std::lock_guard<std::mutex> lock(m_Mutex);
+		m_Run = false;
+	}
+	m_Wake.notify_all();
+	if (m_Future.valid())
+		m_Future.get();
+}
+
+void CAprs::Reload(void)
+{
+	SSettings s = Read();
+	{
+		std::lock_guard<std::mutex> lock(m_Mutex);
+		const bool login = s.callsign != m_Settings.callsign || s.passcode != m_Settings.passcode || s.server != m_Settings.server;
+		const bool was = m_Settings.enabled;
+		m_Settings = s;
+		if (!s.enabled)
+		{
+			if (was)
+				std::cout << "APRS: switched off" << std::endl;
+			m_LastState.clear();	// switched on again, the state is logged anew
+			m_ReconnectNow = true;	// ends the connection
+			m_Queue.clear();
+		}
+		else if (!m_Connected || login)
+		{
+			m_ReconnectNow = true;
+			m_Backoff = APRS_BACKOFF_MIN;
+		}
+	}
+	m_Wake.notify_all();
+}
+
+void CAprs::Report(const SPosition &pos)
+{
+	std::lock_guard<std::mutex> lock(m_Mutex);
+	if (!m_Connected || !Reports(m_Settings, pos))
+		return;
+	const std::string src = AprsSource(pos.callsign.GetBase(), m_Settings.ssid);
+	if (src.empty())
+		return;
+	const std::string comment = "via " + m_Settings.reflector + " " + std::string(1, pos.module);
+	m_Queue.push_back(AprsPosition(src, pos.lat, pos.lon, Precision(m_Settings, pos.module), comment));
+	while (m_Queue.size() > APRS_QUEUE_MAX)
+		m_Queue.pop_front();
+}
+
+nlohmann::json CAprs::Status(void) const
+{
+	std::lock_guard<std::mutex> lock(m_Mutex);
+	nlohmann::json j;
+	j["enabled"] = m_Settings.enabled;
+	j["connected"] = m_Connected;
+	j["server"] = m_Settings.server;
+	j["sent"] = m_Sent;
+	j["last_sent"] = m_LastSent ? nlohmann::json(int64_t(m_LastSent)) : nlohmann::json(nullptr);
+	return j;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////
+// the connection thread
+
+void CAprs::LogState(const std::string &state)
+{
+	std::lock_guard<std::mutex> lock(m_Mutex);
+	if (state == m_LastState)
+		return;
+	m_LastState = state;
+	std::cout << "APRS: " << state << std::endl;
+}
+
+bool CAprs::Wait(unsigned seconds)
+{
+	std::unique_lock<std::mutex> lock(m_Mutex);
+	return m_Wake.wait_for(lock, std::chrono::seconds(seconds), [this] { return !m_Run || m_ReconnectNow; });
+}
+
+void CAprs::Thread(void)
+{
+	SetThreadName("urfd-aprs");
+	while (true)
+	{
+		SSettings s;
+		{
+			std::unique_lock<std::mutex> lock(m_Mutex);
+			m_Wake.wait(lock, [this] { return !m_Run || m_Settings.enabled; });
+			if (!m_Run)
+				break;
+			s = m_Settings;
+			m_ReconnectNow = false;
+		}
+		const int fd = Connect(s);
+		if (fd >= 0)
+		{
+			Session(fd, s);
+			close(fd);
+		}
+		unsigned wait = 0;
+		{
+			std::lock_guard<std::mutex> lock(m_Mutex);
+			m_Connected = false;
+			m_Queue.clear();	// nothing piles up while there is no connection
+			if (m_Run && !m_ReconnectNow && m_Settings.enabled)
+			{
+				wait = m_Backoff;
+				m_Backoff = std::min(m_Backoff * 2, APRS_BACKOFF_MAX);
+			}
+		}
+		if (wait)
+			Wait(wait);
+	}
+	std::lock_guard<std::mutex> lock(m_Mutex);
+	m_Connected = false;
+}
+
+int CAprs::Connect(const SSettings &s)
+{
+	std::string host;
+	uint16_t port = 0;
+	if (!CConfigure::SplitAprsServer(s.server, host, port))
+	{
+		LogState("Server " + s.server + " is not host:port");
+		return -1;
+	}
+	struct addrinfo hints {}, *res = nullptr;
+	hints.ai_family = AF_UNSPEC;
+	hints.ai_socktype = SOCK_STREAM;
+	const int gai = getaddrinfo(host.c_str(), std::to_string(port).c_str(), &hints, &res);
+	if (gai)
+	{
+		LogState("cannot resolve " + host + ": " + gai_strerror(gai) + ", trying again");
+		return -1;
+	}
+	int fd = -1;
+	std::string error = "no address";
+	for (auto *ai = res; ai && fd < 0; ai = ai->ai_next)
+	{
+		fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+		if (fd < 0)
+		{
+			error = strerror(errno);
+			continue;
+		}
+		fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
+		int rc = connect(fd, ai->ai_addr, ai->ai_addrlen);
+		if (rc < 0 && EINPROGRESS == errno)
+		{
+			// in slices, so Stop does not wait for the whole timeout
+			struct pollfd p { fd, POLLOUT, 0 };
+			int left = APRS_CONNECT_TIMEOUT * 4;
+			rc = -1;
+			errno = ETIMEDOUT;
+			while (left-- > 0)
+			{
+				{
+					std::lock_guard<std::mutex> lock(m_Mutex);
+					if (!m_Run || m_ReconnectNow)
+						break;
+				}
+				const int n = poll(&p, 1, 250);
+				if (n > 0)
+				{
+					int err = 0;
+					socklen_t len = sizeof(err);
+					getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len);
+					rc = err ? -1 : 0;
+					errno = err;
+					break;
+				}
+				if (n < 0 && EINTR != errno)
+					break;
+			}
+		}
+		if (rc < 0)
+		{
+			error = strerror(errno);
+			close(fd);
+			fd = -1;
+		}
+	}
+	freeaddrinfo(res);
+	if (fd < 0)
+		LogState("cannot connect to " + s.server + ": " + error + ", trying again");
+	return fd;
+}
+
+bool CAprs::SendLine(int fd, const std::string &line)
+{
+	const std::string out = line + "\r\n";
+	size_t done = 0;
+	while (done < out.size())
+	{
+		const ssize_t n = send(fd, out.data() + done, out.size() - done, MSG_NOSIGNAL);
+		if (n > 0)
+		{
+			done += size_t(n);
+			continue;
+		}
+		if (n < 0 && (EAGAIN == errno || EWOULDBLOCK == errno || EINTR == errno))
+		{
+			struct pollfd p { fd, POLLOUT, 0 };
+			if (poll(&p, 1, APRS_CONNECT_TIMEOUT * 1000) > 0)
+				continue;
+		}
+		return false;
+	}
+	return true;
+}
+
+void CAprs::Session(int fd, const SSettings &s)
+{
+	std::stringstream version;
+	version << g_Version;
+	// the login holds the passcode: never logged
+	if (!SendLine(fd, "user " + s.callsign + " pass " + s.passcode + " vers urfd " + version.str()))
+	{
+		LogState("lost the connection to " + s.server);
+		return;
+	}
+	{
+		std::lock_guard<std::mutex> lock(m_Mutex);
+		m_Connected = true;
+	}
+	LogState("connected to " + s.server + " as " + s.callsign);
+
+	std::string rx;
+	auto heard = std::chrono::steady_clock::now();
+	while (true)
+	{
+		struct pollfd p { fd, POLLIN, 0 };
+		const int n = poll(&p, 1, 250);
+		if (n > 0)
+		{
+			char buf[1024];
+			const ssize_t got = recv(fd, buf, sizeof(buf), 0);
+			if (got <= 0 && !(got < 0 && (EAGAIN == errno || EINTR == errno)))
+			{
+				LogState("lost the connection to " + s.server + ", trying again");
+				return;
+			}
+			if (got > 0)
+			{
+				heard = std::chrono::steady_clock::now();
+				rx.append(buf, size_t(got));
+				// the server's lines are read and dropped; only the login answer counts
+				size_t eol;
+				while (std::string::npos != (eol = rx.find('\n')))
+				{
+					const std::string line = rx.substr(0, eol);
+					rx.erase(0, eol + 1);
+					if (0 == line.compare(0, 9, "# logresp"))
+					{
+						if (std::string::npos != line.find(" unverified"))
+							std::cout << "APRS: WARNING: the server did not verify " << s.callsign << ", check [APRS] Passcode; packets of an unverified login are dropped" << std::endl;
+						std::lock_guard<std::mutex> lock(m_Mutex);
+						m_Backoff = APRS_BACKOFF_MIN;
+					}
+				}
+				if (rx.size() > 4096)
+					rx.clear();
+			}
+		}
+		else if (n < 0 && EINTR != errno)
+		{
+			LogState("lost the connection to " + s.server + ", trying again");
+			return;
+		}
+		if (std::chrono::steady_clock::now() - heard > std::chrono::seconds(APRS_SILENCE))
+		{
+			LogState("nothing from " + s.server + " for " + std::to_string(APRS_SILENCE) + " s, connecting again");
+			return;
+		}
+		std::deque<std::string> out;
+		bool off = false, again = false;
+		{
+			std::lock_guard<std::mutex> lock(m_Mutex);
+			if (!m_Run)
+				return;
+			off = !m_Settings.enabled;
+			again = m_ReconnectNow;
+			if (!off && !again)
+				out.swap(m_Queue);
+		}
+		if (off || again)
+		{
+			LogState(off ? "disconnected from " + s.server : "[APRS] changed, connecting again");
+			return;
+		}
+		for (const auto &packet : out)
+		{
+			if (!SendLine(fd, packet))
+			{
+				LogState("lost the connection to " + s.server + ", trying again");
+				return;
+			}
+			std::lock_guard<std::mutex> lock(m_Mutex);
+			m_Sent++;
+			m_LastSent = std::time(nullptr);
+		}
+	}
+}

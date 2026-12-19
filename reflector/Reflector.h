@@ -33,6 +33,7 @@
 #include "Protocols.h"
 #include "PacketStream.h"
 #include "CallingHome.h"
+#include "Aprs.h"
 
 #ifndef NO_DHT
 #include "dht-values.h"
@@ -91,6 +92,7 @@ public:
 	std::time_t GetStartedAt(void) const             { return m_StartedAt; }
 	CUsers  *GetUsers(void)                         { m_Users.Lock(); return &m_Users; }
 	void    ReleaseUsers(void)                      { m_Users.Unlock(); }
+	CAprs   &GetAprs(void)                          { return m_Aprs; }	// positions to APRS-IS ([APRS])
 
 	// check
 	bool IsValidModule(char c) const                { return m_Modules.npos!=m_Modules.find(c); }
@@ -185,6 +187,7 @@ protected:
 	// objects
 	CUsers     m_Users;            // sorted list of lastheard stations
 	CCallingHome m_CallingHome;    // XLX directory registration, if switched on
+	CAprs      m_Aprs;             // positions to APRS-IS, if switched on
 	CClients   m_Clients;          // list of linked repeaters/nodes/peers's modules
 	CPeers     m_Peers;            // list of linked peers
 	CProtocols m_Protocols;        // list of supported protocol handlers

@@ -327,6 +327,8 @@ CUser *CUsers::StreamEntry(char module, const CCallsign &talker, std::time_t sta
 void CUsers::Location(const SPosition &pos)
 {
 	LastHeardLocation(pos.callsign, pos.lat, pos.lon);
+	// and to APRS-IS, where [APRS] says so (it only queues: the users lock is held)
+	g_Reflector.GetAprs().Report(pos);
 }
 
 void CUsers::Location(const CCallsign &my, double lat, double lon)

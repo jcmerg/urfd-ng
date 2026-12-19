@@ -105,6 +105,7 @@
 #define JWEBSOCKET               "WebSocket"
 #define JDASHBOARD               "Dashboard"
 #define JDHT                     "DHT"
+#define JAPRS                    "APRS"
 #define JWHITELISTPATH           "WhitelistPath"
 #define JXMLPATH                 "XmlPath"
 #define JYSF                     "YSF"
@@ -329,6 +330,8 @@ bool CConfigure::ReadData(const std::string &path)
 				section = ESection::dashboard;
 			else if (0 == hname.compare(JDHT))
 				section = ESection::dht;
+			else if (0 == hname.compare(JAPRS))
+				section = ESection::aprs;
 			else if (0 == hname.compare(JDCSCLIENT))
 				section = ESection::dcsclient;
 			else if (0 == hname.compare(JOPENBRIDGE))
@@ -1102,6 +1105,60 @@ bool CConfigure::ReadData(const std::string &path)
 				else
 					badParam(key);
 				break;
+			case ESection::aprs:
+				if (0 == key.compare(JENABLE))
+					data[g_Keys.aprs.enable] = IS_TRUE(value[0]);
+				else if (0 == key.compare(JCALLSIGN))
+				{
+					std::string cs(value);
+					for (auto &c : cs) c = char(std::toupper((unsigned char)c));
+					data[g_Keys.aprs.callsign] = cs;
+				}
+				else if (0 == key.compare("Passcode"))
+				{
+					// never in a message: it is the password of the callsign on APRS-IS
+					if (!value.empty() && value.size() <= 5 && std::all_of(value.begin(), value.end(), ::isdigit) && std::stoul(value) <= 32767)
+						data[g_Keys.aprs.passcode] = value;
+					else
+					{
+						std::cerr << "ERROR: line #" << counter << ": [" << JAPRS << "] Passcode is a number from 0 to 32767" << std::endl;
+						rval = true;
+					}
+				}
+				else if (0 == key.compare("Server"))
+					data[g_Keys.aprs.server] = value;
+				else if (0 == key.compare(JMODULES))
+				{
+					std::string m(value);
+					checkModules(m);
+					data[g_Keys.aprs.modules] = m;
+				}
+				else if (0 == key.compare("Sources") || (8 == key.size() && 0 == key.compare(0, 7, "Sources") && isupper(key[7])))
+				{
+					std::string list;
+					if (aprsSources(value, list))
+						rval = true;
+					data[7 == key.size() ? g_Keys.aprs.sources : AprsSourcesKeyOf(key[7])] = list;
+				}
+				else if (0 == key.compare("Precision"))
+					data[g_Keys.aprs.precision] = getUnsigned(value, "APRS Precision", 0, 4, 3);
+				else if (10 == key.size() && 0 == key.compare(0, 9, "Precision") && isupper(key[9]))
+					data[AprsPrecisionKeyOf(key[9])] = getUnsigned(value, "APRS " + key, 0, 4, 3);
+				else if (0 == key.compare("Ssid"))
+					data[g_Keys.aprs.ssid] = getUnsigned(value, "APRS Ssid", 0, 15, 10);
+				else if (0 == key.compare("Latitude"))
+				{
+					if (isDecimal(value, "APRS Latitude"))
+						data[g_Keys.aprs.latitude] = value;
+				}
+				else if (0 == key.compare("Longitude"))
+				{
+					if (isDecimal(value, "APRS Longitude"))
+						data[g_Keys.aprs.longitude] = value;
+				}
+				else
+					badParam(key);
+				break;
 			case ESection::dashboard:
 				if (0 == key.compare("Motd"))
 					data[g_Keys.dashboard.motd] = value;
@@ -1768,6 +1825,9 @@ bool CConfigure::ReadData(const std::string &path)
 			data[key] = def;
 	}
 
+	// APRS: off unless switched on, then Callsign and Passcode are needed
+	checkAprs(rval);
+
 	// TS1 / TS2 = <modules> in an MMDVMClient section: each module's talkgroup
 	// ([Modules] TG<M>) on that timeslot, as if written TG<number> = <module>,TS<n>
 	for (unsigned n = 1; n <= MMDVMCLI_MAX_INSTANCES; n++)
@@ -2315,6 +2375,135 @@ bool CConfigure::isDecimal(const std::string &value, const std::string &label) c
 		return false;
 	}
 	return true;
+}
+
+// [APRS] Sources: YSF and M17, comma separated, any case; true when another name is in it
+bool CConfigure::aprsSources(const std::string &value, std::string &list) const
+{
+	std::vector<std::string> names;
+	split(value, ',', names);
+	bool bad = false;
+	bool ysf = false, m17 = false;
+	for (auto n : names)
+	{
+		trim(n);
+		for (auto &c : n) c = char(std::toupper((unsigned char)c));
+		if (n == "YSF")
+			ysf = true;
+		else if (n == "M17")
+			m17 = true;
+		else if (!n.empty())
+		{
+			std::cerr << "ERROR: line #" << counter << ": [" << JAPRS << "] Sources: " << n << " is not a source to switch on, only YSF and M17 are (D-Star and DMR always report)" << std::endl;
+			bad = true;
+		}
+	}
+	list = std::string(ysf ? "YSF" : "") + (ysf && m17 ? "," : "") + (m17 ? "M17" : "");
+	return bad;
+}
+
+void CConfigure::checkAprs(bool &rval)
+{
+	const auto &k = g_Keys.aprs;
+	if (!data.contains(k.enable))
+		data[k.enable] = false;
+	const std::string mods = data.contains(g_Keys.modules.modules) && data[g_Keys.modules.modules].is_string() ? data[g_Keys.modules.modules].get<std::string>() : std::string();
+	// the keys of a module urfd does not have
+	for (char m = 'A'; m <= 'Z'; m++)
+	{
+		for (const auto &key : { AprsSourcesKeyOf(m), AprsPrecisionKeyOf(m) })
+		{
+			if (data.contains(key) && std::string::npos == mods.find(m))
+			{
+				std::cout << "WARNING: [" << JAPRS << "] " << key.substr(4) << " is for an unconfigured module. Deleting..." << std::endl;
+				data.erase(key);
+			}
+		}
+	}
+	const std::pair<const std::string &, nlohmann::json> defaults[] = {
+		{ k.server, "rotate.aprs2.net:14580" }, { k.modules, "" }, { k.sources, "" }, { k.precision, 3u }, { k.ssid, 10u } };	// unsigned, for GetUnsigned()
+	for (const auto &[key, def] : defaults)
+	{
+		if (!data.contains(key))
+			data[key] = def;
+	}
+	if (!data[k.enable].get<bool>())
+		return;
+
+	if (isDefined(ErrorLevel::fatal, JAPRS, JCALLSIGN, k.callsign, rval))
+	{
+		// the login and the object's source: an APRS-IS callsign, with an SSID or without
+		static const std::regex login("^[A-Z0-9]{1,9}(-[A-Z0-9]{1,2})?$", std::regex::extended);
+		if (!std::regex_match(data[k.callsign].get<std::string>(), login))
+		{
+			std::cerr << "ERROR: [" << JAPRS << "] Callsign '" << data[k.callsign].get<std::string>() << "' is no APRS callsign" << std::endl;
+			rval = true;
+		}
+	}
+	isDefined(ErrorLevel::fatal, JAPRS, "Passcode", k.passcode, rval);
+	std::string host;
+	uint16_t port = 0;
+	if (!SplitAprsServer(data[k.server].get<std::string>(), host, port))
+	{
+		std::cerr << "ERROR: [" << JAPRS << "] Server '" << data[k.server].get<std::string>() << "' is not host:port" << std::endl;
+		rval = true;
+	}
+
+	// the modules that report: configured ones only
+	std::string kept;
+	for (char m : data[k.modules].get<std::string>())
+	{
+		if (std::string::npos == mods.find(m))
+			std::cout << "WARNING: [" << JAPRS << "] Modules: " << m << " is no configured module, ignored" << std::endl;
+		else
+			kept += m;
+	}
+	data[k.modules] = kept;
+	if (kept.empty())
+		std::cout << "WARNING: [" << JAPRS << "] Modules is not set: no position is reported" << std::endl;
+
+	// the reflector as an object: with both coordinates only
+	const bool hasLat = data.contains(k.latitude), hasLon = data.contains(k.longitude);
+	if (hasLat != hasLon)
+	{
+		std::cout << "WARNING: [" << JAPRS << "] Latitude and Longitude go together, the reflector is not sent as an object" << std::endl;
+		data.erase(k.latitude);
+		data.erase(k.longitude);
+	}
+	else if (hasLat)
+	{
+		const double lat = std::stod(data[k.latitude].get<std::string>()), lon = std::stod(data[k.longitude].get<std::string>());
+		if (lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0)
+		{
+			std::cerr << "ERROR: [" << JAPRS << "] Latitude is from -90 to 90, Longitude from -180 to 180" << std::endl;
+			rval = true;
+		}
+	}
+}
+
+// "host:port", "[v6]:port": true when it is one
+bool CConfigure::SplitAprsServer(const std::string &server, std::string &host, uint16_t &port)
+{
+	const auto colon = server.rfind(':');
+	if (std::string::npos == colon || 0 == colon || colon + 1 >= server.size())
+		return false;
+	host = server.substr(0, colon);
+	if ('[' == host.front())
+	{
+		if (host.size() < 3 || ']' != host.back())
+			return false;
+		host = host.substr(1, host.size() - 2);
+	}
+	else if (std::string::npos != host.find(':'))
+		return false;	// IPv6 needs its brackets
+	const std::string p = server.substr(colon + 1);
+	if (p.size() > 5 || !std::all_of(p.begin(), p.end(), ::isdigit))
+		return false;
+	const unsigned long n = std::stoul(p);
+	if (0 == n || n > 65535)
+		return false;
+	port = uint16_t(n);
+	return std::none_of(host.begin(), host.end(), [](char c) { return std::isspace((unsigned char)c) || std::iscntrl((unsigned char)c); });
 }
 
 void CConfigure::badParam(const std::string &key) const
