@@ -391,6 +391,15 @@ def talker_alias_lcs(text, fmt=3):
     return lcs
 
 
+def gps_info_lc(lat, lon, pos_error=2):
+    """GPS Info LC (FLCO 8, ETSI TS 102 361-2): 4 reserved bits, 3 of position error,
+    longitude in 25 bits and latitude in 24 bits, two's complement."""
+    lo = round(lon * (1 << 25) / 360.0) & 0x1FFFFFF
+    la = round(lat * (1 << 24) / 180.0) & 0xFFFFFF
+    bits = ((pos_error & 7) << 49) | (lo << 24) | la
+    return bytes([0x08, 0x00]) + bits.to_bytes(7, "big")
+
+
 def talker_alias_text(blocks):
     """blocks: dict index(0..3) -> 9 byte LC; returns (text, complete)."""
     if 0 not in blocks:
@@ -499,11 +508,12 @@ class VoiceTx:
     in the embedded bits of every superframe, or a talker alias LC in every other one
     (from superframe ta_from on: a late alias)."""
 
-    def __init__(self, lc9, cc=1, talker_alias=None, ta_format=3, duplex=False, ta_from=0):
+    def __init__(self, lc9, cc=1, talker_alias=None, ta_format=3, duplex=False, ta_from=0, extra_lcs=()):
         self.cc = cc
         self.duplex = duplex
         self.voice_emb = embedded_encode(lc9)
         self.ta = [embedded_encode(x) for x in talker_alias_lcs(talker_alias, ta_format)] if talker_alias else []
+        self.ta += [embedded_encode(x) for x in extra_lcs]   # e.g. a GPS Info LC, in turn with the alias
         self.superframe = 0
         self.ta_from = ta_from
         self.cur = self.voice_emb
@@ -685,7 +695,8 @@ class MMDVMClient(UdpClient):
                 + struct.pack(">I", self.repeater_id) + bytes([flags]) + sid + burst + b"\x00\x00")
 
     def build_stream(self, frames, tg=None, slot=None, private=False, src=None, sid=None,
-                     header=True, header_repeats=1, terminator=True, talker_alias=None, ta_format=None, ta_from=0):
+                     header=True, header_repeats=1, terminator=True, talker_alias=None, ta_format=None, ta_from=0,
+                     gps=None):
         """List of DMRD packets for a transmission: header(s), voice bursts, terminator."""
         tg = self.tg if tg is None else tg
         slot = self.slot if slot is None else slot
@@ -702,7 +713,8 @@ class MMDVMClient(UdpClient):
             for _ in range(header_repeats):
                 pkts.append(("header", self._dmrd(seq, src, tg, base | (FT_DATASYNC << 4) | DT_VOICE_LC_HEADER, sid, hb)))
                 seq += 1
-        vtx = VoiceTx(lc9, self.cc, ta, self.ta_format if ta_format is None else ta_format, self.duplex, ta_from)
+        vtx = VoiceTx(lc9, self.cc, ta, self.ta_format if ta_format is None else ta_format, self.duplex, ta_from,
+                      extra_lcs=[gps_info_lc(*gps)] if gps else ())
         frames = list(frames)
         frames += [frames[-1]] * ((-len(frames)) % 3) if frames else []
         for i in range(0, len(frames), 3):

@@ -61,3 +61,18 @@ private:
 	unsigned m_uiLCs = 0;	// whole LCs of any kind
 	bool m_bDone = false;
 };
+
+// a radio's position from the GPS Info LC (FLCO 8) among the embedded LCs of
+// its voice bursts
+class CDmrGpsIn
+{
+public:
+	// feed the 7 EMB and embedded bytes of burst n (1-4 for B-E); true once per
+	// transmission, with the position in lat and lon (degrees)
+	bool Collect(unsigned burst, const uint8_t *sync, double &lat, double &lon);
+	void Reset(void) { m_LC = CDmrEmbeddedLC(); m_bDone = false; }
+
+private:
+	CDmrEmbeddedLC m_LC;
+	bool m_bDone = false;
+};

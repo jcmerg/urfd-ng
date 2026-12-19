@@ -75,6 +75,7 @@ bool CPacketStream::OpenPacketStream(const CDvHeaderPacket &DvHeader, std::share
 		}
 		std::atomic_store(&m_OwnerClient, client);
 		m_Dprs.Reset();
+		m_DmrGps.Reset();
 		m_LastPacketTime.start();
 		// with [Transcoder] Modules = auto a module is transcoded only while tcd is connected for it;
 		// an echo playback was recorded after the transcoder and has every codec already;

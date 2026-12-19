@@ -317,3 +317,30 @@ bool CDmrTalkerAliasIn::Collect(unsigned burst, const uint8_t *sync, std::string
 	utf8 = CDmrEmbeddedLC::TalkerAliasText(std::vector<std::array<uint8_t, 9>>(m_TA.begin(), m_TA.begin() + count));
 	return true;
 }
+
+// ETSI TS 102 361-2 GPS Info: after FLCO and FID 4 reserved bits, 3 of position
+// error, longitude (25 bits) and latitude (24 bits), both two's complement
+bool CDmrGpsIn::Collect(unsigned burst, const uint8_t *sync, double &lat, double &lon)
+{
+	if (m_bDone || burst < 1U || burst > 4U)
+		return false;
+
+	uint8_t lc[9];
+	if (!m_LC.Collect(sync, lc) || 0x08U != (lc[0] & 0x3FU) || 0x00U != lc[1])
+		return false;
+	uint64_t bits = 0;
+	for (unsigned i = 2; i < 9; i++)
+		bits = (bits << 8) | lc[i];	// the 56 bits after FLCO and FID
+	int32_t lo = int32_t((bits >> 24) & 0x1FFFFFFU);
+	int32_t la = int32_t(bits & 0xFFFFFFU);
+	if (lo & 0x1000000)
+		lo -= 0x2000000;
+	if (la & 0x800000)
+		la -= 0x1000000;
+	lon = lo * 360.0 / 33554432.0;
+	lat = la * 180.0 / 16777216.0;
+	if ((0 == lo && 0 == la) || lat < -90.0 || lat > 90.0 || lon < -180.0 || lon >= 180.0)
+		return false;
+	m_bDone = true;
+	return true;
+}

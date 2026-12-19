@@ -222,6 +222,12 @@ void CProtocol::OnDvFramePacketIn(std::unique_ptr<CDvFramePacket> &Frame, const 
 			g_Reflector.GetUsers()->Location(stream->GetUserCallsign(), lat, lon);
 			g_Reflector.ReleaseUsers();
 		}
+		// a DMR radio's GPS Info LC among the embedded LCs, once per burst
+		if ( IsDmrProtocol() && (1 == Frame->GetDmrPacketSubid()) && stream->DmrGpsIn(*Frame, lat, lon) )
+		{
+			g_Reflector.GetUsers()->Location(stream->GetUserCallsign(), lat, lon);
+			g_Reflector.ReleaseUsers();
+		}
 		// and push
 		stream->Push(std::move(Frame));
 	}

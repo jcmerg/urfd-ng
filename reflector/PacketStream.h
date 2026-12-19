@@ -25,6 +25,7 @@
 #include "Client.h"
 #include "CodecStream.h"
 #include "DStarDprs.h"
+#include "DMREmbeddedLC.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////
 
@@ -82,6 +83,7 @@ public:
 	CCodecStream    *GetCodecStream(void) const     { return m_CodecStream.get(); }
 	// a D-Star frame's slow data, true with a new DPRS position
 	bool             DprsIn(const CDvFramePacket &frame, double &lat, double &lon) { return m_Dprs.Add(frame.GetDstarPacketId(), frame.GetDvData(), lat, lon); }
+	bool             DmrGpsIn(const CDvFramePacket &frame, double &lat, double &lon) { return m_DmrGps.Collect(frame.GetDmrPacketId(), frame.GetDvSync(), lat, lon); }
 	bool             HasCodecStream(void) const      { return m_CodecStream != nullptr; }
 	// whether the open stream goes through the transcoder, fixed when it opened
 	bool             IsTranscoding(void) const      { return m_Transcode; }
@@ -118,6 +120,7 @@ protected:
 	std::atomic<bool> m_bEcho { false };
 	std::atomic<uint32_t> m_uiSourceTG { 0 };	// set by the protocol after the stream opened, read by the others
 	CDStarDprs          m_Dprs;
+	CDmrGpsIn           m_DmrGps;
 
 private:
 	// lost frames: the position the next frame should have in its protocol's
