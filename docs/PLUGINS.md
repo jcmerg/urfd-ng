@@ -131,6 +131,11 @@ value its protocol read from its ini section:
 unsigned DynamicTimeout(void) const override { return m_Protocol->DynamicTimeoutSeconds(); }
 ```
 
+It is called from the dashboard and admin threads too, so keep the value
+atomic (as `s_DynamicTimeout`). On a reload with another time, notify the
+dashboards (`NotifyNodeUpdated` for each client), as
+`CDmrmmdvmProtocol::LoadDynamicTimeout` does for `[MMDVM]`.
+
 ### Logins
 
 `ECredService` takes any service name of 1 to 16 lower case letters and
