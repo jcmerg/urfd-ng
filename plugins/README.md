@@ -23,5 +23,17 @@ repository: `setup.sh update` pulls such a directory along with urfd. `urfd.ini`
 Load = /usr/local/lib/urfd/<name>.so
 ```
 
+For example, the plugin for Motorola IPSC repeaters, which builds `ipsc.so`
+and takes its settings from `[IPSC]`:
+
+```sh
+git clone https://github.com/jcmerg/urfd-repeater-plugin.git plugins/repeater
+```
+
+```ini
+[Plugins]
+Load = /usr/local/lib/urfd/ipsc.so
+```
+
 A plugin's `tests/e2e/` takes part in the end-to-end suite, see
 [tests/e2e/README.md](../tests/e2e/README.md#plugin-tests).

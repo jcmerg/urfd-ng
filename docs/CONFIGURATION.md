@@ -46,7 +46,7 @@ Modules = auto                 # or the letters of the transcoded modules
 # Password =                   # the same as Password in tcd.ini, for a tcd on another host
 ```
 
-With `Modules = auto` a module is transcoded while a tcd is connected for it, so the list lives in `tcd.ini` alone and a module added there needs no change and no restart of urfd. A stream on a module without tcd passes as on a module without transcoding: it goes only to the protocols of its own codec (D-Star to D-Star; AMBE+2 to DMR, NXDN and YSF; IMBE to P25 and YSF; Codec2 to M17; SVX and USRP audio to SVX and USRP). Interlinks and plugins get every stream.
+With `Modules = auto` a module is transcoded while a tcd is connected for it, so the list lives in `tcd.ini` alone and a module added there needs no change and no restart of urfd. A stream on a module without tcd passes as on a module without transcoding: it goes only to the protocols of its own codec (D-Star to D-Star; AMBE+2 to DMR, NXDN and YSF; IMBE to P25 and YSF; Codec2 to M17; SVX and USRP audio to SVX and USRP). Interlinks get every stream, plugins those of the codec they declare or, without one, every stream ([PLUGINS.md](PLUGINS.md#codec)).
 
 A tcd on another machine logs in with `Password`, so the port can face the internet; `setup.sh` generates one. A second tcd can stand by for modules (`StandbyModules` in its `tcd.ini`): it takes them over while their tcd is gone, e.g. a software tcd in Docker next to urfd for the one with the AMBE sticks. A tcd that stops answering for 20 s, or blocks a send or receive for 10 s, is disconnected, so a standby can take over; see [tcd/README.md](../tcd/README.md).
 

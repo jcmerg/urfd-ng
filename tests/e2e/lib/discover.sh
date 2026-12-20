@@ -11,7 +11,8 @@
 #   E2E_PLUGINS          the plugins' directory names, alphabetical
 #   E2E_PLUGIN_GROUPS    their groups (E2E_ALL_GROUPS: the core groups and these)
 #   E2E_CODECS           the codec plugins in use: E2E_CODEC="<dir> ..." in that order, else
-#                        every plugin with E2E_CODEC_AMBE=1, alphabetical
+#                        every plugin with E2E_CODEC_AMBE=1, alphabetical (e2e_lead_codec puts a
+#                        codec plugin first for its own groups)
 #   e2e_group DIR|FILES|OVERLAY|RUN|WATCH|IMAGE <group>     a plugin group's value (DIR: its tests/e2e)
 #   e2e_plugin DIR|AFFECTS|CODEC_AMBE|MATRIX_CLIENT <dir>   a plugin's value
 # and exits 1 on an e2e.conf that does not source and on a group name taken twice.
@@ -89,6 +90,17 @@ e2e_discover() {
 e2e_is_codec() {
     local c; for c in ${E2E_CODECS[@]+"${E2E_CODECS[@]}"}; do [ "$c" = "$1" ] && return 0; done
     return 1
+}
+
+# a codec plugin's own group runs with that plugin leading: moves it to the front of
+# E2E_CODECS (tcd-a's leading plugin and the runner's VOCODER_PLUGIN), the others keep their
+# order; the core groups and the groups of the other plugins leave E2E_CODECS as it is
+e2e_lead_codec() {   # <group>
+    local p c rest=()
+    p=$(e2e_group PLUGIN "$1")
+    [ -n "$p" ] && e2e_is_codec "$p" || return 0
+    for c in "${E2E_CODECS[@]}"; do [ "$c" = "$p" ] || rest+=("$c"); done
+    E2E_CODECS=("$p" ${rest[@]+"${rest[@]}"})
 }
 
 # why a plugin group is left out, empty when it runs: a codec plugin's groups need it loaded,

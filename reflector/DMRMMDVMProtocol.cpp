@@ -537,7 +537,7 @@ void CDmrmmdvmProtocol::OpenPendingCall(uint16_t streamId)
 			{
 				mmdvm->TouchSlotDynamic(call.slot);
 				// the dashboard leaves the time out while it talks
-				if ( !mmdvm->SwapSlotDynamicTalking(call.slot, true) && CDmrmmdvmClient::s_DynamicTimeout != 0 )
+				if ( !mmdvm->SwapSlotDynamicTalking(call.slot, true) && mmdvm->DynamicTimeout() != 0 )
 					NotifyNodeUpdated(*client);
 			}
 			// keep the handle
@@ -775,6 +775,7 @@ void CDmrmmdvmProtocol::HandleKeepalives(void)
 void CDmrmmdvmProtocol::CheckDynamicTimeouts(void)
 {
 	m_DynamicWaiting = false;
+	// [MMDVM]'s own clients only (EProtocol::dmrmmdvm): they keep its DynamicTimeout
 	if ( CDmrmmdvmClient::s_DynamicTimeout == 0 )
 		return;
 	CClients *clients = g_Reflector.GetClients();
@@ -815,6 +816,7 @@ void CDmrmmdvmProtocol::CheckDynamicTimeouts(void)
 			// the hotspot keyed up on it and its call waits for the first voice
 			if ( HasPendingCall(client->GetIp(), slot, dyn) )
 				continue;
+			// [MMDVM]'s DynamicTimeout: an [MMDVM] client, which does not override DynamicTimeout()
 			std::cout << "MMDVM: " << client->GetCallsign() << " TS" << (int)slot << " dynamic module " << dyn << " expired after " << (CDmrmmdvmClient::s_DynamicTimeout / 60) << " min" << std::endl;
 			mmdvm->ClearSlotDynamic(slot);
 			changed = true;
