@@ -90,6 +90,7 @@ public:
 
 	// modify
 	void PatchCallsign(int, const char *, int);
+	void CutSuffix();	// an M17 one, after - / or .
 
 	// get
 	UCallsign GetKey() const;
@@ -125,6 +126,7 @@ public:
 	void CodeOut(uint8_t *out) const;
 
 protected:
+	void Assign(const std::string &s, bool updateids);
 	// M17
 	void CSIn();
 	// helper

@@ -609,11 +609,11 @@ Port = 17000
 ```
 
 - **Modulwahl**: Ein Client wählt sein Modul beim Verbinden: Das `CONN`- (oder `LSTN`-)Paket trägt den Modulbuchstaben. Zum Wechseln mit dem anderen Buchstaben neu verbinden, z.B. `URF999 B` als Reflektor in Pi-Star/WPSD, die Modulwahl in DroidStar oder mvoice, oder `URF999 B` als Ziel an einem M17-Funkgerät. Eine neue Verbindung ersetzt die alte desselben Rufzeichens und derselben IP. Wie bei mrefd geht eine Aussendung an das Modul, auf dem der Client verbunden ist, egal welches Ziel sie hat (`URF999 B`, `M17-XXX B` oder @ALL); Streams an die Clients sind an @ALL adressiert.
-- **Echo**: `PARROT` oder `ECHO` als Ziel erreicht das [Echo-Modul](#echo-modul) von jedem verbundenen Modul aus; ein Paket im Packet Mode an sie kommt direkt an den Absender zurück.
+- **Echo**: `PARROT`, `/PARROT` oder `ECHO` als Ziel erreicht das [Echo-Modul](#echo-modul) von jedem verbundenen Modul aus; ein Paket im Packet Mode an sie kommt direkt an den Absender zurück.
 - **Nur hören**: `LSTN`-Clients werden auf ihrem Modul angemeldet; so können Überwachungsdienste wie dvref.com den Reflektor prüfen. Ihre Sprache und Daten werden verworfen.
 - **Sprache und Daten**: Sprachframes im alten wie im V#3-TYPE-Layout werden angenommen, verschlüsselte Streams verworfen. Packet Mode (`M17P`, z.B. SMS) wird gegen beide CRCs geprüft und unverändert an die anderen M17-Clients des Moduls weitergegeben; der Absender erscheint in Last heard.
 - **META**: Text, GNSS und ECD erreichen die anderen M17-Clients mit ihrem TYPE und der CAN der Quelle. Eine GNSS-Position erscheint als Locator in Last heard, mit Link zu OpenStreetMap.
-- **Rufzeichen**: Wie bei mrefd müssen ein `CONN`, ein `LSTN` (großzügiger) und die Quelle von Sprache und Packet-Daten wie ein Rufzeichen aussehen, alles andere wird verworfen. Ein Client, der nach dem Verbinden auf die Blacklist kommt, bekommt ein `DISC` und wird entfernt.
+- **Rufzeichen**: Wie bei mrefd müssen ein `CONN`, ein `LSTN` (großzügiger) und die Quelle von Sprache und Packet-Daten wie ein Rufzeichen aussehen, alles andere wird verworfen. Ein Zusatz nach `-`, `/` oder `.` (`N0CALL-P`) wird angenommen; die M17-Clients sehen ihn, die anderen Protokolle bekommen das Rufzeichen ohne ihn. Ein vorangestelltes Präfix (`EA8/N0CALL`) wird nicht angenommen. Ein Client, der nach dem Verbinden auf die Blacklist kommt, bekommt ein `DISC` und wird entfernt.
 - **mrefd-Kopplung**: siehe [Reflektor-Kopplung](#reflektor-kopplung).
 
 ## NXDN
@@ -826,7 +826,7 @@ Enable = true
 Module = Z
 ```
 
-M17-Clients erreichen es von jedem Modul aus, indem sie an `PARROT` oder `ECHO` senden, siehe [M17](#m17).
+M17-Clients erreichen es von jedem Modul aus, indem sie an `PARROT`, `/PARROT` oder `ECHO` senden, siehe [M17](#m17).
 
 ## Plugins
 

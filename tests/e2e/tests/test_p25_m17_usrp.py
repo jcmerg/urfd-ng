@@ -17,8 +17,9 @@ import pytest
 
 import audio
 import floors
-from base import ConnectError
+from base import ConnectError, last_heard
 from clients.dmr import MMDVMClient, DMRPlusClient
+from clients.dstar import DExtraClient
 from clients.m17 import M17Client, encode_callsign, crc16
 from clients.p25 import P25Client
 from clients.usrp import USRPClient
@@ -432,7 +433,45 @@ def test_m17_invalid_source_stream_dropped(clients):
     assert rx.rx_seen - rx0 == 0
 
 
-@pytest.mark.parametrize("dst", ["PARROT", "ECHO"])
+@pytest.mark.parametrize("cs", ["DL1AAA-P", "DL1AA-P", "DL1AAA/M", "DL1AAA.1", "DL1AAA-10"])
+def test_m17_callsign_suffix(clients, cs):
+    """A suffix after - / or .: linked, kept alive and unlinked with it, the M17 clients
+    see it in voice and packet data, D-Star gets the callsign without it."""
+    a = clients(M17Client, A, callsign=cs, module="A")
+    b = clients(M17Client, A, callsign="DL1BBB", module="A")
+    d = clients(DExtraClient, A, callsign="DL1CCC", module="A")
+    for x in (a, b, d):
+        x.connect()
+    settle()
+    b.start_capture()
+    d.start_capture()
+    a.send_pcm(ref_pcm(3))
+    b.wait_quiet(1.0, timeout=8)
+    d.wait_quiet(1.0, timeout=8)
+    m17 = [s.src for s in b.stop_capture().streams]
+    dstar = [s.src for s in d.stop_capture().streams]
+    sms = a.send_packet(b"suffix\0")
+    settle(1.0)
+    got = [p for _, p in b.packets]
+    heard = last_heard(A, cs)
+    unlinked = a.disconnect()
+    save(f"test_m17_callsign_suffix_{cs.replace('/', '_')}", {"m17": m17, "dstar": dstar, "packets": len(got), "heard": heard,
+                                                              "unlinked": unlinked})
+    assert m17 == [cs]
+    assert dstar == [cs[:6].rstrip("-")]
+    assert got == [sms]
+    assert heard and heard["via_node"].strip() == cs, heard
+    assert unlinked
+
+
+def test_m17_callsign_prefix_refused(clients):
+    """EA8/DL1AA: the gatekeeper would check EA8, so no link."""
+    a = clients(M17Client, A, callsign="EA8/DL1AA", module="M")
+    with pytest.raises(ConnectError):
+        a.connect(timeout=2)
+
+
+@pytest.mark.parametrize("dst", ["PARROT", "/PARROT", "ECHO"])
 def test_m17_parrot_echo_from_module_m(clients, dst):
     """Stream to PARROT/ECHO from module M goes to the echo module Z and the playback
     comes back to the caller on M (IsEchoPlaybackFor)."""
@@ -453,7 +492,7 @@ def test_m17_parrot_echo_from_module_m(clients, dst):
     cap = a.stop_capture()
     ocap = other.stop_capture()
     first = cap.streams[0].t_start - t_end if cap.streams else None
-    q = record(f"test_m17_{dst.lower()}_from_module_m", ref, cap, {
+    q = record(f"test_m17_{dst.lower().replace('/', 'slash_')}_from_module_m", ref, cap, {
         "playback_starts_after_s": round(first, 2) if first else None,
         "other_client_streams": len(ocap.streams)})
     assert cap.streams, "no playback"

@@ -886,7 +886,7 @@ std::string CM17Protocol::M17Address(const uint8_t *in)
 	return s;
 }
 
-// PARROT or ECHO, also as # address (#PARROT), the echo test
+// PARROT, /PARROT or ECHO, also as # address (#PARROT), the echo test
 bool CM17Protocol::IsParrotAddress(const uint8_t *in)
 {
 	uint64_t coded = 0;
@@ -901,12 +901,20 @@ bool CM17Protocol::IsParrotAddress(const uint8_t *in)
 	for ( ; coded; coded /= 40 )
 		s += alphabet[coded % 40];
 	s.erase(std::min(s.find(' '), s.size()));
-	return (0 == s.compare("PARROT")) || (0 == s.compare("ECHO"));
+	return (0 == s.compare("PARROT")) || (0 == s.compare("/PARROT")) || (0 == s.compare("ECHO"));
 }
 
 bool CM17Protocol::IsM17ClientCallsign(const uint8_t *in) const
 {
 	return std::regex_match(M17Address(in), m_ClientRegEx);
+}
+
+// a callsign, also with a suffix after - / or . (N0CALL-P); one with a prefix
+// (EA8/N0CALL) is not taken, the gatekeeper and the ID lookups would see EA8
+bool CM17Protocol::IsValidWithSuffix(CCallsign callsign) const
+{
+	callsign.CutSuffix();
+	return callsign.IsValid() && std::regex_match(callsign.GetBase(), m_ClientRegEx);
 }
 
 bool CM17Protocol::IsValidConnectPacket(const CBuffer &Buffer, CCallsign &callsign, char &mod)
@@ -917,8 +925,8 @@ bool CM17Protocol::IsValidConnectPacket(const CBuffer &Buffer, CCallsign &callsi
 	{
 		callsign.CodeIn(Buffer.data() + 4);
 		mod = Buffer.data()[10];
-		valid = (callsign.IsValid() && IsLetter(mod));
-		if ( valid && !IsM17ClientCallsign(Buffer.data() + 4) )
+		valid = IsLetter(mod);
+		if ( valid && !(IsM17ClientCallsign(Buffer.data() + 4) && IsValidWithSuffix(callsign)) )
 		{
 			valid = false;
 			// WPSD retries with its own name, as mrefd don't log that
@@ -955,7 +963,7 @@ bool CM17Protocol::IsValidDisconnectPacket(const CBuffer &Buffer, CCallsign &cal
 	{
 		callsign.CodeIn(Buffer.data() + 4);
 		// or an interlinked mrefd, whose M17-XXX is no valid callsign
-		valid = callsign.IsValid() || !Designator(callsign).empty();
+		valid = callsign.IsValid() || IsValidWithSuffix(callsign) || !Designator(callsign).empty();
 	}
 	return valid;
 }
@@ -968,7 +976,7 @@ bool CM17Protocol::IsValidKeepAlivePacket(const CBuffer &Buffer, CCallsign &call
 	{
 		callsign.CodeIn(Buffer.data() + 4);
 		// or an interlinked mrefd, whose M17-XXX is no valid callsign
-		valid = callsign.IsValid() || !Designator(callsign).empty();
+		valid = callsign.IsValid() || IsValidWithSuffix(callsign) || !Designator(callsign).empty();
 	}
 	return valid;
 }
@@ -1025,8 +1033,17 @@ bool CM17Protocol::IsValidDvPacket(const CBuffer &Buffer, const CIp &Ip, char pe
 		frame = std::unique_ptr<CDvFramePacket>(new CDvFramePacket(m17));
 
 		// check validity of packets
-		if ( header && header->IsValid() && frame && frame->IsValid() )
-			return true;
+		if ( header && frame && frame->IsValid() )
+		{
+			// the source may have a suffix (N0CALL-P), the header check knows none
+			const CCallsign my(header->GetMyCallsign());
+			CCallsign base(my);
+			base.CutSuffix();
+			header->SetMyCallsign(base);
+			const bool valid = header->IsValid() && IsValidWithSuffix(my);
+			header->SetMyCallsign(my);
+			return valid;
+		}
 	}
 	return false;
 }

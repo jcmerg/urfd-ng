@@ -6,7 +6,7 @@
 (function () {
 'use strict';
 
-var DASHBOARD_VERSION = '4.48.2';   // the urfd-ng release (urfd, tcd and dashboard share one version)
+var DASHBOARD_VERSION = '4.48.3';   // the urfd-ng release (urfd, tcd and dashboard share one version)
 var REPO_URL = 'https://github.com/jcmerg/urfd-ng';
 
 var $ = function (id) { return document.getElementById(id); };
@@ -40,6 +40,8 @@ function now() { return Math.floor(Date.now() / 1000 - S.skew); }
 // "N0CALL  B" (8 characters and the module) -> N0CALL and B
 function csParts(raw) {
     raw = String(raw || '').replace(/\u0000/g, ' ');
+    // an M17 callsign with a suffix (N0CALL-10) fills all nine places, without a module
+    if (/^[A-Z0-9]+[-\/.][^ ]+$/.test(raw) && raw.length > 8) return { base: raw, mod: '' };
     return { base: raw.slice(0, 8).trim(), mod: raw.slice(8).trim() };
 }
 
