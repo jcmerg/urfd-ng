@@ -6,7 +6,7 @@
 (function () {
 'use strict';
 
-var DASHBOARD_VERSION = '4.48.3';   // the urfd-ng release (urfd, tcd and dashboard share one version)
+var DASHBOARD_VERSION = '4.48.4';   // the urfd-ng release (urfd, tcd and dashboard share one version)
 var REPO_URL = 'https://github.com/jcmerg/urfd-ng';
 
 var $ = function (id) { return document.getElementById(id); };
@@ -144,7 +144,8 @@ function setOnAirFromChannels(channels) {
     });
 }
 
-function nodeKey(n) { return n.callsign + '|' + n.protocol; }
+// one callsign can have several hotspots linked: urfd numbers its nodes (4.48.4)
+function nodeKey(n) { return n.id !== undefined ? n.id : n.callsign + '|' + n.protocol; }
 
 var handlers = {
     initial_connect: function (p) {

@@ -18,6 +18,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <nlohmann/json.hpp>
 
 #include "Defines.h"
@@ -44,6 +45,7 @@ public:
 	bool operator ==(const CClient &) const;
 
 	// get
+	uint32_t GetId(void) const                          { return m_Id; }	// one of its own per client object, for the dashboard
 	const CCallsign &GetCallsign(void) const            { return m_Callsign; }
 	const CIp &GetIp(void) const                        { return m_Ip; }
 	bool HasModule(void) const                          { return m_Callsign.HasModule(); }
@@ -79,6 +81,10 @@ public:
 	virtual void NotAMaster(void)                       { m_ModuleMastered = ' '; }
 	char GetModuleMastered(void) const                  { return m_ModuleMastered; }
 	virtual void Heard(void)                            { m_LastHeardTime = std::time(nullptr); }
+
+private:
+	static std::atomic<uint32_t> s_NextId;
+	const uint32_t m_Id { s_NextId++ };
 
 protected:
 	// data

@@ -88,6 +88,7 @@ inline bool IsPluginProtocol(EProtocol p) { return int(p) >= int(EProtocol::plug
 
 // DMRMmdvm
 #define DMRMMDVM_KEEPALIVE_PERIOD       10                                  // in seconds
+#define DMRMMDVM_REPLACE_SILENCE        (DMRMMDVM_KEEPALIVE_PERIOD*3)       // in seconds, a login with the same id replaces a client silent for this long
 #define DMRMMDVM_KEEPALIVE_TIMEOUT      (DMRMMDVM_KEEPALIVE_PERIOD*10)      // in seconds
 #define DMRMMDVM_DYNAMIC_TIMEOUT        5                                   // in minutes, [MMDVM] DynamicTimeout
 #define DYNAMIC_TG_TTL                  900                                 // in seconds, an admin TG's default timeout
