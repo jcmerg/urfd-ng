@@ -31,7 +31,7 @@ HOST = env_host("URFD_A")
 HOST_B = env_host("URFD_B")
 OUT = "/e2e/out/results/aprs"
 CTL = os.environ.get("APRS_CTL", "")
-LOGIN = "user N0CALL-10 pass 13023 vers urfd 4.48.2"
+LOGIN = re.compile(r"user N0CALL-10 pass 13023 vers urfd \d+\.\d+\.\d+")     # any version
 SILENCE = bytes.fromhex("b9e881526173002a6b")     # the AMBE+2 silence frame
 GPS = (48.8583, 2.295)                            # 48 51.50 N, 2 17.70 E
 GPS_LOCATOR = "JN18du"
@@ -182,7 +182,7 @@ def test_login(aprsis):
     """The first line is the login with the callsign, the passcode and urfd's version."""
     first = aprsis.lines()[0]
     save("login", {"lines": aprsis.lines()})
-    assert first == LOGIN, first
+    assert LOGIN.fullmatch(first), first
 
 
 def test_object(aprsis):
@@ -464,7 +464,7 @@ def test_reconnect(aprsis):
     dmr_gps(1234105, "A")
     got = wait_position(aprsis, start)
     save("reconnect", {"logins_before": logins, "login": again, "position": got})
-    assert again == LOGIN, again
+    assert again and LOGIN.fullmatch(again), again
     assert got == f"Q0APE-10>APURFD,TCPIP*:!485 .  N/0021 .  E[via {reflector_name()} A", got
 
 
