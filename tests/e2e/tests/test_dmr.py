@@ -34,7 +34,7 @@ HOST = os.environ.get("URFD_A", "172.30.0.10")
 OUT = "/e2e/out/results/dmr"
 HOLD = 1.9  # STREAM_TIMEOUT 1.6 s + margin
 
-# repeater ids that may be logged in at the same time (urfd replaces a login of the same raw id)
+# repeater ids that may be logged in at the same time (a login replaces a silent one of the same raw id)
 USERS = {
     1234001: ("DL1AAA", "secret", "Alice"),
     1234002: ("DL1BBB", "secret", "Bob"),
@@ -223,6 +223,76 @@ def test_login_extended_id(admin):
         assert s1 and s1.meta["lc_src"] == 1234001 and s1.src == "DL1AAA"
         assert s2 and len(s2.frames) > 100
         assert res["rptr_ids_seen_by_ext"] == [123400101]
+
+
+def node_ids(callsign):
+    """The ids of a callsign's MMDVM hotspots in the WebSocket snapshot."""
+    import asyncio
+    import json
+    import websockets
+
+    def find(o):
+        if isinstance(o, dict):
+            if isinstance(o.get("links"), list):
+                return o["links"]
+            for v in o.values():
+                r = find(v)
+                if r is not None:
+                    return r
+        return None
+
+    async def go():
+        async with websockets.connect(f"ws://{HOST}:10102", open_timeout=5) as ws:
+            links = None
+            while links is None:
+                links = find(json.loads(await asyncio.wait_for(ws.recv(), 5)))
+            return links
+    return [n["id"] for n in asyncio.run(go()) if n["callsign"].startswith(callsign) and n["protocol"] == "MMDVM"]
+
+
+@pytest.mark.needs_ambe
+def test_login_same_id_twice(admin):
+    """Two hotspots with one id (as on xlxd): both stay linked, hear a third one and each other,
+    and are two nodes for the dashboard."""
+    a = mk(1234001, module="D")
+    b = mk(1234001, module="D")
+    tx = mk(1234002, module="D")
+    with Session(a, b, tx):
+        time.sleep(6)       # each pinged at least once more
+        listed = [p for p in peers(admin) if p["callsign"].startswith("DL1AAA")]
+        ids = node_ids("DL1AAA")
+        pcm = fixture(2)
+        _, (cap_a, cap_b) = transmit(tx, [a, b], pcm)
+        _, (cap_ab,) = transmit(a, [b], pcm)
+        res = {"listed": len(listed), "ids": ids, "a": cap_a.summary(), "b": cap_b.summary(), "a_to_b": cap_ab.summary(),
+               "naks": [a.naks_after_login, b.naks_after_login], "closed": [a.closed_by_master, b.closed_by_master]}
+        save("login_same_id_twice", res)
+        assert len(listed) == 2, listed
+        assert len(set(ids)) == 2, ids
+        for cap in (cap_a, cap_b, cap_ab):
+            s = longest(cap)
+            assert s and len(s.frames) > 80, res
+        assert res["naks"] == [0, 0] and res["closed"] == [False, False]
+
+
+def test_login_same_id_replaces_silent(admin):
+    """A hotspot gone silent (its port changed at the router): the login from the new port
+    takes over its entry and its modules."""
+    old = mk(1234001, module="D", ping_interval=3600)
+    new = mk(1234001, module="D", autolink=False)
+    try:
+        assert old.login() == "ok"
+        old.link(wait=0.05)
+        time.sleep(32)
+        before = [p for p in peers(admin) if p["callsign"].startswith("DL1AAA")]
+        assert new.login() == "ok"
+        after = [p for p in peers(admin) if p["callsign"].startswith("DL1AAA")]
+        save("login_same_id_replaces_silent", {"before": before, "after": after})
+        assert len(before) == 1 and len(after) == 1, (before, after)
+        assert "D" in after[0].get("ts2", "") and after[0]["ts2"] == before[0].get("ts2"), (before, after)
+    finally:
+        new.disconnect()
+        old.disconnect()
 
 
 def test_login_open_user():

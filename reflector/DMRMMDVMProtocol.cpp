@@ -230,13 +230,19 @@ void CDmrmmdvmProtocol::Task(void)
 				{
 					// find and remove stale client with same raw DMR ID but different port (NAT rebind)
 					// preserve slot module links and TGs across reconnect
+					// one that still pings is another hotspot with the same ID, both stay
 					std::shared_ptr<CClient> stale;
+					double silence = DMRMMDVM_REPLACE_SILENCE;
 					for ( auto it = clients->begin(); it != clients->end(); it++ )
 					{
-						if ( (*it)->GetProtocol() == EProtocol::dmrmmdvm && static_cast<CDmrmmdvmClient*>((*it).get())->GetRawDmrId() == rawDmrId )
+						if ( (*it)->GetProtocol() != EProtocol::dmrmmdvm )
+							continue;
+						const auto *mmdvm = static_cast<const CDmrmmdvmClient *>((*it).get());
+						// the one silent for longest
+						if ( mmdvm->GetRawDmrId() == rawDmrId && mmdvm->SilentFor() >= silence )
 						{
 							stale = *it;
-							break;
+							silence = mmdvm->SilentFor();
 						}
 					}
 

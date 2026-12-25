@@ -44,6 +44,7 @@ public:
 
 	// status
 	bool IsAlive(void) const override;
+	double SilentFor(void) const                { return m_LastKeepaliveTime.time(); }	// seconds since the last ping
 
 	// raw DMR ID (base or with extension, as received in RPTL/RPTK)
 	void SetRawDmrId(uint32_t id)               { m_uiRawDmrId = id; }

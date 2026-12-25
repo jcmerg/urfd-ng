@@ -89,6 +89,7 @@ void AddDynamicSlots(nlohmann::json &j, const CDmrmmdvmClient &dmr)
 nlohmann::json NodeJson(const CClient &client)
 {
 	nlohmann::json j = {
+		{ "id", client.GetId() },
 		{ "callsign", client.GetCallsign().GetCS() },
 		{ "protocol", client.GetProtocolName() },
 		{ "reflector_module", std::string(1, client.GetReflectorModule()) },
