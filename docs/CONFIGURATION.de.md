@@ -312,7 +312,7 @@ TG9 = A,TS2                        # common hotspot default
 
 **Sprecher ohne DMR-ID**: Ein Sprecher, der in keiner ID-Datenbank steht (AllStar, ein D-Star- oder M17-Rufzeichen), erreicht die Hotspots, DMR+ und P25 nur mit `FallbackDmrId`; sonst wird der Stream für sie verworfen, wie für die DMR-Netze und NXDN.
 
-**Sprechgruppen**: Wie bei MMDVMClient ist die erste TG eines Moduls die primäre (Senden/Empfangen), weitere sind sekundär (nur Empfang). Module auf verschiedene Zeitschlitze legen, damit ein Hotspot beide hört (das Dashboard zeigt z.B. „S TS1 D TS2“). Ein Hotspot, der sich von einem anderen Port neu meldet (NAT), behält seine Module.
+**Sprechgruppen**: Wie bei MMDVMClient ist die erste TG eines Moduls die primäre (Senden/Empfangen), weitere sind sekundär (nur Empfang). Module auf verschiedene Zeitschlitze legen, damit ein Hotspot beide hört (das Dashboard zeigt z.B. „S TS1 D TS2“). Ein Hotspot, der sich von einem anderen Port neu meldet (NAT), behält seine Module, wenn sich sein alter Eintrag 30 Sekunden nicht mehr gemeldet hat. Ist er früher zurück, ohne sich abgemeldet zu haben (Absturz, Stromausfall), ist ein dynamisches Modul weg, bis er wieder darauf sendet, und der alte Eintrag bleibt in der Liste, bis er abläuft (100 Sekunden).
 
 **Mehrere Hotspots eines Nutzers**: Am besten bekommt jeder eine eigene ID, die 7-stellige mit zwei weiteren Ziffern (`123456701`, `123456702`); im XLX-Modus von DMRGateway ist das `Id=123456701` unter `[XLX Network]` in `/etc/dmrgateway`. Auch Hotspots mit derselben ID können gleichzeitig verbunden sein. Ein Login ersetzt einen Eintrag mit seiner ID nur, wenn der sich 30 Sekunden nicht mehr gemeldet hat.
 
