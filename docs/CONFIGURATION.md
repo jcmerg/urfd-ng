@@ -609,11 +609,11 @@ Port = 17000
 ```
 
 - **Module selection**: a client picks its module when it links: the `CONN` (or `LSTN`) packet carries the module letter. To change modules, link again with the other letter, e.g. `URF999 B` as the reflector in Pi-Star/WPSD, the module selector in DroidStar or mvoice, or `URF999 B` as the destination on an M17 radio. A new link replaces the old one of the same callsign and IP. As on mrefd, a transmission goes to the module the client is linked on, whatever its destination (`URF999 B`, `M17-XXX B` or @ALL); streams to the clients are addressed to @ALL.
-- **Echo**: `PARROT` or `ECHO` as destination reaches the [echo module](#echo-module) from any linked module; a packet mode packet to them comes straight back to its sender.
+- **Echo**: `PARROT`, `/PARROT` or `ECHO` as destination reaches the [echo module](#echo-module) from any linked module; a packet mode packet to them comes straight back to its sender.
 - **Listen-only**: `LSTN` clients are registered on their module, which lets monitoring services such as dvref.com check the reflector. Their voice and data are dropped.
 - **Voice and data**: voice frames in both the legacy and the V#3 TYPE layout are taken, encrypted streams dropped. Packet mode (`M17P`, e.g. SMS) is checked against both CRCs and forwarded unchanged to the other M17 clients on the module; the sender shows in last heard.
 - **META**: text, GNSS and ECD reach the other M17 clients with their TYPE and the source's CAN. A GNSS position is shown as a locator in last heard, linked to OpenStreetMap.
-- **Callsigns**: as on mrefd, a `CONN`, an `LSTN` (more permissive) and the source of voice and packet data must look like a callsign, anything else is dropped. A client put on the blacklist after linking gets a `DISC` and is removed.
+- **Callsigns**: as on mrefd, a `CONN`, an `LSTN` (more permissive) and the source of voice and packet data must look like a callsign, anything else is dropped. A suffix after `-`, `/` or `.` (`N0CALL-P`) is taken; the M17 clients see it, the other protocols get the callsign without it. A prefix (`EA8/N0CALL`) is not taken. A client put on the blacklist after linking gets a `DISC` and is removed.
 - **mrefd interlinks**: see [Reflector interlinking](#reflector-interlinking).
 
 ## NXDN
@@ -826,7 +826,7 @@ Enable = true
 Module = Z
 ```
 
-M17 clients reach it from any module by transmitting to `PARROT` or `ECHO`, see [M17](#m17).
+M17 clients reach it from any module by transmitting to `PARROT`, `/PARROT` or `ECHO`, see [M17](#m17).
 
 ## Plugins
 

@@ -224,6 +224,11 @@ void CCallsign::SetCallsign(const std::string &s_in, bool updateids)
 		}
 	}
 
+	Assign(s, updateids);
+}
+
+void CCallsign::Assign(const std::string &s, bool updateids)
+{
 	// set callsign
 	memset(m_Callsign.c, ' ', CALLSIGN_LEN);
 	m_Module = ' ';
@@ -371,6 +376,22 @@ void CCallsign::PatchCallsign(int off, const char *patch, int len)
 }
 
 
+// N0CALL-P, N0CALL/P and N0CALL.P become N0CALL, the IDs stay
+void CCallsign::CutSuffix()
+{
+	for ( unsigned i = 0; i < CALLSIGN_LEN; i++ )
+	{
+		const char c = m_Callsign.c[i];
+		if ( ('-' == c) || ('/' == c) || ('.' == c) )
+		{
+			memset(m_Callsign.c + i, ' ', CALLSIGN_LEN - i);
+			m_Module = ' ';
+			CSIn();
+			return;
+		}
+	}
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////
 // get
 
@@ -496,7 +517,8 @@ std::string CCallsign::GetLogString() const
 	// append module
 	if (HasModule())
 	{
-		s += ' ';
+		if (s.size() < CALLSIGN_LEN)	// else the end of an M17 suffix
+			s += ' ';
 		s += m_Module;
 	}
 	// append suffix
@@ -554,7 +576,25 @@ void CCallsign::CodeIn(const uint8_t *in)
 		cs[i++] = m17_alphabet[c % 40];
 		c /= 40;
 	}
-	SetCallsign(cs);
+	if (!strpbrk(cs, "-/."))
+	{
+		SetCallsign(cs);
+		return;
+	}
+	// with a suffix (N0CALL-P): SetCallsign would cut it to N0CALL-
+	const uint64_t coded = m_coded;
+	Assign(cs, true);
+	// a reflector (M17-ABCD, URF-363D) has its module at the end, also without a space
+	if (!strchr(cs, ' ') && strncmp(cs, "M17-", 4) && strncmp(cs, "URF-", 4))
+	{
+		// no module at the end, the 8th and 9th character are the suffix's
+		// (N0CALL-10), the 9th one goes where the module would be
+		const auto len = strlen(cs);
+		if (len >= CALLSIGN_LEN)
+			m_Callsign.c[CALLSIGN_LEN-1] = cs[CALLSIGN_LEN-1];
+		m_Module = (len > CALLSIGN_LEN) ? cs[CALLSIGN_LEN] : ' ';
+		m_coded = coded;
+	}
 }
 
 void CCallsign::CodeOut(uint8_t *out) const

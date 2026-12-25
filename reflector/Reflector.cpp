@@ -497,6 +497,8 @@ static bool IsDStarProtocol(EProtocol p)
 CCallsign CReflector::DStarMy(const CCallsign &my, EProtocol src)
 {
 	CCallsign cs(my);
+	if (EProtocol::m17 == src)
+		cs.CutSuffix();
 	if (!cs.HasSuffix())
 	{
 		if (const char *suffix = SourceSuffix(src))
@@ -992,6 +994,14 @@ void CReflector::RouterThread(const char ThisModule)
 				// and put it in the copy
 				auto *header = dynamic_cast<CDvHeaderPacket *>(copy.get());
 				header->SetRpt2Callsign(csRPT);
+				// an M17 callsign may have a suffix (N0CALL-P), which the other
+				// protocols and the reflectors behind them refuse
+				if (EProtocol::m17 == srcProto && EProtocol::m17 != dstProto)
+				{
+					CCallsign my(header->GetMyCallsign());
+					my.CutSuffix();
+					header->SetMyCallsign(my);
+				}
 				// D-Star radios show the source next to the callsign ("N0CALL / DMR"),
 				// the other protocols and the dashboard keep the callsign alone
 				if (IsDStarProtocol(dstProto))
