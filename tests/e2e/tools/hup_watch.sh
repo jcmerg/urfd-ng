@@ -1,12 +1,23 @@
 #!/bin/bash
-# The runner has no Docker: a test asks for a SIGHUP of urfd-a with a file <n>.hup in <dir>
-# (lib/reload.py), this script sends it and renames the file <n>.done. Runs until it is killed.
+# The runner has no Docker: a test asks for something with a file <n>.ask in <dir> (lib/reload.py),
+# this script does it and leaves what it printed in <n>.done. Runs until it is killed. It knows
+#   hup | term                             that signal to urfd-a's urfd (supervisord starts it again)
+#   stop|start|pause|unpause <container>   a container of the stack, without its e2e-<stack>-
+#   logs <container>                       its log with the times (UTC)
 #   tools/hup_watch.sh <stack> <dir>
 while :; do
-    for f in "$2"/*.hup; do
+    for f in "$2"/*.ask; do
         [ -e "$f" ] || continue
-        docker exec "e2e-$1-urfd-a-1" pkill -HUP -x urfd
-        mv -f "$f" "${f%.hup}.done"
+        read -r what which < "$f"
+        case "$what" in
+            hup)  docker exec "e2e-$1-urfd-a-1" pkill -HUP -x urfd ;;
+            term) docker exec "e2e-$1-urfd-a-1" pkill -TERM -x urfd ;;
+            stop|start|pause|unpause) docker "$what" "e2e-$1-$which" ;;
+            logs) docker logs -t "e2e-$1-$which" ;;
+            *)    echo "hup_watch.sh: $what?" ;;
+        esac > "${f%.ask}.out" 2>&1
+        command rm -f "$f"
+        mv -f "${f%.ask}.out" "${f%.ask}.done"
     done
     sleep 0.2
 done

@@ -2,7 +2,7 @@
 
 Stack: E2E_VARIANT=private (config-variants/private): urfd-a with [Private] on, tcd-a with 8
 private channels. tools/private_run.sh runs this file once per phase (@pytest.mark.phase) and
-sends urfd-a a SIGHUP when a test asks for one (PRIVATE_CTL).
+does what a test asks of the host (PRIVATE_CTL): a SIGHUP for urfd-a, tcd-a stopped or paused.
 
 On air in every test (class Air): Alice, Bob and Carol, each with a hotspot linked to module A
 on TS2, a second hotspot of Bob that nobody was heard on, with A static, and a listen-only M17
@@ -11,11 +11,14 @@ and neither party shows in the last heard list, in a WebSocket event, in the adm
 in a log line about the call. Results: /e2e/out/results/private/<test>.json.
 """
 import asyncio
+import calendar
+import contextlib
 import json
 import os
 import re
 import threading
 import time
+import urllib.request
 
 import pytest
 
@@ -25,8 +28,9 @@ from base import Admin, env_host, last_heard_list
 from clients.dmr import MMDVMClient, data_burst, encode_pcm, load_dmrid, SYNC_MS_DATA
 from clients.m17 import M17Client, encode_callsign
 from reload import Reload
+from test_ambe import api, stick, Module
 
-HOST = env_host("URFD_A")
+HOST, HOST_B = env_host("URFD_A"), env_host("URFD_B")
 OUT = "/e2e/out/results/private"
 RELOAD = Reload(os.environ.get("PRIVATE_CTL", ""))
 ALICE, BOB, CAROL, DAVE = 1234001, 1234002, 1234003, 1234004
@@ -75,6 +79,8 @@ class Events(threading.Thread):
                     self.got.append(json.loads(await asyncio.wait_for(ws.recv(), 0.2)))
                 except asyncio.TimeoutError:
                     pass
+                except websockets.ConnectionClosed:
+                    return      # urfd-a was stopped by the test
 
     def stations(self):
         """the station_* events since the start (the snapshot at the start is none)"""
@@ -530,7 +536,8 @@ def test_maxtx():
 
 
 def test_switched_off_in_call():
-    """[Private] off by a reload: the call ends, its rest goes nowhere."""
+    """[Private] off by a reload: the call ends, its rest goes nowhere, tcd's channels are given
+    back; on again it has them, and a call goes through it."""
     with Air("switched_off_in_call") as air:
         t = background(call, air.alice, BOB, speech(6))
         air.on_air(air.bob, 1.0)
@@ -540,6 +547,10 @@ def test_switched_off_in_call():
             assert_private(air, (ALICE, BOB), {air.bob: 1})
             assert_call(air.heard(air.bob)[0], ALICE, BOB)
             assert len(air.heard(air.bob)[0].frames) < 200
+            wait_channels(0)
+        wait_channels(8)
+        air.again()
+        assert_transcoded(air, air.alice, air.m17)
 
 
 def test_switched_off_and_on_in_call():
@@ -1079,15 +1090,18 @@ def test_m17_message_to_dmr():
         for c in air.m17s:
             c.packets.clear()
         key_up(air.alice)
+        key_up(air.carol, src=GRACE)        # Grace's radio, at Carol's hotspot
+        time.sleep(0.2)
         sms(grace, DL1AAA)
         time.sleep(1.0)
         assert not got_packets(air)
-        assert len([line for line in message_log(air) if "dropped" in line]) == 1, air.private_log()
-        # the answer by voice finds no conversation: Alice's call goes where it would have gone
+        assert len([line for line in message_log(air) if "dropped: only between M17 stations" in line]) == 1, air.private_log()
+        # Alice's call goes to where Grace was heard by DMR; the answer in a conversation
+        # would go to the M17 client the message came from
         n = len(call(air.alice, GRACE, speech(1))["sent_frames"])
-        air.quiet(grace)
-        assert_private(air, (ALICE, GRACE), {grace: 1})
-        assert_m17(grace, air.heard(grace)[0], DL1AAA, DL1GGG)
+        air.quiet(air.carol)
+        assert_private(air, (ALICE, GRACE), {air.carol: 1})
+        assert_call(air.heard(air.carol)[0], ALICE, GRACE, n)
 
 
 def test_m17_message_long_callsign():
@@ -1144,3 +1158,398 @@ def test_m17_message_disabled():
         assert got_packets(air) == {heidi: [sent], air.m17: [sent]}
         assert not [line for line in air.log() if TEXT in line], air.log()
         assert not message_log(air), air.private_log()
+
+
+# ------------------------------------------------------------------ the transcoder
+
+def tcd_stats(port=8080):
+    """a tcd's monitor (tcd-a's, the standby one's on 8090)"""
+    with urllib.request.urlopen(f"http://{HOST}:{port}/api/stats", timeout=5) as r:
+        return json.loads(r.read().decode())
+
+
+def wait_channels(n, timeout=15.0, port=8080):
+    """waits until a tcd has n private channels; the seconds it took"""
+    t0 = time.monotonic()
+    got = None
+    while time.monotonic() - t0 < timeout:
+        try:
+            got = [m for m in tcd_stats(port)["modules"] if re.search(r"(^|/)p\d+$", m)]
+        except OSError:
+            got = None      # not started yet
+        if got is not None and len(got) == n:
+            return time.monotonic() - t0
+        time.sleep(0.2)
+    raise AssertionError(f"{n} private channels expected, tcd has {got}")
+
+
+def wait_log(air, pattern, n=1, timeout=10.0):
+    """waits for n lines of urfd-a's log since the test began"""
+    end = time.monotonic() + timeout
+    while True:
+        lines = [line for line in air.log() if re.search(pattern, line)]
+        if len(lines) >= n:
+            return lines
+        assert time.monotonic() < end, (pattern, n, lines)
+        time.sleep(0.2)
+
+
+@contextlib.contextmanager
+def without_tcd(away="stop", back="start"):
+    """tcd-a stopped or frozen meanwhile, and back with its private channels after"""
+    RELOAD.ask(away + " tcd-a-1")
+    try:
+        yield
+    finally:
+        RELOAD.ask(back + " tcd-a-1")
+        wait_channels(8, 30)
+
+
+def assert_direct(air, caller, src, listener, dst):
+    """a DMR call that passes without a transcoder: bit for bit"""
+    seen = len(air.private_log())
+    sent = call(caller, dst, speech(1))["sent_frames"]
+    air.quiet(listener)
+    s = air.heard(listener)[-1]
+    assert_call(s, src, dst, len(sent))
+    assert s.frames == sent
+    assert [line for line in air.private_log()[seen:] if "started, without transcoder" in line], air.private_log()
+
+
+def assert_transcoded(air, caller, listener):
+    """a call from a hotspot to an M17 client, which only a tcd makes possible"""
+    seen = len(air.private_log())
+    to = next(i for i, cs in CALLSIGNS.items() if cs == listener.callsign)
+    pcm = speech(2)
+    call(caller, to, pcm)
+    air.quiet(listener)
+    assert [line for line in air.private_log()[seen:] if "MMDVM -> M17 started, transcoded" in line], air.private_log()
+    s = air.heard(listener)[-1]
+    assert_m17(listener, s, CALLSIGNS[caller.dmrid], listener.callsign)
+    q = audio.quality(pcm, air.pcm(listener, -1))
+    assert q["env_corr"] > 0.8, q
+
+
+@pytest.mark.phase("notcd")
+def test_without_tcd():
+    """The same codec on both sides passes as it is, between DMR and M17 there is no call."""
+    grace, heidi = Air.station(DL1GGG), Air.station(DL1HHH)
+    with Air("without_tcd", grace, heidi) as air:
+        assert_direct(air, air.alice, ALICE, air.bob, BOB)
+        frames = m17_call(grace, DL1HHH, speech(2))
+        air.quiet(heidi)
+        assert_m17(heidi, air.heard(heidi)[0], DL1GGG, DL1HHH)
+        assert air.heard(heidi)[0].frames == frames
+        call(air.carol, GRACE, speech(1))
+        m17_call(grace, CALLSIGNS[CAROL], speech(1))
+        air.quiet()
+        assert_private(air, (ALICE, BOB, CAROL, GRACE, HEIDI), {air.bob: 1, heidi: 1})
+        assert len(dropped(air, "no transcoder channel free")) == 2, air.private_log()
+
+
+def test_tcd_lost_in_call():
+    with Air("tcd_lost_in_call") as air:
+        t = background(call, air.alice, BOB, speech(5))
+        air.on_air(air.bob, 1.0)
+        with without_tcd():
+            assert t.is_alive()
+            t.join()
+            wait_log(air, r"Private call p\d+ .* ended")
+            air.quiet()
+            assert_private(air, (ALICE, BOB), {air.bob: 1})
+            # (no terminator: the last frame went to that tcd, as on a module)
+            assert 40 <= len(air.heard(air.bob)[0].frames) < 200, air.caps[air.bob].summary()
+            air.again()
+            assert_direct(air, air.alice, ALICE, air.bob, BOB)
+            assert_private(air, (ALICE, BOB), {air.bob: 1})
+
+
+@pytest.mark.slow
+def test_tcd_frozen():
+    """tcd-a frozen during a call, its connections open: a module without a transcoder, the
+    hotspots and the logins go on, the call ends, and once urfd has given that tcd up (20 s
+    without its pings) the next one passes directly."""
+    grace, ken, lena = Air.station(DL1GGG), Air.station("DL1KKK", "M"), Air.station("DL1LLL", "M")
+    with Air("tcd_frozen", grace, ken, lena) as air:
+        t = background(call, air.alice, BOB, speech(4))
+        air.on_air(air.bob, 1.0)
+        with without_tcd("pause", "unpause"):
+            assert t.is_alive()
+            sent = ken.send_pcm(speech(3))
+            dave = Air.hotspot(DAVE)
+            t0 = time.monotonic()
+            assert dave.login() == "ok" and air.admin.cmd("status")
+            assert time.monotonic() - t0 < 1.0
+            dave.disconnect()
+            t.join()
+            wait_log(air, r"Private call p\d+ .* ended", timeout=5)
+            air.quiet(lena)
+            assert [(s.frames, s.ended) for s in air.heard(lena)] == [(sent, True)], air.caps[lena].summary()
+            assert_private(air, (ALICE, BOB), {air.bob: 1}, group=[lena])
+            late = [round(time.monotonic() - h.last_pong, 1) for h in air.hotspots]
+            assert max(late) < 6.5, late        # they ping every 5 s
+            wait_log(air, r"module 'p\d+' sent nothing", 8, timeout=30)
+            air.again()
+            assert_direct(air, air.alice, ALICE, air.bob, BOB)
+            call(air.carol, GRACE, speech(1))
+            air.quiet()
+            assert_private(air, (ALICE, BOB, CAROL, GRACE), {air.bob: 1}, group=[lena])
+            assert len(dropped(air, "no transcoder channel free")) == 1, air.private_log()
+        air.again()
+        assert_transcoded(air, air.alice, grace)
+
+
+def log_times(container, since, *patterns):
+    """when (seconds since the epoch) a container's log first matched each pattern after since"""
+    times = [None] * len(patterns)
+    for line in RELOAD.ask("logs " + container).splitlines():
+        m = re.match(r"(\S+T[\d:]+)(\.\d+)?Z (.*)", line)
+        if not m:
+            continue
+        at = calendar.timegm(time.strptime(m.group(1), "%Y-%m-%dT%H:%M:%S")) + float(m.group(2) or 0)
+        for i, p in enumerate(patterns):
+            if at >= since and times[i] is None and re.search(p, m.group(3)):
+                times[i] = at
+    return times
+
+
+def test_shutdown_in_call():
+    """urfd ended by a SIGTERM during a call: at once and cleanly; supervisord starts it again."""
+    grace = Air.station(DL1GGG)
+    with Air("shutdown_in_call", grace) as air:
+        t = background(call, air.alice, GRACE, speech(4))
+        air.on_air(grace, 1.0)
+        since = time.time()
+        RELOAD.ask("term")
+        t.join()
+    asked, stopped, exited, status0 = log_times(
+        "urfd-a-1", since, "Signal 15 received", "Reflector stopped", "exited: urfd", r"exited: urfd \(exit status 0; expected\)")
+    assert asked and stopped and exited and exited == status0, (asked, stopped, exited, status0)
+    assert exited - asked < 3.0, exited - asked
+    wait_channels(8, 20)
+    grace = Air.station(DL1GGG)
+    with Air("shutdown_in_call_after", grace) as air:
+        assert_transcoded(air, air.alice, grace)
+        assert_private(air, (ALICE, GRACE), {grace: 1})
+
+
+@pytest.mark.phase("off")
+def test_started_off():
+    """urfd started with [Private] Enable = false: nothing, as without the feature; a reload
+    switches it on, and tcd gets its channel (it offers one here)."""
+    grace = Air.station(DL1GGG)
+    with Air("started_off", grace) as air:
+        call(air.alice, BOB, speech(1))
+        air.quiet()
+        assert_private(air, (ALICE, BOB))
+        assert not air.private_log(), air.private_log()
+        wait_channels(0)
+        with RELOAD.ini_changed("[Private]\nEnable = true\n"):
+            wait_channels(1)
+            air.again()
+            assert_transcoded(air, air.alice, grace)
+        wait_channels(0)
+
+
+@pytest.mark.phase("off")
+def test_channels_used_up():
+    """One channel in tcd and a call on it: a DMR call at the same time passes without tcd,
+    one from DMR to M17 is dropped."""
+    grace, dave = Air.station(DL1GGG), Air.hotspot(DAVE)
+    with Air("channels_used_up", grace, dave) as air, RELOAD.ini_changed("[Private]\nEnable = true\n"):
+        wait_channels(1)
+        for h in (air.alice, air.bob, air.carol, dave):
+            key_up(h)
+        time.sleep(0.2)
+        t = background(call, air.alice, BOB, speech(8))
+        air.on_air(air.bob)
+        assert_direct(air, air.carol, CAROL, dave, DAVE)
+        call(air.carol, GRACE, speech(1))
+        assert t.is_alive()
+        t.join()
+        air.quiet()
+        assert_private(air, (ALICE, BOB, CAROL, DAVE, GRACE), {air.bob: 1, dave: 1})
+        assert_call(air.heard(air.bob)[0], ALICE, BOB)
+        assert len([line for line in air.private_log() if "started, transcoded" in line]) == 1, air.private_log()
+        assert len(dropped(air, "no transcoder channel free")) == 1, air.private_log()
+
+
+def coded(port):
+    """the frames a tcd's codec plugins decoded, encoded and transcoded so far"""
+    return sum(x.get(k, 0) for x in tcd_stats(port)["swvocoders"] for k in ("decodes", "encodes", "transcodes"))
+
+
+@pytest.mark.phase("standby")
+def test_standby_takes_over():
+    """A main and a standby tcd, both with a password: the standby one is told busy, has the
+    channels while the main one is stopped and gives them back. The main one's modules do not
+    wait for its private channels when it returns."""
+    grace = Air.station(DL1GGG)
+    with Air("standby_takes_over", grace) as air:
+        assert "password required" in RELOAD.ask("logs urfd-a-1")
+        busy = "Private channels p1 p2 p3 p4 p5 p6 p7 p8: another transcoder has them"
+        end = time.monotonic() + 15
+        while busy not in RELOAD.ask("logs standby"):
+            assert time.monotonic() < end, "the standby tcd was not told"
+            time.sleep(0.5)
+        wait_channels(8)
+        wait_channels(0, port=8090)
+        assert_transcoded(air, air.alice, grace)
+        assert coded(8090) == 0
+
+        t0 = time.monotonic()
+        RELOAD.ask("stop tcd-a-1")
+        since = None
+        try:
+            wait_channels(8, port=8090)
+            took = time.monotonic() - t0
+            assert took < 10, took
+            air.again()
+            assert_transcoded(air, air.alice, grace)
+            assert coded(8090) > 100
+        finally:
+            since = time.time()
+            RELOAD.ask("start tcd-a-1")
+        wait_channels(8, 20)
+        wait_channels(0, port=8090)
+        first, *modules = log_times("tcd-a-1", since, ".", *(f"opened for module '{m}'" for m in "ABCEFHIVYZ"))
+        assert None not in modules and max(modules) - first < 5, [m and m - first for m in modules]
+        before = coded(8090)
+        air.again()
+        assert_transcoded(air, air.alice, grace)
+        assert_private(air, (ALICE, GRACE), {grace: 1})
+        assert coded(8090) == before
+
+
+@pytest.mark.phase("multiref")
+def test_two_reflectors():
+    """One tcd for urfd-a and urfd-b, with private channels for urfd-a alone: a call between DMR
+    and M17 works there; on urfd-b it is dropped, and one between hotspots passes without tcd."""
+    grace = Air.station(DL1GGG)
+    with Air("two_reflectors", grace) as air:
+        wait_channels(2)
+        assert {"ra/p1", "ra/p2", "rb/A"} <= set(tcd_stats()["modules"])
+        assert_transcoded(air, air.alice, grace)
+        assert_private(air, (ALICE, GRACE), {grace: 1})
+    alice, bob = (MMDVMClient(HOST_B, dmrid=i, callsign=CALLSIGNS[i], autolink=False) for i in (ALICE, BOB))
+    grace = M17Client(HOST_B, callsign=DL1GGG, module="A")
+    clients = (alice, bob, grace)
+    try:
+        for c in clients:
+            c.connect()
+            c.start_capture()
+        admin = Admin(HOST_B)
+        seq = admin.cmd("log", lines=1)["seq"]
+        sent = call(alice, BOB, speech(1))["sent_frames"]
+        call(alice, GRACE, speech(1))
+        bob.wait_quiet(1.0)
+        heard = bob.stop_capture().streams
+        assert len(heard) == 1 and heard[0].frames == sent, heard
+        assert not grace.stop_capture().streams
+        log = [line for line in admin.cmd("log", lines=1000, since=seq)["lines"] if "rivate" in line]
+        assert [line for line in log if "MMDVM -> MMDVM started, without transcoder" in line], log
+        assert [line for line in log if "MMDVM -> M17 dropped: no transcoder channel free" in line], log
+    finally:
+        for c in clients:
+            c.disconnect()
+
+
+# ------------------------------------------------------------------ AMBE devices
+
+def stick_frames():
+    """the frames the pretend DV3003 decoded and encoded, all channels"""
+    return sum(sum(ch) for ch in stick()["counts"])
+
+
+def on_the_stick(fn):
+    """fn() during a D-Star stream of 3 s on module B: the frames the stick got meanwhile"""
+    before = stick_frames()
+    with Module("B") as m:
+        time.sleep(1.0)
+        m.start(3)
+        time.sleep(0.5)
+        fn()
+        assert m.join() >= 0.95 * 150
+    time.sleep(0.5)
+    return stick_frames() - before
+
+
+@pytest.mark.phase("devices_off")
+def test_devices_off():
+    """PrivateDevices = off: the module's frames go to the stick, those of a call at the same
+    time do not, with fixed channels and with the pool."""
+    grace = Air.station(DL1GGG)
+    with Air("devices_off", grace) as air:
+        wait_channels(8)
+        got = {}
+        for channels in ("fixed", "pool"):
+            api("pool", {"channels": channels})
+            alone = on_the_stick(lambda: None)
+            both = on_the_stick(lambda: assert_transcoded(air, air.alice, grace))
+            got[channels] = (alone, both)
+            air.again()
+        assert all(alone >= 140 and abs(both - alone) <= 6 for alone, both in got.values()), got
+
+
+@pytest.mark.phase("devices_off")
+def test_devices_balance():
+    """DeviceChannels = balance: module B is on the plugin's lane; a private call in its pause,
+    on the same plugin, does not take that lane from it."""
+    def transmit():
+        with Module("B") as m:
+            time.sleep(1.0)
+            assert m.start(1).join() >= 45
+        time.sleep(2.0)
+        return tcd_stats()["modules"]["B"]["lane"]
+
+    grace = Air.station(DL1GGG)
+    with Air("devices_balance", grace) as air:
+        wait_channels(8)
+        api("pool", {"channels": "balance", "sticky": 0})
+        lanes = [x["name"] for x in tcd_stats()["lanes"]]
+        assert len([x for x in lanes if not x.startswith("dvsi")]) == 1 and len(lanes) > 1, lanes
+        for _ in lanes:
+            lane = transmit()
+            if not lane.startswith("dvsi"):
+                break
+        assert not lane.startswith("dvsi"), lane
+        api("pool", {"sticky": 60})
+        before = stick_frames()
+        assert_transcoded(air, air.alice, grace)
+        time.sleep(0.5)
+        assert transmit() == lane
+        assert stick_frames() == before
+
+
+@pytest.mark.phase("devices_on")
+def test_devices_on():
+    """PrivateDevices = on, with the pool: the call takes a channel the module leaves free."""
+    with Air("devices_on") as air:
+        wait_channels(8)
+        api("pool", {"channels": "pool"})
+        alone = on_the_stick(lambda: None)
+        n = []
+        both = on_the_stick(lambda: n.append(len(call(air.alice, BOB, speech(2))["sent_frames"])))
+        air.quiet(air.bob)
+        assert len(air.heard(air.bob)) == 1, air.caps[air.bob].summary()
+        assert_call(air.heard(air.bob)[0], ALICE, BOB, n[0])
+        assert [line for line in air.private_log() if "started, transcoded" in line], air.private_log()
+        # decoded there for the AGC; from DMR to DMR nothing is encoded, the level is set in the frame
+        assert both - alone >= 0.95 * n[0], (alone, both, n)
+
+
+@pytest.mark.phase("devices_noplugin")
+def test_devices_off_without_plugin():
+    """PrivateDevices = off and DMR only on the stick: tcd has no DMR for the private channels,
+    a call between hotspots passes as it is, one to M17 is dropped."""
+    grace = Air.station(DL1GGG)
+    with Air("devices_noplugin", grace) as air:
+        wait_channels(8)
+        time.sleep(1.0)
+        before = stick_frames()
+        assert_direct(air, air.alice, ALICE, air.bob, BOB)
+        call(air.carol, GRACE, speech(1))
+        air.quiet()
+        assert_private(air, (ALICE, BOB, CAROL, GRACE), {air.bob: 1})
+        assert len(dropped(air, "no transcoder channel free")) == 1, air.private_log()
+        assert stick_frames() == before

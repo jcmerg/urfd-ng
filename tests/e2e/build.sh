@@ -17,8 +17,8 @@
 # JOBS (the compiler jobs of the whole build, default 6: more runs Docker Desktop out of
 # memory); their output goes to out/logs/build-<image>.log.
 # E2E_GROUPS="<group> ...": only the images these groups use (run_all.sh sets it): tcd-fake
-# for ambe, ambemany, ambe3000 and multiref, the OpenBridge peers for obp, and the E2E_IMAGE of
-# a plugin group (lib/discover.sh): urfd-e2e-<group>:<tag>, built from the plugin's tests/e2e
+# for ambe, ambemany, ambe3000, multiref and private, the OpenBridge peers for obp, and the
+# E2E_IMAGE of a plugin group (lib/discover.sh): urfd-e2e-<group>:<tag>, built from the plugin's tests/e2e
 # with that Dockerfile on top of the tcd image (build arg TCD_IMAGE).
 set -e
 cd "$(dirname "$0")"
@@ -63,8 +63,8 @@ p_urfd=$!
     image runner -t urfd-e2e-runner:$TAG -f "$E2E/docker/Dockerfile.runner" --build-arg TCD_IMAGE=urfd-e2e-tcd$SUF:$TAG \
         --build-context urfdng="$STAGE" "$E2E" &
     p_runner=$!
-    # tcd with a pretend AMBE stick, for the ambe groups (tools/ambe_stack.sh) and multiref
-    if [ -z "$SUF" ] && wants ambe ambemany ambe3000 multiref; then
+    # tcd with a pretend AMBE stick, for the ambe groups (tools/ambe_stack.sh), multiref and private
+    if [ -z "$SUF" ] && wants ambe ambemany ambe3000 multiref private; then
         image tcd-fake -t tcd-fake:$TAG --build-arg TAG=$TAG -f "$E2E/docker/Dockerfile.tcd-fake" "$E2E/tools" || { wait $p_runner; exit 1; }
     fi
     wait $p_runner
