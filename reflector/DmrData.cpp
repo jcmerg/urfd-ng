@@ -19,9 +19,9 @@
 
 // as in Protocol.h, which pulls in the whole reflector
 enum : uint8_t { DT_CSBK = 3, DT_DATA_HEADER = 6, DT_RATE_12 = 7, DT_RATE_34 = 8, DT_RATE_1 = 10 };
-enum : uint8_t { DPF_RESPONSE = 1, DPF_UNCONFIRMED = 2, DPF_CONFIRMED = 3, DPF_DEFINED_SHORT = 13 };
+enum : uint8_t { DPF_RESPONSE = 1, DPF_UNCONFIRMED = 2, DPF_CONFIRMED = 3, DPF_DEFINED_SHORT = 13, DPF_PROPRIETARY = 15 };
 
-// a manufacturer's second header follows, which here means encryption
+// a manufacturer's second header follows
 static constexpr uint8_t SAP_PROPRIETARY = 9;
 
 static constexpr size_t kMaxBlocks = 127;	// 7 bits in the header
@@ -267,9 +267,10 @@ bool CDmrDataAssembler::Header(const uint8_t *burst)
 		return End(EDmrDataError::crc);
 	}
 	const uint8_t dpf = h[0] & 0x0F;
-	// a manufacturer's header behind the first one: encrypted. The message keeps its stations for the log
-	if (m_Collecting && 0x0F == dpf)
-		return End(EDmrDataError::unsupported);
+	// A manufacturer's header is the second one of a packet (8.2.1.4) and names no stations: the
+	// message keeps its own. Behind one that has ended, or without a first header, it is nothing
+	if (DPF_PROPRIETARY == dpf)
+		return m_Collecting && End(EDmrDataError::manufacturer);
 
 	m_Msg = SDmrMessage();
 	m_Msg.dpf = dpf;
@@ -302,8 +303,10 @@ bool CDmrDataAssembler::Header(const uint8_t *burst)
 	default:
 		return End(EDmrDataError::unsupported);
 	}
-	if ((h[0] & 0x80) || SAP_PROPRIETARY == m_Msg.sap)
+	if (h[0] & 0x80)
 		return End(EDmrDataError::unsupported);
+	if (SAP_PROPRIETARY == m_Msg.sap)
+		return End(EDmrDataError::manufacturer);
 	if (0 == m_Total)
 		return End(DPF_RESPONSE == dpf ? EDmrDataError::none : EDmrDataError::unsupported);
 

@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "DmrData.h"
 
@@ -37,6 +38,10 @@ EDmrTextFormat DecodeDmrText(const SDmrMessage &msg, SDmrText &text);
 // (its low 7 bits), the IP packet's, and msg.ns. To send it again take the next msg.ns alone.
 // False: format unknown, no text, or longer than kDmrTextUnits
 bool EncodeDmrText(EDmrTextFormat format, const std::string &utf8, uint32_t src, uint32_t dst, uint16_t number, SDmrMessage &msg);
+
+// A text in parts of at most units UTF-16 units each, together the whole text. Cut behind a
+// space in the second half of a part if there is one, never within a character
+std::vector<std::string> SplitDmrText(const std::string &utf8, size_t units);
 
 // Motorola's acknowledgement of a received text, for its sender. It goes out some 1.5 s after
 // the response (EncodeDmrResponse); number as above, of the one who acknowledges

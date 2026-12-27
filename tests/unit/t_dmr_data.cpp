@@ -364,14 +364,24 @@ static void NotRead()
 	CHECK(refused("824012d68812d6878200"));	// to a talkgroup
 	CHECK(refused("004012d68812d6870200"));	// unified data transport
 	CHECK(refused("0ea212d68812d6870100"));	// raw short data
-	CHECK(refused("439012d68812d6878308"));	// SAP 9 announces a manufacturer's header, encryption
-	// or that header comes without having been announced
+
+	// a manufacturer's header behind the first one, announced by SAP 9 or not, ends the message
+	// once. Its bytes are no stations
+	const auto second = Header("4f101101000001020304");
+	const uint8_t zero[33] = {};
+	const auto stations = [&a] { return a.Get().src == 1234567 && a.Get().dst == 1234568 && a.Get().data.empty(); };
+	CHECK(a.Add(HEADER, Header("439012d68812d6878308").data) && a.Error() == EDmrDataError::manufacturer && stations());
+	CHECK(!a.Add(HEADER, second.data) && a.Error() == EDmrDataError::manufacturer && stations());
+	CHECK(!a.Add(RATE_34, zero));
 	CHECK(!a.Add(HEADER, Header("434012d68812d6878308").data));
-	CHECK(refused("4f101101000001020304"));
-	CHECK(!a.Add(RATE_34, FromPayload(RATE_34, std::string(50, '0')).data) && a.Error() == EDmrDataError::unsupported);
+	CHECK(a.Add(HEADER, second.data) && a.Error() == EDmrDataError::manufacturer && stations());
+	CHECK(!a.Add(HEADER, second.data) && !a.Add(RATE_34, zero) && a.Error() == EDmrDataError::manufacturer && stations());
+	// the first one lost
+	CDmrDataAssembler alone;
+	CHECK(!alone.Add(HEADER, second.data) && !alone.Add(RATE_34, zero));
+	CHECK(alone.Error() == EDmrDataError::incomplete && 0 == alone.Get().src && 0 == alone.Get().dst);
 	// blocks without a header, and what is no data
 	CDmrDataAssembler b;
-	const uint8_t zero[33] = {};
 	for (const int type : { 0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 255 })
 		CHECK(!b.Add(uint8_t(type), zero) && b.Error() == EDmrDataError::incomplete);
 }

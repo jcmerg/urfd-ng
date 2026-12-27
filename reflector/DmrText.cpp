@@ -9,12 +9,13 @@
 // (docs/spec/dmr-data.md, 5.1) and ok-dmrlib (text_messaging_service.py), both from captures
 
 #include <algorithm>
+#include <set>
 #include <vector>
 
 #include "DmrText.h"
 
 enum : uint8_t { DPF_UNCONFIRMED = 2, DPF_CONFIRMED = 3, DPF_DEFINED_SHORT = 13 };
-enum : uint8_t { SAP_COMPRESSED = 3, SAP_IP = 4 };
+enum : uint8_t { SAP_COMPRESSED = 3, SAP_IP = 4, SAP_SHORT_DATA = 10 };
 enum : uint16_t { PORT_TMS = 4007, PORT_TEXT = 5016 };
 
 // the first byte of a TMS message behind its length
@@ -215,17 +216,18 @@ static bool DecodeTms(SSpan s, SDmrText &text)
 }
 
 // ETSI has UTF-16BE. Anytone radios, set to the DMR standard, send CR LF like that and then the
-// text as UTF-16LE. So behind a CR LF the zeros of the most common characters tell the order
+// text as UTF-16LE. So behind a CR LF the order is told by the high bytes: a text's characters
+// have fewer different ones than low bytes. Where both have as many it is Anytone's
 static std::string DecodeIpText(SSpan s)
 {
 	bool bigEndian = true;
 	if (s.n >= 4 && Get16(s.p) == '\r' && Get16(s.p + 2) == '\n')
 	{
 		s = { s.p + 4, s.n - 4 };
-		size_t zeros[2] = { 0, 0 };
-		for (size_t i = 0; i < s.n; i++)
-			zeros[i % 2] += 0 == s.p[i];
-		bigEndian = zeros[0] > zeros[1];
+		std::set<uint8_t> values[2];
+		for (size_t i = 0; i < s.n; i++)	// surrogates, D8 to DF, count as one
+			values[i % 2].insert(0xD8 == (s.p[i] & 0xF8) ? 0xD8 : s.p[i]);
+		bigEndian = values[0].size() < values[1].size();
 	}
 	return FromUtf16(s, bigEndian);
 }
@@ -273,7 +275,7 @@ EDmrTextFormat DecodeDmrText(const SDmrMessage &msg, SDmrText &text)
 	SSpan user;
 	if (DPF_DEFINED_SHORT == msg.dpf)
 	{
-		if (DecodeShortData(msg, text.utf8))
+		if (SAP_SHORT_DATA == msg.sap && DecodeShortData(msg, text.utf8))
 			format = EDmrTextFormat::standard;
 	}
 	else if ((DPF_CONFIRMED == msg.dpf || DPF_UNCONFIRMED == msg.dpf) && FindUdp(msg, user, text.port))
@@ -383,6 +385,37 @@ bool EncodeDmrText(EDmrTextFormat format, const std::string &utf8, uint32_t src,
 	}
 	MakePacket(src, dst, PORT_TMS, number, user, msg);
 	return true;
+}
+
+std::vector<std::string> SplitDmrText(const std::string &utf8, size_t units)
+{
+	std::vector<std::string> parts;
+	SSpan s { reinterpret_cast<const uint8_t *>(utf8.data()), utf8.size() };
+	const uint8_t *begin = s.p, *space = nullptr;	// of this part, and behind its last good space
+	size_t used = 0, usedAtSpace = 0;
+	while (s.n)
+	{
+		const uint8_t *here = s.p;
+		const uint32_t c = Next(s);
+		const size_t size = c >= 0x10000 ? 2 : c ? 1 : 0;
+		if (used + size > units && here > begin)
+		{
+			const uint8_t *cut = space ? space : here;
+			parts.emplace_back(begin, cut);
+			used = space ? used - usedAtSpace : 0;
+			begin = cut;
+			space = nullptr;
+		}
+		used += size;
+		if (' ' == c && 2 * used > units)
+		{
+			space = s.p;
+			usedAtSpace = used;
+		}
+	}
+	if (s.p > begin)
+		parts.emplace_back(begin, s.p);
+	return parts;
 }
 
 void EncodeTmsAck(const SDmrMessage &received, const SDmrText &text, uint16_t number, SDmrMessage &msg)

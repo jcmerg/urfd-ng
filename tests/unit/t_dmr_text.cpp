@@ -129,6 +129,11 @@ static void Standard()
 	// the same in front of a text as the standard has it
 	CHECK(Is(Compressed(1, Hex("000d000a004100420043")), standard, "ABC"));
 	CHECK(Is(Compressed(1, Hex("000d000a")), standard, ""));
+	// both ways without a character of ASCII
+	CHECK(Is(Compressed(1, Hex("000d000a3dd800de")), standard, "\xF0\x9F\x98\x80"));
+	CHECK(Is(Compressed(1, Hex("000d000ad83dde00")), standard, "\xF0\x9F\x98\x80"));
+	CHECK(Is(Compressed(1, Hex("000d000a004e8c4e094e")), standard, "\xE4\xB8\x80\xE4\xBA\x8C\xE4\xB8\x89"));
+	CHECK(Is(Compressed(1, Hex("000d000a041f04400438043204350442")), standard, "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xB2\xD0\xB5\xD1\x82"));
 	// halves of a surrogate pair, an odd byte at the end
 	CHECK(Is(Compressed(1, Hex("d83d0041de00")), standard, "\xEF\xBF\xBD" "A\xEF\xBF\xBD"));
 	CHECK(Is(Compressed(1, Hex("0041d83d")), standard, "A\xEF\xBF\xBD"));
@@ -168,6 +173,10 @@ static void DefinedShortData()
 		CHECK(DecodeDmrText(ShortData(0x12, Hex(hex)), t) == standard && t.utf8.compare(0, 3, "\xEF\xBF\xBD") == 0);
 	}
 	CHECK(Is(ShortData(0x03, {}), standard, ""));
+	// of another service it is no text
+	auto m = ShortData(0x03, Hex("436166e9"));
+	m.sap = 9;
+	CHECK(Unknown(m));
 }
 
 static void Headers()
@@ -326,6 +335,39 @@ static void RoundTrips()
 	CHECK(!EncodeDmrText(EDmrTextFormat::unknown, "x", 1, 2, 0, m));
 }
 
+static void Split()
+{
+	typedef std::vector<std::string> Parts;
+	const std::string smile = "\xF0\x9F\x98\x80", ue = "\xC3\xBC";
+	CHECK(SplitDmrText("", 10).empty());
+	CHECK(SplitDmrText("0123456789", 10) == Parts({ "0123456789" }));
+	// without a space, and one too far in front
+	CHECK(SplitDmrText("0123456789abcdefghijk", 10) == Parts({ "0123456789", "abcdefghij", "k" }));
+	CHECK(SplitDmrText("0 23456789a", 10) == Parts({ "0 23456789", "a" }));
+	// behind a space near the limit, which stays: together the parts are the text
+	CHECK(SplitDmrText("one two three", 10) == Parts({ "one two ", "three" }));
+	CHECK(SplitDmrText("012345678 9", 10) == Parts({ "012345678 ", "9" }));
+	// umlauts have one unit and two bytes, an emoji two units: it does not fit the last one
+	CHECK(SplitDmrText(ue + ue + ue + ue + ue, 2) == Parts({ ue + ue, ue + ue, ue }));
+	CHECK(SplitDmrText("012345678" + smile, 10) == Parts({ "012345678", smile }));
+	CHECK(SplitDmrText("01234567" + smile + "x", 10) == Parts({ "01234567" + smile, "x" }));
+	// no limit is too small to come to an end
+	CHECK(SplitDmrText(smile + smile, 1) == Parts({ smile, smile }) && SplitDmrText("ab", 0) == Parts({ "a", "b" }));
+	// every part of a long text can be sent
+	std::string text;
+	for (int i = 0; i < 100; i++)
+		text += i % 7 ? ue + smile : "word ";
+	std::string joined;
+	SDmrMessage m;
+	SDmrText t;
+	for (const auto &part : SplitDmrText(text, kDmrTextUnits))
+	{
+		CHECK(EncodeDmrText(motorola, part, 1, 2, 0, m) && DecodeDmrText(m, t) == motorola && t.utf8 == part);
+		joined += part;
+	}
+	CHECK(joined == text);
+}
+
 static void Random()
 {
 	const auto ahoj = Hex("000de001019544610068006f006a00");
@@ -357,6 +399,18 @@ static void Random()
 		m.data.resize(m.data.size() - std::min<size_t>(m.data.size(), std::rand() % 4));
 		m.data.shrink_to_fit();		// a read behind the end is seen by the sanitizer
 		texts += DecodeDmrText(m, t) != EDmrTextFormat::unknown;
+
+		// any bytes split: nothing is lost, every part fits
+		std::string text(std::rand() % 40, ' '), joined;
+		for (auto &c : text)
+			c = std::rand() % 4 ? char(std::rand() % 255 + 1) : ' ';
+		const size_t units = 2 + std::rand() % 20;
+		for (const auto &part : SplitDmrText(text, units))
+		{
+			CHECK(EncodeDmrText(standard, part, 1, 2, 0, m) && m.data.size() <= 28 + 2 * units);
+			joined += part;
+		}
+		CHECK(joined == text);
 	}
 	CHECK(texts > 1000);
 }
@@ -370,6 +424,7 @@ int main()
 	Headers();
 	WholeMessages();
 	RoundTrips();
+	Split();
 	Random();
 	if (g_Failures)
 		return 1;

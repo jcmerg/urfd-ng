@@ -29,7 +29,8 @@ enum class EDmrDataError
 	incomplete,		// blocks are missing (so far)
 	crc,			// a header or a block is damaged
 	tooLong,		// more than kDmrMaxData
-	unsupported		// encrypted, to a talkgroup, or a packet format that is not read
+	manufacturer,	// a manufacturer's second header says how to read it: most often encrypted, but not always
+	unsupported		// to a talkgroup, or a packet format that is not read
 };
 
 struct SDmrBurst
@@ -63,8 +64,9 @@ struct SDmrMessage
 class CDmrDataAssembler
 {
 public:
-	// true: this burst ended the message, see Error(). A header begins a new one. When the last
-	// block is lost no burst ends it: on a pause Error() is still incomplete, that is the end
+	// true: this burst ended the message, see Error(). When the last block is lost no burst ends
+	// it: on a pause Error() is still incomplete, that is the end. A header begins a new message
+	// and replaces an incomplete one without a word: look at Error() and Get() before a header goes in
 	bool Add(uint8_t dataType, const uint8_t burst[33]);
 	EDmrDataError Error() const { return m_Error; }
 	// data only without an error; the other fields as soon as the header is there
