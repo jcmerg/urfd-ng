@@ -19,6 +19,8 @@
 
 #include <string.h>
 #include <algorithm>
+#include <iomanip>
+#include <sstream>
 #include "M17Client.h"
 #include "M17Peer.h"
 #include "M17Protocol.h"
@@ -219,6 +221,10 @@ void CM17Protocol::Task(void)
 		else if ( IsValidPacketModePacket(Buffer) )
 		{
 			OnPacketModePacketIn(Buffer, Ip, PeerModule);
+		}
+		else if ( 0 == Buffer.Compare((uint8_t *)"M17P", 4) )
+		{
+			LogDamagedPacket(Buffer, Ip);
 		}
 		else if ( (sizeof(SM17Frame) == Buffer.size()) && (0 == Buffer.Compare((uint8_t *)"M17 ", 4)) )
 		{
@@ -968,6 +974,37 @@ void CM17Protocol::OnPacketModePacketIn(const CBuffer &Buffer, const CIp &Ip, ch
 	}
 }
 
+// packet mode data with a wrong size or CRC: a line with what is wrong, each time from a
+// linked client (people send them by hand). What came is dumped only when it was surely
+// for @ALL, a private message's text is never in the log
+void CM17Protocol::LogDamagedPacket(CBuffer &Buffer, const CIp &Ip)
+{
+	const bool linked = (nullptr != g_Reflector.GetClients()->FindClient(Ip, EProtocol::m17));
+	g_Reflector.ReleaseClients();
+	if ( !linked && !RejectLog("M17: unknown packets", Ip.GetAddress()) )
+		return;
+
+	const uint8_t *p = Buffer.data();
+	const size_t len = Buffer.size();
+	const auto received = [p](size_t at) { return unsigned((p[at] << 8) | p[at + 1]); };
+	const bool setup = (len >= 34) && (m17crc.CalcCRC(p + 4, 28) == received(32));	// the link setup part is right
+	std::ostringstream line;
+	line << "M17 message from " << Ip << " refused: ";
+	if ( len > 34 )
+		line << LogAddress(p + 10) << " to " << LogAddress(p + 4) << ", type " << unsigned(p[34]) << ", ";
+	line << len << " bytes, " << std::uppercase << std::setfill('0');
+	if ( (len < 37) || (len > 859) )
+		line << "wrong size (37 to 859)";
+	else if ( !setup )
+		line << "link setup CRC " << std::hex << std::setw(4) << received(32) << ", expected " << std::setw(4) << m17crc.CalcCRC(p + 4, 28);
+	else
+		line << "payload CRC " << std::hex << std::setw(4) << received(len - 2) << ", expected " << std::setw(4) << m17crc.CalcCRC(p + 34, len - 36);
+	if ( setup && (LogAddress(p + 4) == "@ALL") )
+		Buffer.Dump(line.str());
+	else
+		std::cout << line.str() << std::endl;
+}
+
 // a message to a station, with the clients locked: to that station unchanged, else dropped
 // (logged). Not a module's packet: no last heard, no text and no station in the log
 void CM17Protocol::OnPrivateMessage(const CBuffer &Buffer, const CCallsign &src, const std::string &to, const std::shared_ptr<CClient> &sender)
@@ -1093,6 +1130,15 @@ std::string CM17Protocol::M17Address(const uint8_t *in)
 	for ( ; coded; coded /= 40 )
 		s += alphabet[coded % 40];
 	return s;
+}
+
+// for the log; "?" for a # address or an invalid one
+std::string CM17Protocol::LogAddress(const uint8_t *in)
+{
+	const std::string s(M17Address(in));
+	if ( !s.empty() )
+		return s;
+	return std::all_of(in, in + 6, [](uint8_t b) { return 0xFF == b; }) ? "@ALL" : "?";
 }
 
 // PARROT, /PARROT or ECHO, also as # address (#PARROT), the echo test

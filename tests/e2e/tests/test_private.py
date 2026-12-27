@@ -1191,6 +1191,44 @@ def test_m17_message_disabled():
         assert not message_log(air), air.private_log()
 
 
+def test_m17_message_damaged():
+    """A message with a wrong CRC or size goes nowhere. One line each time with what is wrong; what
+    came is dumped only when it was surely for @ALL."""
+    grace, heidi = Air.station(DL1GGG), Air.station(DL1HHH)
+    with Air("m17_message_damaged", grace, heidi) as air:
+        def flip(pkt, i):
+            return pkt[:i] + bytes([pkt[i] ^ 0xFF]) + pkt[i + 1:]
+        good = sms(grace, DL1HHH)
+        toall = sms(grace, "@ALL")
+        time.sleep(0.5)
+        for c in air.m17s:
+            c.packets.clear()
+        payload, setup = good[-2:].hex().upper(), good[32:34].hex().upper()
+        wrong = f"{good[-2] ^ 0xFF:02X}{good[-1]:02X}"
+        for pkt in (flip(good, len(good) - 2), flip(good, len(good) - 2), flip(good, 32), good[:34] + good[34:36],
+                    good + bytes(859 - len(good) + 1), flip(toall, 32)):
+            grace.send(pkt)
+            time.sleep(0.05)
+        time.sleep(1.0)
+        lines = [line.split(" refused: ")[1] for line in air.log() if "M17 message from " in line]
+        who = f"DL1GGG to DL1HHH, type 5, {len(good)} bytes, "
+        assert lines == [who + f"payload CRC {wrong}, expected {payload}"] * 2 + [
+            who + f"link setup CRC {good[32] ^ 0xFF:02X}{good[33]:02X}, expected {setup}",
+            "DL1GGG to DL1HHH, type 5, 36 bytes, wrong size (37 to 859)",
+            "DL1GGG to DL1HHH, type 5, 860 bytes, wrong size (37 to 859)",
+            f"DL1GGG to @ALL, type 5, {len(toall)} bytes, link setup CRC {toall[32] ^ 0xFF:02X}{toall[33]:02X}, expected {toall[32:34].hex().upper()}"], lines
+        log = air.log()
+        assert not got_packets(air) and not [line for line in log if "nknown M17 packet" in line], log
+        assert not [line for line in log if TEXT in line], log
+        # surely to @ALL: the line, and what came
+        n = len(log)
+        grace.send(flip(toall, len(toall) - 2))
+        time.sleep(1.0)
+        more = air.log()[n:]
+        assert "DL1GGG to @ALL" in more[0] and "payload CRC" in more[0] and len(more) > 1, more
+        assert TEXT[:8] in "".join(more[1:]).replace(" ", ""), more
+
+
 # ------------------------------------------------------------------ the transcoder
 
 def tcd_stats(port=8080):

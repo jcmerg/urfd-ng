@@ -106,9 +106,11 @@ protected:
 
 	// packet mode helpers
 	void OnPacketModePacketIn(const CBuffer &, const CIp &, char peerModule = ' ');
+	void LogDamagedPacket(CBuffer &, const CIp &);
 
 	// the callsign checks of mrefd, on the raw M17 address
 	static std::string M17Address(const uint8_t *);
+	static std::string LogAddress(const uint8_t *);
 	bool IsM17ClientCallsign(const uint8_t *) const;
 	bool IsValidWithSuffix(CCallsign callsign) const;
 	static bool IsParrotAddress(const uint8_t *);
