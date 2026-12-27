@@ -1296,6 +1296,31 @@ def test_tcd_lost_in_call():
             assert_private(air, (ALICE, BOB), {air.bob: 1})
 
 
+def test_save_without_devices():
+    """a tcd without AMBE devices keeps the device lines of its ini as they are when it saves:
+    each once, however often (they count only with a device, so Save leaves them alone)"""
+    ini = os.path.join(os.path.dirname(os.environ["PRIVATE_CTL"]), "config", "tcd-a", "tcd.ini")
+    orig = open(ini).read()
+    lines = ["PrivateDevices = on", "DeviceCompand = ulaw", "DeviceChannels = pool"]
+    try:
+        open(ini, "w").write(orig.rstrip("\n") + "\n" + "\n".join(lines) + "\n")
+        RELOAD.ask("stop tcd-a-1")
+        RELOAD.ask("start tcd-a-1")
+        wait_channels(8, 30)
+        want = open(ini).read().splitlines()
+        for _ in range(2):
+            assert api("save", {})["status"] == "ok"
+            saved = open(ini).read().splitlines()
+            for line in lines:
+                assert saved.count(line) == 1, (line, saved.count(line))
+            assert [x for x in saved if x in want] == want, [x for x in saved if x not in want]
+    finally:
+        open(ini, "w").write(orig)
+        RELOAD.ask("stop tcd-a-1")
+        RELOAD.ask("start tcd-a-1")
+        wait_channels(8, 30)
+
+
 def test_tcd_lost_on_module():
     """The same on a module: the listeners get one end of transmission, though the frame with
     the source's went to the tcd that is gone."""

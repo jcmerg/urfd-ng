@@ -1567,15 +1567,15 @@ bool CMonitorServer::SaveConfig(const std::string &ini_path)
 			out << g_CodecChoices[k].ini << " = " << codecLine(k) << "\n";
 	if (!viewWritten && view != 0)
 		out << "MonitorView = " << views[view] << "\n";
-	if (!poolWritten && pool)
+	if (!poolWritten && g_Stats.pool_available.load() && pool)
 		out << "DeviceChannels = " << pool_name << "\n";
 	if (!stickyWritten && g_Stats.pool_available.load() && sticky != 10)
 		out << "DeviceSticky = " << sticky << "\n";
 	if (!orderWritten && g_Stats.pool_available.load() && codes != g_Conf.GetTCMods())
 		out << "DeviceModules = " << order << "\n";
-	if (!privateWritten && privateDevices)
+	if (!privateWritten && g_Stats.pool_available.load() && privateDevices)
 		out << "PrivateDevices = on\n";
-	if (!compandWritten && compand)
+	if (!compandWritten && g_Stats.pool_available.load() && compand)
 		out << "DeviceCompand = " << CompandName(compand) << "\n";
 	if (!transcodeWritten && !direct)
 		out << "Transcode = audio\n";
