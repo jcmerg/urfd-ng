@@ -1,0 +1,66 @@
+#!/bin/sh
+# The [Private] section as inicheck reads it: the keys and ranges, the defaults.
+# usage: inicheck_private.sh [path of inicheck]
+INICHECK=${1:-../../reflector/inicheck}
+EXAMPLE=../../config/urfd.ini
+TMP=$(mktemp -d) || exit 1
+trap 'rm -rf "$TMP"' EXIT
+fails=0
+
+# the example as build.yml prepares it, plus the lines given here as a [Private] section
+run() {
+	sed -e 's/^Callsign = URF???/Callsign = URF001/' -e 's/^IPv4Binding = .*/&\nIPv4External = 192.0.2.1/' "$EXAMPLE" > "$TMP/urfd.ini"
+	[ $# -gt 0 ] && { echo "[Private]"; for l in "$@"; do echo "$l"; done; } >> "$TMP/urfd.ini"
+	"$INICHECK" -v "$TMP/urfd.ini" 2>&1
+}
+
+# expect NAME PATTERN OUTPUT: the output has the pattern
+expect() {
+	if ! printf '%s\n' "$3" | grep -q -- "$2"; then echo "FAIL $1: no '$2'"; fails=$((fails + 1)); fi
+}
+# expect_not NAME PATTERN OUTPUT
+expect_not() {
+	if printf '%s\n' "$3" | grep -q -- "$2"; then echo "FAIL $1: found '$2'"; fails=$((fails + 1)); fi
+}
+
+out=$(run "Enable = true" "Channels = 3" "MaxTx = 120" "LocationTimeout = 60" "ReplyTimeout = 5" "Messages = false")
+expect_not accepted "Private" "$out"
+expect_not accepted "ERROR" "$out"
+expect accepted '"privEnable": true' "$out"
+expect accepted '"privChannels": 3' "$out"
+expect accepted '"privMaxTx": 120' "$out"
+expect accepted '"privLocationTimeout": 60' "$out"
+expect accepted '"privReplyTimeout": 5' "$out"
+expect accepted '"privMessages": false' "$out"
+
+# no section: the defaults
+out=$(run)
+expect_not omitted "Private" "$out"
+expect omitted '"privEnable": false' "$out"
+expect omitted '"privChannels": 8' "$out"
+expect omitted '"privMaxTx": 0' "$out"
+expect omitted '"privLocationTimeout": 1440' "$out"
+expect omitted '"privReplyTimeout": 10' "$out"
+expect omitted '"privMessages": true' "$out"
+
+# the ends of the ranges are in, one beyond is not
+for pair in "Channels 0 26 27" "MaxTx 0 3600 3601" "LocationTimeout 1 10080 0" "LocationTimeout 1 10080 10081" "ReplyTimeout 0 1440 1441"; do
+	set -- $pair
+	out=$(run "$1 = $2" "$1 = $3")
+	expect_not "range $1" "Private $1" "$out"
+	out=$(run "$1 = $4")
+	expect "range $1 $4" "Private $1" "$out"
+done
+
+out=$(run "Foo = 1")
+expect unknown "Unexpected parameter: 'Foo'" "$out"
+# MessageFormat comes with the DMR messages
+out=$(run "MessageFormat = standard")
+expect messageformat "Unexpected parameter: 'MessageFormat'" "$out"
+
+# the example is untouched by a section that is not there
+sed -e 's/^Callsign = URF???/Callsign = URF001/' -e 's/^IPv4Binding = .*/&\nIPv4External = 192.0.2.1/' "$EXAMPLE" > "$TMP/urfd.ini"
+"$INICHECK" -q "$TMP/urfd.ini" > /dev/null 2>&1 || { echo "FAIL example: inicheck -q"; fails=$((fails + 1)); }
+
+[ $fails -eq 0 ] && echo "inicheck_private: ok"
+exit $fails

@@ -136,6 +136,10 @@ struct SJsonKeys {
 	// [APRS]: positions to APRS-IS (Aprs.h); Sources<M> and Precision<M> per module, see below
 	struct APRS { const std::string enable, callsign, passcode, server, modules, sources, precision, ssid, latitude, longitude; }
 	aprs { "aprsEnable", "aprsCallsign", "aprsPasscode", "aprsServer", "aprsModules", "aprsSources", "aprsPrecision", "aprsSsid", "aprsLatitude", "aprsLongitude" };
+
+	// [Private]: private calls and messages ("priv": private is a keyword)
+	struct PRIV { const std::string enable, channels, maxtx, locationtimeout, replytimeout, messages; }
+	priv { "privEnable", "privChannels", "privMaxTx", "privLocationTimeout", "privReplyTimeout", "privMessages" };
 };
 
 // [APRS] Sources<M> and Precision<M>: a module's own value, before Sources and Precision

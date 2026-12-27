@@ -11,8 +11,12 @@ all : $(TESTS)
 t_station_table : t_station_table.cpp ../../reflector/StationTable.cpp ../../reflector/StationTable.h ../../reflector/PrivateCode.h check.h
 	$(CXX) $(CXXFLAGS) -o $@ t_station_table.cpp ../../reflector/StationTable.cpp
 
+# the [Private] section needs reflector/inicheck, built beforehand
+INICHECK = ../../reflector/inicheck
+
 check : $(TESTS)
 	@for t in $(TESTS); do ./$$t || exit 1; done
+	@./inicheck_private.sh $(INICHECK)
 	@echo all checks passed
 
 clean :
