@@ -1007,8 +1007,8 @@ void CM17Protocol::OnPacketModePacketIn(const CBuffer &Buffer, const CIp &Ip, ch
 }
 
 // packet mode data with a wrong size or CRC: a line with what is wrong, each time from a
-// linked client (people send them by hand). What came is dumped only when it was surely
-// for @ALL, a private message's text is never in the log
+// linked client (people send them by hand). What came is dumped, once an hour, only when it
+// was surely for @ALL, a private message's text is never in the log
 void CM17Protocol::LogDamagedPacket(CBuffer &Buffer, const CIp &Ip)
 {
 	const bool linked = (nullptr != g_Reflector.GetClients()->FindClient(Ip, EProtocol::m17));
@@ -1031,7 +1031,7 @@ void CM17Protocol::LogDamagedPacket(CBuffer &Buffer, const CIp &Ip)
 		line << "link setup CRC " << std::hex << std::setw(4) << received(32) << ", expected " << std::setw(4) << m17crc.CalcCRC(p + 4, 28);
 	else
 		line << "payload CRC " << std::hex << std::setw(4) << received(len - 2) << ", expected " << std::setw(4) << m17crc.CalcCRC(p + 34, len - 36);
-	if ( setup && (LogAddress(p + 4) == "@ALL") )
+	if ( setup && (LogAddress(p + 4) == "@ALL") && RejectLog("M17: dumps of damaged packets", Ip.GetAddress()) )
 		Buffer.Dump(line.str());
 	else
 		std::cout << line.str() << std::endl;

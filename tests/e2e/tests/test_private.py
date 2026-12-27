@@ -355,8 +355,10 @@ def test_late_entry():
         # but not burst A, which does not tell whether the call is encrypted
         n = len(call(air.alice, BOB, speech(2), header=False)["sent_frames"]) - 3
         air.quiet(air.bob)
+        time.sleep(1.0)     # the lone burst's line would be out by now
         assert_private(air, (ALICE, BOB), {air.bob: 1})
         assert_call(air.heard(air.bob)[0], ALICE, BOB, n)
+        assert len(air.private_log()) == 2, air.private_log()      # started, ended
 
 
 def test_lost_terminator():
@@ -640,6 +642,26 @@ def test_only_the_end():
         time.sleep(1.0)
         assert_private(air, (ALICE, BOB))
         assert len(air.private_log()) == 1 and dropped(air, "only its end came"), air.private_log()
+
+
+def test_lone_burst():
+    """Of a call only burst A arrived, once or again: one line. None beside that of the refusal
+    when the next burst comes, and none for a command."""
+    with Air("lone_burst") as air:
+        def burst_a(to, sid, n=1, **kw):
+            pkts, _ = air.alice.build_stream(encode_pcm(speech(0.5)), tg=to, private=True, header=False, terminator=False, sid=sid, **kw)
+            for _, p in pkts[:n]:
+                air.alice.send(p)
+                time.sleep(0.06)
+        burst_a(BOB, b"\x01\x02\x03\x11")
+        burst_a(BOB, b"\x01\x02\x03\x11")
+        burst_a(4000, b"\x01\x02\x03\x12")
+        time.sleep(2.5)
+        assert len(air.private_log()) == 1 and dropped(air, "only one voice burst came"), air.private_log()
+        burst_a(BOB, b"\x01\x02\x03\x13", n=4, privacy_emb=True)
+        time.sleep(2.5)
+        assert_private(air, (ALICE, BOB))
+        assert len(air.private_log()) == 2 and len(dropped(air, "encrypted")) == 1, air.private_log()
 
 
 def test_not_logged_in():
@@ -1310,6 +1332,12 @@ def test_m17_message_damaged():
         more = air.log()[n:]
         assert "DL1GGG to @ALL" in more[0] and "payload CRC" in more[0] and len(more) > 1, more
         assert TEXT[:8] in "".join(more[1:]).replace(" ", ""), more
+        # the dump once an hour, the line every time
+        n += len(more)
+        grace.send(flip(toall, len(toall) - 2))
+        time.sleep(1.0)
+        more = air.log()[n:]
+        assert len(more) == 1 and "DL1GGG to @ALL" in more[0] and "payload CRC" in more[0], more
 
 
 # ------------------------------------------------------------------ the transcoder

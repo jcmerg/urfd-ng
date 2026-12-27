@@ -158,6 +158,8 @@ protected:
 	std::shared_ptr<CPacketStream> OpenPrivateCall(const CBuffer &, const CIp &, uint8_t slot, uint16_t sid);
 	SPrivateLog PrivateLog(const char *what, const CBuffer &) const;
 	static void DropNotLoggedIn(const SPrivateLog &, const CIp &);
+	void NoteLoneBurst(const CBuffer &, const CIp &, uint8_t slot, uint32_t id);
+	void CheckLoneBursts(void);
 	void LogPrivateData(const CBuffer &, const CIp &, uint8_t slot, uint32_t dst);
 	// where a station is, for the calls to it; with the clients locked
 	static void Heard(const CDvHeaderPacket &, CDmrmmdvmClient &, uint8_t slot);
@@ -260,6 +262,15 @@ protected:
 		size_t operator()(const SCacheKey &k) const { return std::hash<char>()(k.module) ^ (std::hash<uint8_t>()(k.slot) << 8); }
 	};
 	std::unordered_map<SCacheKey, CDmrmmdvmStreamCacheItem, SCacheKeyHash> m_StreamsCache;
+	// private calls of which only burst A came so far, by the stream id as it is on the wire
+	struct SLoneBurst {
+		CIp ip;
+		uint8_t slot;
+		uint32_t id;
+		CTimer time;	// since the last one
+		SPrivateLog log;
+	};
+	std::vector<SLoneBurst> m_LoneBursts;
 	// of the private calls going out, by their code, until their terminator
 	std::unordered_map<char, CDmrmmdvmStreamCacheItem> m_PrivateCache;
 

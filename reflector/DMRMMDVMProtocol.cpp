@@ -357,6 +357,7 @@ void CDmrmmdvmProtocol::Task(void)
 	// handle end of streaming timeout
 	CheckStreamsTimeout();
 	CheckPendingCalls();
+	CheckLoneBursts();
 	// the TGs booked for the MMDVMClient links, every second
 	if ( m_LinkTGsTime.time() >= 1.0 )
 	{
@@ -654,7 +655,11 @@ bool CDmrmmdvmProtocol::OnPrivatePacketIn(const CBuffer &Buffer, const CIp &Ip)
 		// without its header not at burst A, which has no EMB to tell whether it is
 		// encrypted: the next burst opens it
 		if ( frameType == DMRMMDVM_FRAMETYPE_VOICESYNC )
+		{
+			NoteLoneBurst(Buffer, Ip, slot, id);
 			return true;
+		}
+		m_LoneBursts.erase(std::remove_if(m_LoneBursts.begin(), m_LoneBursts.end(), [&](const SLoneBurst &b) { return b.id == id && b.slot == slot && b.ip == Ip; }), m_LoneBursts.end());
 		stream = OpenPrivateCall(Buffer, Ip, slot, sid);
 		if ( !stream )
 			return true;
@@ -707,6 +712,38 @@ void CDmrmmdvmProtocol::LogPrivateData(const CBuffer &Buffer, const CIp &Ip, uin
 	}
 	m_PrivateIn.push_back({ Ip, slot, dst, CTimer() });
 	PrivateLog("Private message", Buffer).Drop("messages in DMR are not supported yet");
+}
+
+// a burst A that opens no call: when nothing follows it, CheckLoneBursts logs it
+void CDmrmmdvmProtocol::NoteLoneBurst(const CBuffer &Buffer, const CIp &Ip, uint8_t slot, uint32_t id)
+{
+	for ( auto &b : m_LoneBursts )
+		if ( b.id == id && b.slot == slot && b.ip == Ip )
+		{
+			b.time.start();
+			return;
+		}
+	const auto client = g_Reflector.GetClients()->FindClient(Ip, EProtocol::dmrmmdvm);
+	g_Reflector.ReleaseClients();
+	const auto log = PrivateLog("Private call", Buffer);
+	if ( client )
+		m_LoneBursts.push_back({ Ip, slot, id, CTimer(), log });
+	else
+		DropNotLoggedIn(log, Ip);
+}
+
+void CDmrmmdvmProtocol::CheckLoneBursts(void)
+{
+	for ( auto it = m_LoneBursts.begin(); it != m_LoneBursts.end(); )
+	{
+		if ( it->time.time() > STREAM_TIMEOUT )
+		{
+			it->log.Drop("only one voice burst came");
+			it = m_LoneBursts.erase(it);
+		}
+		else
+			it++;
+	}
 }
 
 // the first packet of a private transmission: a header, or voice when that was lost
