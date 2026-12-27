@@ -791,6 +791,44 @@ def test_m17_busy():
         assert_private(air, (GRACE, HEIDI), {grace: 1}, group=listeners)
 
 
+def test_m17_partner_talks_over():
+    """Heidi keys up while Grace talks to her: Grace does not hear her, Heidi hears Grace to the end."""
+    grace, heidi = Air.station(DL1GGG), Air.station(DL1HHH)
+    with Air("m17_partner_talks_over", grace, heidi) as air:
+        t = background(m17_call, grace, DL1HHH, speech(4))
+        air.on_air(heidi, 0.5)
+        m17_call(heidi, DL1GGG, speech(1))
+        t.join()
+        air.quiet(heidi)
+        assert_private(air, (GRACE, HEIDI), {heidi: 1})
+        assert len(dropped(air, "busy")) == 1, air.private_log()
+
+
+def test_m17_bad_source():
+    """A call to a station from a source that is no callsign is refused, and the log does not name it."""
+    grace, heidi = Air.station(DL1GGG), Air.station(DL1HHH)
+    with Air("m17_bad_source", grace, heidi) as air:
+        grace.send_frames(audio.encode("c2_3200", speech(1)), dst=DL1HHH, src="BADSRC")
+        air.quiet()
+        assert_private(air, (GRACE, HEIDI))
+        lines = [line for line in air.log() if "dropped" in line and "callsign" in line]
+        assert len(lines) == 1 and "BADSRC" not in lines[0], air.log()
+
+
+def test_m17_parrot_notes_station():
+    """A packet to PARROT notes the station like any accepted packet: it is reachable by that name."""
+    grace, heidi = Air.station(DL1GGG), Air.station(DL1HHH)
+    with Air("m17_parrot_notes_station", grace, heidi) as air:
+        grace.send_packet(b"test\0", dst="PARROT", src="DL1PPP")
+        time.sleep(0.5)
+        n = len(m17_call(heidi, "DL1PPP", speech(1)))
+        air.quiet(grace)
+        # (the parrot's own log line names the client, so no party is checked for in the log)
+        assert_private(air, (), {grace: 1})
+        assert_m17(grace, air.heard(grace)[0], DL1HHH, "DL1PPP", n)
+        assert not [line for line in air.private_log() if DL1HHH in line], air.private_log()
+
+
 def test_m17_group_kept_off():
     """Neither of the two gets their module during the private call and its hang time."""
     grace, heidi = Air.station(DL1GGG), Air.station(DL1HHH)
@@ -940,6 +978,11 @@ def test_m17_target_gone():
         air.on_air(heidi, 0.5)
         air.heard(heidi)
         heidi.disconnect()
+        # the call is cut at once, not run on to the gone client until Grace stops
+        end = time.monotonic() + 1.5
+        while time.monotonic() < end and not [line for line in air.private_log() if "ended" in line]:
+            time.sleep(0.1)
+        assert t.is_alive() and [line for line in air.private_log() if "ended" in line], air.private_log()
         t.join()
         air.quiet(*[c for c in air.clients() if c is not heidi])
         assert_private(air, (GRACE, HEIDI), {heidi: 1})
