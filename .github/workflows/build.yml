@@ -80,6 +80,10 @@ jobs:
       # clang: the VLAs of codec2 (as the Makefile does on macOS)
       - name: Build (-Werror)
         run: make -C tcd -j"$(nproc)" GCC="${{ matrix.cxx }}${{ matrix.cxx == 'clang++' && ' -Wno-vla-cxx-extension' || '' }}"
+      - name: Module map test
+        run: |
+          make -C tcd/tools moduletest CXX=${{ matrix.cxx }}
+          tcd/tools/moduletest
 
   lint:
     needs: changes

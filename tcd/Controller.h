@@ -254,6 +254,11 @@ protected:
 			return false;
 		return !(s.out && s.stats >= 0 && !g_Stats.devices[s.stats].want_out.load());
 	}
+	// PrivateDevices = off: no AMBE channel for the streams of a private channel
+	static bool MayUseDevices(char module);
+	// the TC_SETTINGS_NO_DSTAR, _NO_DMR of a private channel, for its pings
+	uint8_t PrivateNoVocoder(char module) const;
+	void SetPrivateNoVocoder(void);
 	// whether pair i takes new streams at all (its channels' use aside): a codec on
 	// the devices with a channel it can use there, the others on a plugin
 	// (shown: a device reopening for new settings counts as taking them, it is back
@@ -465,7 +470,8 @@ protected:
 	// a packet to the D-Star or the DMR codec: a DVSI device or a codec plugin
 	void ToDStar(std::shared_ptr<CTranscoderPacket> packet);
 	void ToDmr(std::shared_ptr<CTranscoderPacket> packet);
-	// D-Star or DMR (choice k) without a vocoder (no AMBE device, no codec plugin):
+	// D-Star or DMR (choice k) without a vocoder (no AMBE device, no codec plugin, or
+	// a private channel that gets no AMBE channel and has no plugin):
 	// the packet gets the codec's silence frame and goes when it is complete; a
 	// stream of the codec itself gets silence in every other codec
 	void NoVocoder(int k, const std::shared_ptr<CTranscoderPacket> &packet);

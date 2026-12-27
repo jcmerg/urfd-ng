@@ -38,6 +38,7 @@
 #include "Notifier.h"
 #include "Plugins.h"
 #include "ProtocolNames.h"
+#include "ModuleIndex.h"
 #include "ThreadName.h"
 #include <cctype>
 
@@ -120,8 +121,17 @@ bool CReflector::Start(void)
 		// a slot and (below) a codec stream for every module, so [Transcoder] Modules
 		// can change with a reload; the filter takes the modules configured now
 		g_TCServer.SetPassword(g_Configure.GetString(g_Keys.tc.password));
-		g_TCServer.SetAcceptFilter([](char m) { return std::string::npos != g_Configure.GetString(g_Keys.tc.modules).find(m); });
-		if (g_TCServer.Open(g_Configure.GetString(g_Keys.tc.bind), m_Modules, port))
+		// and the private channels, also with [Private] Enable = false: their codec
+		// streams come with the reload that switches it on. Until then the filter
+		// takes no tcd for them. Nothing but g_TCServer lists them as modules
+		std::string codes(m_Modules);
+		for (int n = 0; n < kMaxPrivate; n++)
+		{
+			SetModuleSlot(PrivateCode(n), 26 + n);
+			codes += PrivateCode(n);
+		}
+		g_TCServer.SetAcceptFilter([](char m) { return IsPrivateCode(m) ? g_Private.AcceptsChannel(m) : std::string::npos != g_Configure.GetString(g_Keys.tc.modules).find(m); });
+		if (g_TCServer.Open(g_Configure.GetString(g_Keys.tc.bind), codes, port))
 			return true;
 	}
 

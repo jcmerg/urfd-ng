@@ -17,7 +17,7 @@ dvsitest : dvsitest.cpp ../DeviceIO_posix.cpp ../DeviceIO.h
 ambecheck : ambecheck.cpp ../AmbeFrameCheck.h ../Golay24128.cpp
 	$(CXX) $(CXXFLAGS) ambecheck.cpp ../Golay24128.cpp -o $@
 
-moduletest : moduletest.cpp ../ModuleIndex.h ../ModuleMap.h ../ModuleMap.cpp ../Configure.h ../Configure.cpp
+moduletest : moduletest.cpp ../ModuleIndex.h ../PrivateCode.h ../ModuleMap.h ../ModuleMap.cpp ../Configure.h ../Configure.cpp
 	$(CXX) $(CXXFLAGS) moduletest.cpp ../ModuleMap.cpp ../Configure.cpp -o $@
 
 clean :

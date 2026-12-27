@@ -616,7 +616,8 @@ function swMods(mods) {
   return '<span class="sw-mods">' + out + '</span>';
 }
 // a list of modules as the stats give it: letters ("AE") or labels with a space between
-function modList(v) { return Array.isArray(v) ? v.slice() : String(v || '').indexOf('/') >= 0 ? String(v).split(' ').filter(Boolean) : String(v || '').split(''); }
+// (several reflectors, or private channels: "A E p1")
+function modList(v) { return Array.isArray(v) ? v.slice() : /[\/0-9]/.test(v || '') ? String(v).split(' ').filter(Boolean) : String(v || '').split(''); }
 // the legend over a reflector's modules: its name and how many of its regular
 // modules are linked (standby ones are another tcd's normally, not counted)
 function refLegend(name) {
@@ -803,7 +804,8 @@ var pinned = {};
 try { pinned = JSON.parse(localStorage.getItem('tcd-pinned') || '{}') || {}; } catch (e) {}
 function compactView() {
   var v = data && data.config ? data.config.monitor_view : 0;
-  return v === 2 || (v !== 1 && Object.keys(cards).length > 4);
+  // the private channels (p1, club/p1) do not count
+  return v === 2 || (v !== 1 && Object.keys(cards).filter(function (m) { return !/^p\d/.test(letterOf(m)); }).length > 4);
 }
 function setView(v) {
   if (data && data.config) data.config.monitor_view = v === 'compact' ? 2 : 1;

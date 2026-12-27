@@ -80,6 +80,9 @@
 #define STATSLOGRETAIN "StatsLogRetain"
 #define CODECPLUGIN    "CodecPlugin"
 #define REFLECTOR      "Reflector"
+#define PRIVATECHANNELS "PrivateChannels"
+#define PRIVATESTANDBY "PrivateStandby"
+#define PRIVATEDEVICES "PrivateDevices"
 
 static inline void split(const std::string &s, char delim, std::vector<std::string> &v)
 {
@@ -109,6 +112,47 @@ static inline void trim(std::string &s) {
     rtrim(s);
 }
 
+// PrivateChannels = 8, or with several reflectors main/8 club/4, into refl; without
+// the key 8 with one reflector and none with several. false with what is wrong in bad
+static bool PrivateChannels(const std::string &text, std::vector<SReflectorConf> &refl, std::string &bad)
+{
+	if (text.empty() && refl.size() == 1)
+		refl[0].priv = 8;	// always fits: at most 26 modules
+	std::istringstream words(text);
+	std::string word;
+	std::vector<bool> given(refl.size());
+	while (words >> word)
+	{
+		const auto slash = word.find('/');
+		const std::string number(std::string::npos == slash ? word : word.substr(slash + 1));
+		size_t r = 0;
+		if (std::string::npos == slash)
+		{
+			if (refl.size() > 1)
+			{
+				bad = "'" + word + "': <name>/<number> for each reflector expected";
+				return false;
+			}
+		}
+		else
+			while (r < refl.size() && (refl[r].name.empty() || refl[r].name != word.substr(0, slash)))
+				r++;
+		if (r == refl.size() || given[r])
+		{
+			bad = "'" + word + "' " + (r == refl.size() ? "names no Reflector line" : "is one too many for its reflector");
+			return false;
+		}
+		if (number.empty() || number.size() > 2 || number.find_first_not_of("0123456789") != std::string::npos || std::stoi(number) > kMaxPrivate)
+		{
+			bad = "'" + word + "': 0 to 26 private channels per reflector";
+			return false;
+		}
+		given[r] = true;
+		refl[r].priv = std::stoi(number);
+	}
+	return true;
+}
+
 bool CConfigure::ReadData(const std::string &path)
 // returns true on failure
 {
@@ -118,7 +162,7 @@ bool CConfigure::ReadData(const std::string &path)
 	// a host name is resolved by getaddrinfo() on every connect, so a changed DNS entry is picked up on reconnect
 	std::regex HostRegEx = std::regex("^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.)*[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.?$", std::regex::extended);
 
-	std::string modstmp, standbytmp, devmodstmp, porttmp;
+	std::string modstmp, standbytmp, devmodstmp, porttmp, privtmp, privstandby("auto");
 	// the Reflector lines, and whether one of today's keys for the one reflector was given
 	std::vector<std::string> refllines;
 	bool legacy = false;
@@ -186,6 +230,19 @@ bool CConfigure::ReadData(const std::string &path)
 			refllines.push_back(value);
 		else if (0 == key.compare(STANDBYMODULES))
 			standbytmp.assign(value);
+		else if (0 == key.compare(PRIVATECHANNELS))
+			privtmp.assign(value);
+		else if (0 == key.compare(PRIVATESTANDBY))
+		{
+			if (value == "auto" || value == "on" || value == "off") privstandby = value;
+			else std::cerr << "Warning: unknown " << PRIVATESTANDBY << " '" << value << "' (auto, on or off), using '" << privstandby << "'" << std::endl;
+		}
+		else if (0 == key.compare(PRIVATEDEVICES))
+		{
+			if (value == "on")       private_devices = true;
+			else if (value == "off") private_devices = false;
+			else std::cerr << "Warning: unknown " << PRIVATEDEVICES << " '" << value << "' (on or off), using '" << (private_devices ? "on" : "off") << "'" << std::endl;
+		}
 		else if (0 == key.compare(DSTARGAININ))
 			dstar_in = getSigned(key, value, dstar_in);
 		else if (0 == key.compare(DSTARGAINOUT))
@@ -349,6 +406,14 @@ bool CConfigure::ReadData(const std::string &path)
 	auto isAddress = [&](const std::string &a) {
 		return std::regex_match(a, IPv4RegEx) || std::regex_match(a, IPv6RegEx) || (a.size() <= 253 && std::regex_match(a, HostRegEx));
 	};
+	// p1 is a private channel: with one reflector it would be read as module P
+	const std::regex privateName("(^|[ \t/])p[0-9]+([ \t]|$)");
+	for (const auto &[key, value] : { std::make_pair(STANDBYMODULES, &standbytmp), std::make_pair(DEVICEMODULES, &devmodstmp) })
+		if (std::regex_search(*value, privateName))
+		{
+			std::cerr << "ERROR: " << key << " = " << *value << ": a private channel is no module. Halt." << std::endl;
+			return true;
+		}
 	std::vector<SReflectorConf> refl;
 	std::string error;
 	if (! refllines.empty())
@@ -444,6 +509,14 @@ bool CConfigure::ReadData(const std::string &path)
 		refl.push_back({ std::string(), address, password, port, tcmods, standbymods });
 	}
 
+	if (! PrivateChannels(privtmp, refl, error))
+	{
+		std::cerr << "ERROR: " << PRIVATECHANNELS << " = " << privtmp << ": " << error << ". Halt." << std::endl;
+		return true;
+	}
+	for (auto &c : refl)
+		c.privStandby = privstandby == "on" || (privstandby == "auto" && ! c.standby.empty());
+
 	// the module codes; DeviceModules: the modules that take the fixed AMBE channels first, in this order
 	if (! g_Modules.Build(refl, devmodstmp, error))
 	{
@@ -453,14 +526,18 @@ bool CConfigure::ReadData(const std::string &path)
 	// Modules and then StandbyModules, of all reflectors in line order
 	tcmods.clear();
 	standbymods.clear();
+	std::string priv;
 	for (size_t r = 0; r < g_Modules.Reflectors(); r++)
 	{
 		const std::string codes(g_Modules.Codes(r));
 		const size_t n = g_Modules.Reflector(r).modules.size();
+		const size_t s = g_Modules.Reflector(r).standby.size();
 		tcmods += codes.substr(0, n);
-		standbymods += codes.substr(n);
+		standbymods += codes.substr(n, s);
+		priv += codes.substr(n + s);
 	}
 	tcmods += standbymods;
+	allmods = tcmods + priv;
 	devicemods = g_Modules.DeviceOrder();
 	// the legacy path (one reflector) connects to the first
 	address = g_Modules.Reflector(0).address;
@@ -485,6 +562,17 @@ bool CConfigure::ReadData(const std::string &path)
 		}
 		if (! standbymods.empty())
 			std::cout << STANDBYMODULES << " = " << g_Modules.Labels(standbymods, ' ') << " (taken while no other transcoder has them)" << std::endl;
+	}
+	if (! priv.empty())
+	{
+		std::cout << PRIVATECHANNELS << " =";
+		for (size_t r = 0; r < g_Modules.Reflectors(); r++)
+		{
+			const auto &c = g_Modules.Reflector(r);
+			if (c.priv)
+				std::cout << " " << (g_Modules.Multi() ? c.name + "/" : std::string()) << c.priv << (c.privStandby ? " (standby)" : "");
+		}
+		std::cout << ", " << PRIVATEDEVICES << " = " << (private_devices ? "on" : "off") << std::endl;
 	}
 	if (device_channels == 1)
 		std::cout << DEVICECHANNELS << " = pool (a stream takes a free AMBE channel, whatever its module)" << std::endl;

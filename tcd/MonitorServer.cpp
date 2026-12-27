@@ -149,6 +149,8 @@ std::string CMonitorServer::BuildStatsJson()
 		const int idx = ModuleSlot(mod);
 		if (idx == kModuleOther) continue;
 		auto &m = g_Stats.modules[idx];
+		// a private channel the reflector does not take (private calls off there, an older urfd)
+		if (g_Modules.IsPrivate(mod) && !m.linked.load(std::memory_order_relaxed)) continue;
 
 		if (!first) js << ",";
 		first = false;
@@ -175,7 +177,7 @@ std::string CMonitorServer::BuildStatsJson()
 	}
 	js << "},\"devices\":[";
 	const bool fixed = g_Stats.config.device_pool.load(std::memory_order_relaxed) == 0;
-	const std::string order(fixed ? g_Stats.DeviceOrder(g_Conf.GetTCMods()) : std::string());
+	const std::string order(!fixed ? std::string() : g_Stats.DeviceOrder(g_Stats.config.private_devices.load(std::memory_order_relaxed) ? g_Conf.GetAllMods() : g_Conf.GetTCMods()));
 	for (int i = 0; i < g_Stats.num_devices; i++)
 	{
 		auto &d = g_Stats.devices[i];
@@ -664,7 +666,7 @@ int CMonitorServer::HandleRest(const std::string &uri, const std::string &body, 
 			return 400;
 		}
 		const std::string before(g_Stats.DeviceOrder(mods));
-		g_Stats.SetDeviceOrder(first, mods);
+		g_Stats.SetDeviceOrder(first, g_Conf.GetAllMods());	// the private channels stay last
 		const std::string order(g_Stats.DeviceOrder(mods));
 		if (order != before)
 			std::cout << "Monitor: the fixed AMBE channels go to the modules in the order " << g_Modules.Labels(order, ' ') << " for new streams" << std::endl;

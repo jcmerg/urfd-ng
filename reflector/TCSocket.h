@@ -16,6 +16,7 @@
 
 #pragma once
 
+#include <array>
 #include <string>
 #include <cstdint>
 #include <mutex>
@@ -31,6 +32,7 @@
 
 #include "IP.h"
 #include "TCPacketDef.h"
+#include "PrivateCode.h"
 #include "WakeFd.h"
 
 // what CTCServer::Receive() got
@@ -115,8 +117,8 @@ public:
 	bool AnyAreClosed();
 	// Non-blocking: poll listen socket for ms and accept any pending connections
 	void TryAccept(int ms = 100);
-	// which of the modules a tcd may connect for now (urfd: [Transcoder] Modules, reloadable);
-	// without a filter every module given to Open
+	// which of the modules and private channels a tcd may connect for now (urfd:
+	// [Transcoder] Modules and [Private], reloadable); without a filter all given to Open
 	void SetAcceptFilter(std::function<bool(char)> filter) { m_Accept = filter; }
 	// the stream reports tcd sent (STCReport, TCPacketDef.h) since the last call; they
 	// come in as pings, which Receive() does not return
@@ -200,7 +202,8 @@ public:
 	// "<name>: " before this client's log lines, none for an empty name; set it before Open()
 	void SetName(const std::string &name) { m_Prefix = name.empty() ? std::string() : name + ": "; }
 	// the modules of modules given to Open() that are standby (StandbyModules in tcd.ini):
-	// taken only while no other tcd has them; set it before Open()
+	// taken only while no other tcd has them; set it before Open(). Private channels
+	// (PrivateStandby) by their PrivateCode
 	void SetStandby(const std::string &modules) { m_StandbyModules = modules; }
 	bool IsStandby(char module) const { return std::string::npos != m_StandbyModules.find(module); }
 	// ms a send to the reflector may block (SO_SNDTIMEO), then all its connections
@@ -220,8 +223,14 @@ public:
 			m_SettingsChanged = true;
 	}
 	// the codecs tcd has no vocoder for (TC_SETTINGS_NO_DSTAR, _NO_DMR), with every
-	// ping; set it before Open()
+	// ping of a module; set it before Open()
 	void SetNoVocoder(uint8_t flags) { m_SendNoVocoder = flags & (TC_SETTINGS_NO_DSTAR | TC_SETTINGS_NO_DMR); }
+	// the same for one private channel; a change goes out with the next ReConnect()
+	void SetPrivateNoVocoder(char code, uint8_t flags)
+	{
+		if (m_SendNoVocoderPrivate[PrivateIndex(code)].exchange(flags) != flags)
+			m_SettingsChanged = true;
+	}
 
 protected:
 	// virtual (CTCSocket): the first send that timed out marks the reflector as hung
@@ -237,6 +246,11 @@ private:
 	std::string m_StandbyModules;
 	int m_SendTimeoutMs = 0;
 	std::vector<int> m_StandbyState;	// per module: 0 unknown, 1 another tcd has it, 2 refused (urfd too old?); the connect worker's
+	// the reflector answers the connection for it ('S' or 'B'), and it is asked again
+	// in the quiet round of ReConnect(): the standby modules and every private channel
+	bool IsAsked(char module) const { return IsStandby(module) || IsPrivateCode(module); }
+	void AskRound(const std::string &modules);
+	bool ConnectReady(char module);
 	// the modules without a connection are tried on a thread of their own, as trying
 	// can take seconds (name lookup, connect, the reflector's answer) and must not hold
 	// up the thread that reads the reflector; what it gets, ReConnect() puts in place
@@ -256,5 +270,6 @@ private:
 	std::atomic<int8_t> m_SendYsfGain { 0 };
 	std::atomic<uint8_t> m_SendFlags { 0 };
 	std::atomic<uint8_t> m_SendNoVocoder { 0 };
+	std::array<std::atomic<uint8_t>, kMaxPrivate> m_SendNoVocoderPrivate {};
 	std::atomic<bool> m_SettingsChanged { false };
 };
