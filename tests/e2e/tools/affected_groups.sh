@@ -16,7 +16,7 @@ src=$(cd "${2:-${URFD_NG:-$(pwd)/../..}}" && pwd)
 . lib/discover.sh
 URFD_NG=$src e2e_discover
 set -f   # the paths and globs below are patterns, not files here
-all="dstar dmr ysfnxdn ysfvw p25m17usrp svx lost ambe ambemany obp ipv6 modaccess aprs"
+all="dstar dmr ysfnxdn ysfvw p25m17usrp svx lost ambe ambemany obp ipv6 modaccess aprs private"
 out=""
 add() { for g in "$@"; do case " $out " in *" $g "*) ;; *) out="$out $g";; esac; done; }
 files=$(git -C "$src" diff --name-only "$base"...HEAD; git -C "$src" diff --name-only)
@@ -34,7 +34,8 @@ for f in $files; do
         reflector/OpenBridge*) add obp ;;
         reflector/MMDVMClient*) add dmr obp ;;
         reflector/Configure*) add $all ;;
-        reflector/DMR*|reflector/MMDVM*|reflector/BrandMeister*|reflector/BPTC*|reflector/Golay*) add dmr ;;
+        reflector/DMR*|reflector/MMDVM*|reflector/BrandMeister*|reflector/BPTC*|reflector/Golay*) add dmr private ;;
+        reflector/Private*|reflector/StationTable*) add private ;;
         reflector/YSFVW*) add ysfvw ;;
         reflector/YSF*|reflector/NXDN*) add ysfnxdn ysfvw ;;
         reflector/P25*|reflector/M17*|reflector/USRP*) add p25m17usrp ;;
@@ -46,7 +47,7 @@ for f in $files; do
         tcd/BuiltinCodecs*|tcd/codec2/*|tcd/imbe/*) add p25m17usrp tcdcodecs ;;
         tcd/monitor.html|tcd/embed_html.sh|tcd/MonitorServer*) add ambe ;;
         tcd/Makefile|tcd/tcd.mk|tcd/Version.h|tcd/tools/*) add p25m17usrp ;;
-        tcd/*) add dstar dmr ysfnxdn p25m17usrp lost ambe ambemany multiref ;;
+        tcd/*) add dstar dmr ysfnxdn p25m17usrp lost ambe ambemany multiref private ;;
         *) add $all ;;
     esac
 done

@@ -67,6 +67,7 @@ cd tests/e2e
 | `tcdcodecs` | P25 and M17 on tcd's built-in vocoders, per tcd-a configuration `op25`, `nop25`, `nobuiltin` (`tools/tcdcodecs_run.sh`) |
 | `modaccess` | per-module protocol access and `HideUnlisted` |
 | `aprs` | the `[APRS]` upload to a pretend APRS-IS server in the runner (`tools/fake_aprsis.py`, `tools/aprs_run.sh`) |
+| `private` | private calls (`[Private]`) between hotspots: who hears them, the slots, late entry, logouts, and that nothing about them shows (`tools/private_run.sh`, in phases) |
 | `ipv6` | every protocol over IPv6, audio between IPv4 and IPv6 clients |
 | `ipv4only` | both reflectors without IPv6 |
 | `matrix`, `matrix6` | the cross-protocol matrix: every protocol to every other (`tests/matrix.py`), over IPv4 or IPv6 |
@@ -231,6 +232,8 @@ and the pytest runs of `E2E_RUN` scripts):
 - `@pytest.mark.needs_ambe`: the test needs an AMBE vocoder (D-Star or DMR transcoded by
   tcd, or AMBE coded by the runner's vocoder); skipped without a codec plugin.
 - `@pytest.mark.slow`: the test mostly waits for timers; skipped with `-q`.
+- `@pytest.mark.phase("<name>")`: the test runs only in that phase of its group (`E2E_PHASE`,
+  set by the group's run script).
 - A test that hangs fails after 600 s (pytest-timeout); `@pytest.mark.timeout(<s>)` gives a
   test longer.
 

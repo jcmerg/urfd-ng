@@ -43,6 +43,7 @@ SYNC_MS_DATA = 0xD5D7F77FD757
 SYNCS = {SYNC_BS_VOICE: "bs_voice", SYNC_BS_DATA: "bs_data",
          SYNC_MS_VOICE: "ms_voice", SYNC_MS_DATA: "ms_data"}
 
+DT_VOICE_PI_HEADER = 0
 DT_VOICE_LC_HEADER = 1
 DT_TERMINATOR_WITH_LC = 2
 VOICE_LC_HEADER_CRC_MASK = 0x96
@@ -586,6 +587,7 @@ class MMDVMClient(UdpClient):
         self.closed_by_master = False
         self.empty_datagrams = 0
         self.rx_states = {}
+        self.rx_slot, self.other_slot = 2, (None, {})    # the slot of cur and rx_states, those of the other one
         self.raw_rx = []                         # (time, DMRD bytes) while capturing
         self.tx_seq = 0
         self.dmrid_db = load_dmrid()
@@ -696,14 +698,16 @@ class MMDVMClient(UdpClient):
 
     def build_stream(self, frames, tg=None, slot=None, private=False, src=None, sid=None,
                      header=True, header_repeats=1, terminator=True, talker_alias=None, ta_format=None, ta_from=0,
-                     gps=None):
-        """List of DMRD packets for a transmission: header(s), voice bursts, terminator."""
+                     gps=None, so=0, privacy_header=False):
+        """List of DMRD packets for a transmission: header(s), voice bursts, terminator.
+        so: the service options of the voice LC (0x40: privacy); privacy_header: a PI header
+        after the voice LC header, as an encrypted call has it."""
         tg = self.tg if tg is None else tg
         slot = self.slot if slot is None else slot
         src = self.dmrid if src is None else src
         sid = sid or struct.pack(">I", random.getrandbits(32))
         ta = self.talker_alias if talker_alias is None else talker_alias
-        lc9 = voice_lc(src, tg, private)
+        lc9 = voice_lc(src, tg, private, so)
         base = (0x80 if slot == 2 else 0) | (0x40 if private else 0)
         dsync = SYNC_BS_DATA if self.duplex else SYNC_MS_DATA
         pkts = []
@@ -713,6 +717,10 @@ class MMDVMClient(UdpClient):
             for _ in range(header_repeats):
                 pkts.append(("header", self._dmrd(seq, src, tg, base | (FT_DATASYNC << 4) | DT_VOICE_LC_HEADER, sid, hb)))
                 seq += 1
+        if privacy_header:
+            pi = data_burst(bytes(12), self.cc, DT_VOICE_PI_HEADER, dsync)
+            pkts.append(("header", self._dmrd(seq, src, tg, base | (FT_DATASYNC << 4) | DT_VOICE_PI_HEADER, sid, pi)))
+            seq += 1
         vtx = VoiceTx(lc9, self.cc, ta, self.ta_format if ta_format is None else ta_format, self.duplex, ta_from,
                       extra_lcs=[gps_info_lc(*gps)] if gps else ())
         frames = list(frames)
@@ -796,6 +804,18 @@ class MMDVMClient(UdpClient):
         e = self.dmrid_db.get(dmrid) or self.dmrid_db.get(dmrid // 100 if dmrid > 9999999 else -1)
         return e[0] if e else str(dmrid)
 
+    def start_capture(self):
+        with self.lock:
+            self.other_slot = (None, {})
+        super().start_capture()
+
+    def stop_capture(self):
+        with self.lock:
+            if self.other_slot[0] is not None:
+                self.streams.append(self.other_slot[0])
+            self.other_slot = (None, {})
+        return super().stop_capture()
+
     def handle_dmrd(self, d):
         now = time.monotonic()
         seq = d[4]
@@ -811,6 +831,10 @@ class MMDVMClient(UdpClient):
         burst = d[20:53]
         if self.capturing:
             self.raw_rx.append((now, bytes(d)))
+        if slot != self.rx_slot:
+            with self.lock:     # both slots may carry a call at the same time
+                self.other_slot, (self.cur, self.rx_states) = (self.cur, self.rx_states), self.other_slot
+                self.rx_slot = slot
         st = self.rx_states.get(sid)
         if ftype == FT_DATASYNC:
             lc12, bptc_ok, cc, dt, sync = parse_data_burst(burst)
@@ -833,7 +857,7 @@ class MMDVMClient(UdpClient):
                 lc = parse_lc(lc12)
                 if st is not None:
                     self._seq(st, seq)
-                self.rx_meta(term_lc_src=lc["src"], term_lc_dst=lc["dst"], term_lc_ok=bool(lc_ok and bptc_ok),
+                self.rx_meta(term_lc_src=lc["src"], term_lc_dst=lc["dst"], term_lc_flco=lc["flco"], term_lc_ok=bool(lc_ok and bptc_ok),
                              term_seq=seq, term_slot=slot, term_dt=dt)
                 if self.cur is not None and self.cur.meta.get("stream_id") == sid:
                     self._finish_meta(st)

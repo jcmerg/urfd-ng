@@ -77,16 +77,28 @@ public:
 	bool HasReflectorModule(void) const override { return !m_Slot[0].modules.empty() || !m_Slot[1].modules.empty(); }
 	char GetReflectorModule(void) const override;
 	bool IsLinkedTo(char mod) const override     { return SlotOfModule(mod) != 0; }
-	void CopySlots(const CDmrmmdvmClient &client) { m_Slot[0] = client.m_Slot[0]; m_Slot[1] = client.m_Slot[1]; }
+	void CopySlots(const CDmrmmdvmClient &client) { m_Slot[0] = client.m_Slot[0]; m_Slot[1] = client.m_Slot[1]; m_LastSlot = client.m_LastSlot; }
 
 	// per-module TG on a slot (the TG it was linked with, for outbound DstId)
 	void SetSlotTG(uint8_t slot, char mod, uint32_t tg);
 	uint32_t GetSlotTG(uint8_t slot, char mod) const;
 
-	// the module whose call holds a slot, and since when (refreshed by every packet)
+	// the module whose call holds a slot, and since when (refreshed by every packet);
+	// a private call's is its PrivateCode
 	char GetSlotOwner(uint8_t slot) const        { return ValidSlot(slot) ? m_Slot[slot-1].owner : ' '; }
 	const CTimer &GetSlotOwnerTime(uint8_t slot) const { return m_Slot[ValidSlot(slot) ? slot-1 : 0].ownerTime; }
-	void SetSlotOwner(uint8_t slot, char mod)    { if (ValidSlot(slot)) { m_Slot[slot-1].owner = mod; m_Slot[slot-1].ownerTime.start(); } }
+	void SetSlotOwner(uint8_t slot, char mod);
+	// a private call takes the slot: its code, its two stations (SPrivateRoute::pair) and
+	// whether the client itself talks (until SetSlotTalking). A refresh with SetSlotOwner
+	// keeps the last two, another owner ends them (a pair of 0: no private call)
+	void SetSlotPrivate(uint8_t slot, char code, uint64_t pair, bool talking);
+	uint64_t GetSlotPair(uint8_t slot) const     { return ValidSlot(slot) ? m_Slot[slot-1].pair : 0; }
+	bool IsSlotTalking(uint8_t slot) const       { return ValidSlot(slot) && m_Slot[slot-1].talking; }
+	void SetSlotTalking(uint8_t slot, bool on)   { if (ValidSlot(slot)) m_Slot[slot-1].talking = on; }
+
+	// the slot the client talked on last, TS2 before that (a simplex hotspot has only TS2)
+	uint8_t GetLastSlot(void) const              { return m_LastSlot; }
+	void SetLastSlot(uint8_t slot)               { if (ValidSlot(slot)) m_LastSlot = slot; }
 
 protected:
 	static bool ValidSlot(uint8_t slot)          { return slot >= 1 && slot <= 2; }
@@ -102,7 +114,10 @@ protected:
 		std::map<char, uint32_t> tg;
 		char owner = ' ';
 		CTimer ownerTime;
+		uint64_t pair = 0;
+		bool talking = false;
 	};
 	uint32_t m_uiRawDmrId = 0;
 	SSlot m_Slot[2];	// index 0=TS1, index 1=TS2
+	uint8_t m_LastSlot = 2;
 };

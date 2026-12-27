@@ -1,0 +1,586 @@
+"""Group private: private calls between two stations ([Private]) through urfd-a.
+
+Stack: E2E_VARIANT=private (config-variants/private): urfd-a with [Private] on, tcd-a with 8
+private channels. tools/private_run.sh runs this file once per phase (@pytest.mark.phase) and
+sends urfd-a a SIGHUP when a test asks for one (PRIVATE_CTL).
+
+On air in every test (class Air): Alice, Bob and Carol, each with a hotspot linked to module A
+on TS2, a second hotspot of Bob that nobody was heard on, with A static, and an M17 listener
+on A. Every test ends with assert_private(): nobody but the stations it names heard anything,
+and neither party shows in the last heard list, in a WebSocket event, in the admin status or
+in a log line about the call. Results: /e2e/out/results/private/<test>.json.
+"""
+import asyncio
+import json
+import os
+import re
+import threading
+import time
+
+import pytest
+
+import audio
+import floors
+from base import Admin, env_host, last_heard_list
+from clients.dmr import MMDVMClient, data_burst, encode_pcm, load_dmrid, SYNC_MS_DATA
+from clients.m17 import M17Client
+from reload import Reload
+
+HOST = env_host("URFD_A")
+OUT = "/e2e/out/results/private"
+RELOAD = Reload(os.environ.get("PRIVATE_CTL", ""))
+ALICE, BOB, CAROL, DAVE = 1234001, 1234002, 1234003, 1234004
+CALLSIGNS = {i: cs for i, (cs, _) in load_dmrid().items()}
+TG_A = 9001
+HOLD = 1.9          # a stream closes 1.6 s after its last packet
+HANG = 5.0          # MMDVM_SLOT_HANGTIME
+
+# the DMR audio from the runner's AMBE vocoder
+pytestmark = [pytest.mark.phase("voice"), pytest.mark.needs_ambe]
+
+# log lines that name a hotspot or a group call's talker: allowed
+PUBLIC_LINES = re.compile(
+    r"MMDVM: (connect|auth|login|disconnect|config|options) |"
+    r"MMDVM: call from \S+ +to TG\d+ .* without voice|"
+    r"MMDVM: \S+ +TS\d (linking|switching|unlinking|static)|"
+    r"New client |Client .* removed |Opening stream on module [A-Z] ")
+
+
+def speech(seconds, name="en_male"):
+    """whole DMR bursts of speech"""
+    n = int(seconds * audio.FS)
+    return audio.load_fixture(name)[: n - n % (3 * audio.FRAME)]
+
+
+class Events(threading.Thread):
+    """Everything urfd-a's WebSocket (:10102) sends meanwhile."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.got = []
+        self.ready = threading.Event()
+        self.done = threading.Event()
+
+    def run(self):
+        asyncio.run(self.listen())
+
+    async def listen(self):
+        import websockets
+        async with websockets.connect(f"ws://{HOST}:10102", open_timeout=5) as ws:
+            self.ready.set()
+            while not self.done.is_set():
+                try:
+                    self.got.append(json.loads(await asyncio.wait_for(ws.recv(), 0.2)))
+                except asyncio.TimeoutError:
+                    pass
+
+    def stations(self):
+        """the station_* events since the start (the snapshot at the start is none)"""
+        return [e for e in self.got if str(e.get("event_type", "")).startswith("station")]
+
+
+class Air:
+    """The hotspots of a test, logged in and linked, and all that is seen of them."""
+
+    def __init__(self, test, *more):
+        self.test = test
+        self.admin = Admin(HOST)
+        self.alice, self.bob, self.carol = (self.hotspot(i) for i in (ALICE, BOB, CAROL))
+        self.bob2 = self.hotspot(BOB, 123400202, send_options="TS2=9001")
+        self.more = list(more)
+        self.m17 = M17Client(HOST, callsign="DL1MMM", module="A", listen=True)
+        self.hotspots = [self.alice, self.bob, self.carol, self.bob2] + self.more
+        self.caps = {}
+
+    @staticmethod
+    def hotspot(dmrid, repeater_id=None, **kw):
+        """one that links with a key-up, unless its modules come from its options"""
+        kw.setdefault("autolink", "send_options" not in kw)
+        return MMDVMClient(HOST, dmrid=dmrid, repeater_id=repeater_id, callsign=CALLSIGNS[dmrid], module="A", **kw)
+
+    def __enter__(self):
+        for h in self.hotspots:
+            assert h.login() == "ok", h.repeater_id
+        self.m17.connect()
+        for h in self.hotspots:
+            if h.autolink:
+                h.link(wait=0.05)
+        time.sleep(HOLD)
+        self.admin.cmd("clear_users")
+        self.log_seq = self.admin.cmd("log", lines=1)["seq"]
+        self.events = Events()
+        self.events.start()
+        assert self.events.ready.wait(10), "no WebSocket"
+        for c in self.clients():
+            c.raw_rx = []
+            c.start_capture()
+        return self
+
+    def __exit__(self, *a):
+        self.events.done.set()
+        self.events.join(5)
+        for c in self.clients():
+            try:
+                c.disconnect()
+            except Exception:
+                pass
+        time.sleep(0.3)
+
+    def clients(self):
+        return self.hotspots + [self.m17]
+
+    def log(self):
+        """urfd-a's log since the test began"""
+        return self.admin.cmd("log", lines=1000, since=self.log_seq)["lines"]
+
+    def private_log(self):
+        return [line for line in self.log() if "rivate" in line]
+
+    def quiet(self, *clients):
+        """the end of what these hear (all without a name), and a moment for what may follow"""
+        for c in clients or self.clients():
+            c.wait_quiet(1.0, timeout=20)
+
+    def heard(self, client):
+        """the streams a client got since the start, or since the last again()"""
+        if client not in self.caps:
+            self.caps[client] = client.stop_capture()
+        return self.caps[client].streams
+
+    def pcm(self, client, n=0):
+        self.heard(client)
+        return self.caps[client].pcm(n)
+
+    def again(self):
+        """the captures from here on"""
+        self.caps = {}
+        for c in self.clients():
+            c.raw_rx = []
+            c.start_capture()
+
+
+def background(fn, *args, **kw):
+    t = threading.Thread(target=fn, args=args, kwargs=kw)
+    t.start()
+    return t
+
+
+def call(caller, to, pcm, **kw):
+    """a private call by the radio of the caller's hotspot"""
+    return caller.send_pcm(pcm, tg=to, private=True, **kw)
+
+
+def key_up(hotspot, **kw):
+    """a key-up without voice: the station is heard there"""
+    hotspot.send_frames([], pace=False, **kw)
+
+
+def assert_call(stream, src, dst, frames=None, slot=2):
+    """a whole private call as a hotspot gets it"""
+    m = stream.meta
+    assert m["private"] and (m["src_id"], m["dst_id"], m["slot"]) == (src, dst, slot), m
+    assert m.get("lc_ok") and (m["lc_flco"], m["lc_src"], m["lc_dst"]) == (3, src, dst), m
+    assert stream.ended and m["term_lc_ok"], m
+    assert (m["term_lc_flco"], m["term_lc_src"], m["term_lc_dst"], m["term_slot"]) == (3, src, dst, slot), m
+    assert m["burst_seq_errors"] == 0 and stream.lost == 0, m
+    if frames is not None:
+        assert len(stream.frames) == frames, (len(stream.frames), frames)
+
+
+def assert_private(air, parties, private=None, group=(), talked=()):
+    """private: {client: number of private streams it must have, none for the others}.
+    group: the clients that may hear a group call, the others hear nothing at all.
+    talked: the stations that talked in a group as well, they show with that."""
+    private = private or {}
+    streams = {c: air.heard(c) for c in air.clients()}
+    log = air.log()
+    lh = last_heard_list(HOST)
+    status = json.dumps(air.admin.cmd("status"))
+    events = air.events.stations()
+    os.makedirs(OUT, exist_ok=True)
+    with open(f"{OUT}/{air.test}.json", "w") as f:
+        json.dump({"streams": {f"{c.name} {getattr(c, 'repeater_id', c.callsign)}": air.caps[c].summary() for c in streams},
+                   "log": log, "last_heard": lh, "events": events}, f, indent=1, default=str)
+
+    # who heard it
+    for c, got in streams.items():
+        who = getattr(c, "repeater_id", c.callsign)
+        mine = [s for s in got if s.meta.get("private")]
+        assert len(mine) == private.get(c, 0), (who, air.caps[c].summary())
+        assert len(got) == len(mine) or c in group, (who, air.caps[c].summary())
+    # and where it shows
+    names = [str(p) for p in parties] + [CALLSIGNS[p] for p in parties if p in CALLSIGNS]
+    hidden = [str(p) for p in parties if p not in talked] + [CALLSIGNS[p] for p in parties if p in CALLSIGNS and p not in talked]
+    def shown(entry):
+        # via_node: the hotspot a group call came in on, which may be a party's
+        text = json.dumps({k: v for k, v in entry.items() if k != "via_node" or not group})
+        return any(n in text for n in hidden)
+
+    assert not [e for e in lh if shown(e)], lh
+    assert not [e for e in events if shown(e["payload"])], events
+    assert talked or group or not events, events
+    assert not [n for n in names if n in status], status
+    bad = [line for line in log if any(n in line for n in names) and not PUBLIC_LINES.search(line)]
+    assert not bad, bad
+    # the rest of a call that was refused or cut
+    assert not [line for line in log if "Orphaned" in line or "late entry" in line and not group], log
+
+
+# ------------------------------------------------------------------ the call
+
+def test_dmr_to_dmr():
+    with Air("dmr_to_dmr") as air:
+        pcm = speech(8)
+        sent = call(air.alice, BOB, pcm)["sent_frames"]
+        air.quiet(air.bob)
+        assert_private(air, (ALICE, BOB), {air.bob: 1})
+        s = air.heard(air.bob)[0]
+        assert_call(s, ALICE, BOB, len(sent))
+        assert all(p[1][15] & 0x40 for p in air.bob.raw_rx)
+        assert s.meta["rptr_id"] == BOB
+        # the embedded LC: the voice LC in turn with the talker alias
+        m = s.meta
+        assert (m["emb_lc_flco"], m["emb_lc_src"], m["emb_lc_dst"]) == (3, ALICE, BOB), m
+        assert m["emb_voice_lcs"] > 5 and abs(m["emb_voice_lcs"] - m["ta_lcs"]) <= 1, m
+        assert m["talker_alias"] == "DL1AAA Alice" and m["talker_alias_complete"], m
+        assert any("p1 MMDVM -> MMDVM started, transcoded" in line or re.search(r"p\d MMDVM -> MMDVM started, transcoded", line)
+                   for line in air.private_log()), air.private_log()
+        private = audio.quality(pcm, air.pcm(air.bob), "private")
+
+        # the same on module A
+        time.sleep(HANG + 0.5)
+        air.again()
+        air.alice.send_pcm(pcm)
+        air.quiet(air.bob)
+        group = audio.quality(pcm, air.pcm(air.bob), "module")
+        floor = audio.quality(pcm, audio.decode("dmr", encode_pcm(pcm)))["pesq"] - floors.get("dmr_loopback_margin")
+        assert private["pesq"] >= floor, (private, floor)
+        assert abs(private["level_deg"] - group["level_deg"]) <= 2.0, (private, group)
+
+
+def test_reply_within_hang():
+    with Air("reply_within_hang") as air:
+        pcm = speech(2)
+        call(air.alice, BOB, pcm)
+        time.sleep(1.0)
+        n = len(call(air.bob, ALICE, pcm)["sent_frames"])
+        air.quiet(air.alice)
+        assert_private(air, (ALICE, BOB), {air.bob: 1, air.alice: 1})
+        assert_call(air.heard(air.alice)[0], BOB, ALICE, n)
+
+
+def test_partner_talks_over():
+    """Bob keys up while Alice talks: she does not hear him, he hears her to the end."""
+    with Air("partner_talks_over") as air:
+        t = background(call, air.alice, BOB, speech(4))
+        time.sleep(1.0)
+        call(air.bob, ALICE, speech(1))
+        t.join()
+        air.quiet(air.bob)
+        assert_private(air, (ALICE, BOB), {air.bob: 1})
+        assert any("dropped: busy" in line for line in air.private_log()), air.private_log()
+
+
+def test_slot():
+    with Air("slot") as air:
+        key_up(air.bob, slot=1, tg=9002)
+        time.sleep(0.2)
+        n = len(call(air.alice, BOB, speech(2))["sent_frames"])
+        air.quiet(air.bob)
+        assert_private(air, (ALICE, BOB), {air.bob: 1})
+        assert_call(air.heard(air.bob)[0], ALICE, BOB, n, slot=1)
+
+
+def test_late_entry():
+    """The header got lost: the first voice burst opens the call."""
+    with Air("late_entry") as air:
+        n = len(call(air.alice, BOB, speech(2), header=False)["sent_frames"])
+        air.quiet(air.bob)
+        assert_private(air, (ALICE, BOB), {air.bob: 1})
+        assert_call(air.heard(air.bob)[0], ALICE, BOB, n)
+
+
+def test_lost_terminator():
+    with Air("lost_terminator") as air:
+        call(air.alice, BOB, speech(2), terminator=False)
+        air.quiet(air.bob)
+        assert_private(air, (ALICE, BOB), {air.bob: 1})
+        assert_call(air.heard(air.bob)[0], ALICE, BOB)
+
+
+# ------------------------------------------------------------------ slots and group calls
+
+def test_busy_group():
+    """A group call has Bob's slot, and after it its hang time."""
+    with Air("busy_group") as air:
+        pcm = speech(4)
+        listeners = [air.alice, air.bob, air.bob2, air.m17]
+        t = background(air.carol.send_pcm, pcm)
+        time.sleep(1.0)
+        call(air.alice, BOB, speech(1))
+        t.join()
+        air.quiet(air.bob)
+        time.sleep(1.0)
+        call(air.alice, BOB, speech(1))         # in the hang time
+        air.quiet(air.bob)
+        assert_private(air, (ALICE, BOB), group=listeners)
+        got = air.heard(air.bob)
+        assert len(got) == 1 and got[0].ended and len(got[0].frames) == len(encode_pcm(pcm)), air.caps[air.bob].summary()
+        assert len([line for line in air.private_log() if "dropped: busy" in line]) == 2, air.private_log()
+        time.sleep(HANG)
+        air.again()
+        call(air.alice, BOB, speech(1))
+        air.quiet(air.bob)
+        assert_private(air, (ALICE, BOB), {air.bob: 1}, group=listeners)
+
+
+def test_group_kept_off():
+    """Neither of the two slots carries a group call during the private one and its hang time."""
+    with Air("group_kept_off") as air:
+        others = [air.bob2, air.m17]
+        t = background(call, air.alice, BOB, speech(4))
+        time.sleep(0.5)
+        air.carol.send_pcm(speech(2, "de_female"))
+        t.join()
+        air.quiet(air.bob)
+        air.carol.send_pcm(speech(1, "de_female"))      # in the hang time
+        air.quiet(air.bob2)
+        assert_private(air, (ALICE, BOB), {air.bob: 1}, group=others)
+        assert len(air.heard(air.bob2)) == 2
+        time.sleep(HANG + 1)
+        air.again()
+        n = len(air.carol.send_pcm(speech(2, "de_female"))["sent_frames"])
+        air.quiet(air.bob)
+        assert_private(air, (ALICE, BOB), group=others + [air.alice, air.bob])
+        assert [len(s.frames) for c in (air.alice, air.bob) for s in air.heard(c)] == [n, n]
+
+
+def test_other_slot_group():
+    """One hotspot: a group call on TS1 and a private one on TS2 at the same time."""
+    with Air("other_slot_group") as air:
+        key_up(air.alice, slot=1, src=DAVE)      # A moves to TS1
+        time.sleep(HOLD)
+        pcm, group = speech(4), speech(4, "de_female")
+        t = background(air.alice.send_pcm, group, slot=1, src=DAVE)
+        time.sleep(0.3)
+        n = len(call(air.alice, CAROL, pcm)["sent_frames"])
+        t.join()
+        air.quiet(air.carol, air.bob)
+        # Carol's slot is taken by the group call: she gets that and nothing else
+        assert_private(air, (ALICE, CAROL), group=[air.bob, air.bob2, air.carol, air.m17])
+        # a station whose slot is free
+        time.sleep(HANG + 1)
+        key_up(air.carol, slot=1, tg=9002)
+        time.sleep(HOLD)
+        air.again()
+        t = background(air.alice.send_pcm, group, slot=1, src=DAVE)
+        time.sleep(0.3)
+        n = len(call(air.alice, CAROL, pcm)["sent_frames"])
+        t.join()
+        air.quiet(air.bob)
+        assert_private(air, (ALICE, CAROL), {air.carol: 1}, group=[air.bob, air.bob2, air.carol, air.m17])
+        s = [s for s in air.heard(air.carol) if s.meta.get("private")][0]
+        assert_call(s, ALICE, CAROL, n, slot=1)
+        got = air.heard(air.bob)
+        assert len(got) == 1 and got[0].ended and len(got[0].frames) == len(encode_pcm(group)), air.caps[air.bob].summary()
+
+
+def test_own_key_up_wins():
+    """Bob talks in the group while a private call comes in: his slot is his."""
+    with Air("own_key_up_wins") as air:
+        t = background(call, air.alice, BOB, speech(5))
+        time.sleep(1.5)
+        pcm = speech(2, "de_female")
+        n = len(air.bob.send_pcm(pcm)["sent_frames"])
+        t.join()
+        air.quiet()
+        assert_private(air, (ALICE, BOB), {air.bob: 1}, group=[air.carol, air.bob2, air.m17], talked=[BOB])
+        assert 60 <= len(air.heard(air.bob)[0].frames) <= 100, air.caps[air.bob].summary()
+        assert [len(s.frames) for s in air.heard(air.carol)] == [n]
+
+
+def test_same_client_cross_slot():
+    with Air("same_client_cross_slot") as air:
+        key_up(air.alice, slot=1, src=DAVE, tg=9002)
+        time.sleep(0.2)
+        n = len(call(air.alice, DAVE, speech(2))["sent_frames"])
+        air.quiet(air.alice)
+        assert_private(air, (ALICE, DAVE), {air.alice: 1})
+        assert_call(air.heard(air.alice)[0], ALICE, DAVE, n, slot=1)
+
+
+def test_same_client_same_slot():
+    with Air("same_client_same_slot") as air:
+        key_up(air.alice, src=DAVE)
+        time.sleep(0.2)
+        call(air.alice, DAVE, speech(1))
+        air.quiet()
+        assert_private(air, (ALICE, DAVE))
+        assert any("same client and slot" in line for line in air.private_log()), air.private_log()
+
+
+# ------------------------------------------------------------------ the target
+
+def test_unknown_target():
+    with Air("unknown_target") as air:
+        call(air.alice, 1239999, speech(2))
+        air.quiet()
+        assert_private(air, (ALICE, 1239999))
+        assert [line for line in air.private_log()][0].endswith("dropped: not reachable"), air.private_log()
+        assert len(air.private_log()) == 1, "tried again"
+
+
+def test_never_heard():
+    """A hotspot logged in with the ID is the station's place until it is heard."""
+    dave = Air.hotspot(DAVE, 123400401, autolink=False)
+    with Air("never_heard", dave) as air:
+        n = len(call(air.alice, DAVE, speech(1))["sent_frames"])
+        air.quiet(dave)
+        assert_private(air, (ALICE, DAVE), {dave: 1})
+        assert_call(air.heard(dave)[0], ALICE, DAVE, n)
+        assert air.heard(dave)[0].meta["rptr_id"] == 123400401
+
+
+def test_station_moves():
+    with Air("station_moves") as air:
+        key_up(air.bob2)                        # Bob was heard at his first hotspot before
+        time.sleep(0.2)
+        call(air.alice, BOB, speech(1))
+        air.quiet(air.bob2)
+        assert_private(air, (ALICE, BOB), {air.bob2: 1})
+
+
+def test_same_id_twice():
+    """Two hotspots of one ID (01 and 02): the one the station was heard on, not both."""
+    first = Air.hotspot(DAVE, 123400401)
+    second = Air.hotspot(DAVE, 123400402)
+    with Air("same_id_twice", first, second) as air:
+        call(air.alice, DAVE, speech(1))
+        air.quiet(second)
+        assert_private(air, (ALICE, DAVE), {second: 1})
+
+
+def test_target_gone():
+    with Air("target_gone") as air:
+        t = background(call, air.alice, BOB, speech(4))
+        time.sleep(1.0)
+        air.heard(air.bob)
+        air.bob.disconnect()
+        t.join()
+        air.quiet(*[c for c in air.clients() if c is not air.bob])
+        assert_private(air, (ALICE, BOB), {air.bob: 1})
+        time.sleep(HOLD)
+        air.again()
+        n = len(call(air.alice, CAROL, speech(1))["sent_frames"])
+        air.quiet(air.carol)
+        assert_private(air, (ALICE, CAROL), {air.carol: 1})
+        assert_call(air.heard(air.carol)[0], ALICE, CAROL, n)
+
+
+def test_caller_logs_out():
+    """The caller's hotspot logs out while it talks: gone at once, Bob's call ends properly."""
+    with Air("caller_logs_out") as air:
+        t = background(call, air.alice, BOB, speech(4))
+        time.sleep(1.5)
+        air.alice.send(b"RPTCL" + ALICE.to_bytes(4, "big"))
+        time.sleep(1.0)
+        ids = [p["callsign"] for p in air.admin.cmd("mmdvm_peer_list")["peers"]]
+        t.join()
+        air.quiet(air.bob)
+        assert not [c for c in ids if c.startswith("DL1AAA")], ids
+        assert_private(air, (ALICE, BOB), {air.bob: 1})
+        s = air.heard(air.bob)[0]
+        assert_call(s, ALICE, BOB)
+        assert len(s.frames) < 110, len(s.frames)
+
+
+# ------------------------------------------------------------------ cut and refused
+
+def test_maxtx():
+    with RELOAD.ini_changed("[Private]\nMaxTx = 3\n"), Air("maxtx") as air:
+        call(air.alice, BOB, speech(8))
+        air.quiet()
+        assert_private(air, (ALICE, BOB), {air.bob: 1})
+        s = air.heard(air.bob)[0]
+        assert_call(s, ALICE, BOB)
+        assert 130 <= len(s.frames) <= 160, len(s.frames)
+        assert len([line for line in air.private_log() if "started" in line]) == 1, air.private_log()
+
+
+def test_switched_off_in_call():
+    """[Private] off by a reload: the call ends, its rest goes nowhere."""
+    with Air("switched_off_in_call") as air:
+        t = background(call, air.alice, BOB, speech(6))
+        time.sleep(1.5)
+        with RELOAD.ini_changed("[Private]\nEnable = false\n"):
+            t.join()
+            air.quiet()
+            assert_private(air, (ALICE, BOB), {air.bob: 1})
+            assert_call(air.heard(air.bob)[0], ALICE, BOB)
+            assert len(air.heard(air.bob)[0].frames) < 200
+
+
+@pytest.mark.parametrize("how, got", [
+    ({"so": 0x40}, 0), ({"so": 0x40, "privacy_header": True}, 0),
+    ({"privacy_header": True}, 1), ({"privacy_header": True, "header": False}, 0)])
+def test_encrypted(how, got):
+    """The privacy bit or header: no voice goes out, at most a header with its end."""
+    with Air("encrypted_" + "_".join(how)) as air:
+        call(air.alice, BOB, speech(1), **how)
+        air.quiet()
+        assert_private(air, (ALICE, BOB), {air.bob: got})
+        assert not [s for s in air.heard(air.bob) if s.frames or not s.ended]
+        assert any("encrypted" in line for line in air.private_log()), air.private_log()
+
+
+def test_data_dropped():
+    """Private data (a CSBK, a data header) goes nowhere."""
+    with Air("data_dropped") as air:
+        for dt in (3, 6, 7):
+            burst = data_burst(bytes(12), 1, dt, SYNC_MS_DATA)
+            air.alice.send(air.alice._dmrd(0, ALICE, BOB, 0x80 | 0x40 | (2 << 4) | dt, b"\x01\x02\x03\x04", burst))
+            time.sleep(0.06)
+        time.sleep(1.0)
+        assert_private(air, (ALICE, BOB))
+        assert not [p for c in air.hotspots for p in c.raw_rx]
+        assert not air.private_log(), air.private_log()
+
+
+# ------------------------------------------------------------------ the rest
+
+def test_channel_reused():
+    """Nine calls, more than there are channels with a tcd: each target has its caller's only."""
+    dave = Air.hotspot(DAVE)
+    with Air("channel_reused", dave) as air:
+        calls = [(air.alice, ALICE, air.bob, BOB, speech(1.5)), (dave, DAVE, air.carol, CAROL, speech(1.5, "de_female"))]
+        sent = {air.bob: [], air.carol: []}
+        for i in range(9):
+            tx, _, rx, to, pcm = calls[i % 2]
+            sent[rx].append(len(call(tx, to, pcm)["sent_frames"]))
+            time.sleep(0.3)
+        air.quiet()
+        assert_private(air, (ALICE, BOB, CAROL, DAVE), {air.bob: 5, air.carol: 4})
+        for _, src, rx, dst, pcm in calls:
+            for n, s in enumerate(air.heard(rx)):
+                assert_call(s, src, dst, sent[rx][n])
+                q = audio.quality(pcm, air.pcm(rx, n))
+                assert q["env_corr"] > 0.8, (n, q)
+        used = [re.search(r"Private call (p\d+)", line).group(1) for line in air.private_log() if "started" in line]
+        assert len(used) == 9 and len(set(used)) < 9, used
+
+
+def test_link_commands_kept():
+    """Private calls to 4001-4026 and 4000 link and unlink as ever, with voice after them too."""
+    with Air("link_commands_kept") as air:
+        def ts2():
+            return [p.get("ts2", "") for p in air.admin.cmd("mmdvm_peer_list")["peers"] if p["callsign"].startswith("DL1AAA")]
+        air.alice.link(4000, private=True)
+        assert ts2() == [""]
+        call(air.alice, 4001, speech(0.5))
+        time.sleep(0.5)
+        linked = ts2()
+        air.alice.link(4000, private=True)
+        assert linked == ["A"] and ts2() == [""], linked
+        air.quiet()
+        assert_private(air, (ALICE,))
+        assert not air.private_log(), air.private_log()

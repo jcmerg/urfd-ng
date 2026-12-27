@@ -9,7 +9,6 @@ mounts) and puts it back. Each test uses a station of its own (the DMR ones Q0AP
 dmrid.dat): a station reports at most once a minute. The stations send silence (DMR, D-Star)
 or zeros (M17), no vocoder is needed. Results: /e2e/out/results/aprs/<test>.json.
 """
-import contextlib
 import json
 import os
 import re
@@ -25,12 +24,13 @@ from clients.dstar import DExtraClient, NULL_AMBE, gpsa_line, nmea_line  # noqa:
 from clients.m17 import M17Client  # noqa: E402
 from clients.ysf import YSFClient, DMR_SILENCE  # noqa: E402
 from fake_aprsis import FakeAprsIs  # noqa: E402
-import ini_patch  # noqa: E402
+from reload import Reload  # noqa: E402
 
 HOST = env_host("URFD_A")
 HOST_B = env_host("URFD_B")
 OUT = "/e2e/out/results/aprs"
-CTL = os.environ.get("APRS_CTL", "")
+RELOAD = Reload(os.environ.get("APRS_CTL", ""))
+sighup, ini_changed = RELOAD.sighup, RELOAD.ini_changed
 LOGIN = re.compile(r"user N0CALL-10 pass 13023 vers urfd \d+\.\d+\.\d+")     # any version
 SILENCE = bytes.fromhex("b9e881526173002a6b")     # the AMBE+2 silence frame
 GPS = (48.8583, 2.295)                            # 48 51.50 N, 2 17.70 E
@@ -59,20 +59,6 @@ def reflector_name():
             elif section == "Names" and re.match(r"Callsign\s*=", s):
                 return s.split("=", 1)[1].split("#")[0].strip()
     raise AssertionError("no [Names] Callsign in urfd-a's urfd.ini")
-
-
-def sighup(timeout=10.0):
-    """urfd-a reloads its configuration (tools/aprs_run.sh sends the signal)."""
-    assert CTL, "APRS_CTL is not set: run the group with ./run_all.sh aprs"
-    req = os.path.join(CTL, f"{time.time_ns()}.hup")
-    open(req, "w").close()
-    done = req[:-4] + ".done"
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        if os.path.exists(done):
-            return
-        time.sleep(0.1)
-    raise AssertionError("no SIGHUP for urfd-a within %.0f s" % timeout)
 
 
 @pytest.fixture(scope="module")
@@ -105,30 +91,6 @@ def positions(srv, start=0):
 
 def wait_position(srv, start, timeout=10.0):
     return srv.wait_for(lambda l: not l.startswith(("user ", OBJECT_SRC)), timeout, start)
-
-
-def stack_ini():
-    """The stack's urfd.ini of urfd-a (APRS_CTL is out/stacks/<stack>/aprs)."""
-    return os.path.join(os.path.dirname(CTL.rstrip("/")), "config", "urfd-a", "urfd.ini")
-
-
-@contextlib.contextmanager
-def ini_changed(patch):
-    """urfd-a with its urfd.ini patched (tools/ini_patch.py syntax) and reloaded; put back and
-    reloaded at the end."""
-    path = stack_ini()
-    with open(path) as f:
-        orig = f.read()
-    try:
-        with open(path, "w") as f:
-            f.write(ini_patch.apply(orig, patch))
-        sighup()
-        time.sleep(0.5)
-        yield
-    finally:
-        with open(path, "w") as f:
-            f.write(orig)
-        sighup()
 
 
 def dstar_gps(call, module, lines, host=HOST, seconds=3.0):
@@ -388,7 +350,7 @@ def aprs_server():
     """[APRS] Server of urfd-a as it runs: 172.30.0.100:14580, its subnet moved in a parallel
     stack (the stack's urfd.ini has the address)."""
     section = None
-    with open(stack_ini()) as f:
+    with open(RELOAD.ini()) as f:
         for line in f:
             s = line.strip()
             m = re.fullmatch(r"\[([^\]]+)\]", s)

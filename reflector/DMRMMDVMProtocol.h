@@ -77,6 +77,9 @@ public:
 	// a talker alias the DMR source sends (BrandMeister, the radio) replaces
 	// ours, its text in our format
 	CDmrTalkerAliasIn m_SourceTA;
+	// a private call: its voice LC, sent in turn with the talker alias
+	bool m_bPrivate = false;
+	std::array<uint8_t, 9> m_VoiceLC {};
 };
 
 
@@ -117,9 +120,16 @@ public:
 	// a copy: the admin thread reads it while the protocol thread updates it
 	std::unordered_map<std::string, SPeerInfo> GetPeerInfo() const { std::lock_guard<std::mutex> lock(m_PeerInfoMutex); return m_PeerInfoMap; }
 
+	// private calls (Protocol.h)
+	bool CarriesPrivate(void) const { return true; }
+	bool TakePrivateSlot(CClient &, uint8_t slot, char code, uint64_t pair, bool own);
+	std::shared_ptr<CClient> FindStation(const SStationId &, uint8_t &slot);
+
 protected:
 	// queue helper
 	void HandleQueue(void);
+	// a packet of a private call, to its target alone
+	void HandlePrivatePacket(const CPacket &);
 
 	// keepalive helpers
 	void HandleKeepalives(void);
@@ -138,8 +148,19 @@ protected:
 	bool IsValidRssiPacket(const CBuffer &, CCallsign *, int *);
 	bool IsValidDvHeaderPacket(const CBuffer &, std::unique_ptr<CDvHeaderPacket> &, uint8_t *, uint8_t *, uint8_t *slot);
 	static uint16_t DmrdStreamId(const CBuffer &, uint8_t slot);
+	static bool IsDmrd(const CBuffer &);
+	// the header of a DMRD packet's transmission, from any of its packets
+	std::unique_ptr<CDvHeaderPacket> CrackHeader(const CBuffer &, uint16_t sid, char module) const;
+	// the three frames of a voice burst; true when they hold nothing but zero bytes
+	static bool CrackVoiceBurst(const CBuffer &, uint16_t sid, std::array<std::unique_ptr<CDvFramePacket>, 3> &);
 	bool IsValidDvFramePacket(const CIp &, const CBuffer &, std::unique_ptr<CDvHeaderPacket> &, std::array<std::unique_ptr<CDvFramePacket>, 3> &);
-	bool IsValidDvLastFramePacket(const CBuffer &, std::unique_ptr<CDvFramePacket> &);
+	bool IsValidDvLastFramePacket(const CBuffer &, std::unique_ptr<CDvFramePacket> &, uint8_t callType = DMR_GROUP_CALL);
+
+	// private calls: true when the packet is one's and done with
+	bool OnPrivatePacketIn(const CBuffer &, const CIp &);
+	std::shared_ptr<CPacketStream> OpenPrivateCall(const CBuffer &, const CIp &, uint8_t slot, uint16_t sid);
+	// where a station is, for the calls to it; with the clients locked
+	static void Heard(const CDvHeaderPacket &, CDmrmmdvmClient &, uint8_t slot);
 
 	// calls waiting for their first voice
 	void OpenPendingCall(uint16_t streamId);
@@ -162,9 +183,14 @@ protected:
 	void EncodeConnectAckPacket(CBuffer *, const CCallsign &, uint32_t);
 	void EncodeNackPacket(CBuffer *, const CCallsign &);
 	void EncodeClosePacket(CBuffer *, std::shared_ptr<CClient>);
-	bool EncodeMMDVMHeaderPacket(const CDvHeaderPacket &, uint8_t, CBuffer *, uint32_t overrideDstId = 0) const;
+	bool EncodeMMDVMHeaderPacket(const CDvHeaderPacket &, uint8_t, CBuffer *, uint32_t overrideDstId = 0, bool unit = false) const;
 	void EncodeMMDVMPacket(const CDvHeaderPacket &, const CDvFramePacket &, const CDvFramePacket &, const CDvFramePacket &, uint8_t, CBuffer *) const;
-	void EncodeLastMMDVMPacket(const CDvHeaderPacket &, uint8_t, CBuffer *, uint32_t overrideDstId = 0) const;
+	void EncodeLastMMDVMPacket(const CDvHeaderPacket &, uint8_t, CBuffer *, uint32_t overrideDstId = 0, bool unit = false) const;
+	// an encoded packet for one hotspot: its slot, the TG or station there and its own id
+	static void AddressTo(CBuffer &, uint8_t slot, uint32_t dstId, uint32_t rptrId, bool unit = false);
+	// a stream's cache with its header, and its voice: true when a burst is complete, in the buffer
+	void StartCache(CDmrmmdvmStreamCacheItem &, const CDvHeaderPacket &) const;
+	bool EncodeBurst(CDmrmmdvmStreamCacheItem &, const CPacket &, CBuffer *) const;
 
 	// dmr DstId to Module helper
 	char DmrDstIdToModule(uint32_t) const;
@@ -180,10 +206,12 @@ protected:
 	uint32_t SlotTGForLink(uint32_t tg, uint8_t callType) const;
 
 	// Buffer & LC helpers
-	void AppendVoiceLCToBuffer(CBuffer *, uint32_t uiSrcId, uint32_t uiDstId) const;
-	void AppendTerminatorLCToBuffer(CBuffer *, uint32_t uiSrcId, uint32_t uiDstId) const;
+	// unit: unit to unit (a private call), else to a TG
+	static std::array<uint8_t, 9> VoiceLC(uint32_t uiSrcId, uint32_t uiDstId, bool unit);
+	void AppendVoiceLCToBuffer(CBuffer *, uint32_t uiSrcId, uint32_t uiDstId, bool unit = false) const;
+	void AppendTerminatorLCToBuffer(CBuffer *, uint32_t uiSrcId, uint32_t uiDstId, bool unit = false) const;
 	void ReplaceEMBInBuffer(CBuffer *, uint8_t, uint8_t lcss = 0) const;
-	void AddTalkerAlias(CDmrmmdvmStreamCacheItem &, uint8_t, CBuffer &) const;
+	void AddEmbeddedLC(CDmrmmdvmStreamCacheItem &, uint8_t, CBuffer &) const;
 	void TakeSourceTalkerAlias(CDmrmmdvmStreamCacheItem &) const;
 	static std::string TalkerAliasText(const CCallsign &);
 	void AppendDmrIdToBuffer(CBuffer *, uint32_t) const;
@@ -232,6 +260,19 @@ protected:
 		size_t operator()(const SCacheKey &k) const { return std::hash<char>()(k.module) ^ (std::hash<uint8_t>()(k.slot) << 8); }
 	};
 	std::unordered_map<SCacheKey, CDmrmmdvmStreamCacheItem, SCacheKeyHash> m_StreamsCache;
+	// of the private calls going out, by their code, until their terminator
+	std::unordered_map<char, CDmrmmdvmStreamCacheItem> m_PrivateCache;
+
+	// the private transmissions coming in, until STREAM_TIMEOUT after their last packet:
+	// one is opened once, at its first packet. What still comes when it was refused, cut
+	// or has ended is dropped. By the whole stream id, not the 16 bits of DmrdStreamId
+	struct SPrivateIn {
+		CIp ip;
+		uint8_t slot;
+		uint32_t id;
+		CTimer lastPacket;
+	};
+	std::vector<SPrivateIn> m_PrivateIn;
 
 	// a group call opens its stream with its first voice that is not all zeros:
 	// some devices key up on their own after a TG change, three seconds of
