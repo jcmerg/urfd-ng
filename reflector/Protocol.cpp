@@ -365,8 +365,13 @@ void CProtocol::CheckStreamsTimeout(void)
 		if ( !it->second->IsEnded() && (it->second->IsOverMaxTx() || it->second->IsCut()) )
 		{
 			auto owner = it->second->GetOwnerClient();
-			if ( !it->second->IsCut() )
-				std::cout << "Stream of " << it->second->GetUserCallsign() << " on module " << ModuleLabel(it->second->GetModule())
+			if ( it->second->IsPrivate() )
+			{
+				if ( !it->second->IsCut() )	// without the station, as all lines of private calls
+					std::cout << "Private call " << ModuleLabel(it->second->GetModule()) << " cut after " << it->second->GetMaxTx() << " s (MaxTx)" << std::endl;
+			}
+			else
+				std::cout << "Stream of " << it->second->GetUserCallsign() << " on module " << it->second->GetModule()
 						  << " cut after " << it->second->GetMaxTx() << " s (MaxTx)" << std::endl;
 			// a station waits for its PTT release; a peer or a connector carries others
 			// too, its next stream is taken (an AllStar node is one station)

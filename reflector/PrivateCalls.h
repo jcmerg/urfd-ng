@@ -12,6 +12,9 @@
 // Locks: the clients first, then m_Mutex here, never the other way round. m_Mutex is
 // never held over a call into a protocol, the transcoder's sockets or a wait.
 //
+// The log is public (the admin page shows it live): its lines on private calls and
+// messages name channel, protocols and reason, never an ID, a callsign or a client.
+//
 // Copyright (C) 2026
 // Licensed under the GNU General Public License v3 or later
 

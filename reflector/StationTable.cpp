@@ -82,7 +82,7 @@ int PickPrivateStream(const std::vector<SPoolEntry> &pool, bool sameCodec, Priva
 	for (int i = 0; i < int(pool.size()); i++)
 	{
 		const auto &e = pool[i];
-		if (e.open || now - e.closed < kPrivateReuse || (!e.transcoder && !sameCodec))
+		if (!e.IsFree(now) || (!e.transcoder && !sameCodec))
 			continue;
 		if (best < 0 || (e.transcoder != pool[best].transcoder ? e.transcoder : e.closed < pool[best].closed))
 			best = i;

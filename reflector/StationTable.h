@@ -81,9 +81,9 @@ struct SPoolEntry
 	bool open;
 	bool transcoder;	// a tcd is connected for it that has the vocoders the call needs
 	PrivateClock::time_point closed;	// its last call
+	// none closed just now: the target's protocol may still have packets of that call queued
+	bool IsFree(PrivateClock::time_point now) const { return !open && now - closed >= std::chrono::seconds(2); }
 };
 // the private stream for a new call, -1 for none: one with a transcoder, else, when
-// both sides have the same codec, any; of those the one closed longest ago, and none
-// closed just now (the target's protocol may still have packets of that call queued)
-constexpr std::chrono::seconds kPrivateReuse{2};
+// both sides have the same codec, any; of those the one closed longest ago
 int PickPrivateStream(const std::vector<SPoolEntry> &pool, bool sameCodec, PrivateClock::time_point now);
