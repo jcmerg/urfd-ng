@@ -3314,7 +3314,10 @@ static void NoChannel(const char *codec, char module)
 void CController::NoVocoder(int k, const std::shared_ptr<CTranscoderPacket> &packet)
 {
 	static const uint8_t (&DMR_SILENCE)[9] = AMBE72_SILENCE;
-	if (StreamDecodes(k, packet->GetCodecIn()))
+	// the stream's own codec: silence in all others; else in codec k alone, the
+	// other of the two may have a vocoder
+	const bool all = StreamDecodes(k, packet->GetCodecIn());
+	if (all)
 	{
 		// a urfd before 4.45.2 sends these streams: silence, not the zeros of a
 		// codec never set, which decode as noise
@@ -3326,9 +3329,9 @@ void CController::NoVocoder(int k, const std::shared_ptr<CTranscoderPacket> &pac
 		packet->SetM17Data(m17);
 		packet->SetUSRPData(pcm);
 	}
-	if (!packet->DStarIsSet())
+	if ((all || k == kChoiceDStar) && !packet->DStarIsSet())
 		packet->SetDStarData(AmbeFrameCheck::DSTAR_SILENCE);
-	if (!packet->DMRIsSet())
+	if ((all || k == kChoiceDMR) && !packet->DMRIsSet())
 		packet->SetDMRData(DMR_SILENCE);
 	SendIfDone(packet);
 }
