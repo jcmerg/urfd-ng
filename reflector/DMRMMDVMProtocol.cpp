@@ -621,8 +621,6 @@ bool CDmrmmdvmProtocol::OnPrivatePacketIn(const CBuffer &Buffer, const CIp &Ip)
 		const auto it = m_Streams.find(sid);
 		return it != m_Streams.end() && it->second->IsPrivate();
 	}
-	if ( !g_Private.IsEnabled() )
-		return false;
 	const uint8_t frameType = (flags & 0x30) >> 4;
 	const uint8_t dataType = flags & 0x0F;
 	const bool voice = (frameType == DMRMMDVM_FRAMETYPE_VOICE) || (frameType == DMRMMDVM_FRAMETYPE_VOICESYNC);
@@ -643,12 +641,17 @@ bool CDmrmmdvmProtocol::OnPrivatePacketIn(const CBuffer &Buffer, const CIp &Ip)
 	}
 	else
 	{
+		// after the lookup: the rest of a call goes nowhere, also when a reload switched
+		// private calls off meanwhile
+		if ( !g_Private.IsEnabled() )
+			return false;
 		// a command: it links or unlinks a module
 		const uint32_t dst = MAKEDWORD(MAKEWORD(Buffer.data()[10],Buffer.data()[9]),MAKEWORD(Buffer.data()[8],0));
 		if ( (dst >= 4000 && dst < 4027) || DmrDstIdToModule(dst) != ' ' )
 			return false;
-		// not at its end alone
-		if ( !voice && dataType == DMR_DT_TERMINATOR_WITH_LC )
+		// not at its end alone; and without its header not at burst A, which has no EMB
+		// to tell whether it is encrypted: the next burst opens it
+		if ( (!voice && dataType == DMR_DT_TERMINATOR_WITH_LC) || frameType == DMRMMDVM_FRAMETYPE_VOICESYNC )
 			return true;
 		stream = OpenPrivateCall(Buffer, Ip, slot, sid);
 		if ( !stream )
@@ -691,6 +694,14 @@ std::shared_ptr<CPacketStream> CDmrmmdvmProtocol::OpenPrivateCall(const CBuffer 
 		uint8_t lc[12];
 		CBPTC19696().decode(Buffer.data() + 20, lc);
 		if ( (Buffer.data()[15] & 0x0F) == DMR_DT_VOICE_PI_HEADER || (lc[2] & 0x40) )
+			return drop("encrypted");
+	}
+	else
+	{
+		// the PI bit of a voice burst's EMB (colour code, PI, LCSS and a parity bit)
+		const uint8_t *burst = Buffer.data() + 20;
+		const uint8_t emb[2] = { uint8_t((burst[13] << 4) | (burst[14] >> 4)), uint8_t((burst[18] << 4) | (burst[19] >> 4)) };
+		if ( CQR1676::decode(emb) & 0x08 )
 			return drop("encrypted");
 	}
 	auto header = CrackHeader(Buffer, sid, ' ');

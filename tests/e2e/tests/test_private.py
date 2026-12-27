@@ -141,6 +141,14 @@ class Air:
         for c in clients or self.clients():
             c.wait_quiet(1.0, timeout=20)
 
+    def on_air(self, client, seconds=0.0, timeout=20):
+        """waits until this client hears someone (the caller's vocoder takes its time), and a while"""
+        end = time.monotonic() + timeout
+        while client.cur is None:
+            assert time.monotonic() < end, f"{client.name} {client.callsign} hears nothing"
+            time.sleep(0.01)
+        time.sleep(seconds)
+
     def heard(self, client):
         """the streams a client got since the start, or since the last again()"""
         if client not in self.caps:
@@ -243,8 +251,7 @@ def test_dmr_to_dmr():
         assert (m["emb_lc_flco"], m["emb_lc_src"], m["emb_lc_dst"]) == (3, ALICE, BOB), m
         assert m["emb_voice_lcs"] > 5 and abs(m["emb_voice_lcs"] - m["ta_lcs"]) <= 1, m
         assert m["talker_alias"] == "DL1AAA Alice" and m["talker_alias_complete"], m
-        assert any("p1 MMDVM -> MMDVM started, transcoded" in line or re.search(r"p\d MMDVM -> MMDVM started, transcoded", line)
-                   for line in air.private_log()), air.private_log()
+        assert any(re.search(r"p\d MMDVM -> MMDVM started, transcoded", line) for line in air.private_log()), air.private_log()
         private = audio.quality(pcm, air.pcm(air.bob), "private")
 
         # the same on module A
@@ -273,7 +280,7 @@ def test_partner_talks_over():
     """Bob keys up while Alice talks: she does not hear him, he hears her to the end."""
     with Air("partner_talks_over") as air:
         t = background(call, air.alice, BOB, speech(4))
-        time.sleep(1.0)
+        air.on_air(air.bob, 0.5)
         call(air.bob, ALICE, speech(1))
         t.join()
         air.quiet(air.bob)
@@ -292,9 +299,10 @@ def test_slot():
 
 
 def test_late_entry():
-    """The header got lost: the first voice burst opens the call."""
+    """The header got lost: a voice burst opens the call."""
     with Air("late_entry") as air:
-        n = len(call(air.alice, BOB, speech(2), header=False)["sent_frames"])
+        # but not burst A, which does not tell whether the call is encrypted
+        n = len(call(air.alice, BOB, speech(2), header=False)["sent_frames"]) - 3
         air.quiet(air.bob)
         assert_private(air, (ALICE, BOB), {air.bob: 1})
         assert_call(air.heard(air.bob)[0], ALICE, BOB, n)
@@ -316,7 +324,7 @@ def test_busy_group():
         pcm = speech(4)
         listeners = [air.alice, air.bob, air.bob2, air.m17]
         t = background(air.carol.send_pcm, pcm)
-        time.sleep(1.0)
+        air.on_air(air.bob, 0.5)
         call(air.alice, BOB, speech(1))
         t.join()
         air.quiet(air.bob)
@@ -324,6 +332,8 @@ def test_busy_group():
         call(air.alice, BOB, speech(1))         # in the hang time
         air.quiet(air.bob)
         assert_private(air, (ALICE, BOB), group=listeners)
+        # the group call shows where the private ones must not: the check there sees something
+        assert [e for e in air.events.stations() if CALLSIGNS[CAROL] in json.dumps(e["payload"])], air.events.got
         got = air.heard(air.bob)
         assert len(got) == 1 and got[0].ended and len(got[0].frames) == len(encode_pcm(pcm)), air.caps[air.bob].summary()
         assert len([line for line in air.private_log() if "dropped: busy" in line]) == 2, air.private_log()
@@ -339,7 +349,7 @@ def test_group_kept_off():
     with Air("group_kept_off") as air:
         others = [air.bob2, air.m17]
         t = background(call, air.alice, BOB, speech(4))
-        time.sleep(0.5)
+        air.on_air(air.bob)
         air.carol.send_pcm(speech(2, "de_female"))
         t.join()
         air.quiet(air.bob)
@@ -362,8 +372,8 @@ def test_other_slot_group():
         time.sleep(HOLD)
         pcm, group = speech(4), speech(4, "de_female")
         t = background(air.alice.send_pcm, group, slot=1, src=DAVE)
-        time.sleep(0.3)
-        n = len(call(air.alice, CAROL, pcm)["sent_frames"])
+        air.on_air(air.carol)
+        call(air.alice, CAROL, pcm)
         t.join()
         air.quiet(air.carol, air.bob)
         # Carol's slot is taken by the group call: she gets that and nothing else
@@ -374,7 +384,7 @@ def test_other_slot_group():
         time.sleep(HOLD)
         air.again()
         t = background(air.alice.send_pcm, group, slot=1, src=DAVE)
-        time.sleep(0.3)
+        air.on_air(air.bob)
         n = len(call(air.alice, CAROL, pcm)["sent_frames"])
         t.join()
         air.quiet(air.bob)
@@ -388,10 +398,11 @@ def test_other_slot_group():
 def test_own_key_up_wins():
     """Bob talks in the group while a private call comes in: his slot is his."""
     with Air("own_key_up_wins") as air:
+        frames = encode_pcm(speech(2, "de_female"))
+        n = len(frames)
         t = background(call, air.alice, BOB, speech(5))
-        time.sleep(1.5)
-        pcm = speech(2, "de_female")
-        n = len(air.bob.send_pcm(pcm)["sent_frames"])
+        air.on_air(air.bob, 1.5)
+        air.bob.send_frames(frames)
         t.join()
         air.quiet()
         assert_private(air, (ALICE, BOB), {air.bob: 1}, group=[air.carol, air.bob2, air.m17], talked=[BOB])
@@ -463,7 +474,7 @@ def test_same_id_twice():
 def test_target_gone():
     with Air("target_gone") as air:
         t = background(call, air.alice, BOB, speech(4))
-        time.sleep(1.0)
+        air.on_air(air.bob, 0.5)
         air.heard(air.bob)
         air.bob.disconnect()
         t.join()
@@ -481,7 +492,7 @@ def test_caller_logs_out():
     """The caller's hotspot logs out while it talks: gone at once, Bob's call ends properly."""
     with Air("caller_logs_out") as air:
         t = background(call, air.alice, BOB, speech(4))
-        time.sleep(1.5)
+        air.on_air(air.bob, 1.0)
         air.alice.send(b"RPTCL" + ALICE.to_bytes(4, "big"))
         time.sleep(1.0)
         ids = [p["callsign"] for p in air.admin.cmd("mmdvm_peer_list")["peers"]]
@@ -511,7 +522,7 @@ def test_switched_off_in_call():
     """[Private] off by a reload: the call ends, its rest goes nowhere."""
     with Air("switched_off_in_call") as air:
         t = background(call, air.alice, BOB, speech(6))
-        time.sleep(1.5)
+        air.on_air(air.bob, 1.0)
         with RELOAD.ini_changed("[Private]\nEnable = false\n"):
             t.join()
             air.quiet()
@@ -520,9 +531,23 @@ def test_switched_off_in_call():
             assert len(air.heard(air.bob)[0].frames) < 200
 
 
+def test_switched_off_and_on_in_call():
+    """... and stays cut when the feature is on again before the caller ends."""
+    with Air("switched_off_and_on_in_call") as air:
+        t = background(call, air.alice, BOB, speech(10))
+        air.on_air(air.bob, 0.5)
+        with RELOAD.ini_changed("[Private]\nEnable = false\n"):
+            time.sleep(2.5)     # its stream has closed
+        assert t.is_alive()
+        t.join()
+        air.quiet()
+        assert_private(air, (ALICE, BOB), {air.bob: 1})
+
+
 @pytest.mark.parametrize("how, got", [
     ({"so": 0x40}, 0), ({"so": 0x40, "privacy_header": True}, 0),
-    ({"privacy_header": True}, 1), ({"privacy_header": True, "header": False}, 0)])
+    ({"privacy_header": True}, 1), ({"privacy_header": True, "header": False}, 0),
+    ({"privacy_emb": True, "header": False}, 0)])
 def test_encrypted(how, got):
     """The privacy bit or header: no voice goes out, at most a header with its end."""
     with Air("encrypted_" + "_".join(how)) as air:

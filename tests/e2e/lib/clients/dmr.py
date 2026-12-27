@@ -509,8 +509,9 @@ class VoiceTx:
     in the embedded bits of every superframe, or a talker alias LC in every other one
     (from superframe ta_from on: a late alias)."""
 
-    def __init__(self, lc9, cc=1, talker_alias=None, ta_format=3, duplex=False, ta_from=0, extra_lcs=()):
+    def __init__(self, lc9, cc=1, talker_alias=None, ta_format=3, duplex=False, ta_from=0, extra_lcs=(), pi=0):
         self.cc = cc
+        self.pi = pi               # the EMB's privacy bit
         self.duplex = duplex
         self.voice_emb = embedded_encode(lc9)
         self.ta = [embedded_encode(x) for x in talker_alias_lcs(talker_alias, ta_format)] if talker_alias else []
@@ -531,9 +532,9 @@ class VoiceTx:
             return int_bits(SYNC_BS_VOICE if self.duplex else SYNC_MS_VOICE, 48)
         if 1 <= n <= 4:
             lcss = 1 if n == 1 else (2 if n == 4 else 3)
-            emb = emb_bits(self.cc, 0, lcss)
+            emb = emb_bits(self.cc, self.pi, lcss)
             return emb[:8] + self.cur[(n - 1) * 32:n * 32] + emb[8:]
-        emb = emb_bits(self.cc, 0, 0)
+        emb = emb_bits(self.cc, self.pi, 0)
         return emb[:8] + [0] * 32 + emb[8:]
 
 
@@ -698,10 +699,11 @@ class MMDVMClient(UdpClient):
 
     def build_stream(self, frames, tg=None, slot=None, private=False, src=None, sid=None,
                      header=True, header_repeats=1, terminator=True, talker_alias=None, ta_format=None, ta_from=0,
-                     gps=None, so=0, privacy_header=False):
+                     gps=None, so=0, privacy_header=False, privacy_emb=False):
         """List of DMRD packets for a transmission: header(s), voice bursts, terminator.
         so: the service options of the voice LC (0x40: privacy); privacy_header: a PI header
-        after the voice LC header, as an encrypted call has it."""
+        after the voice LC header, privacy_emb: the PI bit in the voice bursts, as an
+        encrypted call has them."""
         tg = self.tg if tg is None else tg
         slot = self.slot if slot is None else slot
         src = self.dmrid if src is None else src
@@ -722,7 +724,7 @@ class MMDVMClient(UdpClient):
             pkts.append(("header", self._dmrd(seq, src, tg, base | (FT_DATASYNC << 4) | DT_VOICE_PI_HEADER, sid, pi)))
             seq += 1
         vtx = VoiceTx(lc9, self.cc, ta, self.ta_format if ta_format is None else ta_format, self.duplex, ta_from,
-                      extra_lcs=[gps_info_lc(*gps)] if gps else ())
+                      extra_lcs=[gps_info_lc(*gps)] if gps else (), pi=int(privacy_emb))
         frames = list(frames)
         frames += [frames[-1]] * ((-len(frames)) % 3) if frames else []
         for i in range(0, len(frames), 3):
