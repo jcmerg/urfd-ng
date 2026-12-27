@@ -409,18 +409,19 @@ void CPrivateCalls::Reached(const SPrivateRoute &route, const SStationId &from, 
 		(m_Table.*note)(from, source, to, target, now);
 }
 
-std::shared_ptr<const SPrivateRoute> CPrivateCalls::FindMessageTarget(SPrivateLog &log, const SStationId &from, const SStationId &to, std::shared_ptr<CClient> source)
+std::shared_ptr<const SPrivateRoute> CPrivateCalls::FindMessageTarget(SPrivateLog &log, const SStationId &from, const SStationId &to, std::shared_ptr<CClient> source, uint8_t slot)
 {
-	if (!m_Enabled || !m_Messages)
+	if (!CarriesMessages())
 		return log.Drop("messages are off");
-	auto route = FindRoute(log, from, to, source, 0);
-	if (route && !(IsM17(*route->source) && IsM17(*route->target)))
-		return log.Drop("only between M17 stations so far");
-	if (route)
-	{
-		std::lock_guard<std::mutex> lock(m_Mutex);
-		Reached(*route, from, to, false);
-	}
+	auto route = FindRoute(log, from, to, source, slot);
+	if (!route)
+		return nullptr;
+	if (route->protocol != ProtocolOf(*source))
+		return log.Drop("only between stations of the same kind so far");
+	if (route->targetSlot && !route->protocol->TakePrivateSlot(*route->target, route->targetSlot, kPrivateData, route->pair, false))
+		return log.Drop("busy");
+	std::lock_guard<std::mutex> lock(m_Mutex);
+	Reached(*route, from, to, false);
 	return route;
 }
 

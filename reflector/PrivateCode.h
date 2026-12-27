@@ -16,6 +16,9 @@ constexpr int kMaxPrivate = 26;
 // The codes are compared as unsigned: char may be signed.
 inline char PrivateCode(int n) { return char(0xA0 + n); }
 inline bool IsPrivateCode(char c) { return uint8_t(c) >= 0xA0 && uint8_t(c) < 0xA0 + kMaxPrivate; }
+// the owner of a slot a text message goes over (SSlotOwner); no channel, IsPrivateCode is false.
+// Messages all have the same one, SSlotOwner::pair tells them apart
+constexpr char kPrivateData = char(0xA0 + kMaxPrivate);
 // -1 for a code that is none
 inline int PrivateIndex(char c) { return IsPrivateCode(c) ? int(uint8_t(c)) - 0xA0 : -1; }
 inline char PrivateStandbyCode(char c) { return char(uint8_t(c) + 0x20); }

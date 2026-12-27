@@ -46,6 +46,7 @@ SYNCS = {SYNC_BS_VOICE: "bs_voice", SYNC_BS_DATA: "bs_data",
 DT_VOICE_PI_HEADER = 0
 DT_VOICE_LC_HEADER = 1
 DT_TERMINATOR_WITH_LC = 2
+DT_CSBK, DT_DATA_HEADER, DT_RATE_12, DT_RATE_34, DT_RATE_1 = 3, 6, 7, 8, 10
 VOICE_LC_HEADER_CRC_MASK = 0x96
 TERMINATOR_WITH_LC_CRC_MASK = 0x99
 
@@ -460,6 +461,94 @@ def voice_burst(frames3, middle48):
     return from_bits(ambe[:108] + list(middle48) + ambe[108:])
 
 
+# ------------------------------------------------------------------ data messages (ETSI TS 102 361-1)
+
+def crc_ccitt(data):
+    """B.3.8: x^16 + x^12 + x^5 + 1 from 0, inverted"""
+    crc = 0
+    for b in data:
+        crc ^= b << 8
+        for _ in range(8):
+            crc = ((crc << 1) ^ (0x1021 if crc & 0x8000 else 0)) & 0xFFFF
+    return crc ^ 0xFFFF
+
+
+def crc_message(data):
+    """B.3.9: the 32 bit CRC over the packet with its pad octets, the octets of each 16 bit word
+    swapped, least significant octet first"""
+    crc = 0
+    for i in range(len(data)):
+        crc ^= data[i ^ 1] << 24
+        for _ in range(8):
+            crc = ((crc << 1) ^ (0x04C11DB7 if crc & 0x80000000 else 0)) & 0xFFFFFFFF
+    return crc.to_bytes(4, "little")
+
+
+def slot_burst(info196, dt, cc=1, sync=SYNC_MS_DATA):
+    """33 byte data burst from its 196 information bits"""
+    st = golay2087_bits(cc, dt)
+    return from_bits(info196[:98] + st[:10] + int_bits(sync, 48) + st[10:] + info196[98:])
+
+
+def control_burst(data10, dt, **kw):
+    """a CSBK or a data header: ten octets, their CRC with the data type's mask (B.3.12), BPTC"""
+    crc = crc_ccitt(data10) ^ {DT_CSBK: 0xA5A5, DT_DATA_HEADER: 0xCCCC}[dt]
+    return dt, slot_burst(bptc_encode(bytes(data10) + crc.to_bytes(2, "big")), dt, **kw)
+
+
+# B.2.4: the trellis' state transitions (state = the tribit before), the dibit pairs of its 16
+# points (+1 00, +3 01, -1 10, -3 11) and where the dibits go (four runs of every fourth pair)
+_TRELLIS = ["084C2A6E", "4C2A6E08", "195D3B7F", "5D3B7F19", "3B7F195D", "7F195D3B", "2A6E084C", "6E084C2A"]
+_POINTS = [0x2, 0xA, 0x7, 0xF, 0xE, 0x6, 0xB, 0x3, 0xD, 0x5, 0x8, 0x0, 0x1, 0x9, 0x4, 0xC]
+_INTERLEAVE = [2 * pair + i for run in range(4) for pair in range(run, 49, 4) for i in (0, 1)]
+
+
+def trellis_encode(data18):
+    bits = to_bits(data18) + [0, 0, 0]
+    dibits, state = [], 0
+    for t in range(49):
+        tribit = bits_int(bits[3 * t:3 * t + 3])
+        point = _POINTS[int(_TRELLIS[state][tribit], 16)]
+        dibits += [point >> 2, point & 3]
+        state = tribit
+    return sum((int_bits(dibits[i], 2) for i in _INTERLEAVE), [])
+
+
+# octets a block has, and its 196 bits: BPTC, trellis, or as they are with four pad bits in the middle (B.2.5)
+_RATES = {"1/2": (DT_RATE_12, 12, bptc_encode), "3/4": (DT_RATE_34, 18, trellis_encode),
+          "1": (DT_RATE_1, 24, lambda d: to_bits(d[:12]) + [0] * 4 + to_bits(d[12:]))}
+
+
+def csbk(src, dst, opcode, fid=0, octet2=0, octet3=0):
+    """a control block for two stations, by default as the preamble has its fields"""
+    return control_burst(bytes([0x80 | opcode, fid, octet2, octet3]) + dst.to_bytes(3, "big") + src.to_bytes(3, "big"), DT_CSBK)
+
+
+def data_blocks(data, rate="1/2"):
+    """whole blocks of data, without their header"""
+    dt, size, encode = _RATES[rate]
+    assert len(data) % size == 0
+    return [(dt, slot_burst(encode(data[i:i + size]), dt)) for i in range(0, len(data), size)]
+
+
+def data_message(src, dst, payload, rate="1/2", preambles=3, sap=4):
+    """A message to a radio as its bursts [(data type, 33 bytes)]: preambles (TS 102 361-2, 7.1.2.5),
+    the header of unconfirmed data (8.2.1.1), the blocks with pad octets and the message's CRC."""
+    size = _RATES[rate][1]
+    pad = -(len(payload) + 4) % size
+    data = payload + bytes(pad)
+    blocks = data_blocks(data + crc_message(data), rate)
+    head = (bytes([(pad & 0x10) | 0x02, sap << 4 | (pad & 0x0F)]) + dst.to_bytes(3, "big") + src.to_bytes(3, "big")
+            + bytes([0x80 | len(blocks), 0]))
+    ahead = [csbk(src, dst, 0x3D, octet2=0x80, octet3=len(blocks) + 1 + n) for n in reversed(range(preambles))]
+    return ahead + [control_burst(head, DT_DATA_HEADER)] + blocks
+
+
+def data_response(src, dst, sap=4):
+    """The acknowledgement of a message by the radio that got it (8.2.1.3, table 8.3: ACK), its only burst."""
+    return [control_burst(bytes([0x01, sap << 4]) + dst.to_bytes(3, "big") + src.to_bytes(3, "big") + bytes([0, 1 << 3]), DT_DATA_HEADER)]
+
+
 def split_voice_burst(burst):
     """33 byte burst -> ([3 x 9 byte frames], 48 middle bits)."""
     bits = to_bits(burst)
@@ -776,6 +865,27 @@ class MMDVMClient(UdpClient):
         info = self.send_frames(frames, **kw)
         info["sent_frames"] = frames
         return info
+
+    def send_data(self, dst, bursts, private=True, new_stream_ids=False, src=None, slot=None):
+        """The bursts of a message [(data type, 33 bytes)] at the slot's rate; new_stream_ids: every
+        packet has one of its own, as some hotspots send data."""
+        slot = self.slot if slot is None else slot
+        base = (0x80 if slot == 2 else 0) | (0x40 if private else 0) | (FT_DATASYNC << 4)
+        sid = random.getrandbits(32)
+        pacer = Pacer(0.06)
+        for seq, (dt, burst) in enumerate(bursts):
+            if new_stream_ids:
+                sid = random.getrandbits(32)
+            self.send(self._dmrd(seq, self.dmrid if src is None else src, dst, base | dt, struct.pack(">I", sid), burst))
+            pacer.wait()
+
+    def data_packets(self, slot=2):
+        """the data packets this slot got while capturing (raw_rx), in their order"""
+        return [{"dt": d[15] & 0x0F, "burst": d[20:53], "seq": d[4], "src": int.from_bytes(d[5:8], "big"),
+                 "dst": int.from_bytes(d[8:11], "big"), "rptr": int.from_bytes(d[11:15], "big"), "private": bool(d[15] & 0x40),
+                 "sid": d[16:20].hex()}
+                for _, d in self.raw_rx if (d[15] >> 4) & 3 == FT_DATASYNC and d[15] & 0x0F > DT_TERMINATOR_WITH_LC
+                and (d[15] & 0x80 != 0) == (slot == 2)]
 
     # -- receive ----------------------------------------------------------------
     def handle(self, data, addr):

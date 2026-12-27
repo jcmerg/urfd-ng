@@ -160,7 +160,12 @@ protected:
 	static void DropNotLoggedIn(const SPrivateLog &, const CIp &);
 	void NoteLoneBurst(const CBuffer &, const CIp &, uint8_t slot, uint32_t id);
 	void CheckLoneBursts(void);
-	void LogPrivateData(const CBuffer &, const CIp &, uint8_t slot, uint32_t dst);
+	// a data burst of a private message
+	void OnPrivateData(const CBuffer &, const CIp &, uint8_t slot);
+	std::shared_ptr<const SPrivateRoute> RelayMessage(const CBuffer &, const std::shared_ptr<CClient> &, uint8_t slot, CBuffer &out);
+	struct SMessage;
+	std::shared_ptr<const SPrivateRoute> OpenMessage(SMessage &, const CBuffer &);
+	void CheckMessages(void);
 	// where a station is, for the calls to it; with the clients locked
 	static void Heard(const CDvHeaderPacket &, CDmrmmdvmClient &, uint8_t slot);
 
@@ -271,6 +276,24 @@ protected:
 		SPrivateLog log;
 	};
 	std::vector<SLoneBurst> m_LoneBursts;
+	// the text messages coming in, until STREAM_TIMEOUT after their last burst. By client, slot
+	// and the two stations: every packet may have a stream id of its own
+	struct SMessage {
+		std::shared_ptr<CClient> source;
+		uint8_t slot;
+		uint32_t src, dst;
+		SPrivateLog log;
+		CTimer time {};		// since the last burst
+		std::shared_ptr<const SPrivateRoute> route {};	// from its first burst that was carried
+		bool over = false;	// dropped and logged, the rest goes nowhere
+		std::string why {};	// of the first burst that was not carried
+		bool header = false;	// one went out
+		bool response = false;	// they are all of responses
+		unsigned blocks = 0;	// that went out after it
+		uint32_t streamId = 0;	// as it goes out
+		uint8_t seq = 0;
+	};
+	std::vector<SMessage> m_Messages;
 	// of the private calls going out, by their code, until their terminator
 	std::unordered_map<char, CDmrmmdvmStreamCacheItem> m_PrivateCache;
 

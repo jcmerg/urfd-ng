@@ -1079,7 +1079,7 @@ void CM17Protocol::OnPrivateMessage(const CBuffer &Buffer, const CIp &Ip, const 
 	PrivateDestination(Buffer.data() + 4, to);
 	if ( to.empty() )
 		log.Drop("not reachable");
-	else if ( const auto route = g_Private.FindMessageTarget(log, from, { 0, to }, sender) )
+	else if ( const auto route = g_Private.FindMessageTarget(log, from, { 0, to }, sender, 0) )
 	{
 		Send(Buffer, route->target->GetIp());
 		log.Write("delivered");

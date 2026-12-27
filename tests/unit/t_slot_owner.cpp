@@ -1,6 +1,8 @@
 // t_slot_owner -- whose call has a slot (SlotOwner.h): the busy rule of private calls
 
+#include <chrono>
 #include <cstdio>
+#include <thread>
 #include "SlotOwner.h"
 #include "check.h"
 
@@ -67,8 +69,26 @@ static void OwnCallsKeepThePair()
 	CHECK(s.pair == PAIR && s.talking);
 }
 
+// text messages: all have the same code, the pair tells them apart, and none has an end of its own
+static void Messages()
+{
+	SSlotOwner s;
+	CHECK(!IsPrivateCode(kPrivateData));
+	CHECK(s.TakePrivate(kPrivateData, PAIR, false));
+	CHECK(s.TakePrivate(kPrivateData, PAIR, false));	// its next burst
+	CHECK(!s.TakePrivate(kPrivateData, OTHER, false));
+	CHECK(s.pair == PAIR);
+	// the client answers: nothing goes out to it meanwhile, from the partner neither
+	CHECK(s.TakePrivate(kPrivateData, PAIR, true));
+	CHECK(!s.TakePrivate(kPrivateData, PAIR, false));
+	std::this_thread::sleep_for(std::chrono::milliseconds(200));
+	CHECK(!s.TakePrivate(kPrivateData, OTHER, false));
+	CHECK(s.TakePrivate(kPrivateData, PAIR, false));
+}
+
 int main()
 {
+	Messages();
 	FreeSlotIsTaken();
 	ModuleHoldsTheSlot();
 	OtherPairWaitsForTheHangTime();

@@ -54,7 +54,7 @@ struct SPrivateLog
 {
 	std::string what, source;	// "Private call" or "Private message"; the caller's protocol
 	SStationId from, to;
-	std::string size = "";	// of a message: "24 characters"
+	std::string size = "";	// of a message: "24 characters", "5 blocks"
 	std::string target = "?";	// the called station's protocol once it is found
 
 	std::string Begin(void) const;
@@ -84,11 +84,13 @@ public:
 	// of the call on this channel, also for the packets of it still queued when it
 	// closed; nullptr when its target is gone. From any thread
 	std::shared_ptr<const SPrivateRoute> GetRoute(char code) const;
-	// the target of a message, nullptr: none (logged); no stream, no slot taken. Only from
-	// M17 to M17 so far, and with [Private] Messages on. A message that is dropped is not
-	// remembered as a conversation. Call with the clients locked. The log gets what is
-	// found out about the target, for the caller's line on the delivery
-	std::shared_ptr<const SPrivateRoute> FindMessageTarget(SPrivateLog &, const SStationId &from, const SStationId &to, std::shared_ptr<CClient> source);
+	// the target of a message, nullptr: none (logged); no stream. Only between stations of the
+	// same protocol so far, and with [Private] Messages on. The target's timeslot is taken for
+	// it with kPrivateData (not an M17 client: its message is a single packet). A message that
+	// is dropped is not remembered as a conversation. Call with the clients locked. The log
+	// gets what is found out about the target, for the caller's line on the delivery
+	std::shared_ptr<const SPrivateRoute> FindMessageTarget(SPrivateLog &, const SStationId &from, const SStationId &to, std::shared_ptr<CClient> source, uint8_t slot);
+	bool CarriesMessages(void) const { return m_Enabled && m_Messages; }
 	// ends the call on this channel at its protocol's next CheckStreamsTimeout; how is the
 	// end of the log line ("cut: encrypted"), none for one that has ended or is cut already
 	void Cut(char code, const std::string &how);

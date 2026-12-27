@@ -9,14 +9,18 @@
 #include <cstdint>
 
 #include "PacketStream.h"
+#include "PrivateCode.h"
 #include "Timer.h"
 
 // a slot stays with its last call this long (seconds) before another one may take it
 #define MMDVM_SLOT_HANGTIME         5
+// a text message has no end of its own, and the radio it goes to answers at once: it has
+// ended when two of its bursts (60 ms each) are overdue
+#define MMDVM_DATA_GAP              0.12
 
 struct SSlotOwner
 {
-	char mod = ' ';			// the module, or the PrivateCode of a private call
+	char mod = ' ';			// the module, the PrivateCode of a private call or kPrivateData
 	CTimer time;			// since the call's last packet
 	uint64_t pair = 0;		// the two stations of a private call (SPrivateRoute::pair), else 0
 	bool talking = false;	// a private call: the client itself talks
@@ -41,7 +45,7 @@ struct SSlotOwner
 		{
 			// another call has it, or its hang time. The answer of the client's own partner
 			// does not wait for that, only until the client has ended (or its end got lost)
-			if (pair != stations || (talking && quiet < STREAM_TIMEOUT))
+			if (pair != stations || (talking && quiet < (kPrivateData == mod ? MMDVM_DATA_GAP : STREAM_TIMEOUT)))
 				return false;
 		}
 		Set(code);

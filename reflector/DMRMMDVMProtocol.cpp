@@ -33,6 +33,7 @@
 #include "MMDVMClientProtocol.h"
 #include "Notifier.h"
 #include "BPTC19696.h"
+#include "DmrRelay.h"
 #include "RS129.h"
 #include "Golay2087.h"
 #include "QR1676.h"
@@ -358,6 +359,7 @@ void CDmrmmdvmProtocol::Task(void)
 	CheckStreamsTimeout();
 	CheckPendingCalls();
 	CheckLoneBursts();
+	CheckMessages();
 	// the TGs booked for the MMDVMClient links, every second
 	if ( m_LinkTGsTime.time() >= 1.0 )
 	{
@@ -627,12 +629,14 @@ bool CDmrmmdvmProtocol::OnPrivatePacketIn(const CBuffer &Buffer, const CIp &Ip)
 	const uint32_t dst = MAKEDWORD(MAKEWORD(Buffer.data()[10],Buffer.data()[9]),MAKEWORD(Buffer.data()[8],0));
 	// a command: it links or unlinks a module
 	const bool command = (dst >= 4000 && dst < 4027) || DmrDstIdToModule(dst) != ' ';
-	// private data goes nowhere, as without private calls
+	// private data is a text message; without private calls it goes nowhere
 	if ( !voice && !(frameType == DMRMMDVM_FRAMETYPE_DATASYNC && dataType <= DMR_DT_TERMINATOR_WITH_LC) )
 	{
-		if ( !command && g_Private.IsEnabled() )
-			LogPrivateData(Buffer, Ip, slot, dst);
-		return false;
+		if ( command || (!g_Private.IsEnabled() && m_Messages.empty()) )
+			return false;
+		if ( frameType == DMRMMDVM_FRAMETYPE_DATASYNC && dataType <= DMR_DT_RATE_1_DATA && dataType != DMR_DT_IDLE )
+			OnPrivateData(Buffer, Ip, slot);
+		return true;
 	}
 
 	uint32_t id;
@@ -695,23 +699,132 @@ void CDmrmmdvmProtocol::DropNotLoggedIn(const SPrivateLog &log, const CIp &Ip)
 		log.Drop("its hotspot is not logged in");
 }
 
-// a text message's header and blocks, one line for all that come together; not for the
-// control bursts (a CSBK) that go ahead of them
-void CDmrmmdvmProtocol::LogPrivateData(const CBuffer &Buffer, const CIp &Ip, uint8_t slot, uint32_t dst)
+void CDmrmmdvmProtocol::OnPrivateData(const CBuffer &Buffer, const CIp &Ip, uint8_t slot)
+{
+	CBuffer out;
+	std::shared_ptr<const SPrivateRoute> route;
+	const auto client = g_Reflector.GetClients()->FindClient(Ip, EProtocol::dmrmmdvm);
+	if ( client )
+		route = RelayMessage(Buffer, client, slot, out);
+	g_Reflector.ReleaseClients();
+	if ( route )
+		Send(out, route->target->GetIp());
+	else if ( !client )
+		DropNotLoggedIn(PrivateLog("Private message", Buffer), Ip);
+}
+
+// a burst of a message, with the clients locked: where it goes and the packet for it, nullptr
+// for nowhere. A message begins with its first preamble or header
+std::shared_ptr<const SPrivateRoute> CDmrmmdvmProtocol::RelayMessage(const CBuffer &Buffer, const std::shared_ptr<CClient> &client, uint8_t slot, CBuffer &out)
 {
 	const uint8_t dataType = Buffer.data()[15] & 0x0F;
-	// every packet may have a stream id of its own: kept by the called ID
-	if ( dataType < DMR_DT_DATA_HEADER || dataType == DMR_DT_IDLE || IsPrivateIn(Ip, slot, dst) )
-		return;
-	const auto client = g_Reflector.GetClients()->FindClient(Ip, EProtocol::dmrmmdvm);
-	g_Reflector.ReleaseClients();
-	if ( !client )
+	const auto log = PrivateLog("Private message", Buffer);
+	auto it = std::find_if(m_Messages.begin(), m_Messages.end(), [&](const SMessage &m) { return m.source == client && m.slot == slot && m.src == log.from.dmrid && m.dst == log.to.dmrid; });
+	if ( it == m_Messages.end() )
 	{
-		DropNotLoggedIn(PrivateLog("Private message", Buffer), Ip);
-		return;
+		if ( !g_Private.IsEnabled() )
+			return nullptr;
+		m_Messages.push_back({ client, slot, log.from.dmrid, log.to.dmrid, log });
+		it = std::prev(m_Messages.end());
 	}
-	m_PrivateIn.push_back({ Ip, slot, dst, CTimer() });
-	PrivateLog("Private message", Buffer).Drop("messages in DMR are not supported yet");
+	auto &m = *it;
+	m.time.start();
+	if ( m.over )
+		return nullptr;
+
+	std::string why;	// the burst is not carried
+	SDataBurst burst;
+	if ( RelayedData(Buffer.data() + 20, dataType, why, &burst) )
+	{
+		if ( burst.dst && burst.dst != m.dst )
+			why = "addressed to another station";
+		else if ( !burst.dst && !m.header )
+			why = "its header did not come";
+	}
+	if ( !why.empty() )
+	{
+		// a control block among the preambles does not end it, a refused header does
+		if ( DMR_DT_DATA_HEADER == dataType )
+		{
+			m.over = true;
+			m.log.Drop(why);
+		}
+		else if ( m.why.empty() )
+			m.why = why;
+		return nullptr;
+	}
+
+	if ( !m.route )
+		m.route = OpenMessage(m, Buffer);
+	else
+	{
+		const char *end = nullptr;
+		if ( !g_Private.CarriesMessages() )
+			end = "messages were switched off";
+		else if ( !g_Reflector.GetLockedClients().IsClient(m.route->target) )
+			end = "the called station's client is gone";
+		else if ( !TakePrivateSlot(*m.route->target, m.route->targetSlot, kPrivateData, m.route->pair, false) )
+			end = "the called station talks itself";
+		if ( end )
+		{
+			m.log.Drop(end);
+			m.route = nullptr;
+		}
+	}
+	if ( !m.route )
+	{
+		m.over = true;
+		return nullptr;
+	}
+	// the hotspot itself sends: nothing goes out to it, and the answer waits
+	TakePrivateSlot(*client, slot, kPrivateData, m.route->pair, true);
+
+	if ( DMR_DT_DATA_HEADER == dataType && burst.dst )
+	{
+		m.response = burst.response && (m.response || !m.header);
+		m.header = true;
+	}
+	else if ( DMR_DT_DATA_HEADER != dataType && DMR_DT_CSBK != dataType )
+		m.blocks++;
+
+	out = Buffer;
+	out.data()[4] = m.seq++;
+	memcpy(out.data() + 16, &m.streamId, sizeof(m.streamId));
+	AddressTo(out, m.route->targetSlot, m.route->to.dmrid, static_cast<const CDmrmmdvmClient *>(m.route->target.get())->GetRawDmrId(), true);
+	return m.route;
+}
+
+std::shared_ptr<const SPrivateRoute> CDmrmmdvmProtocol::OpenMessage(SMessage &m, const CBuffer &Buffer)
+{
+	const auto header = CrackHeader(Buffer, 0, ' ');
+	if ( !g_GateKeeper.MayTransmit(header->GetMyCallsign(), m.source->GetIp(), EProtocol::dmrmmdvm, ' ', false) )
+		return m.log.Drop("the station may not transmit");
+	if ( !m.src || !m.dst )
+		return m.log.Drop("no DMR ID");
+	Heard(*header, *static_cast<CDmrmmdvmClient *>(m.source.get()), m.slot);
+	m.streamId = uint32_t(m_Rng()) | 1;	// never 0
+	return g_Private.FindMessageTarget(m.log, { m.src, "" }, { m.dst, "" }, m.source, m.slot);
+}
+
+// the messages that have ended: one line each, but none for a response that was delivered
+void CDmrmmdvmProtocol::CheckMessages(void)
+{
+	for ( auto it = m_Messages.begin(); it != m_Messages.end(); )
+	{
+		if ( it->time.time() <= STREAM_TIMEOUT )
+		{
+			it++;
+			continue;
+		}
+		if ( !it->over && !it->header )
+			it->log.Drop(it->why.empty() ? "only its preambles came" : it->why);
+		else if ( !it->over && !it->response )
+		{
+			it->log.size = std::to_string(it->blocks) + (1 == it->blocks ? " block" : " blocks");
+			it->log.Write("delivered");
+		}
+		it = m_Messages.erase(it);
+	}
 }
 
 // a burst A that opens no call: when nothing follows it, CheckLoneBursts logs it
