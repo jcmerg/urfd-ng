@@ -52,6 +52,7 @@ urfd runs dual-stack (IPv4 + IPv6) and peers with other URF, XLX, DCS and M17 re
 - Static dashboard with live updates over a WebSocket, light and dark theme, admin page
 - Admin socket for scripts, SIGHUP reload of mappings and lists, `inicheck` for `urfd.ini`
 - Module access per protocol, protocol blocking, logins from a credential database
+- Private calls between two stations, DMR hotspots and M17 (off by default, [docs/CONFIGURATION.md](docs/CONFIGURATION.md#private-calls))
 - Registration in the XLX directory, so hotspot software lists the reflector
 
 ## Installation
@@ -102,7 +103,7 @@ The templates in [`config/`](config/) list every key with a short note. **[docs/
 - D-Star: [client connectors](docs/CONFIGURATION.md#d-star-client-connectors-dcs-dextra-dplus), [slow data](docs/CONFIGURATION.md#d-star-slow-data-for-transcoded-streams)
 - [YSF](docs/CONFIGURATION.md#ysf), [M17](docs/CONFIGURATION.md#m17), [NXDN](docs/CONFIGURATION.md#nxdn)
 - SvxLink: [SvxReflector client](docs/CONFIGURATION.md#svxreflector-client), [SVXServer](docs/CONFIGURATION.md#svxserver); AllStar: [USRP](docs/CONFIGURATION.md#usrp-allstar)
-- [Blocking protocols](docs/CONFIGURATION.md#blocking-protocols), [interlinking](docs/CONFIGURATION.md#reflector-interlinking), [echo module](docs/CONFIGURATION.md#echo-module), [plugins](docs/CONFIGURATION.md#plugins)
+- [Private calls](docs/CONFIGURATION.md#private-calls), [blocking protocols](docs/CONFIGURATION.md#blocking-protocols), [interlinking](docs/CONFIGURATION.md#reflector-interlinking), [echo module](docs/CONFIGURATION.md#echo-module), [plugins](docs/CONFIGURATION.md#plugins)
 - [Admin interface](docs/CONFIGURATION.md#admin-interface), [credential database](docs/CONFIGURATION.md#credential-database), [WebSocket](docs/CONFIGURATION.md#websocket), [dashboard](docs/CONFIGURATION.md#dashboard)
 - [What a SIGHUP reloads](docs/CONFIGURATION.md#sighup-configuration-reload)
 

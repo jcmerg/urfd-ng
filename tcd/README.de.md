@@ -26,6 +26,7 @@ tcd wandelt Sprache zwischen den digitalen Betriebsarten eines URF-Reflektors um
 - [Codec-Plugins](#codec-plugins)
 - [tcd in Docker](#tcd-in-docker)
 - [Mehrere Reflektoren](#mehrere-reflektoren)
+- [Private Rufe](#private-rufe)
 - [AMBE-Geräte auswählen](#ambe-geräte-auswählen)
 - [Konfiguration (tcd.ini)](#konfiguration-tcdini)
 - [Pegel](#pegel)
@@ -339,6 +340,22 @@ Standby gilt je Reflektor: `StandbyModules = club/S` hält nur für Modul S von 
 
 `setup.sh` richtet einen Reflektor ein; weitere kommen von Hand in die `tcd.ini`.
 
+## Private Rufe
+
+Private Rufe zwischen zwei Stationen ([`[Private]`](../docs/CONFIGURATION.de.md#private-rufe) in der `urfd.ini`) werden in privaten Kanälen codiert: Verbindungen zum Reflektor neben den Modulen, benannt `p1` bis `p26` (`club/p1` bei mehreren Reflektoren), je einer pro Ruf. Ein Kanal wird nur genommen, solange urfd ihn hat (`[Private] Enable` und `Channels`); bei ausgeschalteter Funktion fragt tcd alle 3 s neu und schreibt eine Zeile ins Log.
+
+```ini
+PrivateChannels = 8            # mehrere Reflektoren: main/8 club/4
+PrivateStandby = auto
+PrivateDevices = off
+```
+
+- **`PrivateChannels`**: 0 bis 26 Kanäle je Reflektor. Voreinstellung sind 8 bei einem Reflektor und keine bei mehreren, wo jeder `Reflector` genannt wird: `main/8 club/4` (einer, der nicht genannt ist, hat keine). Module und private Kanäle zusammen sind höchstens 64, Standby-Module eingerechnet.
+- **`PrivateStandby`**: `auto` (Voreinstellung) stellt die privaten Kanäle eines Reflektors genau dann auf Standby, wenn er `StandbyModules` hat; `on` und `off` entscheiden es. Ein Kanal im Standby wird nur genommen, solange kein anderer tcd ihn hat, siehe [Standby](#standby-ein-zweiter-tcd-für-dieselben-module).
+- **`PrivateDevices`**: `off` (Voreinstellung) codiert private Rufe nur auf den Codec-Plugins; `on` lässt sie die AMBE-Geräte nutzen wie ein Modul, nach den Modulen. Bei eingeschalteten Geräten wird ein Ruf von DMR zu DMR nur auf dem Gerät decodiert: Der Pegel wird im Frame gesetzt, und nichts wird neu codiert. Bei `pool` und `balance` kann ein privater Ruf dann einen Kanal vor dem Stream eines Moduls nehmen, der dann an das Plugin geht. Ein privater Kanal ohne Vocoder für DMR (Geräte aus und kein Plugin dafür) meldet das urfd, das DMR zu DMR direkt durchreicht und DMR zu M17 verwirft.
+
+Das [Web-Dashboard](#web-dashboard) zeigt die privaten Kanäle als eigene Gruppe unter den Modulen (benutzte Kanäle mit Codec und Pegel, die freien gezählt), und in den Vocoder-Einstellungen schaltet „Private calls use AMBE devices“ `PrivateDevices` im Betrieb um, nur mit AMBE-Kanälen; „Save“ schreibt es. `tcdmon` hat einen Block „Private calls“. Beide zeigen nicht, wer wen ruft, und ein privater Kanal hat keine Statistik-CSV.
+
 ## AMBE-Geräte auswählen
 
 ```bash
@@ -374,6 +391,9 @@ Ein Gerät, das sich nicht öffnen lässt oder nicht antwortet, wird mit einer W
 | `Password` | — | das `[Transcoder] Password` des Reflektors, nötig, wenn er eines hat; das Setup-Script erzeugt es |
 | `Modules` | `FS` | transcodierte Module; mit `[Transcoder] Modules = auto` beim Reflektor entscheidet allein diese Liste, sonst dieselben Buchstaben wie dort |
 | `StandbyModules` | — | Module, die dieser tcd nur nimmt, solange kein anderer tcd sie hat, siehe [Standby](#standby-ein-zweiter-tcd-für-dieselben-module); nicht zusätzlich in `Modules` |
+| `PrivateChannels` | — (Standard `8` bei einem Reflektor, bei mehreren keine) | private Kanäle für private Rufe je Reflektor, 0 bis 26, bei mehreren Reflektoren `main/8 club/4`; siehe [Private Rufe](#private-rufe) |
+| `PrivateStandby` | — (Standard `auto`) | `auto`: die privaten Kanäle stehen im Standby, wenn der Reflektor `StandbyModules` hat; `on` oder `off` |
+| `PrivateDevices` | — (Standard `off`) | `on`: private Rufe dürfen auch die AMBE-Geräte nutzen; von Save geschrieben |
 | `DeviceSerial` | — | zu nutzendes AMBE-Gerät, je eine Zeile (siehe [oben](#ambe-geräte-auswählen)), `none` für keines; `mixed` hinter der Seriennummer eines einzelnen DV3003, siehe [Einzelner DV3003 im Mischbetrieb](#einzelner-dv3003-im-mischbetrieb) |
 | `CodecPlugin` | `op25`, `codec2` | zu ladendes Codec-Plugin, je eine Zeile: der Pfad eines Shared Objects, oder `op25` / `codec2` für die eigenen (siehe [Codec-Plugins](#codec-plugins)) |
 | `CodecDStar` / `CodecDMR` / `CodecP25` / `CodecM17` | — | der Vocoder für neue Streams: `dvsi`, `op25`, `codec2` oder der Name eines Plugins; von „Save“ gespeichert |

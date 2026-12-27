@@ -10,7 +10,7 @@ Each feature of urfd-ng with its settings in `urfd.ini`. The commented template 
 - D-Star: [client connectors](#d-star-client-connectors-dcs-dextra-dplus), [slow data](#d-star-slow-data-for-transcoded-streams), [G3](#g3)
 - [YSF](#ysf), [M17](#m17), [NXDN](#nxdn), [P25](#p25)
 - SvxLink: [SvxReflector client](#svxreflector-client), [SVXServer](#svxserver); [USRP (AllStar)](#usrp-allstar)
-- [Blocking protocols](#blocking-protocols), [reflector interlinking](#reflector-interlinking), [echo module](#echo-module), [plugins](#plugins)
+- [Private calls](#private-calls), [blocking protocols](#blocking-protocols), [reflector interlinking](#reflector-interlinking), [echo module](#echo-module), [plugins](#plugins)
 - [Admin interface](#admin-interface), [credential database](#credential-database), [WebSocket](#websocket), [dashboard](#dashboard)
 - [SIGHUP configuration reload](#sighup-configuration-reload)
 
@@ -330,6 +330,8 @@ A timeslot can carry several modules, one call at a time: the first call takes t
 
 **Calls without voice**: some devices key up on their own after a talkgroup change with about 3 s of all-zero voice frames. A call opens its stream only with its first real voice frame; one without any is dropped and logged (`call from ... without voice ... ignored`). The slot still follows the talkgroup, so switching by keying up works.
 
+**Private calls**: a private call to the DMR ID of another station is a call between the two stations when `[Private]` is on, see [Private calls](#private-calls).
+
 **Hotspot setup**: point the hotspot at the reflector's address, port 62030. In WPSD/Pi-Star use "MMDVM_BRIDGE", single-network mode, or a custom network of DMRGateway. DMRGateway passes a network only what its rules send there: give the reflector's section `PassAllTG=1`, `PassAllTG=2`, `PassAllPC=1` and `PassAllPC=2` instead of rewrites, so the radio dials the reflector's talkgroups as they are. WPSD's custom network writes rewrites of 9000001-9999999 (the radio dials 9000000 + TG); turning off `WPSD_AutoRewrites` leaves those lines in `/etc/dmrgateway`, replace them by hand (Configuration → Expert → DMR GW). An empty `Address=` in a DMRGateway network makes DMRGateway end at its start, and the hotspot logs out of the reflector.
 
 **XLX master mode** (WPSD/Pi-Star "XLX Master" with a startup module) works too: DMRGateway links the module with a private call to 4001-4026 and gets the module on TS2/TG9, which it maps to the radio's slot and TG (TG6 by default). DMRGateway logs in with the fixed password `passw0rd` from `[XLX Network]` in `/etc/dmrgateway`. Either put the user's urfd password there (WPSD/Pi-Star: Configuration → Expert → DMR GW; check it after saving the main configuration page, which may write `passw0rd` back) or give the user an empty password in `[MMDVM]`. Otherwise the reflector logs `auth FAILED`.
@@ -610,10 +612,10 @@ Port = 17000
 # Callsign = M17-XXX        # required for mrefd interlinks, see below
 ```
 
-- **Module selection**: a client picks its module when it links: the `CONN` (or `LSTN`) packet carries the module letter. To change modules, link again with the other letter, e.g. `URF999 B` as the reflector in Pi-Star/WPSD, the module selector in DroidStar or mvoice, or `URF999 B` as the destination on an M17 radio. A new link replaces the old one of the same callsign and IP. As on mrefd, a transmission goes to the module the client is linked on, whatever its destination (`URF999 B`, `M17-XXX B` or @ALL); streams to the clients are addressed to @ALL.
+- **Module selection**: a client picks its module when it links: the `CONN` (or `LSTN`) packet carries the module letter. To change modules, link again with the other letter, e.g. `URF999 B` as the reflector in Pi-Star/WPSD, the module selector in DroidStar or mvoice, or `URF999 B` as the destination on an M17 radio. A new link replaces the old one of the same callsign and IP. As on mrefd, a transmission goes to the module the client is linked on, whatever its destination (`URF999 B`, `M17-XXX B` or @ALL), unless [private calls](#private-calls) are on and the destination is a station's callsign; streams to the clients are addressed to @ALL.
 - **Echo**: `PARROT`, `/PARROT` or `ECHO` as destination reaches the [echo module](#echo-module) from any linked module; a packet mode packet to them comes straight back to its sender.
 - **Listen-only**: `LSTN` clients are registered on their module, which lets monitoring services such as dvref.com check the reflector. Their voice and data are dropped.
-- **Voice and data**: voice frames in both the legacy and the V#3 TYPE layout are taken, encrypted streams dropped. Packet mode (`M17P`, e.g. SMS) is checked against both CRCs and forwarded unchanged to the other M17 clients on the module; the sender shows in last heard.
+- **Voice and data**: voice frames in both the legacy and the V#3 TYPE layout are taken, encrypted streams dropped. Packet mode (`M17P`, e.g. SMS) is checked against both CRCs and forwarded unchanged to the other M17 clients on the module; the sender shows in last heard. The text is not logged. A message to a station's callsign is a [private message](#private-calls).
 - **META**: text, GNSS and ECD reach the other M17 clients with their TYPE and the source's CAN. A GNSS position is shown as a locator in last heard, linked to OpenStreetMap.
 - **Callsigns**: as on mrefd, a `CONN`, an `LSTN` (more permissive) and the source of voice and packet data must look like a callsign, anything else is dropped. A suffix after `-`, `/` or `.` (`N0CALL-P`) is taken; the M17 clients see it, the other protocols get the callsign without it. A prefix (`EA8/N0CALL`) is not taken. A client put on the blacklist after linking gets a `DISC` and is removed.
 - **mrefd interlinks**: see [Reflector interlinking](#reflector-interlinking).
@@ -759,6 +761,40 @@ Module = A                     # must be a transcoded module
 **RxGain / TxGain**: as for SVX, per connection; samples past full scale are clipped. tcd runs AllStar audio through its AGC for analog sources, so they normally stay 0.
 
 **Talker**: a TEXT packet with a SET_INFO TLV before the voice, as DVSwitch Analog_Bridge sends it, names the talker (callsign and DMR ID); urfd sends the same packet ahead of every stream it plays to the node. Without one the stream runs under `Callsign`, with that callsign's DMR ID from the database; otherwise DMR hotspots, DMR+ and P25 get it only with `[MMDVM] FallbackDmrId`. The unkey ends the stream.
+
+## Private calls
+
+Two stations talk to each other alone, outside the modules: nobody else on the reflector hears the call. Off by default.
+
+```ini
+[Private]
+Enable = true
+# Channels = 8                 # tcd channels for private calls (0-26), read at start
+# MaxTx = 0                    # seconds one transmission may last, 0 = no limit (0-3600)
+# LocationTimeout = 1440       # minutes a station stays reachable after it was last heard (1-10080)
+# ReplyTimeout = 10            # minutes an answer goes back the way the call came, 0 = always to where the station was heard last (0-1440)
+# Messages = true              # text messages between M17 stations
+```
+
+**With private calls on, an M17 client whose destination is a station's callsign is not heard on its module.** That holds for nearly every destination with a digit in it, `TG262` and `YSF001 A` as well as `N0CALL`: the transmission goes to the station of that name, or nowhere when there is none (and so does a text message). Only `@ALL`, `ECHO`, `PARROT`, reflector addresses (`URF999 B`, `M17-XXX B`, `XLX363 C`, `DCS001 C`, `XRF001 B`, `REF001C`) and words without a digit stay on the module. A radio or app that sends to the reflector as `URF999 B` or to `@ALL` is not affected. A name of 8 or 9 characters without a suffix (`DL100ABC`) cannot be called from M17 and is dropped, since only 7 characters of a callsign are kept.
+
+| Caller | Called | Voice | Text message |
+|---|---|---|---|
+| DMR (`[MMDVM]`) | DMR (`[MMDVM]`) | yes | dropped |
+| DMR (`[MMDVM]`) | M17 | yes | dropped |
+| M17 | DMR (`[MMDVM]`) | yes | dropped |
+| M17 | M17 | yes | yes |
+
+Stations on other protocols and connections (MMDVMClient, OpenBridge, D-Star, YSF, interlinks, plugins) neither call nor are called. A DMR station keys a private call to the ID of the other station (talkgroups and the commands 4000 to 4026 work as before); an M17 station sends to its callsign, with or without suffix (`N0CALL` reaches `N0CALL-P`).
+
+- **Finding a station**: every transmission accepted from a hotspot or an M17 client of this reflector (a group call or a command too) notes where the station is for `LocationTimeout` minutes. A hotspot logged in with the ID (or the ID and two more digits; repeaters with a 6-digit ID not) is found without having been heard. An ID goes to the hotspot, else to the M17 client whose callsign the ID database gives for it; a callsign goes to the M17 client of that name (else the same callsign with another suffix), else to the DMR station heard under it, else to the hotspot of the ID the database gives for it. No match is a drop.
+- **Caller**: DMR to M17 needs the caller's callsign in the ID database, M17 to DMR the caller's DMR ID there. `FallbackDmrId` is not used. A blacklisted or listen-only station does not call, `BlockProtocols` holds between the protocols.
+- **Answers**: for `ReplyTimeout` minutes after a call the other station's answer goes back the way the call came (the same client and slot), however they were heard since.
+- **Busy**: a timeslot of a hotspot, or an M17 client as a whole, carries one call at a time. A call to a slot with another call on it, or one that ended less than 5 s ago, is dropped, not queued; the partner's answer does not wait for those 5 s. The caller's own key-up always takes its slot.
+- **Audio**: a call is coded in a private channel of the transcoder (`Channels` of them, one call each; [tcd/README.md](../tcd/README.md#private-calls)), which also brings it to the level of every other call. Without tcd or without a free channel DMR to DMR and M17 to M17 pass directly without AGC, DMR to M17 and M17 to DMR are dropped. A tcd that hangs is given up after up to 20 s; a call started in that time can be silent. `MaxTx` cuts a transmission like [`[Modules] MaxTx`](#transmission-time-limit).
+- **Encryption**: encrypted DMR calls are not carried. It is not noticed when the header lacks the privacy bit and the PI header is lost; a call whose header was lost starts 60 ms later.
+- **Not shown**: private calls and messages are in no last heard list, dashboard, WebSocket, XML or admin status. The log has start, end, channel (`p1`), protocols and the reason of a drop, but no station. Texts of M17 messages are not in the log at all, `@ALL` included.
+- **Reload**: a SIGHUP applies everything but `Channels`; switching off ends the calls under way and forgets where the stations were.
 
 ## Blocking protocols
 
@@ -955,6 +991,7 @@ sudo pkill -HUP -x urfd
 - Whitelist, blacklist and interlink files
 - Transcoded modules (`[Transcoder] Modules`, also to and from `auto`); a tcd connection for a module no longer listed is closed
 - Module access by protocol and hidden talkers (`[Modules] Protocols<M>`, `HideUnlisted`)
+- `[Private]` except `Channels`, see [Private calls](#private-calls)
 - The transmission time limit (`[Modules] MaxTx`, `MaxTx<M>`), from the next transmission on
 - `[APRS]`, see [APRS-IS](#aprs-is)
 - The plugins' sections, and logins changed in the credential database (its cache is flushed; `[Credentials]` itself needs a restart)
@@ -970,3 +1007,4 @@ sudo pkill -HUP -x urfd
 - Admin interface settings
 - Echo module
 - Transcoder port, binding address and password
+- `[Private] Channels`

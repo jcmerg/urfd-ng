@@ -52,6 +52,7 @@ urfd läuft im Dual-Stack (IPv4 + IPv6) und koppelt sich mit anderen URF-, XLX-,
 - Statisches Dashboard mit Live-Aktualisierung über einen WebSocket, helles und dunkles Design, Admin-Seite
 - Admin-Socket für Scripte, Neuladen von Zuordnungen und Listen per SIGHUP, `inicheck` für die `urfd.ini`
 - Modulzugang je Protokoll, Protokollsperren, Logins aus einer Zugangsdatenbank
+- Private Rufe zwischen zwei Stationen, DMR-Hotspots und M17 (standardmäßig aus, [docs/CONFIGURATION.de.md](docs/CONFIGURATION.de.md#private-rufe))
 - Eintrag im XLX-Verzeichnis, damit Hotspot-Software den Reflektor anbietet
 
 ## Installation
@@ -102,7 +103,7 @@ Die Vorlagen in [`config/`](config/) führen jeden Schlüssel mit einem kurzen H
 - D-Star: [Client-Anbindungen](docs/CONFIGURATION.de.md#d-star-client-anbindungen-dcs-dextra-dplus), [Slow Data](docs/CONFIGURATION.de.md#d-star-slow-data-für-transcodierte-streams)
 - [YSF](docs/CONFIGURATION.de.md#ysf), [M17](docs/CONFIGURATION.de.md#m17), [NXDN](docs/CONFIGURATION.de.md#nxdn)
 - SvxLink: [SvxReflector-Client](docs/CONFIGURATION.de.md#svxreflector-client), [SVXServer](docs/CONFIGURATION.de.md#svxserver); AllStar: [USRP](docs/CONFIGURATION.de.md#usrp-allstar)
-- [Protokolle sperren](docs/CONFIGURATION.de.md#protokolle-sperren), [Reflektor-Kopplung](docs/CONFIGURATION.de.md#reflektor-kopplung), [Echo-Modul](docs/CONFIGURATION.de.md#echo-modul), [Plugins](docs/CONFIGURATION.de.md#plugins)
+- [Private Rufe](docs/CONFIGURATION.de.md#private-rufe), [Protokolle sperren](docs/CONFIGURATION.de.md#protokolle-sperren), [Reflektor-Kopplung](docs/CONFIGURATION.de.md#reflektor-kopplung), [Echo-Modul](docs/CONFIGURATION.de.md#echo-modul), [Plugins](docs/CONFIGURATION.de.md#plugins)
 - [Admin-Schnittstelle](docs/CONFIGURATION.de.md#admin-schnittstelle), [Zugangsdatenbank](docs/CONFIGURATION.de.md#zugangsdatenbank), [WebSocket](docs/CONFIGURATION.de.md#websocket), [Dashboard](docs/CONFIGURATION.de.md#dashboard)
 - [Was ein SIGHUP neu lädt](docs/CONFIGURATION.de.md#konfiguration-per-sighup-neu-laden)
 

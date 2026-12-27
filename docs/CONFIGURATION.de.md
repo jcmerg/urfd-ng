@@ -10,7 +10,7 @@ Jede Funktion von urfd-ng mit ihren Einstellungen in der `urfd.ini`. Die komment
 - D-Star: [Client-Anbindungen](#d-star-client-anbindungen-dcs-dextra-dplus), [Slow Data](#d-star-slow-data-für-transcodierte-streams), [G3](#g3)
 - [YSF](#ysf), [M17](#m17), [NXDN](#nxdn), [P25](#p25)
 - SvxLink: [SvxReflector-Client](#svxreflector-client), [SVXServer](#svxserver); [USRP (AllStar)](#usrp-allstar)
-- [Protokolle sperren](#protokolle-sperren), [Reflektor-Kopplung](#reflektor-kopplung), [Echo-Modul](#echo-modul), [Plugins](#plugins)
+- [Private Rufe](#private-rufe), [Protokolle sperren](#protokolle-sperren), [Reflektor-Kopplung](#reflektor-kopplung), [Echo-Modul](#echo-modul), [Plugins](#plugins)
 - [Admin-Schnittstelle](#admin-schnittstelle), [Zugangsdatenbank](#zugangsdatenbank), [WebSocket](#websocket), [Dashboard](#dashboard)
 - [Konfiguration per SIGHUP neu laden](#konfiguration-per-sighup-neu-laden)
 
@@ -330,6 +330,8 @@ Ein Zeitschlitz kann mehrere Module tragen, einen Ruf zur Zeit: Der erste Ruf be
 
 **Rufe ohne Sprache**: Manche Geräte tasten nach einem Sprechgruppenwechsel von selbst, mit etwa 3 s Sprachframes, die nur aus Nullen bestehen. Ein Ruf öffnet seinen Stream erst mit dem ersten echten Sprachframe; einer ohne wird verworfen und protokolliert (`call from ... without voice ... ignored`). Der Slot folgt der Sprechgruppe trotzdem, Wechseln durch Tasten geht also.
 
+**Private Rufe**: Ein privater Ruf an die DMR-ID einer anderen Station ist bei eingeschaltetem `[Private]` ein Ruf zwischen den beiden Stationen, siehe [Private Rufe](#private-rufe).
+
 **Hotspot einrichten**: den Hotspot auf die Adresse des Reflektors, Port 62030, richten. In WPSD/Pi-Star „MMDVM_BRIDGE“, den Ein-Netz-Modus oder ein eigenes Netz von DMRGateway nehmen. DMRGateway gibt einem Netz nur, was seine Regeln dorthin schicken: dem Abschnitt des Reflektors `PassAllTG=1`, `PassAllTG=2`, `PassAllPC=1` und `PassAllPC=2` statt Rewrites geben, so wählt das Funkgerät die Sprechgruppen des Reflektors, wie sie sind. Das eigene Netz von WPSD schreibt Rewrites für 9000001-9999999 (das Funkgerät wählt 9000000 + TG); `WPSD_AutoRewrites` abzuschalten lässt diese Zeilen in `/etc/dmrgateway`, sie müssen von Hand ersetzt werden (Configuration → Expert → DMR GW). Ein leeres `Address=` in einem DMRGateway-Netz lässt DMRGateway beim Start enden, und der Hotspot meldet sich beim Reflektor ab.
 
 **XLX-Master-Modus** (WPSD/Pi-Star „XLX Master“ mit Startmodul) geht auch: DMRGateway verbindet das Modul mit einem Privatruf an 4001-4026 und bekommt das Modul auf TS2/TG9, das es auf Slot und TG des Funkgeräts umsetzt (standardmäßig TG6). DMRGateway meldet sich mit dem festen Passwort `passw0rd` aus `[XLX Network]` in `/etc/dmrgateway` an. Entweder dort das urfd-Passwort des Benutzers eintragen (WPSD/Pi-Star: Configuration → Expert → DMR GW; nach dem Speichern der Hauptkonfigurationsseite prüfen, die `passw0rd` zurückschreiben kann) oder dem Benutzer in `[MMDVM]` ein leeres Passwort geben. Sonst protokolliert der Reflektor `auth FAILED`.
@@ -610,10 +612,10 @@ Port = 17000
 # Callsign = M17-XXX        # required for mrefd interlinks, see below
 ```
 
-- **Modulwahl**: Ein Client wählt sein Modul beim Verbinden: Das `CONN`- (oder `LSTN`-)Paket trägt den Modulbuchstaben. Zum Wechseln mit dem anderen Buchstaben neu verbinden, z.B. `URF999 B` als Reflektor in Pi-Star/WPSD, die Modulwahl in DroidStar oder mvoice, oder `URF999 B` als Ziel an einem M17-Funkgerät. Eine neue Verbindung ersetzt die alte desselben Rufzeichens und derselben IP. Wie bei mrefd geht eine Aussendung an das Modul, auf dem der Client verbunden ist, egal welches Ziel sie hat (`URF999 B`, `M17-XXX B` oder @ALL); Streams an die Clients sind an @ALL adressiert.
+- **Modulwahl**: Ein Client wählt sein Modul beim Verbinden: Das `CONN`- (oder `LSTN`-)Paket trägt den Modulbuchstaben. Zum Wechseln mit dem anderen Buchstaben neu verbinden, z.B. `URF999 B` als Reflektor in Pi-Star/WPSD, die Modulwahl in DroidStar oder mvoice, oder `URF999 B` als Ziel an einem M17-Funkgerät. Eine neue Verbindung ersetzt die alte desselben Rufzeichens und derselben IP. Wie bei mrefd geht eine Aussendung an das Modul, auf dem der Client verbunden ist, egal welches Ziel sie hat (`URF999 B`, `M17-XXX B` oder @ALL), außer bei eingeschalteten [privaten Rufen](#private-rufe) und einem Rufzeichen als Ziel; Streams an die Clients sind an @ALL adressiert.
 - **Echo**: `PARROT`, `/PARROT` oder `ECHO` als Ziel erreicht das [Echo-Modul](#echo-modul) von jedem verbundenen Modul aus; ein Paket im Packet Mode an sie kommt direkt an den Absender zurück.
 - **Nur hören**: `LSTN`-Clients werden auf ihrem Modul angemeldet; so können Überwachungsdienste wie dvref.com den Reflektor prüfen. Ihre Sprache und Daten werden verworfen.
-- **Sprache und Daten**: Sprachframes im alten wie im V#3-TYPE-Layout werden angenommen, verschlüsselte Streams verworfen. Packet Mode (`M17P`, z.B. SMS) wird gegen beide CRCs geprüft und unverändert an die anderen M17-Clients des Moduls weitergegeben; der Absender erscheint in Last heard.
+- **Sprache und Daten**: Sprachframes im alten wie im V#3-TYPE-Layout werden angenommen, verschlüsselte Streams verworfen. Packet Mode (`M17P`, z.B. SMS) wird gegen beide CRCs geprüft und unverändert an die anderen M17-Clients des Moduls weitergegeben; der Absender erscheint in Last heard. Der Text wird nicht protokolliert. Eine Nachricht an das Rufzeichen einer Station ist eine [private Nachricht](#private-rufe).
 - **META**: Text, GNSS und ECD erreichen die anderen M17-Clients mit ihrem TYPE und der CAN der Quelle. Eine GNSS-Position erscheint als Locator in Last heard, mit Link zu OpenStreetMap.
 - **Rufzeichen**: Wie bei mrefd müssen ein `CONN`, ein `LSTN` (großzügiger) und die Quelle von Sprache und Packet-Daten wie ein Rufzeichen aussehen, alles andere wird verworfen. Ein Zusatz nach `-`, `/` oder `.` (`N0CALL-P`) wird angenommen; die M17-Clients sehen ihn, die anderen Protokolle bekommen das Rufzeichen ohne ihn. Ein vorangestelltes Präfix (`EA8/N0CALL`) wird nicht angenommen. Ein Client, der nach dem Verbinden auf die Blacklist kommt, bekommt ein `DISC` und wird entfernt.
 - **mrefd-Kopplung**: siehe [Reflektor-Kopplung](#reflektor-kopplung).
@@ -759,6 +761,40 @@ Module = A                     # must be a transcoded module
 **RxGain / TxGain**: wie bei SVX, je Verbindung; Samples über Vollaussteuerung werden abgeschnitten. tcd schickt AllStar-Audio durch seine AGC für analoge Quellen, die Werte bleiben also normalerweise 0.
 
 **Sprecher**: Ein TEXT-Paket mit einem SET_INFO-TLV vor der Sprache, wie DVSwitch Analog_Bridge es sendet, nennt den Sprecher (Rufzeichen und DMR-ID); urfd sendet dasselbe Paket vor jedem Stream, den es an den Knoten spielt. Ohne läuft der Stream unter `Callsign`, mit dessen DMR-ID aus der Datenbank; sonst bekommen DMR-Hotspots, DMR+ und P25 ihn nur mit `[MMDVM] FallbackDmrId`. Das Unkey beendet den Stream.
+
+## Private Rufe
+
+Zwei Stationen sprechen allein miteinander, außerhalb der Module: Niemand sonst auf dem Reflektor hört den Ruf. Standardmäßig aus.
+
+```ini
+[Private]
+Enable = true
+# Channels = 8                 # tcd-Kanäle für private Rufe (0-26), beim Start gelesen
+# MaxTx = 0                    # Sekunden, die ein Durchgang dauern darf, 0 = keine Grenze (0-3600)
+# LocationTimeout = 1440       # Minuten, die eine Station nach dem letzten Hören erreichbar bleibt (1-10080)
+# ReplyTimeout = 10            # Minuten, in denen eine Antwort den Weg des Rufs zurückgeht, 0 = immer dahin, wo die Station zuletzt gehört wurde (0-1440)
+# Messages = true              # Textnachrichten zwischen M17-Stationen
+```
+
+**Mit privaten Rufen ist ein M17-Client, dessen Ziel das Rufzeichen einer Station ist, nicht auf seinem Modul zu hören.** Das gilt für fast jedes Ziel mit einer Ziffer darin, `TG262` und `YSF001 A` ebenso wie `N0CALL`: Die Aussendung geht an die Station dieses Namens oder, wenn es keine gibt, nirgendwohin (ebenso eine Textnachricht). Nur `@ALL`, `ECHO`, `PARROT`, Reflektor-Adressen (`URF999 B`, `M17-XXX B`, `XLX363 C`, `DCS001 C`, `XRF001 B`, `REF001C`) und Wörter ohne Ziffer bleiben auf dem Modul. Ein Funkgerät oder eine App, die an den Reflektor als `URF999 B` oder an `@ALL` sendet, ist nicht betroffen. Ein Name aus 8 oder 9 Zeichen ohne Zusatz (`DL100ABC`) lässt sich von M17 aus nicht rufen und wird verworfen, weil von einem Rufzeichen nur 7 Zeichen behalten werden.
+
+| Anrufer | Gerufen | Sprache | Textnachricht |
+|---|---|---|---|
+| DMR (`[MMDVM]`) | DMR (`[MMDVM]`) | ja | verworfen |
+| DMR (`[MMDVM]`) | M17 | ja | verworfen |
+| M17 | DMR (`[MMDVM]`) | ja | verworfen |
+| M17 | M17 | ja | ja |
+
+Stationen an anderen Protokollen und Anbindungen (MMDVMClient, OpenBridge, D-Star, YSF, Kopplungen, Plugins) rufen nicht und werden nicht gerufen. Eine DMR-Station tastet einen privaten Ruf an die ID der anderen Station (Sprechgruppen und die Kommandos 4000 bis 4026 gelten wie sonst); eine M17-Station sendet an ihr Rufzeichen, mit oder ohne Zusatz (`N0CALL` erreicht `N0CALL-P`).
+
+- **Station finden**: Jede angenommene Aussendung eines Hotspots oder M17-Clients dieses Reflektors (auch ein Gruppenruf oder ein Kommando) merkt sich für `LocationTimeout` Minuten, wo die Station ist. Ein Hotspot, der sich mit der ID (oder der ID und zwei Ziffern mehr; Repeater mit 6-stelliger ID nicht) angemeldet hat, wird auch ohne gehört worden zu sein gefunden. Eine ID geht an den Hotspot, sonst an den M17-Client, dessen Rufzeichen die ID-Datenbank dazu nennt; ein Rufzeichen geht an den M17-Client dieses Namens (sonst dasselbe Rufzeichen mit anderem Zusatz), sonst an die darunter gehörte DMR-Station, sonst an den Hotspot der ID, die die Datenbank dazu nennt. Ohne Treffer wird der Ruf verworfen.
+- **Anrufer**: DMR zu M17 braucht das Rufzeichen des Anrufers in der ID-Datenbank, M17 zu DMR seine DMR-ID dort. `FallbackDmrId` wird nicht benutzt. Eine Station auf der Blacklist oder im Nur-Hören-Modus ruft nicht, `BlockProtocols` gilt zwischen den Protokollen.
+- **Antworten**: `ReplyTimeout` Minuten nach einem Ruf geht die Antwort der anderen Station den Weg des Rufs zurück (derselbe Client und Slot), egal wo sie seitdem gehört wurden.
+- **Besetzt**: Ein Zeitschlitz eines Hotspots oder ein M17-Client als Ganzes trägt einen Ruf zur Zeit. Ein Ruf auf einen Slot, auf dem ein anderer Ruf läuft oder vor weniger als 5 s endete, wird verworfen, nicht eingereiht; die Antwort des Gesprächspartners wartet diese 5 s nicht ab. Das eigene Tasten des Anrufers bekommt seinen Slot immer.
+- **Audio**: Ein Ruf wird in einem privaten Kanal des Transcoders codiert (`Channels` davon, je einer pro Ruf; [tcd/README.de.md](../tcd/README.de.md#private-rufe)), der ihn auch auf den Pegel aller anderen Rufe bringt. Ohne tcd oder ohne freien Kanal gehen DMR zu DMR und M17 zu M17 direkt und ohne AGC durch, DMR zu M17 und M17 zu DMR werden verworfen. Ein hängender tcd wird nach bis zu 20 s aufgegeben; ein Ruf, der in dieser Zeit beginnt, kann stumm sein. `MaxTx` beendet einen Durchgang wie [`[Modules] MaxTx`](#begrenzung-der-sendezeit).
+- **Verschlüsselung**: Verschlüsselte DMR-Rufe werden nicht übertragen. Es wird nicht bemerkt, wenn dem Header das Privacy-Bit fehlt und der PI-Header verloren geht; ein Ruf, dessen Header verloren ging, beginnt 60 ms später.
+- **Nicht zu sehen**: Private Rufe und Nachrichten stehen in keiner Last-Heard-Liste, keinem Dashboard, keinem WebSocket, keinem XML und keinem Admin-Status. Das Log nennt Beginn, Ende, Kanal (`p1`), Protokolle und den Grund eines Verwerfens, aber keine Station. Texte von M17-Nachrichten stehen gar nicht im Log, auch bei `@ALL` nicht.
+- **Neu laden**: Ein SIGHUP setzt alles außer `Channels` ein; Ausschalten beendet laufende Rufe und vergisst, wo die Stationen waren.
 
 ## Protokolle sperren
 
@@ -955,6 +991,7 @@ sudo pkill -HUP -x urfd
 - Whitelist, Blacklist und Interlink-Datei
 - Transcodierte Module (`[Transcoder] Modules`, auch von und zu `auto`); eine tcd-Verbindung für ein nicht mehr genanntes Modul wird geschlossen
 - Modulzugang je Protokoll und verborgene Sprecher (`[Modules] Protocols<M>`, `HideUnlisted`)
+- `[Private]` außer `Channels`, siehe [Private Rufe](#private-rufe)
 - Die Begrenzung der Sendezeit (`[Modules] MaxTx`, `MaxTx<M>`), ab dem nächsten Durchgang
 - `[APRS]`, siehe [APRS-IS](#aprs-is)
 - Die Abschnitte der Plugins und in der Zugangsdatenbank geänderte Logins (ihr Zwischenspeicher wird geleert; `[Credentials]` selbst braucht einen Neustart)
@@ -970,3 +1007,4 @@ sudo pkill -HUP -x urfd
 - Einstellungen der Admin-Schnittstelle
 - Echo-Modul
 - Port, Bindungsadresse und Passwort des Transcoders
+- `[Private] Channels`

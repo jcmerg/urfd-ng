@@ -94,6 +94,24 @@ ECodecType GetCodec(void) const override { return ECodecType::dmr; }
   streams go to every protocol, as before 4.48.2. That suits a plugin that
   only carries streams on, e.g. a link to another reflector.
 
+### Private calls
+
+A protocol can carry [private calls](CONFIGURATION.md#private-calls) between two stations (`reflector/PrivateCalls.h`, `g_Private`). One that overrides none of the three methods below takes no part: its clients are not found and it never gets the packet of such a call.
+
+| Method | Purpose |
+|---|---|
+| `CarriesPrivate()` | `true`: the protocol takes part |
+| `TakePrivateSlot(client, slot, code, pair, own)` | whether the slot (1 or 2, 0 without slots) of the client takes a private call of this pair now, and takes it; `own`: the client itself talks there, which always wins |
+| `FindStation(id, slot)` | the client a DMR ID or callsign could have without having been heard, and its slot; `nullptr` for none |
+
+A protocol that carries them:
+
+- calls `g_Private.Heard(id, client, slot)` for every transmission it accepted, with the clients locked
+- opens a private call with `g_Private.Open(header, from, to, client, slot)` (clients locked), keeps the stream it returns in `m_Streams` like any other, and drops the rest of a transmission `Open` refused
+- sends the packets whose module is a private code (`IsPrivateCode`) to the target of `g_Private.GetRoute(code)` alone, the route names the target and the stations as its side knows them; a private call never goes to a module
+
+Locks: the clients first, then `g_Private`'s own mutex, never the other way round. `TakePrivateSlot` and `FindStation` run on the caller's protocol thread with the clients locked: they may use `g_Reflector.GetLockedClients()` (never `GetClients()`), constants, atomics and data under a lock of their own that is never held while waiting for the clients, and of `g_Private` only `GetRoute` and `IsEnabled`. They must not wait, all protocols wait for the clients meanwhile; they touch neither `m_Streams` nor sockets.
+
 ### Positions
 
 A position a protocol reads goes to `CUsers::Location(const SPosition &)`
