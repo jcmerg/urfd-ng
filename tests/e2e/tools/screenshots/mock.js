@@ -215,7 +215,7 @@ function tcdStats(view) {
 }
 let tcdView = 1;
 
-// private channels (tcd 0.x with [Private]): labelled p1.., marked "private", never a stream id
+// private channels (tcd 0.x with [Private]): labelled P1.., marked "private", never a stream id
 const PRIV = !!process.env.MOCK_PRIVATE;
 let privDevices = false;
 // prefix 'club/', n channels, the ones in use as { number: [codec, rms_out] }
@@ -223,7 +223,7 @@ function privChannels(prefix, n, busy, w) {
   const out = {};
   for (let i = 1; i <= n; i++) {
     const b = busy[i];
-    out[prefix + 'p' + i] = Object.assign({ private: true, codec_in: 'none', last_codec: 'none', stream_id: 0, rms_in: -90, peak_in: -90, rms_out: -90, peak_out: -90,
+    out[prefix + 'P' + i] = Object.assign({ private: true, codec_in: 'none', last_codec: 'none', stream_id: 0, rms_in: -90, peak_in: -90, rms_out: -90, peak_out: -90,
       agc_gain: 0, agc_gate: false, direct: '', pkts_in: 0, pkts_out: 0, idle: 99999, linked: true, standby: false, lane: '' },
       b ? { codec_in: b[0], last_codec: b[0], rms_in: -24 + w, peak_in: -12, rms_out: b[1] + w / 3, peak_out: -6, agc_gain: 7.5, pkts_in: 912, pkts_out: 4560, idle: 0 } : {});
   }

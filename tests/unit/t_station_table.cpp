@@ -168,9 +168,9 @@ static void Codes()
 	CHECK(!IsPrivateCode(char(0xBA)));
 	CHECK(!IsPrivateCode(char(0x9F)));
 	CHECK(PrivateIndex('A') == -1);
-	CHECK(PrivateLabel(PrivateCode(0)) == "p1");
-	CHECK(PrivateLabel(PrivateCode(25)) == "p26");
-	CHECK(ModuleLabel(PrivateCode(1)) == "p2");
+	CHECK(PrivateLabel(PrivateCode(0)) == "P1");
+	CHECK(PrivateLabel(PrivateCode(25)) == "P26");
+	CHECK(ModuleLabel(PrivateCode(1)) == "P2");
 	CHECK(ModuleLabel('B') == "B");
 }
 

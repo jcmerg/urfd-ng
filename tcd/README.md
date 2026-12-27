@@ -342,7 +342,7 @@ Standby works per reflector: `StandbyModules = club/S` stands by for module S of
 
 ## Private calls
 
-Private calls between two stations ([`[Private]`](../docs/CONFIGURATION.md#private-calls) in `urfd.ini`) are coded in private channels: connections to the reflector beside the modules, labelled `p1` to `p26` (`club/p1` with several reflectors), one call each. A channel is taken only while urfd has it (`[Private] Enable` and `Channels`); with the feature off, tcd asks again every 3 s and logs one line.
+Private calls between two stations ([`[Private]`](../docs/CONFIGURATION.md#private-calls) in `urfd.ini`) are coded in private channels: connections to the reflector beside the modules, labelled `P1` to `P26` (`club/P1` with several reflectors), one call each. A channel is taken only while urfd has it (`[Private] Enable` and `Channels`); with the feature off, tcd asks again every 3 s and logs one line.
 
 ```ini
 PrivateChannels = 8            # several reflectors: main/8 club/4
@@ -379,7 +379,7 @@ A device that cannot be opened or does not answer is left out with a warning, an
 
 ## Configuration (tcd.ini)
 
-`/usr/local/etc/tcd.ini`; the template in [`config/tcd.ini`](config/tcd.ini) explains every key. Restart tcd after changes (`sudo systemctl restart tcd`), or change the audio settings live in the [web dashboard](#web-dashboard).
+`/usr/local/etc/tcd.ini`; the template in [`config/tcd.ini`](config/tcd.ini) explains every key. The keys are written as shown there; fixed words such as `on`, `auto` or `pool` may be in upper or lower case. Restart tcd after changes (`sudo systemctl restart tcd`), or change the audio settings live in the [web dashboard](#web-dashboard).
 
 ### Connection and devices
 

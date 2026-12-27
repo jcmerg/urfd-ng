@@ -588,10 +588,10 @@ function signed(v) { v = num(v); return (v >= 0 ? '+' : '−') + (fmtDec1 ? fmtD
 function refOf(label) { var i = String(label).indexOf('/'); return i < 0 ? '' : String(label).slice(0, i); }
 function letterOf(label) { var i = String(label).indexOf('/'); return i < 0 ? String(label) : String(label).slice(i + 1); }
 function refIndex(name) { var r = (data && data.reflectors) || []; for (var i = 0; i < r.length; i++) if (r[i].name === name) return i; return r.length; }
-// a private channel (p1, club/p1): its letter is "p" and a number
-function isPriv(label) { return /^p\d+$/.test(letterOf(label)); }
+// a private channel (P1, club/P1): its letter is "P" and a number
+function isPriv(label) { return /^P\d+$/.test(letterOf(label)); }
 // modules by reflector (in the order of the Reflector lines), then by letter; the private
-// channels of a reflector after its modules, by number (p2 before p10)
+// channels of a reflector after its modules, by number (P2 before P10)
 function modSort(a, b) {
   var d = refIndex(refOf(a)) - refIndex(refOf(b));
   if (d) return d;
@@ -631,7 +631,7 @@ function swMods(mods) {
   return '<span class="sw-mods">' + out + '</span>';
 }
 // a list of modules as the stats give it: letters ("AE") or labels with a space between
-// (several reflectors, or private channels: "A E p1")
+// (several reflectors, or private channels: "A E P1")
 function modList(v) { return Array.isArray(v) ? v.slice() : /[\/0-9]/.test(v || '') ? String(v).split(' ').filter(Boolean) : String(v || '').split(''); }
 // the legend over a reflector's modules: its name and how many of its regular
 // modules are linked (standby ones are another tcd's normally, not counted)

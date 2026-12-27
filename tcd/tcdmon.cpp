@@ -186,8 +186,8 @@ static std::vector<std::string> json_arr_strings(const std::string &arr)
 }
 
 // A module label: the letter ("F") with one reflector, "name/Letter" ("club/F",
-// name of 1-8 letters or digits) with several; a private channel is "p1" .. "p26",
-// "club/p1"
+// name of 1-8 letters or digits) with several; a private channel is "P1" .. "P26",
+// "club/P1"
 static bool is_module_label(const std::string &k)
 {
 	const size_t slash = k.find('/');
@@ -199,7 +199,7 @@ static bool is_module_label(const std::string &k)
 		return false;
 	if (part.size() == 1)
 		return part[0] >= 'A' && part[0] <= 'Z';
-	if (part.size() < 2 || part.size() > 3 || part[0] != 'p')
+	if (part.size() < 2 || part.size() > 3 || part[0] != 'P')
 		return false;
 	for (size_t i = 1; i < part.size(); i++)
 		if (!isdigit((unsigned char)part[i]))
@@ -207,11 +207,11 @@ static bool is_module_label(const std::string &k)
 	return true;
 }
 
-// a private channel's number in its label ("club/p12": 12), 0 for a module
+// a private channel's number in its label ("club/P12": 12), 0 for a module
 static int private_number(const std::string &label)
 {
 	const std::string part = label.substr(label.find('/') + 1);	// npos + 1 = 0
-	return part.size() > 1 && part[0] == 'p' ? atoi(part.c_str() + 1) : 0;
+	return part.size() > 1 && part[0] == 'P' ? atoi(part.c_str() + 1) : 0;
 }
 
 // Extract module keys from {"modules":{"F":{...},"S":{...}}} (or "club/F")

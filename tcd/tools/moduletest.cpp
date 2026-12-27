@@ -137,12 +137,12 @@ int main()
 		const std::string all(conf.GetAllMods());
 		CHECK(all.size() == 10 && all.substr(0, 2) == "FS" && all == g_Modules.AllCodes());
 		CHECK(conf.GetTCMods() == "FS");
-		CHECK(g_Modules.Label(all[2]) == "p1" && ModuleSlot(all[2]) == 26);
-		CHECK(g_Modules.Label(all[9]) == "p8" && ModuleSlot(all[9]) == 33);
+		CHECK(g_Modules.Label(all[2]) == "P1" && ModuleSlot(all[2]) == 26);
+		CHECK(g_Modules.Label(all[9]) == "P8" && ModuleSlot(all[9]) == 33);
 		CHECK(g_Modules.LetterOf(all[2]) == PrivateCode(0) && g_Modules.Code(0, PrivateCode(0)) == all[2]);
 		CHECK(g_Modules.IsPrivate(all[2]) && !g_Modules.IsPrivate('F') && !g_Modules.IsPrivate(' ') && !g_Modules.IsPrivate(PrivateCode(8)));
 		CHECK(g_Modules.CodeOfSlot(26) == all[2] && g_Modules.CodeOfSlot(5) == 'F' && g_Modules.CodeOfSlot(34) == ' ');
-		CHECK(g_Modules.Labels(all.substr(0, 4), ' ') == "F S p1 p2" && g_Modules.Labels("FS", ' ') == "FS");
+		CHECK(g_Modules.Labels(all.substr(0, 4), ' ') == "F S P1 P2" && g_Modules.Labels("FS", ' ') == "FS");
 		CHECK(!g_Modules.Reflector(0).privStandby);
 		CHECK(!conf.GetPrivateDevices());
 	}
@@ -181,9 +181,9 @@ int main()
 			CHECK(g_Modules.IsPrivate(all[i]) == (i >= 5));
 			CHECK(g_Modules.CodeOfSlot(slot) == all[i]);
 		}
-		CHECK(g_Modules.Label(all[5]) == "main/p1" && g_Modules.Label(all[13]) == "club/p1");
+		CHECK(g_Modules.Label(all[5]) == "main/P1" && g_Modules.Label(all[13]) == "club/P1");
 		const char p4 = g_Modules.Code(1, PrivateCode(3));
-		CHECK(p4 != 0 && g_Modules.Label(p4) == "club/p4" && g_Modules.LetterOf(p4) == PrivateCode(3) && g_Modules.ReflectorOf(p4) == 1);
+		CHECK(p4 != 0 && g_Modules.Label(p4) == "club/P4" && g_Modules.LetterOf(p4) == PrivateCode(3) && g_Modules.ReflectorOf(p4) == 1);
 		CHECK(g_Modules.Code(1, PrivateCode(4)) == 0);
 		CHECK(g_Modules.Codes(1).size() == 7 && g_Modules.Codes(1).back() == p4);	// modules, standby, private
 		// PrivateStandby = auto: each reflector by its own standby modules
@@ -200,6 +200,12 @@ int main()
 		CHECK(!readIni(conf, one + "PrivateStandby = on\n", err));
 		CHECK(g_Modules.Reflector(0).privStandby);
 	}
+	{	// the fixed words in any case
+		CConfigure conf;
+		CHECK(!readIni(conf, one + "PrivateStandby = On\nPrivateDevices = ON\nDeviceChannels = Pool\nTranscode = Audio\nDeviceSerial = None\nCodecDStar = DVSI\n", err));
+		CHECK(g_Modules.Reflector(0).privStandby && conf.GetPrivateDevices() && conf.GetDeviceChannels() == 1 && !conf.GetTranscodeDirect() && conf.GetNoDevices());
+		CHECK(conf.GetCodecChoice(kChoiceDStar) == "dvsi");
+	}
 	CHECK(refused("Reflector = r1 127.0.0.1 10100 - ABCDEFGHIJKLMNOPQRSTUVWXYZ\n"
 	              "Reflector = r2 127.0.0.1 10101 - ABCDEFGHIJKLMNOPQRSTUVWXYZ\n"
 	              "Reflector = r3 127.0.0.1 10102 - ABCDEFGH\nPrivateChannels = r1/8\n", "PrivateChannels: at most 64"));
@@ -207,9 +213,10 @@ int main()
 	CHECK(refused(one + "PrivateChannels = -1\n", "PrivateChannels"));
 	CHECK(refused(two + "PrivateChannels = x/4\n", "PrivateChannels"));
 	CHECK(refused(two + "PrivateChannels = 8\n", "PrivateChannels"));
-	CHECK(refused(one + "StandbyModules = p1\n", "StandbyModules"));
+	CHECK(refused(one + "StandbyModules = P1\n", "StandbyModules"));
+	CHECK(refused(one + "DeviceModules = S P1\n", "DeviceModules"));
 	CHECK(refused(one + "DeviceModules = S p1\n", "DeviceModules"));
-	CHECK(refused(two + "PrivateChannels = club/4\nDeviceModules = club/p1\n", "DeviceModules"));
+	CHECK(refused(two + "PrivateChannels = club/4\nDeviceModules = club/P1\n", "DeviceModules"));
 
 	// refusals
 	CHECK(refused("ServerAddress = 127.0.0.1\nReflector = main 127.0.0.1 10100 - AS\n", "Reflector"));

@@ -342,7 +342,7 @@ Standby gilt je Reflektor: `StandbyModules = club/S` hält nur für Modul S von 
 
 ## Private Rufe
 
-Private Rufe zwischen zwei Stationen ([`[Private]`](../docs/CONFIGURATION.de.md#private-rufe) in der `urfd.ini`) werden in privaten Kanälen codiert: Verbindungen zum Reflektor neben den Modulen, benannt `p1` bis `p26` (`club/p1` bei mehreren Reflektoren), je einer pro Ruf. Ein Kanal wird nur genommen, solange urfd ihn hat (`[Private] Enable` und `Channels`); bei ausgeschalteter Funktion fragt tcd alle 3 s neu und schreibt eine Zeile ins Log.
+Private Rufe zwischen zwei Stationen ([`[Private]`](../docs/CONFIGURATION.de.md#private-rufe) in der `urfd.ini`) werden in privaten Kanälen codiert: Verbindungen zum Reflektor neben den Modulen, benannt `P1` bis `P26` (`club/P1` bei mehreren Reflektoren), je einer pro Ruf. Ein Kanal wird nur genommen, solange urfd ihn hat (`[Private] Enable` und `Channels`); bei ausgeschalteter Funktion fragt tcd alle 3 s neu und schreibt eine Zeile ins Log.
 
 ```ini
 PrivateChannels = 8            # mehrere Reflektoren: main/8 club/4
@@ -379,7 +379,7 @@ Ein Gerät, das sich nicht öffnen lässt oder nicht antwortet, wird mit einer W
 
 ## Konfiguration (tcd.ini)
 
-`/usr/local/etc/tcd.ini`; die Vorlage in [`config/tcd.ini`](config/tcd.ini) erklärt jeden Schlüssel. Nach Änderungen tcd neu starten (`sudo systemctl restart tcd`) oder die Audio-Einstellungen live im [Web-Dashboard](#web-dashboard) ändern.
+`/usr/local/etc/tcd.ini`; die Vorlage in [`config/tcd.ini`](config/tcd.ini) erklärt jeden Schlüssel. Die Schlüssel werden wie dort geschrieben; bei festen Wörtern wie `on`, `auto` oder `pool` ist Groß- und Kleinschreibung egal. Nach Änderungen tcd neu starten (`sudo systemctl restart tcd`) oder die Audio-Einstellungen live im [Web-Dashboard](#web-dashboard) ändern.
 
 ### Verbindung und Geräte
 

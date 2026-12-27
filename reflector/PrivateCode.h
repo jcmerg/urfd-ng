@@ -28,7 +28,7 @@ inline bool FromPrivateStandby(char &c)
 	}
 	return false;
 }
-// "p1" to "p26"
-inline std::string PrivateLabel(char c) { return "p" + std::to_string(PrivateIndex(c) + 1); }
-// for the log: a module's letter, or "p1" to "p26"
+// "P1" to "P26"
+inline std::string PrivateLabel(char c) { return "P" + std::to_string(PrivateIndex(c) + 1); }
+// for the log: a module's letter, or "P1" to "P26"
 inline std::string ModuleLabel(char c) { return IsPrivateCode(c) ? PrivateLabel(c) : std::string(1, c); }

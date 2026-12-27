@@ -46,7 +46,7 @@ HANG = 5.0          # MMDVM_SLOT_HANGTIME
 pytestmark = [pytest.mark.phase("voice"), pytest.mark.needs_ambe]
 
 # a log line about a private call or message: channel, protocols, both stations, what happened
-PRIVATE_LINE = re.compile(r"Private (?:call(?: p\d+)?|message) (\S+) -> (\S+) from (.+?) to (.+?)(?:,.*,)? "
+PRIVATE_LINE = re.compile(r"Private (?:call(?: P\d+)?|message) (\S+) -> (\S+) from (.+?) to (.+?)(?:,.*,)? "
                           r"(started, |ended after |dropped: |cut[: ]|delivered$|goes on without)")
 # others that name a hotspot, an M17 client or a group call's talker
 PUBLIC_LINES = re.compile(
@@ -299,7 +299,7 @@ def test_dmr_to_dmr():
         assert m["emb_voice_lcs"] > 5 and abs(m["emb_voice_lcs"] - m["ta_lcs"]) <= 1, m
         assert m["talker_alias"] == "DL1AAA Alice" and m["talker_alias_complete"], m
         started, ended = air.private_log()
-        stations = r"Private call p\d MMDVM -> MMDVM from DL1AAA \(1234001\) to DL1BBB \(1234002\) "
+        stations = r"Private call P\d MMDVM -> MMDVM from DL1AAA \(1234001\) to DL1BBB \(1234002\) "
         assert re.search(stations + "started, transcoded$", started) and re.search(stations + r"ended after \d+ s$", ended), air.private_log()
         private = audio.quality(pcm, air.pcm(air.bob), "private")
 
@@ -712,7 +712,7 @@ def test_channel_reused():
                 assert_call(s, src, dst, sent[rx][n])
                 q = audio.quality(pcm, air.pcm(rx, n))
                 assert q["env_corr"] > 0.8, (n, q)
-        used = [re.search(r"Private call (p\d+)", line).group(1) for line in air.private_log() if "started" in line]
+        used = [re.search(r"Private call (P\d+)", line).group(1) for line in air.private_log() if "started" in line]
         assert len(used) == 9 and len(set(used)) < 9, used
 
 
@@ -776,7 +776,7 @@ def test_m17_to_m17():
         s = air.heard(heidi)[0]
         assert_m17(heidi, s, DL1GGG, DL1HHH, n)
         assert abs(s.meta["gnss"][0] - 50.0) < 0.01, s.meta        # his radio gets it, no list does
-        assert any(re.search(r"p\d M17 -> M17 from DL1GGG to DL1HHH started, transcoded", line) for line in air.private_log()), air.private_log()
+        assert any(re.search(r"P\d M17 -> M17 from DL1GGG to DL1HHH started, transcoded", line) for line in air.private_log()), air.private_log()
         assert_level(air, heidi, pcm, lambda: grace.send_pcm(pcm), floors.get("c2_3200"))
 
 
@@ -823,7 +823,7 @@ def test_dmr_to_m17():
         air.quiet(grace)
         assert_private(air, (ALICE, GRACE), {grace: 1})
         assert_m17(grace, air.heard(grace)[0], DL1AAA, DL1GGG)
-        assert any(re.search(r"p\d MMDVM -> M17 from DL1AAA \(1234001\) to DL1GGG started, transcoded", line) for line in air.private_log()), air.private_log()
+        assert any(re.search(r"P\d MMDVM -> M17 from DL1AAA \(1234001\) to DL1GGG started, transcoded", line) for line in air.private_log()), air.private_log()
         assert_level(air, grace, pcm, lambda: air.alice.send_pcm(pcm), 2.0)
 
 
@@ -837,7 +837,7 @@ def test_m17_to_dmr():
         s = air.heard(air.bob)[0]
         assert_call(s, GRACE, BOB)
         assert s.meta["talker_alias"] == "DL1GGG Grace" and s.meta["talker_alias_complete"], s.meta
-        assert any(re.search(r"p\d M17 -> MMDVM from DL1GGG to DL1BBB \(1234002\) started, transcoded", line) for line in air.private_log()), air.private_log()
+        assert any(re.search(r"P\d M17 -> MMDVM from DL1GGG to DL1BBB \(1234002\) started, transcoded", line) for line in air.private_log()), air.private_log()
         assert_level(air, air.bob, pcm, lambda: grace.send_pcm(pcm), 2.0)
 
 
@@ -1354,7 +1354,7 @@ def wait_channels(n, timeout=15.0, port=8080):
     got = None
     while time.monotonic() - t0 < timeout:
         try:
-            got = [m for m in tcd_stats(port)["modules"] if re.search(r"(^|/)p\d+$", m)]
+            got = [m for m in tcd_stats(port)["modules"] if re.search(r"(^|/)P\d+$", m)]
         except OSError:
             got = None      # not started yet
         if got is not None and len(got) == n:
@@ -1434,7 +1434,7 @@ def test_tcd_lost_in_call():
         with without_tcd():
             assert t.is_alive()
             t.join()
-            wait_log(air, r"Private call p\d+ .* ended")
+            wait_log(air, r"Private call P\d+ .* ended")
             air.quiet()
             assert_private(air, (ALICE, BOB), {air.bob: 1})
             s = air.heard(air.bob)[0]
@@ -1506,10 +1506,10 @@ def test_tcd_frozen():
             dave.disconnect()
             t.join()
             last = time.time()
-            wait_log(air, r"Private call p\d+ .* ended", timeout=5)
+            wait_log(air, r"Private call P\d+ .* ended", timeout=5)
             # 1.6 s until the stream times out, 1 s for tcd's answers, once: the end is out by
             # then and CloseStream does not wait for them again
-            ended = log_times("urfd-a-1", last - 2, r"Private call p\d+ .* ended")[0]
+            ended = log_times("urfd-a-1", last - 2, r"Private call P\d+ .* ended")[0]
             assert ended - last < 3.0, ended - last
             air.quiet(lena)
             assert [(s.frames, s.ended) for s in air.heard(lena)] == [(sent, True)], air.caps[lena].summary()
@@ -1517,7 +1517,7 @@ def test_tcd_frozen():
             assert air.heard(air.bob)[0].ended and terminators(air.bob) == 1, air.caps[air.bob].summary()
             late = [round(time.monotonic() - h.last_pong, 1) for h in air.hotspots]
             assert max(late) < 6.5, late        # they ping every 5 s
-            wait_log(air, r"module 'p\d+' sent nothing", 8, timeout=30)
+            wait_log(air, r"module 'P\d+' sent nothing", 8, timeout=30)
             air.again()
             assert_direct(air, air.alice, ALICE, air.bob, BOB)
             call(air.carol, GRACE, speech(1))
@@ -1616,7 +1616,7 @@ def test_standby_takes_over():
     grace = Air.station(DL1GGG)
     with Air("standby_takes_over", grace) as air:
         assert "password required" in RELOAD.ask("logs urfd-a-1")
-        busy = "Private channels p1 p2 p3 p4 p5 p6 p7 p8: another transcoder has them"
+        busy = "Private channels P1 P2 P3 P4 P5 P6 P7 P8: another transcoder has them"
         end = time.monotonic() + 15
         while busy not in RELOAD.ask("logs standby"):
             assert time.monotonic() < end, "the standby tcd was not told"
@@ -1657,7 +1657,7 @@ def test_two_reflectors():
     grace = Air.station(DL1GGG)
     with Air("two_reflectors", grace) as air:
         wait_channels(2)
-        assert {"ra/p1", "ra/p2", "rb/A"} <= set(tcd_stats()["modules"])
+        assert {"ra/P1", "ra/P2", "rb/A"} <= set(tcd_stats()["modules"])
         assert_transcoded(air, air.alice, grace)
         assert_private(air, (ALICE, GRACE), {grace: 1})
     alice, bob = (MMDVMClient(HOST_B, dmrid=i, callsign=CALLSIGNS[i], autolink=False) for i in (ALICE, BOB))
@@ -1781,8 +1781,8 @@ def test_monitor_private():
     with Air("monitor_private", grace) as air:
         wait_channels(8)
         mods = tcd_stats()["modules"]
-        assert sorted(k for k, m in mods.items() if m["private"]) == [f"p{i}" for i in range(1, 9)]
-        assert all(not m["private"] for k, m in mods.items() if not re.match(r"p\d", k)), mods.keys()
+        assert sorted(k for k, m in mods.items() if m["private"]) == [f"P{i}" for i in range(1, 9)]
+        assert all(not m["private"] for k, m in mods.items() if not re.match(r"P\d", k)), mods.keys()
         assert tcd_stats()["config"]["private_devices"] is False
 
         # a call: a private channel is on the air, and nothing in the JSON says who talks

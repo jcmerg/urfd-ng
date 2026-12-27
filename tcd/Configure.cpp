@@ -22,6 +22,7 @@
 #include <vector>
 #include <sstream>
 #include <regex>
+#include <cctype>
 #include <cerrno>
 #include <cmath>
 #include <cstdlib>
@@ -110,6 +111,12 @@ static inline void rtrim(std::string &s) {
 static inline void trim(std::string &s) {
     ltrim(s);
     rtrim(s);
+}
+
+static std::string lower(std::string s)
+{
+	std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+	return s;
 }
 
 // PrivateChannels = 8, or with several reflectors main/8 club/4, into refl; without
@@ -201,6 +208,8 @@ bool CConfigure::ReadData(const std::string &path)
 		ltrim(tokens[1]);
 		const std::string key(tokens[0]);
 		const std::string value(tokens[1]);
+		// for the fixed words (on, off, auto, pool ...): On and AUTO are as good
+		const std::string word(lower(value));
 		if (key.empty() || value.empty())
 		{
 			std::cout << "WARNING: missing key or value: '" << line << "'" << std::endl;
@@ -234,13 +243,13 @@ bool CConfigure::ReadData(const std::string &path)
 			privtmp.assign(value);
 		else if (0 == key.compare(PRIVATESTANDBY))
 		{
-			if (value == "auto" || value == "on" || value == "off") privstandby = value;
+			if (word == "auto" || word == "on" || word == "off") privstandby = word;
 			else std::cerr << "Warning: unknown " << PRIVATESTANDBY << " '" << value << "' (auto, on or off), using '" << privstandby << "'" << std::endl;
 		}
 		else if (0 == key.compare(PRIVATEDEVICES))
 		{
-			if (value == "on")       private_devices = true;
-			else if (value == "off") private_devices = false;
+			if (word == "on")       private_devices = true;
+			else if (word == "off") private_devices = false;
 			else std::cerr << "Warning: unknown " << PRIVATEDEVICES << " '" << value << "' (on or off), using '" << (private_devices ? "on" : "off") << "'" << std::endl;
 		}
 		else if (0 == key.compare(DSTARGAININ))
@@ -275,19 +284,19 @@ bool CConfigure::ReadData(const std::string &path)
 			outgain_m17 = getSigned(key, value, outgain_m17);
 		else if (0 == key.compare(TRANSCODE))
 		{
-			if (value == "direct")     transcode_direct = true;
-			else if (value == "audio") transcode_direct = false;
+			if (word == "direct")     transcode_direct = true;
+			else if (word == "audio") transcode_direct = false;
 			else { std::cerr << "Warning: unknown " << TRANSCODE << " '" << value << "', using 'direct'" << std::endl; transcode_direct = true; }
 		}
 		else if (0 == key.compare(WORKERS))
 		{
 			// a bad value keeps 0: auto
-			workers = value == "auto" ? 0 : int(getUnsigned(key, value, 1, kMaxModules, 0));
+			workers = word == "auto" ? 0 : int(getUnsigned(key, value, 1, kMaxModules, 0));
 		}
 		else if (const int k = SameModeOf(key); k >= 0)
 		{
-			if (value == "off")                     same_mode[k] = false;
-			else if (value == "on")                same_mode[k] = true;
+			if (word == "off")                     same_mode[k] = false;
+			else if (word == "on")                same_mode[k] = true;
 			else
 			{
 				std::cerr << "Warning: unknown " << key << " '" << value << "' (on or off), using 'on'" << std::endl;
@@ -300,7 +309,7 @@ bool CConfigure::ReadData(const std::string &path)
 			std::istringstream words(value);
 			std::string serial, option;
 			words >> serial;
-			if (serial == "none")
+			if (lower(serial) == "none")
 			{
 				no_devices = true;
 				continue;
@@ -308,7 +317,7 @@ bool CConfigure::ReadData(const std::string &path)
 			device_serials.push_back(serial);
 			while (words >> option)
 			{
-				if (option == "mixed")
+				if (lower(option) == "mixed")
 					mixed_serials.push_back(serial);
 				else
 					std::cerr << "Warning: unknown option '" << option << "' of " << DEVICESERIAL << " " << serial << std::endl;
@@ -316,16 +325,16 @@ bool CConfigure::ReadData(const std::string &path)
 		}
 		else if (0 == key.compare(DEVICECOMPAND))
 		{
-			if (value == "linear")    device_compand = COMPAND_LINEAR;
-			else if (value == "ulaw") device_compand = COMPAND_ULAW;
-			else if (value == "alaw") device_compand = COMPAND_ALAW;
+			if (word == "linear")    device_compand = COMPAND_LINEAR;
+			else if (word == "ulaw") device_compand = COMPAND_ULAW;
+			else if (word == "alaw") device_compand = COMPAND_ALAW;
 			else std::cerr << "Warning: unknown " << DEVICECOMPAND << " '" << value << "', using 'linear'" << std::endl;
 		}
 		else if (0 == key.compare(DEVICECHANNELS))
 		{
-			if (value == "pool")         device_channels = 1;
-			else if (value == "balance") device_channels = 2;
-			else if (value == "fixed")   device_channels = 0;
+			if (word == "pool")         device_channels = 1;
+			else if (word == "balance") device_channels = 2;
+			else if (word == "fixed")   device_channels = 0;
 			else std::cerr << "Warning: unknown " << DEVICECHANNELS << " '" << value << "', using 'fixed'" << std::endl;
 		}
 		else if (0 == key.compare(DEVICESTICKY))
@@ -379,9 +388,9 @@ bool CConfigure::ReadData(const std::string &path)
 		}
 		else if (0 == key.compare(MONITORVIEW))
 		{
-			if (value == "cards") monitor_view = 1;
-			else if (value == "compact") monitor_view = 2;
-			else if (value == "auto") monitor_view = 0;
+			if (word == "cards") monitor_view = 1;
+			else if (word == "compact") monitor_view = 2;
+			else if (word == "auto") monitor_view = 0;
 			else std::cerr << "Warning: unknown " << MONITORVIEW << " '" << value << "', using 'auto'" << std::endl;
 		}
 		else if (0 == key.compare(MONITORSTATS))
@@ -395,9 +404,9 @@ bool CConfigure::ReadData(const std::string &path)
 		else if (0 == key.compare(STATSLOGRETAIN))
 			statslog_retain = (int)getUnsigned(key, value, 1, 8760, statslog_retain);
 		else if (0 == key.compare(CODECPLUGIN))
-			codec_plugins.push_back(value);
+			codec_plugins.push_back(word == "op25" || word == "codec2" ? word : value);
 		else if (const int k = ChoiceOfIni(key); k >= 0)
-			codec_choice[k] = value;
+			codec_choice[k] = word == "dvsi" || word == "op25" || word == "codec2" ? word : value;
 		else
 			unknown_lines.emplace_back(key, value);	// perhaps a codec plugin's, see CodecPlugins.cpp
 	}
@@ -406,8 +415,8 @@ bool CConfigure::ReadData(const std::string &path)
 	auto isAddress = [&](const std::string &a) {
 		return std::regex_match(a, IPv4RegEx) || std::regex_match(a, IPv6RegEx) || (a.size() <= 253 && std::regex_match(a, HostRegEx));
 	};
-	// p1 is a private channel: with one reflector it would be read as module P
-	const std::regex privateName("(^|[ \t/])p[0-9]+([ \t]|$)");
+	// P1 is a private channel: with one reflector it would be read as module P
+	const std::regex privateName("(^|[ \t/])[Pp][0-9]+([ \t]|$)");
 	for (const auto &[key, value] : { std::make_pair(STANDBYMODULES, &standbytmp), std::make_pair(DEVICEMODULES, &devmodstmp) })
 		if (std::regex_search(*value, privateName))
 		{

@@ -11,7 +11,7 @@
 // go through uint8_t, a char of 0x80 and up is negative.
 //
 // The private channels (PrivateChannels, for private calls between two stations) are
-// further modules of the link, called p1 to p26. Where a module has its letter they
+// further modules of the link, called P1 to P26. Where a module has its letter they
 // have their PrivateCode (PrivateCode.h). With one reflector that is their code here
 // too, on the slots from 26 on; with several they get codes as the modules do, after
 // all of them. Those overlap the PrivateCodes: only IsPrivate() tells a private channel.
@@ -40,13 +40,13 @@ public:
 	size_t ReflectorOf(char code) const;      // the reflector index of a code; Reflectors() for none
 	char LetterOf(char code) const;           // on the link: the letter, or a private channel's PrivateCode; 0 for none
 	bool IsPrivate(char code) const { return IsPrivateCode(LetterOf(code)); }
-	std::string Label(char code) const;       // "A" or "club/A", "p1" or "club/p1"; "" for ' ' / 0
+	std::string Label(char code) const;       // "A" or "club/A", "P1" or "club/P1"; "" for ' ' / 0
 	char CodeOfSlot(int slot) const;          // the code of a ModuleSlot (ModuleIndex.h); ' ' for none
 	std::string Codes(size_t r) const;        // the codes of reflector r: its modules, then its standby ones, then its private channels
 	std::string AllCodes() const;             // all reflectors in line order, modules before standby per reflector; then all private channels
 	std::string DeviceOrder() const { return m_devorder; } // DeviceModules as codes (empty: not given)
 	bool ParseLabels(const std::string &text, std::string &codes) const; // "SF" (one reflector) or "main/S club/A"; false on unknown/duplicate
-	std::string Labels(const std::string &codes, char sep) const;        // codes back to text; sep ' ' for ini/log, used by Save and JSON; one reflector: "SF", with private channels "S F p1"
+	std::string Labels(const std::string &codes, char sep) const;        // codes back to text; sep ' ' for ini/log, used by Save and JSON; one reflector: "SF", with private channels "S F P1"
 
 	// the module references of text as (reflector, letter): with one reflector
 	// letters (or name/Letter), with several name/Letter each; false with the
