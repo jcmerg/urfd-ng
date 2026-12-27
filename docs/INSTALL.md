@@ -61,7 +61,7 @@ The script asks its questions one after another. A value in `[brackets]` is the 
 | Transcoded modules | The modules whose audio is converted between modes, as many as your AMBE hardware allows; with a codec plugin as many as you like |
 | Admin page | Lets you manage talkgroups and see the live log in the dashboard. The script creates a password. Over plain `http://` the password crosses the network unencrypted: for use from outside answer yes to the HTTPS question above, or put a TLS proxy (Caddy, nginx) in front of port 8363, see [HTTPS.md](HTTPS.md) |
 | Register in the XLX directory | Lists the reflector in Pi-Star, WPSD and other hotspot software. Say **no** for now and register later, once the reflector works and is reachable from the internet |
-| Enable private calls | Lets two stations talk to each other alone, DMR hotspots and M17. Say **no** unless you want it: an M17 transmission to a station's callsign then goes to that station, not to the module, see [Private calls](CONFIGURATION.md#private-calls) |
+| Enable private calls | Lets two stations talk to each other alone, DMR hotspots and M17. Say **no** unless you want it: an M17 transmission to a name with a digit in it (a callsign, `TG262`) then goes to that station, not to the module, see [Private calls](CONFIGURATION.md#private-calls) |
 | Install Docker | Yes, if the script offers it |
 | Run the transcoder | 1 in Docker (the default), 2 natively with systemd |
 | IP address or host name of the reflector, Transcoded modules, Transcoder password | Only for 3 (transcoder only): the reflector's IP or host name, the modules to transcode and its `[Transcoder] Password` |

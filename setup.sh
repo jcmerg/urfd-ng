@@ -244,7 +244,7 @@ ask_reflector() {
     fi
     echo
     echo "Private calls let two stations talk to each other alone (DMR hotspots and M17)."
-    echo "An M17 transmission to a station's callsign then goes to that station, not to the module."
+    echo "An M17 transmission to a name with a digit in it (a callsign, TG262) then goes to that station, not to the module."
     if ask_yn "Enable private calls between stations?" n; then
         PRIVATE=true
     else

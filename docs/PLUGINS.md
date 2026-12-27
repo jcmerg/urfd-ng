@@ -96,7 +96,7 @@ ECodecType GetCodec(void) const override { return ECodecType::dmr; }
 
 ### Private calls
 
-A protocol can carry [private calls](CONFIGURATION.md#private-calls) between two stations (`reflector/PrivateCalls.h`, `g_Private`). One that overrides none of the three methods below takes no part: its clients are not found and it never gets the packet of such a call.
+A protocol can carry [private calls](CONFIGURATION.md#private-calls) between two stations (`reflector/PrivateCalls.h`, `g_Private`). A protocol whose `CarriesPrivate()` stays false takes no part: its clients are not found and it never gets the packet of such a call.
 
 | Method | Purpose |
 |---|---|

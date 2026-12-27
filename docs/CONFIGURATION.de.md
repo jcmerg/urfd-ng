@@ -769,32 +769,32 @@ Zwei Stationen sprechen allein miteinander, außerhalb der Module: Niemand sonst
 ```ini
 [Private]
 Enable = true
-# Channels = 8                 # tcd-Kanäle für private Rufe (0-26), beim Start gelesen
+# Channels = 8                 # tcd-Kanäle für private Rufe (0-26), gelesen, wenn private Rufe zum ersten Mal eingeschaltet werden
 # MaxTx = 0                    # Sekunden, die ein Durchgang dauern darf, 0 = keine Grenze (0-3600)
 # LocationTimeout = 1440       # Minuten, die eine Station nach dem letzten Hören erreichbar bleibt (1-10080)
 # ReplyTimeout = 10            # Minuten, in denen eine Antwort den Weg des Rufs zurückgeht, 0 = immer dahin, wo die Station zuletzt gehört wurde (0-1440)
-# Messages = true              # Textnachrichten zwischen M17-Stationen
+# Messages = true              # Textnachrichten zwischen M17-Stationen (false: eine Nachricht an ein Rufzeichen wird verworfen, nicht aufs Modul gesendet)
 ```
 
-**Mit privaten Rufen ist ein M17-Client, dessen Ziel das Rufzeichen einer Station ist, nicht auf seinem Modul zu hören.** Das gilt für fast jedes Ziel mit einer Ziffer darin, `TG262` und `YSF001 A` ebenso wie `N0CALL`: Die Aussendung geht an die Station dieses Namens oder, wenn es keine gibt, nirgendwohin (ebenso eine Textnachricht). Nur `@ALL`, `ECHO`, `PARROT`, Reflektor-Adressen (`URF999 B`, `M17-XXX B`, `XLX363 C`, `DCS001 C`, `XRF001 B`, `REF001C`) und Wörter ohne Ziffer bleiben auf dem Modul. Ein Funkgerät oder eine App, die an den Reflektor als `URF999 B` oder an `@ALL` sendet, ist nicht betroffen. Ein Name aus 8 oder 9 Zeichen ohne Zusatz (`DL100ABC`) lässt sich von M17 aus nicht rufen und wird verworfen, weil von einem Rufzeichen nur 7 Zeichen behalten werden.
+**Mit privaten Rufen ist ein M17-Client, dessen Ziel das Rufzeichen einer Station ist, nicht auf seinem Modul zu hören.** Das gilt für fast jedes Ziel mit einer Ziffer darin, `TG262` und `YSF001 A` ebenso wie `N0CALL`: Die Aussendung geht an die Station dieses Namens oder, wenn es keine gibt, nirgendwohin (ebenso eine Textnachricht). Nur `@ALL`, `ECHO`, `PARROT`, Reflektor-Adressen (`URF999 B`, `M17-XXX B`, `XLX999 C`, `DCS001 C`, `XRF001 B`, `REF001C`) und Wörter ohne Ziffer bleiben auf dem Modul. Ein Funkgerät oder eine App, die an den Reflektor als `URF999 B` oder an `@ALL` sendet, ist nicht betroffen. Ein Name aus 8 oder 9 Zeichen ohne Zusatz (`N0CALLAB`) lässt sich von M17 aus nicht rufen und wird verworfen, weil von einem Rufzeichen nur 7 Zeichen behalten werden.
 
 | Anrufer | Gerufen | Sprache | Textnachricht |
 |---|---|---|---|
-| DMR (`[MMDVM]`) | DMR (`[MMDVM]`) | ja | verworfen |
-| DMR (`[MMDVM]`) | M17 | ja | verworfen |
+| DMR (`[MMDVM]`) | DMR (`[MMDVM]`) | ja | nein |
+| DMR (`[MMDVM]`) | M17 | ja | nein |
 | M17 | DMR (`[MMDVM]`) | ja | verworfen |
 | M17 | M17 | ja | ja |
 
-Stationen an anderen Protokollen und Anbindungen (MMDVMClient, OpenBridge, D-Star, YSF, Kopplungen, Plugins) rufen nicht und werden nicht gerufen. Eine DMR-Station tastet einen privaten Ruf an die ID der anderen Station (Sprechgruppen und die Kommandos 4000 bis 4026 gelten wie sonst); eine M17-Station sendet an ihr Rufzeichen, mit oder ohne Zusatz (`N0CALL` erreicht `N0CALL-P`).
+Eine DMR-Station sendet hier keine privaten Nachrichten; eine Nachricht von M17 an eine DMR-Station wird verworfen. Stationen an anderen Protokollen und Anbindungen (MMDVMClient, OpenBridge, D-Star, YSF, Kopplungen, Plugins) rufen nicht und werden nicht gerufen. Eine DMR-Station tastet einen privaten Ruf an die ID der anderen Station (Sprechgruppen und die Kommandos 4000 bis 4026 gelten wie sonst); eine M17-Station sendet an ihr Rufzeichen, mit oder ohne Zusatz (`N0CALL` erreicht `N0CALL-P`).
 
-- **Station finden**: Jede angenommene Aussendung eines Hotspots oder M17-Clients dieses Reflektors (auch ein Gruppenruf oder ein Kommando) merkt sich für `LocationTimeout` Minuten, wo die Station ist. Ein Hotspot, der sich mit der ID (oder der ID und zwei Ziffern mehr; Repeater mit 6-stelliger ID nicht) angemeldet hat, wird auch ohne gehört worden zu sein gefunden. Eine ID geht an den Hotspot, sonst an den M17-Client, dessen Rufzeichen die ID-Datenbank dazu nennt; ein Rufzeichen geht an den M17-Client dieses Namens (sonst dasselbe Rufzeichen mit anderem Zusatz), sonst an die darunter gehörte DMR-Station, sonst an den Hotspot der ID, die die Datenbank dazu nennt. Ohne Treffer wird der Ruf verworfen.
-- **Anrufer**: DMR zu M17 braucht das Rufzeichen des Anrufers in der ID-Datenbank, M17 zu DMR seine DMR-ID dort. `FallbackDmrId` wird nicht benutzt. Eine Station auf der Blacklist oder im Nur-Hören-Modus ruft nicht, `BlockProtocols` gilt zwischen den Protokollen.
+- **Station finden**: Jede angenommene Aussendung eines Hotspots oder M17-Clients dieses Reflektors (auch ein Gruppenruf oder ein Kommando) merkt sich für `LocationTimeout` Minuten, wo die Station ist. Ein Hotspot, der sich mit der ID (oder der ID und zwei Ziffern mehr; Repeater mit 6-stelliger ID nicht) angemeldet hat, wird auch ohne gehört worden zu sein gefunden. Die Suche geht in dieser Reihenfolge. Eine ID: ein laufendes Gespräch oder wo diese ID zuletzt gehört wurde, dann ein darunter angemeldeter Hotspot, dann der M17-Client, dessen Rufzeichen die ID-Datenbank dazu nennt. Ein Rufzeichen: ein laufendes Gespräch oder wo es zuletzt gehört wurde, dann der M17-Client dieses Namens (sonst dasselbe Rufzeichen mit anderem Zusatz), dann die zuletzt darunter gehörte DMR-ID, dann der Hotspot der ID, die die Datenbank dazu nennt. Ohne Treffer wird der Ruf verworfen.
+- **Anrufer**: DMR zu M17 braucht das Rufzeichen des Anrufers in der ID-Datenbank, M17 zu DMR seine DMR-ID dort. `FallbackDmrId` wird nicht benutzt. Eine Station auf der Blacklist oder ein M17-Client im Nur-Hören-Modus ruft nicht, `BlockProtocols` gilt zwischen den Protokollen.
 - **Antworten**: `ReplyTimeout` Minuten nach einem Ruf geht die Antwort der anderen Station den Weg des Rufs zurück (derselbe Client und Slot), egal wo sie seitdem gehört wurden.
-- **Besetzt**: Ein Zeitschlitz eines Hotspots oder ein M17-Client als Ganzes trägt einen Ruf zur Zeit. Ein Ruf auf einen Slot, auf dem ein anderer Ruf läuft oder vor weniger als 5 s endete, wird verworfen, nicht eingereiht; die Antwort des Gesprächspartners wartet diese 5 s nicht ab. Das eigene Tasten des Anrufers bekommt seinen Slot immer.
+- **Besetzt**: Ein Zeitschlitz eines Hotspots oder ein M17-Client als Ganzes trägt einen Ruf zur Zeit. Ein Ruf auf einen Slot, auf dem ein anderer Ruf läuft oder vor weniger als 5 s endete, wird verworfen, nicht eingereiht. Die Antwort des Gesprächspartners wartet diese 5 s nicht ab, nur bis das eigene Senden des gerufenen Clients beendet ist. Das eigene Tasten des Anrufers bekommt seinen Slot immer.
 - **Audio**: Ein Ruf wird in einem privaten Kanal des Transcoders codiert (`Channels` davon, je einer pro Ruf; [tcd/README.de.md](../tcd/README.de.md#private-rufe)), der ihn auch auf den Pegel aller anderen Rufe bringt. Ohne tcd oder ohne freien Kanal gehen DMR zu DMR und M17 zu M17 direkt und ohne AGC durch, DMR zu M17 und M17 zu DMR werden verworfen. Ein hängender tcd wird nach bis zu 20 s aufgegeben; ein Ruf, der in dieser Zeit beginnt, kann stumm sein. `MaxTx` beendet einen Durchgang wie [`[Modules] MaxTx`](#begrenzung-der-sendezeit).
 - **Verschlüsselung**: Verschlüsselte DMR-Rufe werden nicht übertragen. Es wird nicht bemerkt, wenn dem Header das Privacy-Bit fehlt und der PI-Header verloren geht; ein Ruf, dessen Header verloren ging, beginnt 60 ms später.
 - **Nicht zu sehen**: Private Rufe und Nachrichten stehen in keiner Last-Heard-Liste, keinem Dashboard, keinem WebSocket, keinem XML und keinem Admin-Status. Das Log nennt Beginn, Ende, Kanal (`p1`), Protokolle und den Grund eines Verwerfens, aber keine Station. Texte von M17-Nachrichten stehen gar nicht im Log, auch bei `@ALL` nicht.
-- **Neu laden**: Ein SIGHUP setzt alles außer `Channels` ein; Ausschalten beendet laufende Rufe und vergisst, wo die Stationen waren.
+- **Neu laden**: Ein SIGHUP setzt alles außer `Channels` ein; das wird gelesen, wenn private Rufe zum ersten Mal eingeschaltet werden (Start oder Reload), und bleibt dann; Ausschalten beendet laufende Rufe und vergisst, wo die Stationen waren.
 
 ## Protokolle sperren
 
@@ -1007,4 +1007,4 @@ sudo pkill -HUP -x urfd
 - Einstellungen der Admin-Schnittstelle
 - Echo-Modul
 - Port, Bindungsadresse und Passwort des Transcoders
-- `[Private] Channels`
+- `[Private] Channels`, wenn private Rufe per Reload eingeschaltet wurden (die Zahl bleibt bis zum Neustart)
