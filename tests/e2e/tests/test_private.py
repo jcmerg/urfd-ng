@@ -1006,3 +1006,141 @@ def test_m17_switched_off_in_call():
             m17_call(grace, DL1HHH, speech(1))
             air.quiet(heidi)
             assert [(s.src, s.dst) for c in (heidi, air.m17) for s in air.heard(c)] == [(DL1GGG, "@ALL")] * 2
+
+
+# ------------------------------------------------------------------ M17 text messages
+
+TEXT = "SECRETTEXT7"
+
+
+def sms(sender, to, text=TEXT):
+    """a text message of an M17 client, as it goes out on the air"""
+    return sender.send_packet(text.encode() + b"\0", dst=to)
+
+
+def message_log(air):
+    """what the log says of messages: never their text"""
+    log = air.log()
+    assert not [line for line in log if TEXT in line], log
+    return [line for line in air.private_log() if "essage" in line]
+
+
+def got_packets(air):
+    """who got a message: {client: [packets]} of the M17 clients"""
+    return {c: [p for _, p in c.packets] for c in air.m17s if c.packets}
+
+
+def test_m17_message():
+    """A message to a station goes to that station alone, unchanged; no list, event or log line has it."""
+    grace, heidi = Air.station(DL1GGG), Air.station(DL1HHH)
+    with Air("m17_message", grace, heidi) as air:
+        for c in air.m17s:
+            c.packets.clear()
+        sent = sms(grace, DL1HHH)
+        time.sleep(1.0)
+        sms(air.m17, DL1GGG)            # a listen-only client sends none
+        time.sleep(0.5)
+        assert got_packets(air) == {heidi: [sent]}
+        assert_private(air, (GRACE, HEIDI))
+        assert len(message_log(air)) == 1, air.private_log()
+        assert not [e for e in last_heard_list(HOST) if DL1GGG in json.dumps(e)]
+        assert len([line for line in air.log() if "listen-only" in line]) == 1, air.log()
+
+
+def test_m17_message_reply():
+    """The answer goes back, both ways, like a call."""
+    grace, heidi = Air.station(DL1GGG), Air.station(DL1HHH)
+    with Air("m17_message_reply", grace, heidi) as air:
+        for c in air.m17s:
+            c.packets.clear()
+        first = sms(grace, DL1HHH)
+        second = sms(heidi, DL1GGG, "answer")
+        time.sleep(1.0)
+        assert got_packets(air) == {heidi: [first], grace: [second]}
+        assert_private(air, (GRACE, HEIDI))
+
+
+def test_m17_message_unknown():
+    grace = Air.station(DL1GGG)
+    with Air("m17_message_unknown", grace) as air:
+        for c in air.m17s:
+            c.packets.clear()
+        sms(grace, "DL9ZZZ")
+        time.sleep(1.0)
+        assert not got_packets(air)
+        assert_private(air, (GRACE, "DL9ZZZ"))
+        assert len([line for line in message_log(air) if "dropped: not reachable" in line]) == 1, air.private_log()
+
+
+def test_m17_message_to_dmr():
+    """Not yet: a message to a DMR station is dropped, and it does not make a conversation."""
+    grace = Air.station(DL1GGG)
+    with Air("m17_message_to_dmr", grace) as air:
+        for c in air.m17s:
+            c.packets.clear()
+        key_up(air.alice)
+        sms(grace, DL1AAA)
+        time.sleep(1.0)
+        assert not got_packets(air)
+        assert len([line for line in message_log(air) if "dropped" in line]) == 1, air.private_log()
+        # the answer by voice finds no conversation: Alice's call goes where it would have gone
+        n = len(call(air.alice, GRACE, speech(1))["sent_frames"])
+        air.quiet(grace)
+        assert_private(air, (ALICE, GRACE), {grace: 1})
+        assert_m17(grace, air.heard(grace)[0], DL1AAA, DL1GGG)
+
+
+def test_m17_message_long_callsign():
+    """Eight characters: not the station of their first seven."""
+    grace, other = Air.station(DL1GGG), Air.station("DL100AB", listen=True)
+    with Air("m17_message_long_callsign", grace, other) as air:
+        for c in air.m17s:
+            c.packets.clear()
+        sms(grace, "DL100ABC")
+        time.sleep(1.0)
+        assert not got_packets(air)
+        assert_private(air, (GRACE, "DL100AB"))
+        assert len([line for line in message_log(air) if "dropped: not reachable" in line]) == 1, air.private_log()
+
+
+def test_m17_message_all():
+    """To @ALL as before: the module, not the sender; the log has the packet but not its text."""
+    grace, heidi = Air.station(DL1GGG), Air.station(DL1HHH)
+    with Air("m17_message_all", grace, heidi) as air:
+        for c in air.m17s:
+            c.packets.clear()
+        sent = sms(grace, "@ALL")
+        time.sleep(1.0)
+        assert got_packets(air) == {heidi: [sent], air.m17: [sent]}
+        assert not [line for line in air.log() if TEXT in line], air.log()
+        assert len([line for line in air.log() if "M17 packet mode data (type 5) on module A" in line]) == 1, air.log()
+        assert not message_log(air), air.private_log()
+
+
+def test_m17_message_off():
+    """[Private] Messages = false: a message to a station is dropped, one to @ALL is not."""
+    grace, heidi = Air.station(DL1GGG), Air.station(DL1HHH)
+    with Air("m17_message_off", grace, heidi) as air, RELOAD.ini_changed("[Private]\nMessages = false\n"):
+        for c in air.m17s:
+            c.packets.clear()
+        sms(grace, DL1HHH)
+        time.sleep(1.0)
+        assert not got_packets(air)
+        assert_private(air, (GRACE, HEIDI))
+        assert len([line for line in message_log(air) if "dropped: messages are off" in line]) == 1, air.private_log()
+        sent = sms(grace, "@ALL")
+        time.sleep(1.0)
+        assert got_packets(air) == {heidi: [sent], air.m17: [sent]}
+
+
+def test_m17_message_disabled():
+    """[Private] Enable = false: as in 4.48.4, a packet to a station goes to the module."""
+    grace, heidi = Air.station(DL1GGG), Air.station(DL1HHH)
+    with Air("m17_message_disabled", grace, heidi) as air, RELOAD.ini_changed("[Private]\nEnable = false\n"):
+        for c in air.m17s:
+            c.packets.clear()
+        sent = sms(grace, DL1HHH)
+        time.sleep(1.0)
+        assert got_packets(air) == {heidi: [sent], air.m17: [sent]}
+        assert not [line for line in air.log() if TEXT in line], air.log()
+        assert not message_log(air), air.private_log()

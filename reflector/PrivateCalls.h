@@ -67,8 +67,9 @@ public:
 	// of the call on this channel, also for the packets of it still queued when it
 	// closed; nullptr when its target is gone. From any thread
 	std::shared_ptr<const SPrivateRoute> GetRoute(char code) const;
-	// the target of a message, nullptr: none (logged); no stream, no slot taken.
-	// Call with the clients locked
+	// the target of a message, nullptr: none (logged); no stream, no slot taken. Only from
+	// M17 to M17 so far, and with [Private] Messages on. A message that is dropped is not
+	// remembered as a conversation. Call with the clients locked
 	std::shared_ptr<const SPrivateRoute> FindMessageTarget(const SStationId &from, const SStationId &to, std::shared_ptr<CClient> source);
 	// the client is about to be removed (CClients::RemoveClient calls it): the calls to
 	// it end at once, those from it at its protocol's next CheckStreamsTimeout
@@ -108,6 +109,7 @@ private:
 	std::array<SChannel, kMaxPrivate> m_Channel;
 	std::atomic<bool> m_Made { false };	// the streams and routers are there
 	std::atomic<bool> m_Enabled { false };	// changes to false with the clients locked: no Open runs then
+	std::atomic<bool> m_Messages { true };	// [Private] Messages
 	std::atomic<int> m_Channels { 0 };	// [Private] Channels as they were made
 	mutable std::mutex m_Mutex;
 	CStationTable m_Table;	// under m_Mutex

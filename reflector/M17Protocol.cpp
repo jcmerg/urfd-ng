@@ -374,10 +374,16 @@ bool CM17Protocol::PrivateDestination(const uint8_t *addr, std::string &callsign
 // is a station's (private), the log is public
 std::string CM17Protocol::LogSource(const uint8_t *src, const uint8_t *dst) const
 {
-	std::string to;
-	if ( g_Private.IsEnabled() && PrivateDestination(dst, to) )
+	if ( IsPrivateTo(dst) )
 		return "its source";
 	return "source '" + M17Address(src) + "'";
+}
+
+// a station's name with [Private] on: the packet or stream goes to the station or nowhere
+bool CM17Protocol::IsPrivateTo(const uint8_t *dst) const
+{
+	std::string to;
+	return g_Private.IsEnabled() && PrivateDestination(dst, to);
 }
 
 bool CM17Protocol::OnPrivateFrameIn(const CBuffer &Buffer, const CIp &Ip, std::unique_ptr<CDvHeaderPacket> &Header, std::unique_ptr<CDvFramePacket> &Frame)
@@ -876,16 +882,20 @@ void CM17Protocol::OnPacketModePacketIn(const CBuffer &Buffer, const CIp &Ip, ch
 	CCallsign src, rpt1, rpt2;
 	src.CodeIn(Buffer.data() + 10);
 	bool heard = false;
+	std::string to;
 
 	CClients *clients = g_Reflector.GetClients();
 	std::shared_ptr<CClient>sender = (' ' == peerModule) ? clients->FindClient(Ip, EProtocol::m17) : clients->FindClient(Ip, EProtocol::m17, peerModule);
 	if ( !IsM17ClientCallsign(Buffer.data() + 10) )
 	{
-		std::cout << "M17 packet mode data from " << Ip << " dropped, source '" << M17Address(Buffer.data() + 10) << "' doesn't look like a callsign" << std::endl;
+		std::cout << "M17 packet mode data from " << Ip << " dropped, " << LogSource(Buffer.data() + 10, Buffer.data() + 4) << " doesn't look like a callsign" << std::endl;
 	}
 	else if ( (sender != nullptr) && std::static_pointer_cast<CM17Client>(sender)->IsListenOnly() )
 	{
-		std::cout << "M17 listen-only client " << sender->GetCallsign() << " sent packet mode data, ignored" << std::endl;
+		std::cout << "M17 listen-only client";
+		if ( !IsPrivateTo(Buffer.data() + 4) )
+			std::cout << ' ' << sender->GetCallsign();
+		std::cout << " sent packet mode data, ignored" << std::endl;
 	}
 	else if ( sender != nullptr )
 	{
@@ -908,6 +918,11 @@ void CM17Protocol::OnPacketModePacketIn(const CBuffer &Buffer, const CIp &Ip, ch
 			Send(reply, Ip);
 			std::cout << "M17 parrot packet from " << src << " played back to " << sender->GetCallsign() << " at " << Ip << std::endl;
 		}
+		// a station's name: to the station or nowhere, never to the module
+		else if ( (' ' == peerModule) && g_Private.IsEnabled() && PrivateDestination(Buffer.data() + 4, to) )
+		{
+			OnPrivateMessage(Buffer, src, to, sender);
+		}
 		else
 		{
 			// last heard once the clients are released, the reflector module as RPT2 like a stream
@@ -916,16 +931,7 @@ void CM17Protocol::OnPacketModePacketIn(const CBuffer &Buffer, const CIp &Ip, ch
 			rpt2 = g_Reflector.GetCallsign();
 			rpt2.SetCSModule(module);
 
-			std::cout << "M17 packet mode data (type " << unsigned(Buffer.data()[34]) << ") on module " << module << " from " << src;
-			// SMS: print the text, up to the terminating zero
-			if ( 0x05U == Buffer.data()[34] )
-			{
-				std::string text;
-				for ( auto p = Buffer.data() + 35; p < Buffer.data() + Buffer.size() - 2 && *p; p++ )
-					text += isprint(*p) ? char(*p) : '.';
-				std::cout << ": \"" << text << "\"";
-			}
-			std::cout << std::endl;
+			std::cout << "M17 packet mode data (type " << unsigned(Buffer.data()[34]) << ") on module " << module << " from " << src << std::endl;
 
 			// forward it unchanged to all other M17 clients linked to the module, and from
 			// a local client also to interlinked reflectors (not legacy ones), as mrefd does
@@ -959,6 +965,23 @@ void CM17Protocol::OnPacketModePacketIn(const CBuffer &Buffer, const CIp &Ip, ch
 	{
 		g_Reflector.GetUsers()->Hearing(src, rpt1, rpt2, "M17");
 		g_Reflector.ReleaseUsers();
+	}
+}
+
+// a message to a station, with the clients locked: to that station unchanged, else dropped
+// (logged). Not a module's packet: no last heard, no text and no station in the log
+void CM17Protocol::OnPrivateMessage(const CBuffer &Buffer, const CCallsign &src, const std::string &to, const std::shared_ptr<CClient> &sender)
+{
+	if ( to.empty() )
+	{
+		std::cout << "Private message from M17 dropped: not reachable" << std::endl;
+		return;
+	}
+	const auto route = g_Private.FindMessageTarget({ 0, CPrivateCalls::StationName(src) }, { 0, to }, sender);
+	if ( route )
+	{
+		Send(Buffer, route->target->GetIp());
+		std::cout << "Private message M17 -> M17 delivered" << std::endl;
 	}
 }
 

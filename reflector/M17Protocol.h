@@ -90,7 +90,9 @@ protected:
 	// whether a destination address is a station's callsign, and that as SStationId has it
 	// (empty: one no station can be found under)
 	bool PrivateDestination(const uint8_t *addr, std::string &callsign) const;
+	bool IsPrivateTo(const uint8_t *dst) const;
 	std::string LogSource(const uint8_t *src, const uint8_t *dst) const;
+	void OnPrivateMessage(const CBuffer &, const CCallsign &src, const std::string &to, const std::shared_ptr<CClient> &sender);
 
 	// client helpers
 	bool IsListenOnlyClient(const CIp &);

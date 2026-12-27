@@ -85,6 +85,7 @@ bool CPrivateCalls::Enable(void)
 		std::lock_guard<std::mutex> lock(m_Mutex);
 		m_Table.SetTimeouts(g_Configure.GetUnsigned(g_Keys.priv.locationtimeout), g_Configure.GetUnsigned(g_Keys.priv.replytimeout));
 	}
+	m_Messages = g_Configure.GetBoolean(g_Keys.priv.messages);
 	if (!m_Made)
 	{
 		const int channels = int(g_Configure.GetUnsigned(g_Keys.priv.channels));
@@ -373,7 +374,16 @@ std::shared_ptr<const SPrivateRoute> CPrivateCalls::FindMessageTarget(const SSta
 {
 	if (!m_Enabled)
 		return nullptr;
-	auto route = FindRoute("Private message", from, to, source, 0);
+	static const char *what = "Private message";
+	if (!m_Messages)
+	{
+		SPrivateRoute none;
+		none.source = source;
+		return Drop(what, none, "messages are off");
+	}
+	auto route = FindRoute(what, from, to, source, 0);
+	if (route && !(IsM17(*route->source) && IsM17(*route->target)))
+		return Drop(what, *route, "only between M17 stations so far");
 	if (route)
 	{
 		std::lock_guard<std::mutex> lock(m_Mutex);
