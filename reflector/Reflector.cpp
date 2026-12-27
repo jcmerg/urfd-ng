@@ -687,8 +687,7 @@ void CReflector::EndStream(std::shared_ptr<CPacketStream> stream)
 			}
 		}
 
-		if ( !stream->IsLastPushed() )
-			stream->PushEndPacket();
+		stream->PushEndPacket();	// unless it has its last packet
 
 		// and the router has sent it out (it reads the stream's owner while it does)
 		for (int waitMs = 0; !stream->IsEnded() && waitMs < 200; waitMs += 10)

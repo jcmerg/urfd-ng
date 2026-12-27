@@ -209,6 +209,11 @@ def assert_call(stream, src, dst, frames=None, slot=2):
         assert len(stream.frames) == frames, (len(stream.frames), frames)
 
 
+def terminators(hotspot):
+    """the ends of transmission a hotspot got since the start, or since the last again()"""
+    return len([p for _, p in hotspot.raw_rx if p[15] & 0x3F == 0x22])
+
+
 def assert_private(air, parties, private=None, group=(), talked=()):
     """private: {client: number of private streams it must have, none for the others}.
     group: the clients that may hear a group call, the others hear nothing at all.
@@ -262,6 +267,7 @@ def test_dmr_to_dmr():
         s = air.heard(air.bob)[0]
         assert_call(s, ALICE, BOB, len(sent))
         assert all(p[1][15] & 0x40 for p in air.bob.raw_rx)
+        assert terminators(air.bob) == 1
         assert s.meta["rptr_id"] == BOB
         # the embedded LC: the voice LC in turn with the talker alias
         m = s.meta
@@ -277,6 +283,8 @@ def test_dmr_to_dmr():
         air.alice.send_pcm(pcm)
         air.quiet(air.bob)
         group = audio.quality(pcm, air.pcm(air.bob), "module")
+        assert terminators(air.bob) == 1
+        assert [s.ended for s in air.heard(air.m17)] == [True], air.caps[air.m17].summary()
         floor = audio.quality(pcm, audio.decode("dmr", encode_pcm(pcm)))["pesq"] - floors.get("dmr_loopback_margin")
         assert private["pesq"] >= floor, (private, floor)
         assert abs(private["level_deg"] - group["level_deg"]) <= 2.0, (private, group)
@@ -1257,11 +1265,29 @@ def test_tcd_lost_in_call():
             wait_log(air, r"Private call p\d+ .* ended")
             air.quiet()
             assert_private(air, (ALICE, BOB), {air.bob: 1})
-            # (no terminator: the last frame went to that tcd, as on a module)
-            assert 40 <= len(air.heard(air.bob)[0].frames) < 200, air.caps[air.bob].summary()
+            s = air.heard(air.bob)[0]
+            assert 40 <= len(s.frames) < 200, air.caps[air.bob].summary()
+            assert s.ended and terminators(air.bob) == 1, air.caps[air.bob].summary()
             air.again()
             assert_direct(air, air.alice, ALICE, air.bob, BOB)
             assert_private(air, (ALICE, BOB), {air.bob: 1})
+
+
+def test_tcd_lost_on_module():
+    """The same on a module: the listeners get one end of transmission, though the frame with
+    the source's went to the tcd that is gone."""
+    with Air("tcd_lost_on_module") as air:
+        t = background(air.alice.send_pcm, speech(5))
+        air.on_air(air.bob, 1.0)
+        with without_tcd():
+            assert t.is_alive()
+            t.join()
+            wait_log(air, "Closing stream of module A")
+            air.quiet(air.bob, air.m17)
+            for c in (air.bob, air.m17):
+                got = air.heard(c)
+                assert len(got) == 1 and got[0].ended and 40 <= len(got[0].frames) < 200, air.caps[c].summary()
+            assert terminators(air.bob) == 1
 
 
 @pytest.mark.slow
@@ -1286,6 +1312,7 @@ def test_tcd_frozen():
             air.quiet(lena)
             assert [(s.frames, s.ended) for s in air.heard(lena)] == [(sent, True)], air.caps[lena].summary()
             assert_private(air, (ALICE, BOB), {air.bob: 1}, group=[lena])
+            assert air.heard(air.bob)[0].ended and terminators(air.bob) == 1, air.caps[air.bob].summary()
             late = [round(time.monotonic() - h.last_pong, 1) for h in air.hotspots]
             assert max(late) < 6.5, late        # they ping every 5 s
             wait_log(air, r"module 'p\d+' sent nothing", 8, timeout=30)

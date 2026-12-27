@@ -58,7 +58,11 @@ bool CPacketStream::OpenPacketStream(const CDvHeaderPacket &DvHeader, std::share
 	if ( !m_bOpen )
 	{
 		// update status
-		m_bLastPushed = false;
+		{
+			std::lock_guard<std::mutex> lock(m_EndMutex);
+			m_bLastPushed = false;
+			m_bEndMade = false;
+		}
 		m_bLastRouted = false;
 		m_bEcho = echo;
 		m_bCut = false;
@@ -261,11 +265,7 @@ void CPacketStream::Push(std::unique_ptr<CPacket> Packet)
 void CPacketStream::PushFrame(std::unique_ptr<CPacket> Packet)
 {
 	if (Packet->IsDvFrame())
-	{
 		Packet->UpdatePids(m_uiPacketCntr++);
-		if (Packet->IsLastPacket())
-			m_bLastPushed = true;
-	}
 	if ( m_Transcode && Packet->IsDvFrame() && Packet->IsLocalOrigin())
 	{
 		// yes, push packet to trancoder queue
@@ -278,14 +278,31 @@ void CPacketStream::PushFrame(std::unique_ptr<CPacket> Packet)
 	else
 	{
 		// no, just bypass transcoder
-		m_Queue.Push(std::move(Packet));
+		std::lock_guard<std::mutex> lock(m_EndMutex);
+		Enqueue(std::move(Packet));
 	}
 }
 
-// A stream that ends without its last packet (lost, or the source stopped
-// sending) gets one here, so every protocol sends its normal end of
-// transmission (DMR terminator, YSF/NXDN/P25 terminator, D-Star end frame, M17
-// EOS, ...). It holds silence in every codec and bypasses the transcoder.
+void CPacketStream::Enqueue(std::unique_ptr<CPacket> Packet)
+{
+	if (Packet->IsDvFrame() && Packet->IsLastPacket())
+		m_bLastPushed = true;
+	m_Queue.Push(std::move(Packet));
+}
+
+void CPacketStream::ReturnPacket(std::unique_ptr<CPacket> Packet)
+{
+	std::lock_guard<std::mutex> lock(m_EndMutex);
+	// an answer that comes after EndStream gave up waiting: nothing goes behind the end
+	if (!m_bEndMade)
+		Enqueue(std::move(Packet));
+}
+
+// A stream that ends without its last packet (lost on the way or in a transcoder
+// that went, or the source stopped sending) gets one here, so every protocol
+// sends its normal end of transmission (DMR terminator, YSF/NXDN/P25 terminator,
+// D-Star end frame, M17 EOS, ...). It holds silence in every codec and bypasses
+// the transcoder.
 void CPacketStream::PushEndPacket(void)
 {
 	static const uint8_t dstar[9]   = { 0x9E, 0x8D, 0x32, 0x88, 0x26, 0x1A, 0x3F, 0x61, 0xE8 };
@@ -296,7 +313,8 @@ void CPacketStream::PushEndPacket(void)
 	static const uint8_t c2_1600[8] = { 0x0C, 0x41, 0x09, 0x03, 0x0C, 0x41, 0x09, 0x03 };
 	static const uint8_t imbe[11]   = { 0x04, 0x0C, 0xFD, 0x7B, 0xFB, 0x7D, 0xF2, 0x7B, 0x3D, 0x9E, 0x45 };
 
-	if ( !m_bOpen )
+	std::lock_guard<std::mutex> lock(m_EndMutex);
+	if ( !m_bOpen || m_bLastPushed )
 		return;
 
 	const ECodecType codec = m_DvHeader.GetCodecIn();
@@ -325,8 +343,8 @@ void CPacketStream::PushEndPacket(void)
 	if ( !m_DvHeader.IsLocalOrigin() )
 		frame->SetRemotePeerOrigin();
 	frame->UpdatePids(m_uiPacketCntr++);
-	m_bLastPushed = true;
-	m_Queue.Push(std::move(frame));
+	m_bEndMade = true;
+	Enqueue(std::move(frame));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////
