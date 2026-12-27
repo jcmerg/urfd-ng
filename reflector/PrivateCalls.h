@@ -104,7 +104,7 @@ private:
 	static bool FindM17Client(const std::string &name, SPrivateRoute &route);
 	uint32_t HeardIdOf(const CCallsign &, uint32_t client) const;
 	int PickStream(bool dmr, bool sameCodec) const;
-	void Reached(const SPrivateRoute &, const SStationId &from, const SStationId &to);	// under m_Mutex
+	void Reached(const SPrivateRoute &, const SStationId &from, const SStationId &to, bool ended);	// under m_Mutex
 
 	std::array<SChannel, kMaxPrivate> m_Channel;
 	std::atomic<bool> m_Made { false };	// the streams and routers are there

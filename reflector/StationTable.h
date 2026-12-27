@@ -32,6 +32,7 @@ struct SStationPlace
 	uint32_t client = 0;
 	uint8_t slot = 0;
 	bool link = false;
+	bool operator==(const SStationPlace &o) const { return client == o.client && slot == o.slot; }
 };
 
 class CStationTable
@@ -41,9 +42,13 @@ public:
 	void SetTimeouts(unsigned locationMin, unsigned replyMin);
 	// a station was heard: a link never replaces a local entry that is still valid
 	void Heard(const SStationId &, const SStationPlace &, PrivateClock::time_point now);
-	// a call or message from one station reached the other: they answer each other
-	// the way it went, until ReplyTimeout after the last transmission
+	// a call or message from one station reached the other: they answer each other the
+	// way it went. The way to a station holds until ReplyTimeout after its own last
+	// transmission to the other (at first: after the other's), so that one who calls
+	// again and again finds it where it is heard by then
 	void Reached(const SStationId &from, const SStationPlace &, const SStationId &to, const SStationPlace &, PrivateClock::time_point now);
+	// and that call ended: the time for the answer begins
+	void Ended(const SStationId &from, const SStationPlace &, const SStationId &to, const SStationPlace &, PrivateClock::time_point now);
 	// where "to" is for a transmission from "from": a conversation first, then the table
 	std::optional<SStationPlace> Find(const SStationId &from, const SStationId &to, PrivateClock::time_point now) const;
 	// the DMR IDs heard and still valid, the one heard last first; client: only those there, 0: all

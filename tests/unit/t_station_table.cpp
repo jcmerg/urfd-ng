@@ -58,12 +58,42 @@ static void ReplyGoesBack()
 	// the caller finds its target where the call went
 	p = t.Find(A, B, t0 + min(2));
 	CHECK(p && p->client == 2 && p->slot == 2);
-	// every transmission between them keeps it
-	t.Reached(B, {2, 2, false}, A, {5, 0, false}, t0 + min(10));
-	p = t.Find(B, A, t0 + min(19));
-	CHECK(p && p->client == 5);
-	p = t.Find(B, A, t0 + min(21));
+	// the time for the answer runs out
+	p = t.Find(B, A, t0 + min(12));
 	CHECK(p && p->client == 1);
+	// each one's own transmissions keep the way to it, not the way to the other
+	t.Reached(B, {2, 2, false}, A, {5, 0, false}, t0 + min(10));
+	CHECK(t.Find(A, B, t0 + min(19)).has_value());
+	CHECK(!t.Find(A, B, t0 + min(21)).has_value());
+	p = t.Find(B, A, t0 + min(12));
+	CHECK(p && p->client == 1);
+}
+
+// A calls again and again while B, who does not answer, was heard elsewhere
+static void RetriesFindTheNewPlace()
+{
+	CStationTable t;
+	const SStationPlace a{5, 0, false}, old{2, 2, false}, place{3, 1, false};
+	t.Heard(B, old, t0);
+	t.Reached(A, a, B, old, t0);
+	t.Heard(B, place, t0 + min(1));
+	auto p = t.Find(A, B, t0 + min(9));
+	CHECK(p && p->client == 2);
+	t.Reached(A, a, B, *p, t0 + min(9));
+	// this one ends after the time is over: that does not make the old place anew
+	t.Ended(A, a, B, *p, t0 + min(11));
+	p = t.Find(A, B, t0 + min(18));
+	CHECK(p && p->client == 3);
+	t.Reached(A, a, B, *p, t0 + min(18));
+	p = t.Find(A, B, t0 + min(19));
+	CHECK(p && p->client == 3);
+	// the answer still finds A, from the end of its last call on
+	p = t.Find(B, A, t0 + min(27));
+	CHECK(p && p->client == 5);
+	// another place replaces the entry at once
+	t.Reached(A, a, B, old, t0 + min(20));
+	p = t.Find(A, B, t0 + min(29));
+	CHECK(p && p->client == 2);
 }
 
 static void ReplyOff()
@@ -150,6 +180,7 @@ int main()
 	LinkNeverReplacesLocal();
 	Expires();
 	ReplyGoesBack();
+	RetriesFindTheNewPlace();
 	ReplyOff();
 	ClientGone();
 	Callsigns();

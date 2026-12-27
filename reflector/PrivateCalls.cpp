@@ -360,14 +360,15 @@ std::shared_ptr<SPrivateRoute> CPrivateCalls::FindRoute(const char *what, const 
 }
 
 // they answer each other this way, whether the other side dials an ID or a callsign
-void CPrivateCalls::Reached(const SPrivateRoute &route, const SStationId &from, const SStationId &to)
+void CPrivateCalls::Reached(const SPrivateRoute &route, const SStationId &from, const SStationId &to, bool ended)
 {
 	const auto now = PrivateClock::now();
 	const SStationPlace source { route.source->GetId(), route.sourceSlot, route.source->IsLink() };
 	const SStationPlace target { route.target->GetId(), route.targetSlot, route.target->IsLink() };
-	m_Table.Reached(route.from, source, route.to, target, now);
+	const auto note = ended ? &CStationTable::Ended : &CStationTable::Reached;
+	(m_Table.*note)(route.from, source, route.to, target, now);
 	if (!from.dmrid != !route.from.dmrid)	// between DMR and M17: as the caller dialled, too
-		m_Table.Reached(from, source, to, target, now);
+		(m_Table.*note)(from, source, to, target, now);
 }
 
 std::shared_ptr<const SPrivateRoute> CPrivateCalls::FindMessageTarget(const SStationId &from, const SStationId &to, std::shared_ptr<CClient> source)
@@ -387,7 +388,7 @@ std::shared_ptr<const SPrivateRoute> CPrivateCalls::FindMessageTarget(const SSta
 	if (route)
 	{
 		std::lock_guard<std::mutex> lock(m_Mutex);
-		Reached(*route, from, to);
+		Reached(*route, from, to, false);
 	}
 	return route;
 }
@@ -473,7 +474,7 @@ std::shared_ptr<CPacketStream> CPrivateCalls::Open(std::unique_ptr<CDvHeaderPack
 		ch.open = true;
 		ch.gone = false;
 		ch.opened = PrivateClock::now();
-		Reached(*route, from, to);
+		Reached(*route, from, to, false);
 	}
 	std::cout << what << ' ' << PrivateLabel(code) << ' ' << Protocols(*source, *route->target) << " started, " << (ch.stream->IsTranscoding() ? "transcoded" : "without transcoder") << std::endl;
 	ch.stream->Push(std::move(header));
@@ -500,7 +501,7 @@ void CPrivateCalls::Close(std::shared_ptr<CPacketStream> stream)
 				{
 					ch.route->target->AddPrivateCall(-1);
 					if (m_Enabled)
-						Reached(*ch.route, ch.from, ch.to);	// the time for the answer begins
+						Reached(*ch.route, ch.from, ch.to, true);	// the time for the answer begins
 				}
 			}
 			ch.open = false;

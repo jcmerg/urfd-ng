@@ -32,8 +32,18 @@ void CStationTable::Reached(const SStationId &from, const SStationPlace &fromPla
 {
 	if (m_ReplyTimeout.count() == 0)
 		return;
-	m_Conversation[Key(from, to)] = SConversation{ toPlace, { fromPlace.client, toPlace.client }, now };
-	m_Conversation[Key(to, from)] = SConversation{ fromPlace, { fromPlace.client, toPlace.client }, now };
+	SConversation way{ toPlace, { fromPlace.client, toPlace.client }, now };
+	const auto it = m_Conversation.find(Key(from, to));
+	if (it != m_Conversation.end() && Valid(it->second, now) && it->second.place == toPlace)
+		way.time = it->second.time;
+	m_Conversation[Key(from, to)] = way;
+	Ended(from, fromPlace, to, toPlace, now);
+}
+
+void CStationTable::Ended(const SStationId &from, const SStationPlace &fromPlace, const SStationId &to, const SStationPlace &toPlace, PrivateClock::time_point now)
+{
+	if (m_ReplyTimeout.count())
+		m_Conversation[Key(to, from)] = SConversation{ fromPlace, { fromPlace.client, toPlace.client }, now };
 }
 
 std::optional<SStationPlace> CStationTable::Find(const SStationId &from, const SStationId &to, PrivateClock::time_point now) const
