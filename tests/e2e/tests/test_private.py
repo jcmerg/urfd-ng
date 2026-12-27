@@ -112,6 +112,13 @@ class Air:
         return M17Client(HOST, callsign=callsign, module=module, **kw)
 
     def __enter__(self):
+        try:
+            return self.start()
+        except BaseException:
+            self.hang_up()      # no hotspot stays logged in for the next test
+            raise
+
+    def start(self):
         for h in self.hotspots:
             assert h.login() == "ok", h.repeater_id
         for c in self.m17s:
@@ -133,6 +140,9 @@ class Air:
     def __exit__(self, *a):
         self.events.done.set()
         self.events.join(5)
+        self.hang_up()
+
+    def hang_up(self):
         for c in self.clients():
             try:
                 c.disconnect()
@@ -511,6 +521,18 @@ def test_target_gone():
         air.quiet(air.carol)
         assert_private(air, (ALICE, CAROL), {air.carol: 1})
         assert_call(air.heard(air.carol)[0], ALICE, CAROL, n)
+
+
+def test_air_login_fails():
+    """a test whose last login fails leaves no hotspot logged in (the next test starts clean)"""
+    bad = Air.hotspot(DAVE)
+    bad.login = lambda: "refused"
+    with pytest.raises(AssertionError):
+        with Air("air_login_fails", bad):
+            pass
+    time.sleep(1.0)
+    ids = [p["callsign"] for p in Admin(HOST).cmd("mmdvm_peer_list")["peers"]]
+    assert not [c for c in ids if c.startswith(("DL1AAA", "DL1BBB", "DL1CCC"))], ids
 
 
 def test_caller_logs_out():
@@ -1308,7 +1330,12 @@ def test_tcd_frozen():
             assert time.monotonic() - t0 < 1.0
             dave.disconnect()
             t.join()
+            last = time.time()
             wait_log(air, r"Private call p\d+ .* ended", timeout=5)
+            # 1.6 s until the stream times out, 1 s for tcd's answers, once: the end is out by
+            # then and CloseStream does not wait for them again
+            ended = log_times("urfd-a-1", last - 2, r"Private call p\d+ .* ended")[0]
+            assert ended - last < 3.0, ended - last
             air.quiet(lena)
             assert [(s.frames, s.ended) for s in air.heard(lena)] == [(sent, True)], air.caps[lena].summary()
             assert_private(air, (ALICE, BOB), {air.bob: 1}, group=[lena])

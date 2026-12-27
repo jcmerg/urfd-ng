@@ -678,9 +678,11 @@ void CReflector::EndStream(std::shared_ptr<CPacketStream> stream)
 		// Wait for transcoder pipeline to finish (input queue + pending responses)
 		// Without this, the end-of-TX frame gets lost because ClosePacketStream
 		// sets m_IsOpen=false and CodecStream discards pending transcoder responses
+		// (not once the end is out: CloseStream comes here again, and a tcd that does
+		// not answer must not hold it up, its answers are dropped now)
 		{
 			int waitMs = 0;
-			while ((!stream->IsEmpty() || !stream->IsCodecPipelineEmpty()) && waitMs < 1000)
+			while (!stream->IsEnded() && (!stream->IsEmpty() || !stream->IsCodecPipelineEmpty()) && waitMs < 1000)
 			{
 				std::this_thread::sleep_for(std::chrono::milliseconds(10));
 				waitMs += 10;

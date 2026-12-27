@@ -25,7 +25,9 @@ command cp -f "$cfg/tcd-a/tcd.ini" "$ctl/tcd.ini.orig"
 command cp -f "$cfg/urfd-a/urfd.ini" "$ctl/urfd.ini.orig"
 tools/hup_watch.sh "$name" "$ctl" & watcher=$!
 
-# killed or not: nothing paused, no container of this script left, the config as it was
+# killed or not: nothing paused, no container of this script left, the config as it was and
+# the stack as it was up (a kept stack is good for a phase named later)
+touched=""
 cleanup() {
     kill "$watcher" 2>/dev/null; wait "$watcher" 2>/dev/null
     docker unpause "$proj-tcd-a-1" >/dev/null 2>&1
@@ -33,21 +35,34 @@ cleanup() {
     tools/ambe_stack.sh down "$name" >/dev/null 2>&1
     command cp -f "$ctl/tcd.ini.orig" "$cfg/tcd-a/tcd.ini"
     command cp -f "$ctl/urfd.ini.orig" "$cfg/urfd-a/urfd.ini"
+    docker start "$proj-tcd-a-1" "$proj-tcd-b-1" >/dev/null 2>&1
+    # urfd-a and tcd-a read their files again
+    [ -z "$touched" ] || ./stack.sh restart "$name" urfd-a >/dev/null 2>&1
 }
 trap cleanup EXIT
 trap 'exit 1' INT TERM
 
 rc=0
+# the logs of urfd-a and of the tcd containers that run, kept in out/logs
+save_logs() {   # <phase>
+    local c
+    mkdir -p out/logs
+    for c in "$proj-urfd-a-1" $(docker ps --format '{{.Names}}' | grep -E "^$proj-(tcd-|standby)"); do
+        docker logs -t "$c" > "out/logs/$name-$1-${c#$proj-}.log" 2>&1
+    done
+}
+
 phase() {   # <name>: the tests of a phase
     local t0=$SECONDS
     echo "--- private phase $1"
     ./stack.sh exec "$name" env E2E_PHASE="$1" PRIVATE_CTL="/e2e/$ctl" \
-        pytest -q tests/test_private.py -p no:cacheprovider || rc=1
+        pytest -q tests/test_private.py -p no:cacheprovider || { rc=1; save_logs "$1"; }
     echo "--- private phase $1: $((SECONDS - t0)) s"
 }
 
 # tcd-a's tcd.ini: the one of the stack with a change (stdin, tools/ini_patch.py syntax)
 tcd_ini() {
+    touched=1
     command cp -f "$ctl/tcd.ini.orig" "$cfg/tcd-a/tcd.ini"
     python3 -I tools/ini_patch.py "$cfg/tcd-a/tcd.ini" /dev/stdin
 }
@@ -63,6 +78,7 @@ wait_tcd() {   # <since>: tcd-a has its modules
 # urfd-a (and tcd-a) restarted with a change of its urfd.ini (stdin)
 changed() {
     local since
+    touched=1
     python3 -I tools/ini_patch.py "$cfg/urfd-a/urfd.ini" /dev/stdin
     since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     ./stack.sh restart "$name" urfd-a >/dev/null 2>&1
