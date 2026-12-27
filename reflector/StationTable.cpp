@@ -1,0 +1,62 @@
+// StationTable -- where a station is, for private calls and messages
+//
+// Copyright (C) 2026
+// Licensed under the GNU General Public License v3 or later
+
+#include "StationTable.h"
+#include <iterator>
+
+std::string CStationTable::Key(const SStationId &id)
+{
+	return id.dmrid ? "#" + std::to_string(id.dmrid) : "c" + id.callsign;
+}
+
+void CStationTable::SetTimeouts(unsigned locationMin, unsigned replyMin)
+{
+	m_LocationTimeout = std::chrono::minutes(locationMin);
+	m_ReplyTimeout = std::chrono::minutes(replyMin);
+}
+
+void CStationTable::Heard(const SStationId &id, const SStationPlace &place, PrivateClock::time_point now)
+{
+	auto it = m_Location.find(Key(id));
+	if (it == m_Location.end())
+		m_Location.emplace(Key(id), SEntry{place, now});
+	else if (!place.link || it->second.place.link || !Valid(it->second, now))
+		it->second = SEntry{place, now};
+}
+
+void CStationTable::Reached(const SStationId &from, const SStationPlace &fromPlace, const SStationId &to, const SStationPlace &toPlace, PrivateClock::time_point now)
+{
+	if (m_ReplyTimeout.count() == 0)
+		return;
+	m_Conversation[Key(from, to)] = SConversation{ toPlace, { fromPlace.client, toPlace.client }, now };
+	m_Conversation[Key(to, from)] = SConversation{ fromPlace, { fromPlace.client, toPlace.client }, now };
+}
+
+std::optional<SStationPlace> CStationTable::Find(const SStationId &from, const SStationId &to, PrivateClock::time_point now) const
+{
+	const auto c = m_Conversation.find(Key(from, to));
+	if (c != m_Conversation.end() && Valid(c->second, now))
+		return c->second.place;
+	const auto e = m_Location.find(Key(to));
+	if (e != m_Location.end() && Valid(e->second, now))
+		return e->second.place;
+	return std::nullopt;
+}
+
+void CStationTable::ClientGone(uint32_t client)
+{
+	for (auto it = m_Location.begin(); it != m_Location.end();)
+		it = (it->second.place.client == client) ? m_Location.erase(it) : std::next(it);
+	for (auto it = m_Conversation.begin(); it != m_Conversation.end();)
+		it = (it->second.clients[0] == client || it->second.clients[1] == client) ? m_Conversation.erase(it) : std::next(it);
+}
+
+void CStationTable::Purge(PrivateClock::time_point now)
+{
+	for (auto it = m_Location.begin(); it != m_Location.end();)
+		it = Valid(it->second, now) ? std::next(it) : m_Location.erase(it);
+	for (auto it = m_Conversation.begin(); it != m_Conversation.end();)
+		it = Valid(it->second, now) ? std::next(it) : m_Conversation.erase(it);
+}

@@ -57,6 +57,8 @@ jobs:
           sed -e 's/^Callsign = URF???/Callsign = URF001/' -e 's/^IPv4Binding = .*/&\nIPv4External = 192.0.2.1/' \
             config/urfd.ini > "$RUNNER_TEMP/urfd.ini"
           ./reflector/inicheck -q "$RUNNER_TEMP/urfd.ini"
+      - name: Unit tests
+        run: make -C tests/unit check CXX=${{ matrix.cxx }}
 
   tcd:
     needs: changes

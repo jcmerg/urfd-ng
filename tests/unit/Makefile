@@ -1,0 +1,21 @@
+# Unit tests of pure logic from reflector/ (no urfd globals, no network)
+#   make check CXX=clang++
+
+CXX = g++
+CXXFLAGS = -O1 -W -Werror -std=c++17 -I../../reflector -I.
+
+TESTS = t_station_table
+
+all : $(TESTS)
+
+t_station_table : t_station_table.cpp ../../reflector/StationTable.cpp ../../reflector/StationTable.h ../../reflector/PrivateCode.h check.h
+	$(CXX) $(CXXFLAGS) -o $@ t_station_table.cpp ../../reflector/StationTable.cpp
+
+check : $(TESTS)
+	@for t in $(TESTS); do ./$$t || exit 1; done
+	@echo all checks passed
+
+clean :
+	$(RM) $(TESTS)
+
+.PHONY : all check clean

@@ -1,0 +1,3 @@
+# the test programs
+t_*
+!t_*.cpp
