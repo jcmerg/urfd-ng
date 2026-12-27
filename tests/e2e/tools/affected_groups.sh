@@ -38,7 +38,9 @@ for f in $files; do
         reflector/Private*|reflector/StationTable*) add private ;;
         reflector/YSFVW*) add ysfvw ;;
         reflector/YSF*|reflector/NXDN*) add ysfnxdn ysfvw ;;
-        reflector/P25*|reflector/M17*|reflector/USRP*) add p25m17usrp ;;
+        reflector/M17*) add p25m17usrp private ;;
+        reflector/SlotOwner*) add dmr p25m17usrp private ;;
+        reflector/P25*|reflector/USRP*) add p25m17usrp ;;
         reflector/Svx*|reflector/SVX*) add svx ;;
         reflector/TCSocket*|reflector/TCPacketDef*|reflector/ModuleIndex*) add $all multiref ;;
         reflector/*) add $all ;;

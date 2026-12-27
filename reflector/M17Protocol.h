@@ -52,9 +52,15 @@ public:
 	// task
 	void Task(void);
 
+	// private calls (Protocol.h)
+	bool CarriesPrivate(void) const { return true; }
+	bool TakePrivateSlot(CClient &, uint8_t slot, char code, uint64_t pair, bool own);
+
 protected:
 	// queue helper
 	void HandleQueue(void);
+	// a packet of a private call, to its target alone
+	void HandlePrivatePacket(const CPacket &);
 
 	// keepalive helpers
 	void HandleKeepalives(void);
@@ -74,6 +80,15 @@ protected:
 
 	// stream helpers
 	void OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &, const CIp &, char peerModule = ' ');
+	void OnVoiceFrameIn(std::unique_ptr<CDvFramePacket> &, const CIp &);
+	// a frame of the client's own call on this module or PrivateCode
+	static void HoldSlot(const CIp &, char mod, bool last);
+
+	// private calls: true when the frame is one's and done with
+	bool OnPrivateFrameIn(const CBuffer &, const CIp &, std::unique_ptr<CDvHeaderPacket> &, std::unique_ptr<CDvFramePacket> &);
+	std::shared_ptr<CPacketStream> OpenPrivateCall(std::unique_ptr<CDvHeaderPacket> &, const CIp &, const std::string &to);
+	// whether a destination address is a station's callsign, and that as SStationId has it
+	bool PrivateDestination(const uint8_t *addr, std::string &callsign) const;
 
 	// client helpers
 	bool IsListenOnlyClient(const CIp &);

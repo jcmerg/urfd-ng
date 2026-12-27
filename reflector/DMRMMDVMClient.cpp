@@ -179,29 +179,6 @@ uint32_t CDmrmmdvmClient::GetSlotTG(uint8_t slot, char mod) const
 	return (it == m_Slot[slot-1].tg.end()) ? 0 : it->second;
 }
 
-void CDmrmmdvmClient::SetSlotOwner(uint8_t slot, char mod)
-{
-	if (!ValidSlot(slot))
-		return;
-	auto &s = m_Slot[slot-1];
-	if (s.owner != mod)
-	{
-		s.pair = 0;
-		s.talking = false;
-	}
-	s.owner = mod;
-	s.ownerTime.start();
-}
-
-void CDmrmmdvmClient::SetSlotPrivate(uint8_t slot, char code, uint64_t pair, bool talking)
-{
-	if (!ValidSlot(slot))
-		return;
-	SetSlotOwner(slot, code);
-	m_Slot[slot-1].pair = pair;
-	m_Slot[slot-1].talking = talking;
-}
-
 void CDmrmmdvmClient::Rebuild(uint8_t slot)
 {
 	auto &s = m_Slot[slot-1];

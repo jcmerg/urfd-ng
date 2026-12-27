@@ -594,7 +594,6 @@ void CDmrmmdvmProtocol::CheckPendingCalls(void)
 			DropPendingCall(it->first, it->second.ip, "timed out");
 		it = next;
 	}
-	m_PrivateIn.erase(std::remove_if(m_PrivateIn.begin(), m_PrivateIn.end(), [](const SPrivateIn &c) { return c.lastPacket.time() > STREAM_TIMEOUT; }), m_PrivateIn.end());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////
@@ -630,11 +629,9 @@ bool CDmrmmdvmProtocol::OnPrivatePacketIn(const CBuffer &Buffer, const CIp &Ip)
 
 	uint32_t id;
 	memcpy(&id, Buffer.data() + 16, sizeof(id));
-	auto call = std::find_if(m_PrivateIn.begin(), m_PrivateIn.end(), [&](const SPrivateIn &c) { return c.id == id && c.slot == slot && c.ip == Ip; });
 	std::shared_ptr<CPacketStream> stream;
-	if ( call != m_PrivateIn.end() )
+	if ( IsPrivateIn(Ip, slot, id) )
 	{
-		call->lastPacket.start();
 		stream = GetStream(sid, &Ip);
 		if ( !stream || !stream->IsPrivate() )
 			return true;	// refused, cut or ended
@@ -684,9 +681,9 @@ std::shared_ptr<CPacketStream> CDmrmmdvmProtocol::OpenPrivateCall(const CBuffer 
 	if ( !client )
 		return nullptr;
 
-	SPrivateIn call { Ip, slot, 0, CTimer() };
-	memcpy(&call.id, Buffer.data() + 16, sizeof(call.id));
-	m_PrivateIn.push_back(call);
+	uint32_t id;	// the whole one, not the 16 bits of DmrdStreamId
+	memcpy(&id, Buffer.data() + 16, sizeof(id));
+	m_PrivateIn.push_back({ Ip, slot, id, CTimer() });
 
 	if ( ((Buffer.data()[15] & 0x30) >> 4) == DMRMMDVM_FRAMETYPE_DATASYNC )
 	{
@@ -723,17 +720,7 @@ std::shared_ptr<CPacketStream> CDmrmmdvmProtocol::OpenPrivateCall(const CBuffer 
 
 bool CDmrmmdvmProtocol::TakePrivateSlot(CClient &client, uint8_t slot, char code, uint64_t pair, bool own)
 {
-	auto &mmdvm = static_cast<CDmrmmdvmClient &>(client);
-	const double quiet = mmdvm.GetSlotOwnerTime(slot).time();
-	if ( !own && mmdvm.GetSlotOwner(slot) != ' ' && quiet < MMDVM_SLOT_HANGTIME )
-	{
-		// another call has it, or its hang time. The answer of the client's own partner
-		// does not wait for that, only until the client has ended (or its end got lost)
-		if ( mmdvm.GetSlotPair(slot) != pair || (mmdvm.IsSlotTalking(slot) && quiet < STREAM_TIMEOUT) )
-			return false;
-	}
-	mmdvm.SetSlotPrivate(slot, code, pair, own);
-	return true;
+	return static_cast<CDmrmmdvmClient &>(client).TakeSlotPrivate(slot, code, pair, own);
 }
 
 // a hotspot logged in with the ID, or with the ID and a two digit suffix; not a
@@ -1884,7 +1871,7 @@ void CDmrmmdvmProtocol::RefreshOwnCall(const CBuffer &Buffer, const CIp &Ip)
 			mmdvm->SetSlotOwner(slot, mod);
 			// the end of a private call: its partner may answer at once
 			if ( (Buffer.data()[15] & 0x3F) == ((DMRMMDVM_FRAMETYPE_DATASYNC << 4) | MMDVM_SLOTTYPE_TERMINATOR) )
-				mmdvm->SetSlotTalking(slot, false);
+				mmdvm->EndSlotTalking(slot);
 		}
 	}
 	g_Reflector.ReleaseClients();

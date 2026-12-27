@@ -1,0 +1,52 @@
+#pragma once
+
+// SlotOwner -- whose call has a slot of a client: a timeslot of a DMR hotspot, or an M17
+// client as a whole. Under the clients lock, as the client it belongs to
+//
+// Copyright (C) 2026
+// Licensed under the GNU General Public License v3 or later
+
+#include <cstdint>
+
+#include "PacketStream.h"
+#include "Timer.h"
+
+// a slot stays with its last call this long (seconds) before another one may take it
+#define MMDVM_SLOT_HANGTIME         5
+
+struct SSlotOwner
+{
+	char mod = ' ';			// the module, or the PrivateCode of a private call
+	CTimer time;			// since the call's last packet
+	uint64_t pair = 0;		// the two stations of a private call (SPrivateRoute::pair), else 0
+	bool talking = false;	// a private call: the client itself talks
+
+	// a packet of the call on mod; another call than before ends the private one
+	void Set(char m)
+	{
+		if (mod != m)
+		{
+			pair = 0;
+			talking = false;
+		}
+		mod = m;
+		time.start();
+	}
+
+	// CProtocol::TakePrivateSlot
+	bool TakePrivate(char code, uint64_t stations, bool own)
+	{
+		const double quiet = time.time();
+		if (!own && mod != ' ' && quiet < MMDVM_SLOT_HANGTIME)
+		{
+			// another call has it, or its hang time. The answer of the client's own partner
+			// does not wait for that, only until the client has ended (or its end got lost)
+			if (pair != stations || (talking && quiet < STREAM_TIMEOUT))
+				return false;
+		}
+		Set(code);
+		pair = stations;
+		talking = own;
+		return true;
+	}
+};

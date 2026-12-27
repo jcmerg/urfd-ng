@@ -79,8 +79,13 @@ void CM17Protocol::Task(void)
 		}
 		else if ( IsValidDvPacket(Buffer, Ip, PeerModule, Header, Frame) )
 		{
+			// to a station's callsign ([Private]): not on the module
+			if ( (' ' == PeerModule) && OnPrivateFrameIn(Buffer, Ip, Header, Frame) )
+			{
+				// done
+			}
 			// listen-only clients may not transmit
-			if ( (' ' == PeerModule) && IsListenOnlyClient(Ip) )
+			else if ( (' ' == PeerModule) && IsListenOnlyClient(Ip) )
 			{
 				if ( Frame->IsLastPacket() )
 					std::cout << "M17 listen-only client at " << Ip << " transmitted as " << Header->GetMyCallsign() << ", ignored" << std::endl;
@@ -102,17 +107,7 @@ void CM17Protocol::Task(void)
 					OnGnssIn(my, stream ? stream->GetModule() : ' ', stream && stream->IsFromPeer(), Frame->GetNonce());
 				}
 
-				// xrf needs a voice frame every 20 ms and an M17 frame is 40 ms, so we need a duplicate
-				auto secondFrame = std::unique_ptr<CDvFramePacket>(new CDvFramePacket(*Frame.get()));
-
-				// This is not a second packet, so clear the last packet status, since the real last packet it the secondFrame
-				if (Frame->IsLastPacket())
-					Frame->SetLastPacket(false);
-
-				// push the "first" packet
-				OnDvFramePacketIn(Frame, &Ip);
-				// push the "second" packet
-				OnDvFramePacketIn(secondFrame, &Ip); // push two packet because we need a packet every 20 ms
+				OnVoiceFrameIn(Frame, Ip);
 			}
 		}
 		else if ( IsValidConnectPacket(Buffer, Callsign, ToLinkModule) || IsValidListenPacket(Buffer, Callsign, ToLinkModule) )
@@ -129,7 +124,9 @@ void CM17Protocol::Task(void)
 					// acknowledge the request
 					Send("ACKN", Ip);
 
-					// a new link replaces any earlier one from this node, e.g. on another module
+					// a new link replaces any earlier one from this node, e.g. on another module;
+					// a private call of its own would keep that: ended first
+					CloseStreamsOf(Ip, true);
 					CClients *clients = g_Reflector.GetClients();
 					std::vector<std::shared_ptr<CClient>> old;
 					auto it = clients->begin();
@@ -276,6 +273,8 @@ void CM17Protocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header, 
 		// stream already open
 		// skip packet, but tickle the stream
 		stream->Tickle();
+		if ( ' ' == peerModule )
+			HoldSlot(Ip, stream->GetModule(), false);
 	}
 	else
 	{
@@ -297,6 +296,12 @@ void CM17Protocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header, 
 			{
 				// keep the handle
 				m_Streams[stream->GetStreamId()] = stream;
+				if ( ' ' == peerModule )
+				{
+					// what a private call sends it ends: its own key-up wins
+					static_cast<CM17Client *>(client.get())->Slot().Set(stream->GetModule());
+					g_Private.Heard({ 0, CPrivateCalls::StationName(my) }, *client, 0);
+				}
 			}
 		}
 		// release
@@ -311,6 +316,142 @@ void CM17Protocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header, 
 	}
 }
 
+void CM17Protocol::OnVoiceFrameIn(std::unique_ptr<CDvFramePacket> &Frame, const CIp &Ip)
+{
+	// xrf needs a voice frame every 20 ms and an M17 frame is 40 ms, so we need a duplicate
+	auto secondFrame = std::unique_ptr<CDvFramePacket>(new CDvFramePacket(*Frame.get()));
+
+	// This is not a second packet, so clear the last packet status, since the real last packet it the secondFrame
+	if (Frame->IsLastPacket())
+		Frame->SetLastPacket(false);
+
+	// push the "first" packet
+	OnDvFramePacketIn(Frame, &Ip);
+	// push the "second" packet
+	OnDvFramePacketIn(secondFrame, &Ip); // push two packet because we need a packet every 20 ms
+}
+
+void CM17Protocol::HoldSlot(const CIp &Ip, char mod, bool last)
+{
+	auto client = g_Reflector.GetClients()->FindClient(Ip, EProtocol::m17);
+	if ( client )
+	{
+		auto &slot = static_cast<CM17Client *>(client.get())->Slot();
+		slot.Set(mod);
+		// the end of a private call: its partner may answer at once
+		if ( last )
+			slot.talking = false;
+	}
+	g_Reflector.ReleaseClients();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////
+// private calls ([Private], PrivateCalls.h). Their log lines name no station
+
+// The callsign of a client, also with a suffix or a module; not @ALL, a # address,
+// PARROT, ECHO or a reflector (URF..., M17-...), none of which looks like one
+bool CM17Protocol::PrivateDestination(const uint8_t *addr, std::string &callsign) const
+{
+	if ( !IsM17ClientCallsign(addr) )
+		return false;
+	CCallsign cs;
+	cs.CodeIn(addr);
+	callsign = CPrivateCalls::StationName(cs);
+	return true;
+}
+
+bool CM17Protocol::OnPrivateFrameIn(const CBuffer &Buffer, const CIp &Ip, std::unique_ptr<CDvHeaderPacket> &Header, std::unique_ptr<CDvFramePacket> &Frame)
+{
+	const uint16_t sid = Header->GetStreamId();
+	const bool last = Frame->IsLastPacket();
+	std::shared_ptr<CPacketStream> stream;
+	if ( IsPrivateIn(Ip, 0, sid) )
+	{
+		stream = GetStream(sid, &Ip);
+		if ( !stream || !stream->IsPrivate() )
+			return true;	// refused, cut or ended
+	}
+	else
+	{
+		// after the lookup: the rest of a call goes nowhere, also when a reload switched
+		// private calls off meanwhile
+		std::string to;
+		if ( !g_Private.IsEnabled() || !PrivateDestination(Buffer.data() + 6, to) )
+			return false;
+		// not at its end alone
+		if ( last )
+			return true;
+		m_PrivateIn.push_back({ Ip, 0, sid, CTimer() });
+		stream = OpenPrivateCall(Header, Ip, to);
+		if ( !stream )
+			return true;
+	}
+	HoldSlot(Ip, stream->GetModule(), last);
+	OnVoiceFrameIn(Frame, Ip);
+	return true;
+}
+
+std::shared_ptr<CPacketStream> CM17Protocol::OpenPrivateCall(std::unique_ptr<CDvHeaderPacket> &Header, const CIp &Ip, const std::string &to)
+{
+	const auto drop = [](const char *why) { std::cout << "Private call from M17 dropped: " << why << std::endl; return nullptr; };
+	if ( IsListenOnlyClient(Ip) )
+		return drop("a listen-only client");
+	if ( !g_GateKeeper.MayTransmit(Header->GetMyCallsign(), Ip, EProtocol::m17, ' ', false) )
+		return drop("the station may not transmit");
+
+	const SStationId from { 0, CPrivateCalls::StationName(Header->GetMyCallsign()) };
+	std::shared_ptr<CPacketStream> stream;
+	auto client = g_Reflector.GetClients()->FindClient(Ip, EProtocol::m17);
+	if ( client )
+	{
+		g_Private.Heard(from, *client, 0);
+		stream = g_Private.Open(Header, from, { 0, to }, client, 0);
+		if ( stream )
+			m_Streams[stream->GetStreamId()] = stream;
+	}
+	g_Reflector.ReleaseClients();
+	return stream;
+}
+
+bool CM17Protocol::TakePrivateSlot(CClient &client, uint8_t, char code, uint64_t pair, bool own)
+{
+	return static_cast<CM17Client &>(client).Slot().TakePrivate(code, pair, own);
+}
+
+void CM17Protocol::HandlePrivatePacket(const CPacket &packet)
+{
+	const char code = packet.GetPacketModule();
+	auto &cache = m_StreamsCache[code];
+	if ( packet.IsDvHeader() )
+	{
+		cache.m_dvHeader = CDvHeaderPacket(static_cast<const CDvHeaderPacket &>(packet));
+		cache.m_iSeqCounter = 0;
+		return;
+	}
+	const auto route = g_Private.GetRoute(code);
+	if ( !route || cache.m_dvHeader.GetStreamId() != packet.GetStreamId() )
+		return;		// the target is gone
+	const uint32_t seq = cache.m_iSeqCounter++;
+	if ( (0 == seq % 2) && !packet.IsLastPacket() )
+		return;
+
+	SM17Frame frame;
+	EncodeM17Packet(frame, cache.m_dvHeader, static_cast<const CDvFramePacket *>(&packet), seq);
+	route->toCs.CodeOut(frame.lich.addr_dst);
+	frame.crc = htons(m17crc.CalcCRC(frame.magic, sizeof(SM17Frame)-2));
+
+	g_Reflector.GetClients();
+	// its own key-up has ended this call for it
+	auto &slot = static_cast<CM17Client *>(route->target.get())->Slot();
+	const bool holds = (slot.mod == code);
+	if ( holds )
+		slot.Set(code);
+	const CIp ip = route->target->GetIp();
+	g_Reflector.ReleaseClients();
+	if ( holds )
+		Send(frame, ip);
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////
 // queue helper
 
@@ -323,6 +464,11 @@ void CM17Protocol::HandleQueue(void)
 
 		// get our sender's id
 		const auto module = packet->GetPacketModule();
+		if ( IsPrivateCode(module) )
+		{
+			HandlePrivatePacket(*packet);
+			continue;
+		}
 
 		// check if it's header and update cache
 		if ( packet->IsDvHeader() )
@@ -357,7 +503,14 @@ void CM17Protocol::HandleQueue(void)
 					}
 					// is this client busy ?
 					else if ( !client->IsAMaster() && ((client->GetReflectorModule() == module) || IsEchoPlaybackFor(*client, module)) )
+					{
+						// or is a private call's, its hang time included?
+						auto &slot = static_cast<CM17Client *>(client.get())->Slot();
+						if ( IsPrivateCode(slot.mod) && slot.time.time() < MMDVM_SLOT_HANGTIME )
+							continue;
+						slot.Set(module);
 						listeners.push_back(client->GetIp());
+					}
 				}
 				g_Reflector.ReleaseClients();
 				Send(peers);
@@ -738,6 +891,9 @@ void CM17Protocol::OnPacketModePacketIn(const CBuffer &Buffer, const CIp &Ip, ch
 			rpt2 = g_Reflector.GetCallsign();
 			rpt2.SetCSModule(module);
 
+			if ( ' ' == peerModule )
+				g_Private.Heard({ 0, CPrivateCalls::StationName(src) }, *sender, 0);
+
 			std::cout << "M17 packet mode data (type " << unsigned(Buffer.data()[34]) << ") on module " << module << " from " << src;
 			// SMS: print the text, up to the terminating zero
 			if ( 0x05U == Buffer.data()[34] )
@@ -796,6 +952,7 @@ void CM17Protocol::HandleKeepalives(void)
 	EncodeKeepAlivePacket(keepalive);
 
 	// iterate on clients
+	std::vector<std::shared_ptr<CClient>> banned;
 	CClients *clients = g_Reflector.GetClients();
 	auto it = clients->begin();
 	std::shared_ptr<CClient>client = nullptr;
@@ -833,11 +990,18 @@ void CM17Protocol::HandleKeepalives(void)
 			g_Reflector.GetCallsign().CodeOut(disconnect.data() + 4);
 			Send(disconnect, client->GetIp());
 			std::cout << "M17 client " << client->GetCallsign() << " is no longer allowed to link, disconnected" << std::endl;
-			clients->RemoveClient(client);
+			banned.push_back(client);
 		}
 
 	}
 	g_Reflector.ReleaseClients();
+	for ( const auto &c : banned )
+	{
+		// a private call of its own would keep it: ended first
+		CloseStreamsOf(c->GetIp(), true);
+		g_Reflector.GetClients()->RemoveClient(c);
+		g_Reflector.ReleaseClients();
+	}
 
 	// interlinked reflectors, keepalive with our M17 designator
 	if ( m_bInterlink )

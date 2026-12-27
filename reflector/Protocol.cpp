@@ -355,8 +355,20 @@ std::shared_ptr<CPacketStream> CProtocol::GetStream(uint16_t uiStreamId, const C
 	return nullptr;
 }
 
+bool CProtocol::IsPrivateIn(const CIp &ip, uint8_t slot, uint32_t id)
+{
+	for (auto &c : m_PrivateIn)
+		if (c.id == id && c.slot == slot && c.ip == ip)
+		{
+			c.lastPacket.start();
+			return true;
+		}
+	return false;
+}
+
 void CProtocol::CheckStreamsTimeout(void)
 {
+	m_PrivateIn.erase(std::remove_if(m_PrivateIn.begin(), m_PrivateIn.end(), [](const SPrivateIn &c) { return c.lastPacket.time() > STREAM_TIMEOUT; }), m_PrivateIn.end());
 	for ( auto it=m_Streams.begin(); it!=m_Streams.end(); )
 	{
 		// longer than [Modules] MaxTx allows: ended like a lost end, the rest of the
@@ -399,13 +411,13 @@ void CProtocol::CheckStreamsTimeout(void)
 }
 
 // a client that leaves while it talks: a master can't be removed, so its
-// stream is closed first. Call it without the clients lock.
-void CProtocol::CloseStreamsOf(const CIp &Ip)
+// stream is closed first (privateOnly: a module's stays). Call it without the clients lock.
+void CProtocol::CloseStreamsOf(const CIp &Ip, bool privateOnly)
 {
 	for ( auto it=m_Streams.begin(); it!=m_Streams.end(); )
 	{
 		const CIp *owner = it->second->GetOwnerIp();
-		if ( owner && (*owner == Ip) )
+		if ( owner && (*owner == Ip) && (!privateOnly || it->second->IsPrivate()) )
 			it = CloseStreamAt(it);
 		else
 			it++;

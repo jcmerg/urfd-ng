@@ -172,9 +172,21 @@ protected:
 	// default, a call without an owner found nothing ever
 	std::shared_ptr<CPacketStream> GetStream(uint16_t, const CIp *);
 	void CheckStreamsTimeout(void);
-	void CloseStreamsOf(const CIp &);
+	void CloseStreamsOf(const CIp &, bool privateOnly = false);
 	using StreamMap = std::unordered_map<uint16_t, std::shared_ptr<CPacketStream>>;
 	StreamMap::iterator CloseStreamAt(StreamMap::iterator it);
+	// the private transmissions coming in, until STREAM_TIMEOUT after their last packet:
+	// one is opened once, at its first packet. What still comes when it was refused, cut
+	// or has ended is dropped. By the stream id as it is on the wire
+	struct SPrivateIn {
+		CIp ip;
+		uint8_t slot;
+		uint32_t id;
+		CTimer lastPacket;
+	};
+	std::vector<SPrivateIn> m_PrivateIn;
+	// whether a packet is of one of them
+	bool IsPrivateIn(const CIp &, uint8_t slot, uint32_t id);
 	// a stream left m_Streams: what a protocol keeps per stream id goes with it
 	virtual void StreamClosed(uint16_t streamid);
 	// stream ids for peers whose packets carry none (DMR+, YSF, NXDN, P25, USRP),

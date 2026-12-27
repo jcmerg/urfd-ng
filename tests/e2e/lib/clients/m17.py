@@ -197,7 +197,8 @@ class M17Client(UdpClient):
                 self.rx_end_unfinished()
             self.cur_sid = sid
             self.last_fn = None
-            self.rx_begin(src=src.strip(), dst=dst.strip(), stream_id=sid, type=typ, text_blocks={}, metas=set())
+            self.rx_begin(src=src.strip(), dst=dst.strip(), stream_id=sid, type=typ, text_blocks={}, metas=set(),
+                          private=dst.strip() != "@ALL")
         with self.lock:
             s = self.cur
             if s is not None:

@@ -1,12 +1,12 @@
-"""Group private: private calls between two stations ([Private]) through urfd-a.
+"""Group private: private calls between two stations ([Private]) through urfd-a, by DMR and M17.
 
 Stack: E2E_VARIANT=private (config-variants/private): urfd-a with [Private] on, tcd-a with 8
 private channels. tools/private_run.sh runs this file once per phase (@pytest.mark.phase) and
 sends urfd-a a SIGHUP when a test asks for one (PRIVATE_CTL).
 
 On air in every test (class Air): Alice, Bob and Carol, each with a hotspot linked to module A
-on TS2, a second hotspot of Bob that nobody was heard on, with A static, and an M17 listener
-on A. Every test ends with assert_private(): nobody but the stations it names heard anything,
+on TS2, a second hotspot of Bob that nobody was heard on, with A static, and a listen-only M17
+client on A; the tests with M17 stations add those, on A as well. Every test ends with assert_private(): nobody but the stations it names heard anything,
 and neither party shows in the last heard list, in a WebSocket event, in the admin status or
 in a log line about the call. Results: /e2e/out/results/private/<test>.json.
 """
@@ -23,15 +23,16 @@ import audio
 import floors
 from base import Admin, env_host, last_heard_list
 from clients.dmr import MMDVMClient, data_burst, encode_pcm, load_dmrid, SYNC_MS_DATA
-from clients.m17 import M17Client
+from clients.m17 import M17Client, encode_callsign
 from reload import Reload
 
 HOST = env_host("URFD_A")
 OUT = "/e2e/out/results/private"
 RELOAD = Reload(os.environ.get("PRIVATE_CTL", ""))
 ALICE, BOB, CAROL, DAVE = 1234001, 1234002, 1234003, 1234004
+GRACE, HEIDI, MIKE = 1234007, 1234008, 1234013      # by M17
 CALLSIGNS = {i: cs for i, (cs, _) in load_dmrid().items()}
-TG_A = 9001
+DL1AAA, DL1BBB, DL1GGG, DL1HHH, DL1MMM = (CALLSIGNS[i] for i in (ALICE, BOB, GRACE, HEIDI, MIKE))
 HOLD = 1.9          # a stream closes 1.6 s after its last packet
 HANG = 5.0          # MMDVM_SLOT_HANGTIME
 
@@ -43,6 +44,7 @@ PUBLIC_LINES = re.compile(
     r"MMDVM: (connect|auth|login|disconnect|config|options) |"
     r"MMDVM: call from \S+ +to TG\d+ .* without voice|"
     r"MMDVM: \S+ +TS\d (linking|switching|unlinking|static)|"
+    r"M17 (connect|disconnect) packet |"
     r"New client |Client .* removed |Opening stream on module [A-Z] ")
 
 
@@ -88,8 +90,9 @@ class Air:
         self.alice, self.bob, self.carol = (self.hotspot(i) for i in (ALICE, BOB, CAROL))
         self.bob2 = self.hotspot(BOB, 123400202, send_options="TS2=9001")
         self.more = list(more)
-        self.m17 = M17Client(HOST, callsign="DL1MMM", module="A", listen=True)
-        self.hotspots = [self.alice, self.bob, self.carol, self.bob2] + self.more
+        self.m17 = M17Client(HOST, callsign=DL1MMM, module="A", listen=True)
+        self.m17s = [c for c in self.more if isinstance(c, M17Client)] + [self.m17]
+        self.hotspots = [self.alice, self.bob, self.carol, self.bob2] + [c for c in self.more if c not in self.m17s]
         self.caps = {}
 
     @staticmethod
@@ -98,10 +101,15 @@ class Air:
         kw.setdefault("autolink", "send_options" not in kw)
         return MMDVMClient(HOST, dmrid=dmrid, repeater_id=repeater_id, callsign=CALLSIGNS[dmrid], module="A", **kw)
 
+    @staticmethod
+    def station(callsign, module="A", **kw):
+        return M17Client(HOST, callsign=callsign, module=module, **kw)
+
     def __enter__(self):
         for h in self.hotspots:
             assert h.login() == "ok", h.repeater_id
-        self.m17.connect()
+        for c in self.m17s:
+            c.connect()
         for h in self.hotspots:
             if h.autolink:
                 h.link(wait=0.05)
@@ -127,7 +135,7 @@ class Air:
         time.sleep(0.3)
 
     def clients(self):
-        return self.hotspots + [self.m17]
+        return self.hotspots + self.m17s
 
     def log(self):
         """urfd-a's log since the test began"""
@@ -217,8 +225,11 @@ def assert_private(air, parties, private=None, group=(), talked=()):
         assert len(mine) == private.get(c, 0), (who, air.caps[c].summary())
         assert len(got) == len(mine) or c in group, (who, air.caps[c].summary())
     # and where it shows
-    names = [str(p) for p in parties] + [CALLSIGNS[p] for p in parties if p in CALLSIGNS]
-    hidden = [str(p) for p in parties if p not in talked] + [CALLSIGNS[p] for p in parties if p in CALLSIGNS and p not in talked]
+    def names_of(stations):
+        """IDs, or callsigns of M17 stations without one"""
+        return [str(p) for p in stations] + [CALLSIGNS[p] for p in stations if p in CALLSIGNS]
+    names = names_of(parties)
+    hidden = names_of([p for p in parties if p not in talked])
     def shown(entry):
         # via_node: the hotspot a group call came in on, which may be a party's
         text = json.dumps({k: v for k, v in entry.items() if k != "via_node" or not group})
@@ -609,3 +620,323 @@ def test_link_commands_kept():
         air.quiet()
         assert_private(air, (ALICE,))
         assert not air.private_log(), air.private_log()
+
+
+# ------------------------------------------------------------------ M17
+
+def m17_call(caller, to, pcm, **kw):
+    """a stream of an M17 client to a callsign"""
+    return caller.send_pcm(pcm, dst=to, **kw)
+
+
+def assert_m17(client, stream, src, dst, frames=None):
+    """a whole private call as an M17 client gets it"""
+    assert (stream.src, stream.dst) == (src, dst), stream.meta
+    assert stream.ended and stream.lost == 0 and client.bad_crc == 0, (stream.ended, stream.lost, client.bad_crc)
+    if frames is not None:
+        assert len(stream.frames) == frames, (len(stream.frames), frames)
+
+
+def dropped(air, why):
+    return [line for line in air.private_log() if "dropped: " + why in line]
+
+
+def assert_level(air, listener, pcm, on_module, pesq):
+    """what the listener got of a private call sounds as the same on module A (on_module sends it)"""
+    private = audio.quality(pcm, air.pcm(listener), "private")
+    time.sleep(HANG + 0.5)
+    air.again()
+    on_module()
+    air.quiet(listener)
+    module = audio.quality(pcm, air.pcm(listener), "module")
+    with open(f"{OUT}/{air.test}_quality.json", "w") as f:
+        json.dump({"private": private, "module": module}, f, indent=1)
+    assert private["pesq"] >= pesq, (private, module)
+    assert abs(private["level_deg"] - module["level_deg"]) <= 2.0, (private, module)
+
+
+def test_m17_to_m17():
+    grace, heidi = Air.station(DL1GGG), Air.station(DL1HHH)
+    with Air("m17_to_m17", grace, heidi) as air:
+        pcm = speech(6)
+        n = len(m17_call(grace, DL1HHH, pcm, gnss=(50.0, 8.0)))
+        air.quiet(heidi)
+        assert_private(air, (GRACE, HEIDI), {heidi: 1})
+        s = air.heard(heidi)[0]
+        assert_m17(heidi, s, DL1GGG, DL1HHH, n)
+        assert abs(s.meta["gnss"][0] - 50.0) < 0.01, s.meta        # his radio gets it, no list does
+        assert any(re.search(r"p\d M17 -> M17 started, transcoded", line) for line in air.private_log()), air.private_log()
+        assert_level(air, heidi, pcm, lambda: grace.send_pcm(pcm), floors.get("c2_3200"))
+
+
+def test_m17_reply_within_hang():
+    grace, heidi = Air.station(DL1GGG), Air.station(DL1HHH)
+    with Air("m17_reply_within_hang", grace, heidi) as air:
+        n = len(m17_call(grace, DL1HHH, speech(2)))
+        time.sleep(1.0)
+        k = len(m17_call(heidi, DL1GGG, speech(1)))
+        air.quiet(grace)
+        assert_private(air, (GRACE, HEIDI), {heidi: 1, grace: 1})
+        assert_m17(heidi, air.heard(heidi)[0], DL1GGG, DL1HHH, n)
+        assert_m17(grace, air.heard(grace)[0], DL1HHH, DL1GGG, k)
+
+
+def test_m17_suffix():
+    """The exact callsign first, then the base; a module behind it does not matter."""
+    portable, home, heidi = Air.station("DL1GGG-P"), Air.station(DL1GGG), Air.station(DL1HHH)
+    with Air("m17_suffix", portable, home, heidi) as air:
+        for to, rx in (("DL1GGG-P", portable), (DL1GGG, home)):
+            m17_call(heidi, to, speech(1))
+            air.quiet(rx)
+            assert_private(air, (GRACE, HEIDI), {rx: 1})
+            assert_m17(rx, air.heard(rx)[0], DL1HHH, to)
+            air.again()
+        m17_call(portable, DL1HHH + " D", speech(1))
+        air.quiet(heidi)
+        assert_private(air, (GRACE, HEIDI), {heidi: 1})
+        assert_m17(heidi, air.heard(heidi)[0], "DL1GGG-P", DL1HHH)
+    portable, heidi = Air.station("DL1GGG-P"), Air.station(DL1HHH)
+    with Air("m17_suffix_base", portable, heidi) as air:
+        m17_call(heidi, DL1GGG, speech(1))
+        air.quiet(portable)
+        assert_private(air, (GRACE, HEIDI), {portable: 1})
+        assert_m17(portable, air.heard(portable)[0], DL1HHH, "DL1GGG-P")
+
+
+def test_dmr_to_m17():
+    grace = Air.station(DL1GGG)
+    with Air("dmr_to_m17", grace) as air:
+        pcm = speech(8)
+        call(air.alice, GRACE, pcm)
+        air.quiet(grace)
+        assert_private(air, (ALICE, GRACE), {grace: 1})
+        assert_m17(grace, air.heard(grace)[0], DL1AAA, DL1GGG)
+        assert any(re.search(r"p\d MMDVM -> M17 started, transcoded", line) for line in air.private_log()), air.private_log()
+        assert_level(air, grace, pcm, lambda: air.alice.send_pcm(pcm), 2.0)
+
+
+def test_m17_to_dmr():
+    grace = Air.station(DL1GGG)
+    with Air("m17_to_dmr", grace) as air:
+        pcm = speech(8)
+        m17_call(grace, DL1BBB, pcm)
+        air.quiet(air.bob)
+        assert_private(air, (GRACE, BOB), {air.bob: 1})
+        s = air.heard(air.bob)[0]
+        assert_call(s, GRACE, BOB)
+        assert s.meta["talker_alias"] == "DL1GGG Grace" and s.meta["talker_alias_complete"], s.meta
+        assert_level(air, air.bob, pcm, lambda: grace.send_pcm(pcm), 2.0)
+
+
+def test_reply_to_m17_with_hotspot():
+    """Alice calls from her M17 client: the answer goes there, not to her hotspot."""
+    alice = Air.station(DL1AAA)
+    with Air("reply_to_m17_with_hotspot", alice) as air:
+        m17_call(alice, DL1BBB, speech(1))
+        time.sleep(1.0)
+        call(air.bob, ALICE, speech(1))
+        air.quiet(alice)
+        assert_private(air, (ALICE, BOB), {air.bob: 1, alice: 1})
+        assert_m17(alice, air.heard(alice)[0], DL1BBB, DL1AAA)
+
+
+def test_no_id():
+    """Between DMR and M17 both need an ID and a callsign, [MMDVM] FallbackDmrId is none."""
+    nobody, grace = Air.station("DL9ZZZ"), Air.station(DL1GGG)
+    with Air("no_id", nobody, grace) as air:
+        m17_call(nobody, DL1BBB, speech(1))
+        call(air.alice, GRACE, speech(1), src=1239998)
+        air.quiet()
+        assert_private(air, ("DL9ZZZ", BOB, GRACE, 1239998))
+        assert len(dropped(air, "the caller has no DMR ID")) == 1, air.private_log()
+        assert len(dropped(air, "the caller's ID has no callsign")) == 1, air.private_log()
+
+
+@pytest.mark.phase("blocked")
+def test_blocked_protocols():
+    grace = Air.station(DL1GGG)
+    with Air("blocked_protocols", grace) as air:
+        call(air.alice, GRACE, speech(1))
+        m17_call(grace, DL1BBB, speech(1))
+        n = len(call(air.alice, BOB, speech(1))["sent_frames"])
+        air.quiet()
+        assert_private(air, (ALICE, BOB, GRACE), {air.bob: 1})
+        assert_call(air.heard(air.bob)[0], ALICE, BOB, n)
+        assert len(dropped(air, "blocked")) == 2, air.private_log()
+
+
+def test_m17_busy():
+    """Grace hears her module, and after it its hang time."""
+    grace, heidi = Air.station(DL1GGG), Air.station(DL1HHH)
+    with Air("m17_busy", grace, heidi) as air:
+        listeners = [air.alice, air.bob, air.bob2, air.m17, grace, heidi]
+        pcm = speech(5)
+        t = background(air.carol.send_pcm, pcm)
+        air.on_air(grace, 0.5)
+        call(air.alice, GRACE, speech(1))
+        m17_call(heidi, DL1GGG, speech(1))
+        t.join()
+        air.quiet(grace)
+        m17_call(heidi, DL1GGG, speech(1))         # in the hang time
+        air.quiet(grace)
+        assert_private(air, (ALICE, GRACE, HEIDI), group=listeners)
+        got, all_of_it = air.heard(grace), air.heard(air.m17)
+        assert len(got) == 1 and got[0].ended and got[0].lost == 0, air.caps[grace].summary()
+        assert got[0].frames == all_of_it[0].frames and len(got[0].frames) >= 240
+        assert len(dropped(air, "busy")) == 3, air.private_log()
+        time.sleep(HANG)
+        air.again()
+        m17_call(heidi, DL1GGG, speech(1))
+        air.quiet(grace)
+        assert_private(air, (GRACE, HEIDI), {grace: 1}, group=listeners)
+
+
+def test_m17_group_kept_off():
+    """Neither of the two gets their module during the private call and its hang time."""
+    grace, heidi = Air.station(DL1GGG), Air.station(DL1HHH)
+    with Air("m17_group_kept_off", grace, heidi) as air:
+        others = [air.alice, air.bob, air.bob2, air.m17]
+        t = background(m17_call, grace, DL1HHH, speech(7))
+        air.on_air(heidi)
+        air.carol.send_pcm(speech(1, "de_female"))
+        t.join()
+        air.quiet(heidi)
+        air.carol.send_pcm(speech(1, "de_female"))      # in the hang time
+        air.quiet(air.m17)
+        assert_private(air, (GRACE, HEIDI), {heidi: 1}, group=others)
+        assert len(air.heard(air.m17)) == 2
+        time.sleep(HANG + 1)
+        air.again()
+        air.carol.send_pcm(speech(1, "de_female"))
+        air.quiet(air.m17)
+        assert_private(air, (GRACE, HEIDI), group=others + [grace, heidi])
+        assert [len(air.heard(c)) for c in (grace, heidi)] == [1, 1]
+
+
+def test_m17_own_key_up_wins():
+    """Grace talks on her module while a private call comes in: that ends for her."""
+    grace = Air.station(DL1GGG)
+    with Air("m17_own_key_up_wins", grace) as air:
+        frames = audio.encode("c2_3200", speech(2, "de_female"))
+        t = background(call, air.alice, GRACE, speech(6))
+        air.on_air(grace, 1.5)
+        grace.send_frames(frames)
+        t.join()
+        air.quiet()
+        assert_private(air, (ALICE, GRACE), {grace: 1}, group=[air.bob, air.carol, air.bob2, air.m17], talked=[GRACE])
+        assert 60 <= len(air.heard(grace)[0].frames) <= 110, air.caps[grace].summary()
+        assert [s.src for s in air.heard(air.m17)] == [DL1GGG]
+
+
+def test_m17_unknown_callsign():
+    grace = Air.station(DL1GGG)
+    with Air("m17_unknown_callsign", grace) as air:
+        m17_call(grace, "DL9ZZZ", speech(2))
+        air.quiet()
+        assert_private(air, (GRACE, "DL9ZZZ"))
+        assert len(air.private_log()) == 1 and dropped(air, "not reachable"), air.private_log()
+
+
+@pytest.mark.parametrize("dst", ["@ALL", "URF001 A", "M17-M17 C", "ECHO"])
+def test_m17_public_destinations(dst):
+    """No station: on the module, or the echo, as without private calls."""
+    grace = Air.station(DL1GGG)
+    with Air("m17_public_" + dst.strip("@").replace(" ", "_"), grace) as air:
+        m17_call(grace, dst, speech(2))
+        if dst == "ECHO":
+            air.on_air(grace)
+            air.quiet(grace)
+            assert air.heard(grace)[-1].src.startswith("ECHO"), air.caps[grace].summary()
+            assert not air.heard(air.m17)
+        else:
+            air.quiet(air.m17)
+            got = air.heard(air.m17)
+            assert [(s.src, s.dst, s.ended) for s in got] == [(DL1GGG, "@ALL", True)], air.caps[air.m17].summary()
+            assert not air.heard(grace)
+        assert not air.private_log(), air.private_log()
+        assert [e for e in last_heard_list(HOST) if DL1GGG in json.dumps(e)]
+
+
+def test_m17_module_after_private():
+    grace = Air.station(DL1GGG)
+    with Air("m17_module_after_private", grace) as air:
+        m17_call(grace, "DL9ZZZ", speech(1))
+        time.sleep(2.0)
+        n = len(grace.send_pcm(speech(1)))
+        air.quiet(air.m17)
+        assert_private(air, (GRACE,), group=[air.alice, air.bob, air.carol, air.bob2, air.m17], talked=[GRACE])
+        assert [len(s.frames) for s in air.heard(air.m17)] == [n]
+
+
+def test_m17_lost_end():
+    grace, heidi = Air.station(DL1GGG), Air.station(DL1HHH)
+    with Air("m17_lost_end", grace, heidi) as air:
+        m17_call(grace, DL1HHH, speech(1), end=False)
+        air.quiet(heidi)
+        assert_private(air, (GRACE, HEIDI), {heidi: 1})
+        assert_m17(heidi, air.heard(heidi)[0], DL1GGG, DL1HHH)
+
+
+def test_m17_listen_only():
+    """A listen-only client is called as any other, but does not call."""
+    grace = Air.station(DL1GGG)
+    with Air("m17_listen_only", grace) as air:
+        m17_call(grace, DL1MMM, speech(1))
+        air.quiet(air.m17)
+        m17_call(air.m17, DL1GGG, speech(1))
+        air.quiet()
+        assert_private(air, (GRACE, MIKE), {air.m17: 1})
+        assert_m17(air.m17, air.heard(air.m17)[0], DL1GGG, DL1MMM)
+        assert len(dropped(air, "a listen-only client")) == 1, air.private_log()
+
+
+@pytest.mark.parametrize("how", ["relink", "unlink"])
+def test_m17_caller_goes(how):
+    """The caller's client links to another module or unlinks while it talks: the old one is gone
+    at once, Heidi's call ends properly and its rest is on no module."""
+    grace, heidi, listener = Air.station(DL1GGG), Air.station(DL1HHH), Air.station("DL1LLL", "M", listen=True)
+    with Air("m17_caller_goes_" + how, grace, heidi, listener) as air:
+        t = background(m17_call, grace, DL1HHH, speech(5))
+        air.on_air(heidi, 1.0)
+        address = encode_callsign(DL1GGG)
+        grace.send(b"CONN" + address + b"M" if how == "relink" else b"DISC" + address)
+        t.join()
+        air.quiet()
+        assert_private(air, (GRACE, HEIDI), {heidi: 1})
+        s = air.heard(heidi)[0]
+        assert_m17(heidi, s, DL1GGG, DL1HHH)
+        assert len(s.frames) < 130, len(s.frames)
+        clients = [line for line in air.log() if DL1GGG in line and re.search("New client|removed", line)]
+        assert len(clients) == (2 if how == "relink" else 1) and "removed" in clients[0], clients
+
+
+def test_m17_target_gone():
+    grace, heidi = Air.station(DL1GGG), Air.station(DL1HHH)
+    with Air("m17_target_gone", grace, heidi) as air:
+        t = background(m17_call, grace, DL1HHH, speech(4))
+        air.on_air(heidi, 0.5)
+        air.heard(heidi)
+        heidi.disconnect()
+        t.join()
+        air.quiet(*[c for c in air.clients() if c is not heidi])
+        assert_private(air, (GRACE, HEIDI), {heidi: 1})
+
+
+def test_m17_switched_off_in_call():
+    """[Private] off by a reload: the rest of the call goes nowhere; a stream after that is on the
+    module whatever its destination, as without the feature."""
+    grace, heidi = Air.station(DL1GGG), Air.station(DL1HHH)
+    with Air("m17_switched_off_in_call", grace, heidi) as air:
+        t = background(m17_call, grace, DL1HHH, speech(6))
+        air.on_air(heidi, 1.0)
+        with RELOAD.ini_changed("[Private]\nEnable = false\n"):
+            t.join()
+            air.quiet()
+            assert_private(air, (GRACE, HEIDI), {heidi: 1})
+            assert_m17(heidi, air.heard(heidi)[0], DL1GGG, DL1HHH)
+            assert len(air.heard(heidi)[0].frames) < 200
+            time.sleep(HANG)
+            air.again()
+            m17_call(grace, DL1HHH, speech(1))
+            air.quiet(heidi)
+            assert [(s.src, s.dst) for c in (heidi, air.m17) for s in air.heard(c)] == [(DL1GGG, "@ALL")] * 2

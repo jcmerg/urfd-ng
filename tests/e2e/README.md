@@ -67,7 +67,7 @@ cd tests/e2e
 | `tcdcodecs` | P25 and M17 on tcd's built-in vocoders, per tcd-a configuration `op25`, `nop25`, `nobuiltin` (`tools/tcdcodecs_run.sh`) |
 | `modaccess` | per-module protocol access and `HideUnlisted` |
 | `aprs` | the `[APRS]` upload to a pretend APRS-IS server in the runner (`tools/fake_aprsis.py`, `tools/aprs_run.sh`) |
-| `private` | private calls (`[Private]`) between hotspots: who hears them, the slots, late entry, logouts, and that nothing about them shows (`tools/private_run.sh`, in phases) |
+| `private` | private calls (`[Private]`) between hotspots and M17 clients: who hears them, the slots, late entry, logouts, and that nothing about them shows (`tools/private_run.sh`, in phases) |
 | `ipv6` | every protocol over IPv6, audio between IPv4 and IPv6 clients |
 | `ipv4only` | both reflectors without IPv6 |
 | `matrix`, `matrix6` | the cross-protocol matrix: every protocol to every other (`tests/matrix.py`), over IPv4 or IPv6 |

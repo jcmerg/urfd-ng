@@ -51,10 +51,6 @@ class CDmrmmdvmClient;
 // pending auth timeout
 #define MMDVM_AUTH_TIMEOUT          30
 
-// a slot stays with the module of its last call this long (seconds) before
-// another module's call may take it
-#define MMDVM_SLOT_HANGTIME         5
-
 ////////////////////////////////////////////////////////////////////////////////////////
 // class
 
@@ -262,17 +258,6 @@ protected:
 	std::unordered_map<SCacheKey, CDmrmmdvmStreamCacheItem, SCacheKeyHash> m_StreamsCache;
 	// of the private calls going out, by their code, until their terminator
 	std::unordered_map<char, CDmrmmdvmStreamCacheItem> m_PrivateCache;
-
-	// the private transmissions coming in, until STREAM_TIMEOUT after their last packet:
-	// one is opened once, at its first packet. What still comes when it was refused, cut
-	// or has ended is dropped. By the whole stream id, not the 16 bits of DmrdStreamId
-	struct SPrivateIn {
-		CIp ip;
-		uint8_t slot;
-		uint32_t id;
-		CTimer lastPacket;
-	};
-	std::vector<SPrivateIn> m_PrivateIn;
 
 	// a group call opens its stream with its first voice that is not all zeros:
 	// some devices key up on their own after a TG change, three seconds of
