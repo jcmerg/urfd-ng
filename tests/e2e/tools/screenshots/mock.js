@@ -5,6 +5,7 @@
 // MOCK_OLD=1 plays an older urfd: no ysf_vw and no ysf_mode
 // MOCK_MULTI=1 plays a tcd for two reflectors (main, club); MOCK_POOL=2 starts it in balance;
 // MOCK_CLUB=hamclub1 names the second one otherwise (a long name)
+// MOCK_PRIVATE=1 adds private channels (8 with one reflector; 8 and 12 with two, two in use each)
 const http = require('http'), fs = require('fs'), path = require('path');
 const { WebSocketServer } = require('ws');
 
@@ -181,16 +182,16 @@ let tick = 0;
 function tcdStats(view) {
   tick++;
   const w = Math.sin(tick / 3) * 2;
-  const mod = (o) => Object.assign({ codec_in: 'none', last_codec: 'none', stream_id: 0, rms_in: -90, peak_in: -90, rms_out: -90, peak_out: -90,
+  const mod = (o) => Object.assign({ private: false, codec_in: 'none', last_codec: 'none', stream_id: 0, rms_in: -90, peak_in: -90, rms_out: -90, peak_out: -90,
     agc_gain: 0, agc_gate: false, direct: '', pkts_in: 0, pkts_out: 0, idle: 99999, linked: true, standby: false }, o);
   return JSON.stringify({ version: tcdVer,
-    modules: {
+    modules: Object.assign({
       A: mod({ codec_in: 'D-Star', last_codec: 'D-Star', stream_id: 4470, rms_in: -22.5 + w, peak_in: -9.8 + w, rms_out: -16.4 + w / 3, peak_out: -5.1, agc_gain: 6.1, pkts_in: 184233, pkts_out: 921165, idle: 0, direct: 'DMR/YSF/NXDN' }),
       D: mod({ last_codec: 'DMR/YSF', pkts_in: 251004, pkts_out: 1255020, idle: 25 }),
       F: mod({ codec_in: 'USRP', last_codec: 'USRP', stream_id: 88, rms_in: -27.9 - w, peak_in: -14.2, rms_out: -16.9, peak_out: -6.3, agc_gain: 11.0, pkts_in: 40210, pkts_out: 201050, idle: 0 }),
       M: mod({ last_codec: 'Codec2 3200', pkts_in: 9120, pkts_out: 45600, idle: 420 }),
       Z: mod({ last_codec: 'D-Star', pkts_in: 3301, pkts_out: 16505, idle: 5200 }),
-    },
+    }, PRIV ? privChannels('', 8, { 1: ['DMR/YSF', -16.8], 3: ['Codec2 3200', -17.4] }, w) : {}),
     devices: [
       { serial: 'A1B2C3D4', type: 'DV3003', role: '', buf_depth: 1, errors: 0, decodes: 402113, encodes: 398877, error_frames: 2210, uncorrectable: 4, bad_out: 0, online: true, phase: 0, want_out: false, can_out: true,
         channels: [{ module: 'A' }, { module: '' }, { module: '' }] },
@@ -210,9 +211,24 @@ function tcdStats(view) {
       agc_digital_noisegate: -55, agc_digital_maxgain_up: 30, agc_digital_gatefloor: 0, agc_analog_noisegate: -40, agc_analog_maxgain_up: 12,
       agc_analog_gatefloor: 0, agc_analog_noisesuppress: -10, gain_dstar_in: 0, gain_dstar_out: 0, gain_dmr_in: 0, gain_dmr_out: 0,
       outgain_dstar: 0, outgain_dmr: 0, outgain_dmr_bitstream: 0, outgain_usrp: -3, outgain_imbe: 0, outgain_m17: 0, same_dmr: true, same_dstar: true, same_p25: true, same_m17: true, same_usrp: true,
-      transcode_direct: true, device_pool: 0, device_sticky: 10, device_modules: 'ADFMZ', device_compand: 1 } });
+      transcode_direct: true, device_pool: 0, device_sticky: 10, device_modules: 'ADFMZ', device_compand: 1, private_devices: privDevices } });
 }
 let tcdView = 1;
+
+// private channels (tcd 0.x with [Private]): labelled p1.., marked "private", never a stream id
+const PRIV = !!process.env.MOCK_PRIVATE;
+let privDevices = false;
+// prefix 'club/', n channels, the ones in use as { number: [codec, rms_out] }
+function privChannels(prefix, n, busy, w) {
+  const out = {};
+  for (let i = 1; i <= n; i++) {
+    const b = busy[i];
+    out[prefix + 'p' + i] = Object.assign({ private: true, codec_in: 'none', last_codec: 'none', stream_id: 0, rms_in: -90, peak_in: -90, rms_out: -90, peak_out: -90,
+      agc_gain: 0, agc_gate: false, direct: '', pkts_in: 0, pkts_out: 0, idle: 99999, linked: true, standby: false, lane: '' },
+      b ? { codec_in: b[0], last_codec: b[0], rms_in: -24 + w, peak_in: -12, rms_out: b[1] + w / 3, peak_out: -6, agc_gain: 7.5, pkts_in: 912, pkts_out: 4560, idle: 0 } : {});
+  }
+  return out;
+}
 
 // a tcd for two reflectors (MOCK_MULTI=1): main with 4 modules, club with 5; every module
 // is a label (name/Letter), DeviceModules an array of them; two DV3003, the codec plugin,
@@ -228,9 +244,9 @@ let multiOrder = ['club/A', 'main/A', 'club/D', 'main/D', 'main/F', 'main/M', 'c
 function tcdStatsMulti(view) {
   tick++;
   const w = Math.sin(tick / 3) * 2, bal = multiPool === 2;
-  const mod = (o) => Object.assign({ codec_in: 'none', last_codec: 'none', stream_id: 0, rms_in: -90, peak_in: -90, rms_out: -90, peak_out: -90,
+  const mod = (o) => Object.assign({ private: false, codec_in: 'none', last_codec: 'none', stream_id: 0, rms_in: -90, peak_in: -90, rms_out: -90, peak_out: -90,
     agc_gain: 0, agc_gate: false, direct: '', pkts_in: 0, pkts_out: 0, idle: 99999, linked: true, standby: false, lane: '' }, o);
-  const modules = {
+  const modules = Object.assign({
     'main/A': mod({ codec_in: 'D-Star', last_codec: 'D-Star', stream_id: 4470, rms_in: -22.5 + w, peak_in: -9.8 + w, rms_out: -16.4 + w / 3, peak_out: -5.1, agc_gain: 6.1, pkts_in: 184233, pkts_out: 921165, idle: 0, direct: 'DMR/YSF/NXDN', lane: bal ? 'dvsi D1+M1' : '' }),
     'main/D': mod({ last_codec: 'DMR/YSF', pkts_in: 251004, pkts_out: 1255020, idle: 25 }),
     'main/F': mod({ codec_in: 'USRP', last_codec: 'USRP', stream_id: 88, rms_in: -27.9 - w, peak_in: -14.2, rms_out: -16.9, peak_out: -6.3, agc_gain: 11.0, pkts_in: 40210, pkts_out: 201050, idle: 0, lane: bal ? 'mbelib-neo' : '' }),
@@ -240,7 +256,7 @@ function tcdStatsMulti(view) {
     'club/C': mod({ codec_in: 'P25', last_codec: 'P25', stream_id: 311, rms_in: -30.2 - w, peak_in: -16.4, rms_out: -16.6, peak_out: -6.9, agc_gain: 13.2, pkts_in: 22010, pkts_out: 110050, idle: 0, lane: bal ? 'mbelib-neo' : '' }),
     'club/D': mod({ last_codec: 'DMR/YSF', pkts_in: 61800, pkts_out: 309000, idle: 6, lane: bal ? 'dvsi D3+M3' : '' }),
     'club/S': mod({ linked: false, idle: 99999 }),
-  };
+  }, PRIV ? Object.assign(privChannels('club/', 12, { 2: ['D-Star', -16.1], 10: ['DMR/YSF', -17.0] }, w), privChannels('main/', 8, {}, w)) : {});
   // fixed: the first three of the order have a pair (D-Star on the first DV3003, DMR on the second)
   const fx = multiOrder.slice(0, 3);
   const onAir = { 'main/A': 0, 'club/A': 1 };
@@ -276,7 +292,7 @@ function tcdStatsMulti(view) {
       agc_digital_noisegate: -55, agc_digital_maxgain_up: 30, agc_digital_gatefloor: 0, agc_analog_noisegate: -40, agc_analog_maxgain_up: 12,
       agc_analog_gatefloor: 0, agc_analog_noisesuppress: -10, gain_dstar_in: 0, gain_dstar_out: 0, gain_dmr_in: 0, gain_dmr_out: 0,
       outgain_dstar: 0, outgain_dmr: 0, outgain_dmr_bitstream: 0, outgain_usrp: -3, outgain_imbe: 0, outgain_m17: 0, same_dmr: true, same_dstar: true, same_p25: true, same_m17: true, same_usrp: true,
-      transcode_direct: true, device_pool: multiPool, device_sticky: 10, device_modules: multiOrder, device_compand: 1 } }));
+      transcode_direct: true, device_pool: multiPool, device_sticky: 10, device_modules: multiOrder, device_compand: 1, private_devices: privDevices } }));
 }
 
 // ---------------------------------------------------------------- servers
@@ -321,6 +337,7 @@ const tcd = http.createServer((req, res) => {
     });
     return;
   }
+  if (p === '/api/private') { let b = ''; req.on('data', d => b += d); req.on('end', () => { privDevices = /true/.test(b); res.end('{"status":"ok"}'); }); return; }
   if (p.startsWith('/api/')) return res.end('{"status":"ok"}');
   tcdView = 1;   // every page load starts in the card view, the compact shot switches itself
   res.setHeader('Content-Type', 'text/html'); res.end(html);

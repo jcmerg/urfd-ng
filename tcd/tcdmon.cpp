@@ -186,17 +186,32 @@ static std::vector<std::string> json_arr_strings(const std::string &arr)
 }
 
 // A module label: the letter ("F") with one reflector, "name/Letter" ("club/F",
-// name of 1-8 letters or digits) with several
+// name of 1-8 letters or digits) with several; a private channel is "p1" .. "p26",
+// "club/p1"
 static bool is_module_label(const std::string &k)
 {
-	if (k.size() == 1)
-		return k[0] >= 'A' && k[0] <= 'Z';
-	if (k.size() < 3 || k.size() > 10 || k[k.size() - 2] != '/' || k.back() < 'A' || k.back() > 'Z')
-		return false;
-	for (size_t i = 0; i + 2 < k.size(); i++)
+	const size_t slash = k.find('/');
+	const std::string part = slash == std::string::npos ? k : k.substr(slash + 1);
+	for (size_t i = 0; i < slash && slash != std::string::npos; i++)
 		if (!isalnum((unsigned char)k[i]))
 			return false;
+	if (slash != std::string::npos && (slash < 1 || slash > 8))
+		return false;
+	if (part.size() == 1)
+		return part[0] >= 'A' && part[0] <= 'Z';
+	if (part.size() < 2 || part.size() > 3 || part[0] != 'p')
+		return false;
+	for (size_t i = 1; i < part.size(); i++)
+		if (!isdigit((unsigned char)part[i]))
+			return false;
 	return true;
+}
+
+// a private channel's number in its label ("club/p12": 12), 0 for a module
+static int private_number(const std::string &label)
+{
+	const std::string part = label.substr(label.find('/') + 1);	// npos + 1 = 0
+	return part.size() > 1 && part[0] == 'p' ? atoi(part.c_str() + 1) : 0;
 }
 
 // Extract module keys from {"modules":{"F":{...},"S":{...}}} (or "club/F")
@@ -670,8 +685,12 @@ int main(int argc, char *argv[])
 		// Parse and render
 		auto modules = json_modules(last_json);
 		bool several = false;	// several reflectors: the labels are "name/Letter"
+		bool spaced = false;	// labels longer than a letter: apart by a space
 		for (const auto &kv : modules)
-			several = several || kv.first.size() > 1;
+		{
+			several = several || kv.first.find('/') != std::string::npos;
+			spaced = spaced || kv.first.size() > 1;
+		}
 		auto dev_arr = json_arr(last_json, "devices");
 		auto dev_items = json_arr_items(dev_arr);
 		auto ref_json = json_obj(last_json, "reflector");
@@ -728,8 +747,14 @@ int main(int argc, char *argv[])
 		// Modules: a card for each module on the air, as the web dashboard's
 		// compact view; the others in one line with their state
 		std::vector<std::string> idle_mods, standby_mods, more_mods;
+		std::vector<std::pair<std::string, std::string>> privs;	// the private channels, below the modules
 		for (auto &[mod, mj] : modules)
 		{
+			if (private_number(mod))
+			{
+				privs.push_back({ mod, mj });
+				continue;
+			}
 			ModuleData m;
 			m.codec_in = json_str(mj, "codec_in");
 			// by the names of the vocoder table (the targets look for "DMR" and "P25" in it)
@@ -801,7 +826,7 @@ int main(int argc, char *argv[])
 		if (!idle_mods.empty() || !standby_mods.empty())
 		{
 			attron(COLOR_PAIR(5));
-			Wrap w(row, cols, rows - 1, rows, 0, "  ", modules.size() == idle_mods.size() + standby_mods.size() ? "No module on the air" : "Not on the air");
+			Wrap w(row, cols, rows - 1, rows, 0, "  ", modules.size() == privs.size() + idle_mods.size() + standby_mods.size() ? "No module on the air" : "Not on the air");
 			if (!idle_mods.empty())
 			{
 				w.put("  idle: ");
@@ -814,6 +839,32 @@ int main(int argc, char *argv[])
 			}
 			w.flush();
 			attroff(COLOR_PAIR(5));
+			row++;
+		}
+
+		// Private calls: the channels in use with their vocoder and level, never a station
+		if (!privs.empty() && row < rows - 3)
+		{
+			std::sort(privs.begin(), privs.end(), [](const auto &a, const auto &b) {
+				const std::string ra = a.first.substr(0, a.first.find('/') + 1), rb = b.first.substr(0, b.first.find('/') + 1);
+				return ra != rb ? ra < rb : private_number(a.first) < private_number(b.first);
+			});
+			int used = 0;
+			for (const auto &[mod, mj] : privs)
+				used += json_str(mj, "codec_in") != "none" && json_num(mj, "idle") < 2.0;
+			attron(COLOR_PAIR(7) | A_BOLD);
+			mvprintw(row++, 0, "Private calls: %d of %d channels in use", used, int(privs.size()));
+			attroff(COLOR_PAIR(7) | A_BOLD);
+			for (const auto &[mod, mj] : privs)
+			{
+				if (json_str(mj, "codec_in") == "none" || json_num(mj, "idle") >= 2.0 || row >= rows - 3)
+					continue;
+				std::string codec = json_str(mj, "codec_in");
+				if (codec == "DMR/YSF") codec = "DMR/YSF DN";
+				else if (codec.find("P25") != std::string::npos) codec = "P25/YSF VW";
+				mvprintw(row++, 0, "  %-10s [%s]  post: %.1f dB  pkts: %s/%s", mod.c_str(), codec.c_str(), json_num(mj, "rms_out"),
+					TS(json_int(mj, "pkts_in")), TS(json_int(mj, "pkts_out")));
+			}
 			row++;
 		}
 
@@ -927,7 +978,7 @@ int main(int argc, char *argv[])
 					// with several reflectors the labels apart by a space
 					on.clear();
 					for (const auto &n : now)
-						on += (several && !on.empty() ? " " : "") + n;
+						on += (spaced && !on.empty() ? " " : "") + n;
 				}
 				else if (out)
 				{

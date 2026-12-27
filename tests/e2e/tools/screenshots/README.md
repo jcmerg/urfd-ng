@@ -28,3 +28,6 @@ kill %1
   `SHOOT=multi node shoot.js out` take the monitor on the desktop and at 390 px, light and
   dark, with fixed channels and with balance. For checking only, not for `docs/images`.
   `MOCK_CLUB=hamclub1` in addition gives the second reflector a long name.
+- Private channels in the tcd monitor: `MOCK_PRIVATE=1 node mock.js &` (with `MOCK_MULTI=1` for two
+  reflectors) and `SHOOT=private node shoot.js out`: desktop and phone width, light and dark, cards
+  and compact, and the settings. For checking only, not for `docs/images`.

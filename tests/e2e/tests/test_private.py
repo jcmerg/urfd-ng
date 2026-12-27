@@ -18,6 +18,7 @@ import os
 import re
 import threading
 import time
+import urllib.error
 import urllib.request
 
 import pytest
@@ -1590,6 +1591,69 @@ def test_devices_on():
         assert [line for line in air.private_log() if "started, transcoded" in line], air.private_log()
         # decoded there for the AGC; from DMR to DMR nothing is encoded, the level is set in the frame
         assert both - alone >= 0.95 * n[0], (alone, both, n)
+
+
+def tcd_stats_text(port=8080):
+    with urllib.request.urlopen(f"http://{HOST}:{port}/api/stats", timeout=5) as r:
+        return r.read().decode()
+
+
+@pytest.mark.phase("devices_off")
+def test_monitor_private():
+    """tcd's monitor: the private channels are marked, show nothing of who talks, and
+    PrivateDevices is switched for new streams and saved like the pool."""
+    ini = os.path.join(os.path.dirname(os.environ["PRIVATE_CTL"]), "ambe", "tcd.ini")
+    grace = Air.station(DL1GGG)
+    with Air("monitor_private", grace) as air:
+        wait_channels(8)
+        mods = tcd_stats()["modules"]
+        assert sorted(k for k, m in mods.items() if m["private"]) == [f"p{i}" for i in range(1, 9)]
+        assert all(not m["private"] for k, m in mods.items() if not re.match(r"p\d", k)), mods.keys()
+        assert tcd_stats()["config"]["private_devices"] is False
+
+        # a call: a private channel is on the air, and nothing in the JSON says who talks
+        t = background(assert_transcoded, air, air.alice, grace)
+        busy, texts = set(), []
+        while t.is_alive():
+            text = tcd_stats_text()
+            texts.append(text)
+            busy |= {k for k, m in json.loads(text)["modules"].items() if m["private"] and m["codec_in"] != "none"}
+            time.sleep(0.1)
+        t.join()
+        assert len(busy) == 1 and len(texts) > 5, (busy, len(texts))
+        for text in texts:
+            for who in (DL1AAA.strip(), DL1BBB.strip(), DL1GGG.strip(), str(ALICE), str(BOB), str(GRACE)):
+                assert who not in text, who
+            assert all(m["stream_id"] == 0 for m in json.loads(text)["modules"].values() if m["private"])
+
+        # the switch: refused without a value, then on for the next stream
+        with pytest.raises(urllib.error.HTTPError) as e:
+            api("private", {"on": True})
+        assert e.value.code == 400
+        before = open(ini).read().splitlines()
+        assert "PrivateDevices = off" in before
+        api("pool", {"channels": "pool"})
+        alone = on_the_stick(lambda: None)
+        assert api("private", {"devices": True})["status"] == "ok"
+        assert tcd_stats()["config"]["private_devices"] is True
+        both = on_the_stick(lambda: assert_transcoded(air, air.alice, grace))
+        assert both - alone >= 100, (alone, both)
+        api("pool", {"channels": "fixed"})
+
+        # Save: that line and nothing else; a missing one is added once
+        assert api("save", {})["status"] == "ok"
+        want = [("PrivateDevices = on" if x == "PrivateDevices = off" else x) for x in before]
+        saved = open(ini).read().splitlines()
+        # (the lines Save adds for the settings of the vocoders are not what is asked here)
+        assert [x for x in saved if x in want] == want, [x for x in saved if x not in want]
+        open(ini, "w").write("\n".join(x for x in saved if not x.startswith("PrivateDevices")) + "\n")
+        assert api("save", {})["status"] == "ok"
+        assert [x for x in open(ini).read().splitlines() if x.startswith("PrivateDevices")] == ["PrivateDevices = on"]
+        # and off again (the next phases start from their own ini)
+        assert api("private", {"devices": False})["status"] == "ok"
+        assert tcd_stats()["config"]["private_devices"] is False
+        assert api("save", {})["status"] == "ok"
+        assert [x for x in open(ini).read().splitlines() if x.startswith("PrivateDevices")] == ["PrivateDevices = off"]
 
 
 @pytest.mark.phase("devices_noplugin")

@@ -2,6 +2,8 @@
 // node shoot.js <out dir>
 // SHOOT=multi (with MOCK_MULTI=1 node mock.js): the tcd monitor for two reflectors,
 // desktop and phone width, light and dark, fixed channels and balance
+// SHOOT=private (with MOCK_PRIVATE=1, and MOCK_MULTI=1 for two reflectors): the monitor with
+// private channels, desktop and phone width, light and dark, cards and compact, and its settings
 const { chromium } = require('playwright-core');
 const fs = require('fs'), path = require('path');
 const out = process.argv[2] || 'out';
@@ -26,6 +28,21 @@ fs.mkdirSync(out, { recursive: true });
     console.log('wrote', file);
   }
   const D = 'http://localhost:8081/', T = 'http://localhost:8082/';
+  if (process.env.SHOOT === 'private') {
+    const pre = process.env.MOCK_MULTI ? 'private-multi' : 'private-one';
+    const compact = async p => { await p.click('#view-compact'); await p.waitForTimeout(800); };
+    const settings = async p => { await p.locator('#btn_save').locator('xpath=ancestor::section[1]').screenshot({ path: path.join(out, pre + '-settings.png') }); };
+    await shot(T, pre + '.png', { height: 960, wait: 2000, full: true });
+    await shot(T, pre + '-dark.png', { dark: true, height: 960, wait: 2000, full: true });
+    await shot(T, pre + '-compact.png', { height: 900, wait: 2000, full: true, before: compact });
+    await shot(T, pre + '-compact-dark.png', { dark: true, height: 900, wait: 2000, full: true, before: compact });
+    await shot(T, pre + '-mobile.png', { width: 390, height: 844, scale: 2, wait: 2000, full: true });
+    await shot(T, pre + '-mobile-dark.png', { width: 390, height: 844, scale: 2, dark: true, wait: 2000, full: true });
+    await shot(T, pre + '-mobile-compact.png', { width: 390, height: 844, scale: 2, wait: 2000, full: true, before: compact });
+    await shot(T, pre + '-settings.png', { wait: 2000, element: true, before: settings });
+    await browser.close();
+    return;
+  }
   if (process.env.SHOOT === 'multi') {
     const pool = v => async p => { await p.selectOption('#device_pool', v); await p.waitForTimeout(1200); };
     const settings = (file, o) => shot(T, file, Object.assign({ wait: 2000, element: true, before: async p => {
