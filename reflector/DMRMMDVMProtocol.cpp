@@ -597,7 +597,7 @@ void CDmrmmdvmProtocol::CheckPendingCalls(void)
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////
-// private calls ([Private], PrivateCalls.h). Their log lines name no station
+// private calls ([Private], PrivateCalls.h). Every one that goes nowhere leaves one log line
 
 void CDmrmmdvmProtocol::Heard(const CDvHeaderPacket &header, CDmrmmdvmClient &client, uint8_t slot)
 {
@@ -623,9 +623,16 @@ bool CDmrmmdvmProtocol::OnPrivatePacketIn(const CBuffer &Buffer, const CIp &Ip)
 	const uint8_t frameType = (flags & 0x30) >> 4;
 	const uint8_t dataType = flags & 0x0F;
 	const bool voice = (frameType == DMRMMDVM_FRAMETYPE_VOICE) || (frameType == DMRMMDVM_FRAMETYPE_VOICESYNC);
+	const uint32_t dst = MAKEDWORD(MAKEWORD(Buffer.data()[10],Buffer.data()[9]),MAKEWORD(Buffer.data()[8],0));
+	// a command: it links or unlinks a module
+	const bool command = (dst >= 4000 && dst < 4027) || DmrDstIdToModule(dst) != ' ';
 	// private data goes nowhere, as without private calls
 	if ( !voice && !(frameType == DMRMMDVM_FRAMETYPE_DATASYNC && dataType <= DMR_DT_TERMINATOR_WITH_LC) )
+	{
+		if ( !command && g_Private.IsEnabled() )
+			LogPrivateData(Buffer, Ip, slot, dst);
 		return false;
+	}
 
 	uint32_t id;
 	memcpy(&id, Buffer.data() + 16, sizeof(id));
@@ -642,13 +649,11 @@ bool CDmrmmdvmProtocol::OnPrivatePacketIn(const CBuffer &Buffer, const CIp &Ip)
 		// private calls off meanwhile
 		if ( !g_Private.IsEnabled() )
 			return false;
-		// a command: it links or unlinks a module
-		const uint32_t dst = MAKEDWORD(MAKEWORD(Buffer.data()[10],Buffer.data()[9]),MAKEWORD(Buffer.data()[8],0));
-		if ( (dst >= 4000 && dst < 4027) || DmrDstIdToModule(dst) != ' ' )
+		if ( command )
 			return false;
-		// not at its end alone; and without its header not at burst A, which has no EMB
-		// to tell whether it is encrypted: the next burst opens it
-		if ( (!voice && dataType == DMR_DT_TERMINATOR_WITH_LC) || frameType == DMRMMDVM_FRAMETYPE_VOICESYNC )
+		// without its header not at burst A, which has no EMB to tell whether it is
+		// encrypted: the next burst opens it
+		if ( frameType == DMRMMDVM_FRAMETYPE_VOICESYNC )
 			return true;
 		stream = OpenPrivateCall(Buffer, Ip, slot, sid);
 		if ( !stream )
@@ -664,22 +669,57 @@ bool CDmrmmdvmProtocol::OnPrivatePacketIn(const CBuffer &Buffer, const CIp &Ip)
 	}
 	else if ( dataType == DMR_DT_VOICE_PI_HEADER )
 	{
-		std::cout << "Private call " << PrivateLabel(stream->GetModule()) << " cut: encrypted" << std::endl;
-		stream->Cut();
+		g_Private.Cut(stream->GetModule(), "cut: encrypted");
 	}
 	else if ( std::unique_ptr<CDvFramePacket> last; IsValidDvLastFramePacket(Buffer, last, DMR_PRIVATE_CALL) )
 		OnDvFramePacketIn(last, &Ip);
 	return true;
 }
 
+// the two stations of a private packet
+SPrivateLog CDmrmmdvmProtocol::PrivateLog(const char *what, const CBuffer &Buffer) const
+{
+	const uint8_t *p = Buffer.data();
+	return { what, "MMDVM", { ResolveBaseId(MAKEDWORD(MAKEWORD(p[7],p[6]),MAKEWORD(p[5],0))), "" }, { MAKEDWORD(MAKEWORD(p[10],p[9]),MAKEWORD(p[8],0)), "" } };
+}
+
+// the hotspot is not logged in: once an hour, anyone can send this
+void CDmrmmdvmProtocol::DropNotLoggedIn(const SPrivateLog &log, const CIp &Ip)
+{
+	if ( RejectLog("MMDVM: private calls and messages without a login", Ip.GetAddress()) )
+		log.Drop("its hotspot is not logged in");
+}
+
+// a text message's header and blocks, one line for all that come together; not for the
+// control bursts (a CSBK) that go ahead of them
+void CDmrmmdvmProtocol::LogPrivateData(const CBuffer &Buffer, const CIp &Ip, uint8_t slot, uint32_t dst)
+{
+	const uint8_t dataType = Buffer.data()[15] & 0x0F;
+	// every packet may have a stream id of its own: kept by the called ID
+	if ( dataType < DMR_DT_DATA_HEADER || dataType == DMR_DT_IDLE || IsPrivateIn(Ip, slot, dst) )
+		return;
+	const auto client = g_Reflector.GetClients()->FindClient(Ip, EProtocol::dmrmmdvm);
+	g_Reflector.ReleaseClients();
+	if ( !client )
+	{
+		DropNotLoggedIn(PrivateLog("Private message", Buffer), Ip);
+		return;
+	}
+	m_PrivateIn.push_back({ Ip, slot, dst, CTimer() });
+	PrivateLog("Private message", Buffer).Drop("messages in DMR are not supported yet");
+}
+
 // the first packet of a private transmission: a header, or voice when that was lost
 std::shared_ptr<CPacketStream> CDmrmmdvmProtocol::OpenPrivateCall(const CBuffer &Buffer, const CIp &Ip, uint8_t slot, uint16_t sid)
 {
-	const auto drop = [](const char *why) { std::cout << "Private call from MMDVM dropped: " << why << std::endl; return nullptr; };
+	const auto log = PrivateLog("Private call", Buffer);
 	auto client = g_Reflector.GetClients()->FindClient(Ip, EProtocol::dmrmmdvm);
 	g_Reflector.ReleaseClients();
 	if ( !client )
+	{
+		DropNotLoggedIn(log, Ip);
 		return nullptr;
+	}
 
 	uint32_t id;	// the whole one, not the 16 bits of DmrdStreamId
 	memcpy(&id, Buffer.data() + 16, sizeof(id));
@@ -687,11 +727,13 @@ std::shared_ptr<CPacketStream> CDmrmmdvmProtocol::OpenPrivateCall(const CBuffer 
 
 	if ( ((Buffer.data()[15] & 0x30) >> 4) == DMRMMDVM_FRAMETYPE_DATASYNC )
 	{
+		if ( (Buffer.data()[15] & 0x0F) == DMR_DT_TERMINATOR_WITH_LC )
+			return log.Drop("only its end came");
 		// the privacy header, or the privacy bit of a voice LC header's service options
 		uint8_t lc[12];
 		CBPTC19696().decode(Buffer.data() + 20, lc);
 		if ( (Buffer.data()[15] & 0x0F) == DMR_DT_VOICE_PI_HEADER || (lc[2] & 0x40) )
-			return drop("encrypted");
+			return log.Drop("encrypted");
 	}
 	else
 	{
@@ -699,19 +741,17 @@ std::shared_ptr<CPacketStream> CDmrmmdvmProtocol::OpenPrivateCall(const CBuffer 
 		const uint8_t *burst = Buffer.data() + 20;
 		const uint8_t emb[2] = { uint8_t((burst[13] << 4) | (burst[14] >> 4)), uint8_t((burst[18] << 4) | (burst[19] >> 4)) };
 		if ( CQR1676::decode(emb) & 0x08 )
-			return drop("encrypted");
+			return log.Drop("encrypted");
 	}
 	auto header = CrackHeader(Buffer, sid, ' ');
 	if ( !g_GateKeeper.MayTransmit(header->GetMyCallsign(), Ip, EProtocol::dmrmmdvm, ' ', false) )
-		return drop("the station may not transmit");
+		return log.Drop("the station may not transmit");
 
-	const SStationId from { header->GetMyCallsign().GetDmrid(), "" };
-	const SStationId to { MAKEDWORD(MAKEWORD(Buffer.data()[10],Buffer.data()[9]),MAKEWORD(Buffer.data()[8],0)), "" };
-	if ( !from.dmrid || !to.dmrid )
-		return drop("no DMR ID");
+	if ( !log.from.dmrid || !log.to.dmrid )
+		return log.Drop("no DMR ID");
 	g_Reflector.GetClients();
 	Heard(*header, *static_cast<CDmrmmdvmClient *>(client.get()), slot);
-	auto stream = g_Private.Open(header, from, to, client, slot);
+	auto stream = g_Private.Open(header, log.from, log.to, client, slot);
 	if ( stream )
 		m_Streams[sid] = stream;
 	g_Reflector.ReleaseClients();
@@ -792,7 +832,10 @@ void CDmrmmdvmProtocol::HandlePrivatePacket(const CPacket &packet)
 	const CIp ip = mmdvm->GetIp();
 	g_Reflector.ReleaseClients();
 	if ( !holds )
+	{
+		g_Private.TargetTalks(code);
 		return;
+	}
 	for ( auto &p : out )
 	{
 		AddressTo(p, route->targetSlot, dst, rptrId, true);

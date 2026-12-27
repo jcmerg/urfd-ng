@@ -30,6 +30,7 @@
 #include "DVHeaderPacket.h"
 #include "DVFramePacket.h"
 #include "TGModuleMap.h"
+#include "PrivateCalls.h"
 
 class CDmrmmdvmClient;
 
@@ -155,6 +156,9 @@ protected:
 	// private calls: true when the packet is one's and done with
 	bool OnPrivatePacketIn(const CBuffer &, const CIp &);
 	std::shared_ptr<CPacketStream> OpenPrivateCall(const CBuffer &, const CIp &, uint8_t slot, uint16_t sid);
+	SPrivateLog PrivateLog(const char *what, const CBuffer &) const;
+	static void DropNotLoggedIn(const SPrivateLog &, const CIp &);
+	void LogPrivateData(const CBuffer &, const CIp &, uint8_t slot, uint32_t dst);
 	// where a station is, for the calls to it; with the clients locked
 	static void Heard(const CDvHeaderPacket &, CDmrmmdvmClient &, uint8_t slot);
 

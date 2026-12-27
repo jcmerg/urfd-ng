@@ -108,6 +108,7 @@ A protocol that carries them:
 
 - calls `g_Private.Heard(id, client, slot)` for every transmission it accepted, with the clients locked
 - opens a private call with `g_Private.Open(header, from, to, client, slot)` (clients locked), keeps the stream it returns in `m_Streams` like any other, and drops the rest of a transmission `Open` refused
+- logs a call it refuses itself with `SPrivateLog{...}.Drop(reason)`, and ends a running one with `g_Private.Cut(code, how)`: one line with both stations for every call that is not delivered
 - sends the packets whose module is a private code (`IsPrivateCode`) to the target of `g_Private.GetRoute(code)` alone, the route names the target and the stations as its side knows them; a private call never goes to a module
 
 Locks: the clients first, then `g_Private`'s own mutex, never the other way round. `TakePrivateSlot` and `FindStation` run on the caller's protocol thread with the clients locked: they may use `g_Reflector.GetLockedClients()` (never `GetClients()`), constants, atomics and data under a lock of their own that is never held while waiting for the clients, and of `g_Private` only `GetRoute` and `IsEnabled`. They must not wait, all protocols wait for the clients meanwhile; they touch neither `m_Streams` nor sockets.

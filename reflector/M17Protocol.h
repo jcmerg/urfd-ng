@@ -24,6 +24,7 @@
 #include "DVHeaderPacket.h"
 #include "DVFramePacket.h"
 #include "M17CRC.h"
+#include "PrivateCalls.h"
 
 #include <regex>
 
@@ -86,13 +87,16 @@ protected:
 
 	// private calls: true when the frame is one's and done with
 	bool OnPrivateFrameIn(const CBuffer &, const CIp &, std::unique_ptr<CDvHeaderPacket> &, std::unique_ptr<CDvFramePacket> &);
-	std::shared_ptr<CPacketStream> OpenPrivateCall(std::unique_ptr<CDvHeaderPacket> &, const CIp &, const std::string &to);
+	std::shared_ptr<CPacketStream> OpenPrivateCall(std::unique_ptr<CDvHeaderPacket> &, const CIp &, const std::string &to, const SPrivateLog &);
 	// whether a destination address is a station's callsign, and that as SStationId has it
 	// (empty: one no station can be found under)
 	bool PrivateDestination(const uint8_t *addr, std::string &callsign) const;
 	bool IsPrivateTo(const uint8_t *dst) const;
-	std::string LogSource(const uint8_t *src, const uint8_t *dst) const;
-	void OnPrivateMessage(const CBuffer &, const CCallsign &src, const std::string &to, const std::shared_ptr<CClient> &sender);
+	static SPrivateLog PrivateLog(const char *what, const uint8_t *src, const uint8_t *dst);
+	static void DropNotLinked(const SPrivateLog &, const CIp &);
+	void LogRefusedFrame(const CBuffer &, const CIp &);
+	static std::string SmsText(const CBuffer &);
+	void OnPrivateMessage(const CBuffer &, const CIp &, const CCallsign &src, const std::shared_ptr<CClient> &sender);
 
 	// client helpers
 	bool IsListenOnlyClient(const CIp &);

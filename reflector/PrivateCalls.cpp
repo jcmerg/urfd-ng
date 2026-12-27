@@ -12,19 +12,6 @@
 #include "Protocol.h"
 #include "ThreadName.h"
 
-// for the log: "MMDVM -> M17", never who (PrivateCalls.h)
-static std::string Protocols(const CClient &source, const CClient &target)
-{
-	return std::string(source.GetProtocolName()) + " -> " + target.GetProtocolName();
-}
-
-// logs a call or message (what) that goes nowhere; the target as far as it is known
-static std::nullptr_t Drop(const char *what, const SPrivateRoute &route, const char *why)
-{
-	std::cout << what << ' ' << (route.target ? Protocols(*route.source, *route.target) : std::string("from ") + route.source->GetProtocolName()) << " dropped: " << why << std::endl;
-	return nullptr;
-}
-
 static CCallsign CallsignOf(const SStationId &id)
 {
 	if (id.dmrid)
@@ -32,6 +19,31 @@ static CCallsign CallsignOf(const SStationId &id)
 	CCallsign cs;
 	cs.SetM17(id.callsign);
 	return cs;
+}
+
+// "N0CALL (1234567)", the ID alone without a callsign for it, an M17 station's callsign
+static std::string LogName(const SStationId &id)
+{
+	if (!id.dmrid)
+		return id.callsign.empty() ? "?" : id.callsign;
+	const std::string name = CPrivateCalls::StationName(CallsignOf(id));
+	return name.empty() ? std::to_string(id.dmrid) : name + " (" + std::to_string(id.dmrid) + ")";
+}
+
+std::string SPrivateLog::Begin(void) const
+{
+	return what + ' ' + source + " -> " + target + " from " + LogName(from) + " to " + LogName(to);
+}
+
+void SPrivateLog::Write(const std::string &end) const
+{
+	std::cout << Begin() << (size.empty() ? " " : ", " + size + ", ") << end << std::endl;
+}
+
+std::nullptr_t SPrivateLog::Drop(const std::string &why) const
+{
+	Write("dropped: " + why);
+	return nullptr;
 }
 
 std::string CPrivateCalls::StationName(const CCallsign &cs)
@@ -132,8 +144,7 @@ void CPrivateCalls::Disable(void)
 		// what is heard from now on is not noted: forget it all, it would be out of date
 		m_Table = CStationTable();
 		for (auto &ch : m_Channel)
-			if (ch.open)
-				ch.stream->Cut();
+			CutChannel(ch, "cut: private calls were switched off");
 	}
 	for (int n = 0; n < m_Channels; n++)
 		if (g_TCServer.GetFD(PrivateCode(n)) >= 0)
@@ -195,14 +206,37 @@ void CPrivateCalls::ClientGone(const CClient &client)
 			ch.gone = true;
 			if (ch.open)
 			{
-				// not logged: the client's own line that follows would tell who was called
 				ch.route->target->AddPrivateCall(-1);
-				ch.stream->Cut();
+				CutChannel(ch, "cut: the called station's client is gone");
 			}
 		}
-		if (ch.open && ch.route->source.get() == &client)
-			ch.stream->Cut();
+		if (ch.route->source.get() == &client)
+			CutChannel(ch, "cut: the caller's client is gone");
 	}
+}
+
+void CPrivateCalls::CutChannel(SChannel &ch, const std::string &how)
+{
+	if (!ch.open || ch.stream->IsCut() || ch.stream->IsEnded())
+		return;
+	std::cout << ch.log << ' ' << how << std::endl;
+	ch.stream->Cut();
+}
+
+void CPrivateCalls::Cut(char code, const std::string &how)
+{
+	std::lock_guard<std::mutex> lock(m_Mutex);
+	CutChannel(m_Channel[PrivateIndex(code)], how);
+}
+
+void CPrivateCalls::TargetTalks(char code)
+{
+	auto &ch = m_Channel[PrivateIndex(code)];
+	std::lock_guard<std::mutex> lock(m_Mutex);
+	if (!ch.open || ch.talks)
+		return;
+	ch.talks = true;
+	std::cout << ch.log << " goes on without the called station, it talks itself" << std::endl;
 }
 
 // a conversation or where it was heard last
@@ -278,12 +312,11 @@ uint32_t CPrivateCalls::HeardIdOf(const CCallsign &cs, uint32_t client) const
 	return 0;
 }
 
-// The target of a call or message and all the route tells about it; nullptr: dropped,
-// with a log line that begins with what
-std::shared_ptr<SPrivateRoute> CPrivateCalls::FindRoute(const char *what, const SStationId &from, const SStationId &to, const std::shared_ptr<CClient> &source, uint8_t slot)
+// The target of a call or message and all the route tells about it; nullptr: dropped
+// and logged. The log gets the target as far as it is found
+std::shared_ptr<SPrivateRoute> CPrivateCalls::FindRoute(SPrivateLog &log, const SStationId &from, const SStationId &to, const std::shared_ptr<CClient> &source, uint8_t slot)
 {
 	auto route = std::make_shared<SPrivateRoute>();
-	const auto drop = [&](const char *why) { return Drop(what, *route, why); };
 	route->source = source;
 	route->sourceSlot = slot;
 	route->fromCs = CallsignOf(from);
@@ -309,16 +342,19 @@ std::shared_ptr<SPrivateRoute> CPrivateCalls::FindRoute(const char *what, const 
 			found = FindHotspot({ dialled.GetDmrid(), "" }, *route);
 	}
 	if (found)
+	{
 		route->protocol = ProtocolOf(*route->target);
+		log.target = route->target->GetProtocolName();
+	}
 	if (!route->protocol || !route->protocol->CarriesPrivate())
-		return drop("not reachable");
+		return log.Drop("not reachable");
 
 	// both as the target's side knows them
 	if (IsM17(*route->target))
 	{
 		route->from.callsign = StationName(route->fromCs);
 		if (route->from.callsign.empty())
-			return drop("the caller's ID has no callsign");
+			return log.Drop("the caller's ID has no callsign");
 		// its client's callsign (N0CALL-P when N0CALL was dialled), unless the station
 		// was heard with a suffix of its own or behind another one's client
 		const std::string own = StationName(route->target->GetCallsign());
@@ -330,22 +366,24 @@ std::shared_ptr<SPrivateRoute> CPrivateCalls::FindRoute(const char *what, const 
 	{
 		route->from.dmrid = route->fromCs.GetDmrid();
 		if (!route->from.dmrid)
-			return drop("the caller has no DMR ID");
+			return log.Drop("the caller has no DMR ID");
 		route->fromCs.CutSuffix();
 		route->to.dmrid = to.dmrid;
 		if (!route->to.dmrid && !(route->to.dmrid = HeardIdOf(dialled, route->target->GetId())))
 			route->to.dmrid = dialled.GetDmrid();
 		if (!route->to.dmrid)
-			return drop("the callsign has no DMR ID");
+			return log.Drop("the callsign has no DMR ID");
 	}
 
+	log.to = route->to;
+
 	if (from == to || route->from == route->to)
-		return drop("the caller's own station");
+		return log.Drop("the caller's own station");
 	if (route->target == source && route->targetSlot == slot)
-		return drop("both on the same client and slot");
+		return log.Drop("both on the same client and slot");
 	const CProtocol *src = ProtocolOf(*source);
 	if (!src || route->protocol->IsSourceBlocked(src->GetProtocolType()) || route->protocol->IsSourceClientBlocked(*source) || src->BlocksTarget(*route->protocol))
-		return drop("blocked between their protocols (BlockProtocols)");
+		return log.Drop("blocked between their protocols (BlockProtocols)");
 
 	// of the two stations in either order, by DMR ID where there is one: the answer
 	// comes from the other side, which may know them by callsign
@@ -371,20 +409,13 @@ void CPrivateCalls::Reached(const SPrivateRoute &route, const SStationId &from, 
 		(m_Table.*note)(from, source, to, target, now);
 }
 
-std::shared_ptr<const SPrivateRoute> CPrivateCalls::FindMessageTarget(const SStationId &from, const SStationId &to, std::shared_ptr<CClient> source)
+std::shared_ptr<const SPrivateRoute> CPrivateCalls::FindMessageTarget(SPrivateLog &log, const SStationId &from, const SStationId &to, std::shared_ptr<CClient> source)
 {
-	if (!m_Enabled)
-		return nullptr;
-	static const char *what = "Private message";
-	if (!m_Messages)
-	{
-		SPrivateRoute none;
-		none.source = source;
-		return Drop(what, none, "messages are off");
-	}
-	auto route = FindRoute(what, from, to, source, 0);
+	if (!m_Enabled || !m_Messages)
+		return log.Drop("messages are off");
+	auto route = FindRoute(log, from, to, source, 0);
 	if (route && !(IsM17(*route->source) && IsM17(*route->target)))
-		return Drop(what, *route, "only between M17 stations so far");
+		return log.Drop("only between M17 stations so far");
 	if (route)
 	{
 		std::lock_guard<std::mutex> lock(m_Mutex);
@@ -425,31 +456,27 @@ int CPrivateCalls::PickStream(bool dmr, bool sameCodec) const
 
 std::shared_ptr<CPacketStream> CPrivateCalls::Open(std::unique_ptr<CDvHeaderPacket> &header, const SStationId &from, const SStationId &to, std::shared_ptr<CClient> source, uint8_t slot)
 {
+	SPrivateLog log { "Private call", source->GetProtocolName(), from, to };
 	if (!m_Enabled)
-		return nullptr;
-	static const char *what = "Private call";
+		return log.Drop("private calls were switched off");
 	const uint16_t sid = header->GetStreamId();
 	if (0 == sid || g_Reflector.IsStreamIdOpen(sid))
-	{
-		SPrivateRoute none;
-		none.source = source;
-		return Drop(what, none, "its stream id is zero or in use (a loop?)");
-	}
-	const auto route = FindRoute(what, from, to, source, slot);
+		return log.Drop("its stream id is zero or in use (a loop?)");
+	const auto route = FindRoute(log, from, to, source, slot);
 	if (!route)
 		return nullptr;
 
 	const bool sameCodec = !from.dmrid == !route->to.dmrid;
 	const int n = PickStream(from.dmrid || route->to.dmrid, sameCodec);
 	if (n < 0)
-		return Drop(what, *route, "no transcoder channel free");
+		return log.Drop("no transcoder channel free");
 	const char code = PrivateCode(n);
 
 	auto &ch = m_Channel[n];
 	header->SetPacketModule(code);
 	header->SetMyCallsign(route->fromCs);
 	if (!ch.stream->OpenPacketStream(*header, source))
-		return Drop(what, *route, "its channel is in use");
+		return log.Drop("its channel is in use");
 	// the slots last, so that only a call that runs has them. Nothing was pushed until
 	// then: closed again, the stream is as it was before
 	const char *why = nullptr;
@@ -460,11 +487,13 @@ std::shared_ptr<CPacketStream> CPrivateCalls::Open(std::unique_ptr<CDvHeaderPack
 	if (why)
 	{
 		ch.stream->ClosePacketStream();
-		return Drop(what, *route, why);
+		return log.Drop(why);
 	}
 	ProtocolOf(*source)->TakePrivateSlot(*source, slot, code, route->pair, true);
 	source->AddPrivateCall(1);
 	route->target->AddPrivateCall(1);
+	log.what += ' ' + PrivateLabel(code);
+	const std::string begin = log.Begin();	// outside the lock
 	{
 		// before the header goes to the router, which asks for the route
 		std::lock_guard<std::mutex> lock(m_Mutex);
@@ -473,10 +502,12 @@ std::shared_ptr<CPacketStream> CPrivateCalls::Open(std::unique_ptr<CDvHeaderPack
 		ch.to = to;
 		ch.open = true;
 		ch.gone = false;
+		ch.talks = false;
+		ch.log = begin;
 		ch.opened = PrivateClock::now();
 		Reached(*route, from, to, false);
 	}
-	std::cout << what << ' ' << PrivateLabel(code) << ' ' << Protocols(*source, *route->target) << " started, " << (ch.stream->IsTranscoding() ? "transcoded" : "without transcoder") << std::endl;
+	std::cout << begin << " started, " << (ch.stream->IsTranscoding() ? "transcoded" : "without transcoder") << std::endl;
 	ch.stream->Push(std::move(header));
 	return ch.stream;
 }
@@ -506,8 +537,7 @@ void CPrivateCalls::Close(std::shared_ptr<CPacketStream> stream)
 			}
 			ch.open = false;
 			ch.closed = now;
-			std::cout << "Private call " << PrivateLabel(stream->GetModule()) << (ch.route ? ' ' + Protocols(*ch.route->source, *ch.route->target) : "") << " ended after "
-			          << std::chrono::duration_cast<std::chrono::seconds>(now - ch.opened).count() << " s" << std::endl;
+			std::cout << ch.log << " ended after " << std::chrono::duration_cast<std::chrono::seconds>(now - ch.opened).count() << " s" << std::endl;
 		}
 	}
 	g_Reflector.ReleaseClients();

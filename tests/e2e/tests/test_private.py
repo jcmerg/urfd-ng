@@ -7,8 +7,8 @@ does what a test asks of the host (PRIVATE_CTL): a SIGHUP for urfd-a, tcd-a stop
 On air in every test (class Air): Alice, Bob and Carol, each with a hotspot linked to module A
 on TS2, a second hotspot of Bob that nobody was heard on, with A static, and a listen-only M17
 client on A; the tests with M17 stations add those, on A as well. Every test ends with assert_private(): nobody but the stations it names heard anything,
-and neither party shows in the last heard list, in a WebSocket event, in the admin status or
-in a log line about the call. Results: /e2e/out/results/private/<test>.json.
+neither party shows in the last heard list, in a WebSocket event or in the admin status, and
+the log lines about the call, those alone, name both. Results: /e2e/out/results/private/<test>.json.
 """
 import asyncio
 import calendar
@@ -38,18 +38,22 @@ ALICE, BOB, CAROL, DAVE = 1234001, 1234002, 1234003, 1234004
 GRACE, HEIDI, MIKE = 1234007, 1234008, 1234013      # by M17
 CALLSIGNS = {i: cs for i, (cs, _) in load_dmrid().items()}
 DL1AAA, DL1BBB, DL1GGG, DL1HHH, DL1MMM = (CALLSIGNS[i] for i in (ALICE, BOB, GRACE, HEIDI, MIKE))
+TEXT = "SECRETTEXT7"      # of the messages
 HOLD = 1.9          # a stream closes 1.6 s after its last packet
 HANG = 5.0          # MMDVM_SLOT_HANGTIME
 
 # the DMR audio from the runner's AMBE vocoder
 pytestmark = [pytest.mark.phase("voice"), pytest.mark.needs_ambe]
 
-# log lines that name a hotspot or a group call's talker: allowed
+# a log line about a private call or message: channel, protocols, both stations, what happened
+PRIVATE_LINE = re.compile(r"Private (?:call(?: p\d+)?|message) (\S+) -> (\S+) from (.+?) to (.+?)(?:,.*,)? "
+                          r"(started, |ended after |dropped: |cut[: ]|delivered$|goes on without)")
+# others that name a hotspot, an M17 client or a group call's talker
 PUBLIC_LINES = re.compile(
     r"MMDVM: (connect|auth|login|disconnect|config|options) |"
     r"MMDVM: call from \S+ +to TG\d+ .* without voice|"
     r"MMDVM: \S+ +TS\d (linking|switching|unlinking|static)|"
-    r"M17 (connect|disconnect) packet |"
+    r"M17 (connect|disconnect) packet |M17 parrot packet |"
     r"New client |Client .* removed |Opening stream on module [A-Z] ")
 
 
@@ -220,6 +224,10 @@ def assert_call(stream, src, dst, frames=None, slot=2):
         assert len(stream.frames) == frames, (len(stream.frames), frames)
 
 
+def cut(air, why):
+    return [line for line in air.private_log() if " cut " + why in line or " cut: " + why in line]
+
+
 def terminators(hotspot):
     """the ends of transmission a hotspot got since the start, or since the last again()"""
     return len([p for _, p in hotspot.raw_rx if p[15] & 0x3F == 0x22])
@@ -261,7 +269,12 @@ def assert_private(air, parties, private=None, group=(), talked=()):
     assert not [e for e in events if shown(e["payload"])], events
     assert talked or group or not events, events
     assert not [n for n in names if n in status], status
-    bad = [line for line in log if any(n in line for n in names) and not PUBLIC_LINES.search(line)]
+    calls = [line for line in log if re.search("Private (call|message) ", line)]
+    for line in calls:
+        m = PRIVATE_LINE.search(line)
+        assert m and all(any(n in who for n in names) for who in (m[3], m[4])), line
+    assert not [line for line in log if TEXT in line or TEXT.encode().hex() in line.replace(" ", "").lower()], log
+    bad = [line for line in log if line not in calls and any(n in line for n in names) and not PUBLIC_LINES.search(line)]
     assert not bad, bad
     # the rest of a call that was refused or cut
     assert not [line for line in log if "Orphaned" in line or "late entry" in line and not group], log
@@ -285,7 +298,9 @@ def test_dmr_to_dmr():
         assert (m["emb_lc_flco"], m["emb_lc_src"], m["emb_lc_dst"]) == (3, ALICE, BOB), m
         assert m["emb_voice_lcs"] > 5 and abs(m["emb_voice_lcs"] - m["ta_lcs"]) <= 1, m
         assert m["talker_alias"] == "DL1AAA Alice" and m["talker_alias_complete"], m
-        assert any(re.search(r"p\d MMDVM -> MMDVM started, transcoded", line) for line in air.private_log()), air.private_log()
+        started, ended = air.private_log()
+        stations = r"Private call p\d MMDVM -> MMDVM from DL1AAA \(1234001\) to DL1BBB \(1234002\) "
+        assert re.search(stations + "started, transcoded$", started) and re.search(stations + r"ended after \d+ s$", ended), air.private_log()
         private = audio.quality(pcm, air.pcm(air.bob), "private")
 
         # the same on module A
@@ -443,6 +458,7 @@ def test_own_key_up_wins():
         air.quiet()
         assert_private(air, (ALICE, BOB), {air.bob: 1}, group=[air.carol, air.bob2, air.m17], talked=[BOB])
         assert 60 <= len(air.heard(air.bob)[0].frames) <= 100, air.caps[air.bob].summary()
+        assert len([line for line in air.private_log() if "goes on without the called station, it talks itself" in line]) == 1, air.private_log()
         assert [len(s.frames) for s in air.heard(air.carol)] == [n]
 
 
@@ -473,7 +489,7 @@ def test_unknown_target():
         call(air.alice, 1239999, speech(2))
         air.quiet()
         assert_private(air, (ALICE, 1239999))
-        assert [line for line in air.private_log()][0].endswith("dropped: not reachable"), air.private_log()
+        assert air.private_log()[0].endswith("MMDVM -> ? from DL1AAA (1234001) to 1239999 dropped: not reachable"), air.private_log()
         assert len(air.private_log()) == 1, "tried again"
 
 
@@ -516,11 +532,12 @@ def test_target_gone():
         t.join()
         air.quiet(*[c for c in air.clients() if c is not air.bob])
         assert_private(air, (ALICE, BOB), {air.bob: 1})
+        assert len(cut(air, "the called station's client is gone")) == 1, air.private_log()
         time.sleep(HOLD)
         air.again()
         n = len(call(air.alice, CAROL, speech(1))["sent_frames"])
         air.quiet(air.carol)
-        assert_private(air, (ALICE, CAROL), {air.carol: 1})
+        assert_private(air, (ALICE, BOB, CAROL), {air.carol: 1})
         assert_call(air.heard(air.carol)[0], ALICE, CAROL, n)
 
 
@@ -551,6 +568,7 @@ def test_caller_logs_out():
         s = air.heard(air.bob)[0]
         assert_call(s, ALICE, BOB)
         assert len(s.frames) < 110, len(s.frames)
+        assert len(cut(air, "the caller's client is gone")) == 1, air.private_log()
 
 
 # ------------------------------------------------------------------ cut and refused
@@ -564,6 +582,7 @@ def test_maxtx():
         assert_call(s, ALICE, BOB)
         assert 130 <= len(s.frames) <= 160, len(s.frames)
         assert len([line for line in air.private_log() if "started" in line]) == 1, air.private_log()
+        assert len(cut(air, "after 3 s (MaxTx)")) == 1, air.private_log()
 
 
 def test_switched_off_in_call():
@@ -578,6 +597,7 @@ def test_switched_off_in_call():
             assert_private(air, (ALICE, BOB), {air.bob: 1})
             assert_call(air.heard(air.bob)[0], ALICE, BOB)
             assert len(air.heard(air.bob)[0].frames) < 200
+            assert len(cut(air, "private calls were switched off")) == 1, air.private_log()
             wait_channels(0)
         wait_channels(8)
         air.again()
@@ -608,11 +628,36 @@ def test_encrypted(how, got):
         air.quiet()
         assert_private(air, (ALICE, BOB), {air.bob: got})
         assert not [s for s in air.heard(air.bob) if s.frames or not s.ended]
-        assert any("encrypted" in line for line in air.private_log()), air.private_log()
+        assert len(cut(air, "encrypted") if got else dropped(air, "encrypted")) == 1, air.private_log()
+
+
+def test_only_the_end():
+    """All of a call but its end was lost: nothing goes out, the log says so."""
+    with Air("only_the_end") as air:
+        burst = data_burst(bytes(12), 1, 2, SYNC_MS_DATA)
+        for _ in range(2):
+            air.alice.send(air.alice._dmrd(0, ALICE, BOB, 0x80 | 0x40 | (2 << 4) | 2, b"\x01\x02\x03\x04", burst))
+        time.sleep(1.0)
+        assert_private(air, (ALICE, BOB))
+        assert len(air.private_log()) == 1 and dropped(air, "only its end came"), air.private_log()
+
+
+def test_not_logged_in():
+    """A call of a hotspot that is not logged in: one line an hour."""
+    with Air("not_logged_in") as air:
+        stray = Air.hotspot(DAVE)
+        stray.start()
+        try:
+            call(stray, BOB, speech(1))
+        finally:
+            stray.stop()
+        air.quiet()
+        assert_private(air, (DAVE, BOB))
+        assert len(air.private_log()) == 1 and dropped(air, "its hotspot is not logged in"), air.private_log()
 
 
 def test_data_dropped():
-    """Private data (a CSBK, a data header) goes nowhere."""
+    """Private data (a CSBK, a data header and its blocks) goes nowhere, a message leaves one line."""
     with Air("data_dropped") as air:
         for dt in (3, 6, 7):
             burst = data_burst(bytes(12), 1, dt, SYNC_MS_DATA)
@@ -621,7 +666,9 @@ def test_data_dropped():
         time.sleep(1.0)
         assert_private(air, (ALICE, BOB))
         assert not [p for c in air.hotspots for p in c.raw_rx]
-        assert not air.private_log(), air.private_log()
+        assert len(air.private_log()) == 1, air.private_log()
+        assert air.private_log()[0].endswith("Private message MMDVM -> ? from DL1AAA (1234001) to DL1BBB (1234002) "
+                                             "dropped: messages in DMR are not supported yet"), air.private_log()
 
 
 # ------------------------------------------------------------------ the rest
@@ -707,7 +754,7 @@ def test_m17_to_m17():
         s = air.heard(heidi)[0]
         assert_m17(heidi, s, DL1GGG, DL1HHH, n)
         assert abs(s.meta["gnss"][0] - 50.0) < 0.01, s.meta        # his radio gets it, no list does
-        assert any(re.search(r"p\d M17 -> M17 started, transcoded", line) for line in air.private_log()), air.private_log()
+        assert any(re.search(r"p\d M17 -> M17 from DL1GGG to DL1HHH started, transcoded", line) for line in air.private_log()), air.private_log()
         assert_level(air, heidi, pcm, lambda: grace.send_pcm(pcm), floors.get("c2_3200"))
 
 
@@ -743,6 +790,7 @@ def test_m17_suffix():
         air.quiet(portable)
         assert_private(air, (GRACE, HEIDI), {portable: 1})
         assert_m17(portable, air.heard(portable)[0], DL1HHH, "DL1GGG-P")
+        assert any("from DL1HHH to DL1GGG-P started" in line for line in air.private_log()), air.private_log()
 
 
 def test_dmr_to_m17():
@@ -753,7 +801,7 @@ def test_dmr_to_m17():
         air.quiet(grace)
         assert_private(air, (ALICE, GRACE), {grace: 1})
         assert_m17(grace, air.heard(grace)[0], DL1AAA, DL1GGG)
-        assert any(re.search(r"p\d MMDVM -> M17 started, transcoded", line) for line in air.private_log()), air.private_log()
+        assert any(re.search(r"p\d MMDVM -> M17 from DL1AAA \(1234001\) to DL1GGG started, transcoded", line) for line in air.private_log()), air.private_log()
         assert_level(air, grace, pcm, lambda: air.alice.send_pcm(pcm), 2.0)
 
 
@@ -767,6 +815,7 @@ def test_m17_to_dmr():
         s = air.heard(air.bob)[0]
         assert_call(s, GRACE, BOB)
         assert s.meta["talker_alias"] == "DL1GGG Grace" and s.meta["talker_alias_complete"], s.meta
+        assert any(re.search(r"p\d M17 -> MMDVM from DL1GGG to DL1BBB \(1234002\) started, transcoded", line) for line in air.private_log()), air.private_log()
         assert_level(air, air.bob, pcm, lambda: grace.send_pcm(pcm), 2.0)
 
 
@@ -830,7 +879,7 @@ def test_m17_busy():
         air.again()
         m17_call(heidi, DL1GGG, speech(1))
         air.quiet(grace)
-        assert_private(air, (GRACE, HEIDI), {grace: 1}, group=listeners)
+        assert_private(air, (ALICE, GRACE, HEIDI), {grace: 1}, group=listeners)
 
 
 def test_m17_partner_talks_over():
@@ -847,14 +896,49 @@ def test_m17_partner_talks_over():
 
 
 def test_m17_bad_source():
-    """A call to a station from a source that is no callsign is refused, and the log does not name it."""
+    """A call or message to a station from a source that is no callsign is refused."""
     grace, heidi = Air.station(DL1GGG), Air.station(DL1HHH)
     with Air("m17_bad_source", grace, heidi) as air:
         grace.send_frames(audio.encode("c2_3200", speech(1)), dst=DL1HHH, src="BADSRC")
+        grace.send_packet(TEXT.encode() + b"\0", dst=DL1HHH, src="BADSRC")
+        air.quiet()
+        assert_private(air, ("BADSRC", HEIDI))
+        log = air.private_log()
+        assert len(log) == 2 and len(dropped(air, "the caller's name is no callsign")) == 2, log
+        assert "Private call M17 -> ? from BADSRC to DL1HHH dropped" in log[0], log
+
+
+def test_m17_refused_streams():
+    """Encrypted, without voice, or only its end: one line each."""
+    grace, heidi = Air.station(DL1GGG), Air.station(DL1HHH)
+    with Air("m17_refused_streams", grace, heidi) as air:
+        for sid, typ, fns in ((0x101, 0x0005 | 1 << 3, range(5)), (0x102, 0x0003, range(5)), (0x103, 0x0005, [0x8009])):
+            for fn in fns:
+                grace.send(grace.build_frame(sid, fn, bytes(16), dst=DL1HHH, typ=typ, eos=fn > 0x7FFF))
+                time.sleep(0.04)
         air.quiet()
         assert_private(air, (GRACE, HEIDI))
-        lines = [line for line in air.log() if "dropped" in line and "callsign" in line]
-        assert len(lines) == 1 and "BADSRC" not in lines[0], air.log()
+        log = air.private_log()
+        assert len(log) == 3, log
+        for why in ("encrypted", "no Codec2 voice", "only its end came"):
+            assert len(dropped(air, why)) == 1, (why, log)
+
+
+def test_m17_not_linked():
+    """A call and a message of a client that is not linked: one line an hour."""
+    heidi = Air.station(DL1HHH)
+    with Air("m17_not_linked", heidi) as air:
+        stray = Air.station(DL1GGG)
+        stray.start()
+        try:
+            m17_call(stray, DL1HHH, speech(0.5))
+            for _ in range(2):
+                sms(stray, DL1HHH)
+        finally:
+            stray.stop()
+        air.quiet()
+        assert_private(air, (GRACE, HEIDI))
+        assert len(air.private_log()) == 1 and dropped(air, "its client is not linked"), air.private_log()
 
 
 def test_m17_parrot_notes_station():
@@ -865,10 +949,8 @@ def test_m17_parrot_notes_station():
         time.sleep(0.5)
         n = len(m17_call(heidi, "DL1PPP", speech(1)))
         air.quiet(grace)
-        # (the parrot's own log line names the client, so no party is checked for in the log)
-        assert_private(air, (), {grace: 1})
+        assert_private(air, ("DL1PPP", HEIDI), {grace: 1})
         assert_m17(grace, air.heard(grace)[0], DL1HHH, "DL1PPP", n)
-        assert not [line for line in air.private_log() if DL1HHH in line], air.private_log()
 
 
 def test_m17_group_kept_off():
@@ -905,6 +987,7 @@ def test_m17_own_key_up_wins():
         air.quiet()
         assert_private(air, (ALICE, GRACE), {grace: 1}, group=[air.bob, air.carol, air.bob2, air.m17], talked=[GRACE])
         assert 60 <= len(air.heard(grace)[0].frames) <= 110, air.caps[grace].summary()
+        assert len([line for line in air.private_log() if "goes on without the called station, it talks itself" in line]) == 1, air.private_log()
         assert [s.src for s in air.heard(air.m17)] == [DL1GGG]
 
 
@@ -947,7 +1030,7 @@ def test_m17_module_after_private():
         time.sleep(2.0)
         n = len(grace.send_pcm(speech(1)))
         air.quiet(air.m17)
-        assert_private(air, (GRACE,), group=[air.alice, air.bob, air.carol, air.bob2, air.m17], talked=[GRACE])
+        assert_private(air, (GRACE, "DL9ZZZ"), group=[air.alice, air.bob, air.carol, air.bob2, air.m17], talked=[GRACE])
         assert [len(s.frames) for s in air.heard(air.m17)] == [n]
 
 
@@ -990,7 +1073,7 @@ def test_m17_long_callsign():
         m17_call(grace, "DL100ABC", speech(1))
         air.quiet()
         assert_private(air, (GRACE, "DL100AB"))
-        assert len(dropped(air, "not reachable")) == 1, air.private_log()
+        assert len(dropped(air, "not reachable")) == 1 and "from DL1GGG to DL100ABC dropped" in air.private_log()[0], air.private_log()
 
 
 @pytest.mark.parametrize("how", ["relink", "unlink"])
@@ -1010,6 +1093,7 @@ def test_m17_caller_goes(how):
         assert_m17(heidi, s, DL1GGG, DL1HHH)
         assert len(s.frames) < 130, len(s.frames)
         clients = [line for line in air.log() if DL1GGG in line and re.search("New client|removed", line)]
+        assert len(cut(air, "the caller's client is gone")) == 1, air.private_log()
         assert len(clients) == (2 if how == "relink" else 1) and "removed" in clients[0], clients
 
 
@@ -1052,18 +1136,13 @@ def test_m17_switched_off_in_call():
 
 # ------------------------------------------------------------------ M17 text messages
 
-TEXT = "SECRETTEXT7"
-
-
 def sms(sender, to, text=TEXT):
     """a text message of an M17 client, as it goes out on the air"""
     return sender.send_packet(text.encode() + b"\0", dst=to)
 
 
 def message_log(air):
-    """what the log says of messages: never their text"""
-    log = air.log()
-    assert not [line for line in log if TEXT in line], log
+    """what the log says of private messages: never their text (assert_private)"""
     return [line for line in air.private_log() if "essage" in line]
 
 
@@ -1073,7 +1152,7 @@ def got_packets(air):
 
 
 def test_m17_message():
-    """A message to a station goes to that station alone, unchanged; no list, event or log line has it."""
+    """A message to a station goes to that station alone, unchanged; no list or event has it, the log has no text."""
     grace, heidi = Air.station(DL1GGG), Air.station(DL1HHH)
     with Air("m17_message", grace, heidi) as air:
         for c in air.m17s:
@@ -1083,10 +1162,15 @@ def test_m17_message():
         sms(air.m17, DL1GGG)            # a listen-only client sends none
         time.sleep(0.5)
         assert got_packets(air) == {heidi: [sent]}
-        assert_private(air, (GRACE, HEIDI))
-        assert len(message_log(air)) == 1, air.private_log()
+        grace.send_packet(b"abcdefghij", ptype=0x07, dst=DL1HHH)
+        time.sleep(0.5)
+        assert_private(air, (GRACE, HEIDI, MIKE))
+        log = message_log(air)
+        assert [line[line.index("Private"):] for line in log] == [
+            "Private message M17 -> M17 from DL1GGG to DL1HHH, 11 characters, delivered",
+            "Private message M17 -> ? from DL1MMM to DL1GGG, 11 characters, dropped: a listen-only client",
+            "Private message M17 -> M17 from DL1GGG to DL1HHH, type 7, 47 bytes, delivered"], log
         assert not [e for e in last_heard_list(HOST) if DL1GGG in json.dumps(e)]
-        assert len([line for line in air.log() if "listen-only" in line]) == 1, air.log()
 
 
 def test_m17_message_reply():
@@ -1126,7 +1210,7 @@ def test_m17_message_to_dmr():
         sms(grace, DL1AAA)
         time.sleep(1.0)
         assert not got_packets(air)
-        assert len([line for line in message_log(air) if "dropped: only between M17 stations" in line]) == 1, air.private_log()
+        assert len([line for line in message_log(air) if "M17 -> MMDVM from DL1GGG to DL1AAA (1234001), 11 characters, dropped: only between M17 stations" in line]) == 1, air.private_log()
         # Alice's call goes to where Grace was heard by DMR; the answer in a conversation
         # would go to the M17 client the message came from
         n = len(call(air.alice, GRACE, speech(1))["sent_frames"])
@@ -1149,7 +1233,7 @@ def test_m17_message_long_callsign():
 
 
 def test_m17_message_all():
-    """To @ALL as before: the module, not the sender; the log has the packet but not its text."""
+    """To @ALL as before: the module, not the sender; the log has the text."""
     grace, heidi = Air.station(DL1GGG), Air.station(DL1HHH)
     with Air("m17_message_all", grace, heidi) as air:
         for c in air.m17s:
@@ -1157,8 +1241,7 @@ def test_m17_message_all():
         sent = sms(grace, "@ALL")
         time.sleep(1.0)
         assert got_packets(air) == {heidi: [sent], air.m17: [sent]}
-        assert not [line for line in air.log() if TEXT in line], air.log()
-        assert len([line for line in air.log() if "M17 packet mode data (type 5) on module A" in line]) == 1, air.log()
+        assert len([line for line in air.log() if f'M17 packet mode data (type 5) on module A from DL1GGG: "{TEXT}"' in line]) == 1, air.log()
         assert not message_log(air), air.private_log()
 
 
@@ -1187,7 +1270,6 @@ def test_m17_message_disabled():
         sent = sms(grace, DL1HHH)
         time.sleep(1.0)
         assert got_packets(air) == {heidi: [sent], air.m17: [sent]}
-        assert not [line for line in air.log() if TEXT in line], air.log()
         assert not message_log(air), air.private_log()
 
 
@@ -1219,7 +1301,8 @@ def test_m17_message_damaged():
             f"DL1GGG to @ALL, type 5, {len(toall)} bytes, link setup CRC {toall[32] ^ 0xFF:02X}{toall[33]:02X}, expected {toall[32:34].hex().upper()}"], lines
         log = air.log()
         assert not got_packets(air) and not [line for line in log if "nknown M17 packet" in line], log
-        assert not [line for line in log if TEXT in line], log
+        # the text of the good one to @ALL alone
+        assert len([line for line in log if TEXT in line]) == 1, log
         # surely to @ALL: the line, and what came
         n = len(log)
         grace.send(flip(toall, len(toall) - 2))
@@ -1292,7 +1375,7 @@ def assert_transcoded(air, caller, listener):
     pcm = speech(2)
     call(caller, to, pcm)
     air.quiet(listener)
-    assert [line for line in air.private_log()[seen:] if "MMDVM -> M17 started, transcoded" in line], air.private_log()
+    assert [line for line in air.private_log()[seen:] if re.search("MMDVM -> M17 from .* started, transcoded", line)], air.private_log()
     s = air.heard(listener)[-1]
     assert_m17(listener, s, CALLSIGNS[caller.dmrid], listener.callsign)
     q = audio.quality(pcm, air.pcm(listener, -1))
@@ -1565,8 +1648,8 @@ def test_two_reflectors():
         assert len(heard) == 1 and heard[0].frames == sent, heard
         assert not grace.stop_capture().streams
         log = [line for line in admin.cmd("log", lines=1000, since=seq)["lines"] if "rivate" in line]
-        assert [line for line in log if "MMDVM -> MMDVM started, without transcoder" in line], log
-        assert [line for line in log if "MMDVM -> M17 dropped: no transcoder channel free" in line], log
+        assert [line for line in log if re.search("MMDVM -> MMDVM from .* started, without transcoder", line)], log
+        assert [line for line in log if re.search("MMDVM -> M17 from .* dropped: no transcoder channel free", line)], log
     finally:
         for c in clients:
             c.disconnect()

@@ -379,8 +379,8 @@ void CProtocol::CheckStreamsTimeout(void)
 			auto owner = it->second->GetOwnerClient();
 			if ( it->second->IsPrivate() )
 			{
-				if ( !it->second->IsCut() )	// without the station, as all lines of private calls
-					std::cout << "Private call " << ModuleLabel(it->second->GetModule()) << " cut after " << it->second->GetMaxTx() << " s (MaxTx)" << std::endl;
+				// (nothing for one that was cut: its line is out)
+				g_Private.Cut(it->second->GetModule(), "cut after " + std::to_string(it->second->GetMaxTx()) + " s (MaxTx)");
 			}
 			else
 				std::cout << "Stream of " << it->second->GetUserCallsign() << " on module " << it->second->GetModule()
@@ -418,7 +418,11 @@ void CProtocol::CloseStreamsOf(const CIp &Ip, bool privateOnly)
 	{
 		const CIp *owner = it->second->GetOwnerIp();
 		if ( owner && (*owner == Ip) && (!privateOnly || it->second->IsPrivate()) )
+		{
+			if ( it->second->IsPrivate() )
+				g_Private.Cut(it->second->GetModule(), "cut: the caller's client is gone");
 			it = CloseStreamAt(it);
+		}
 		else
 			it++;
 	}

@@ -229,6 +229,8 @@ void CM17Protocol::Task(void)
 		else if ( (sizeof(SM17Frame) == Buffer.size()) && (0 == Buffer.Compare((uint8_t *)"M17 ", 4)) )
 		{
 			// a stream frame not taken: not linked, encrypted or no callsign as source
+			if ( ' ' == PeerModule )
+				LogRefusedFrame(Buffer, Ip);
 		}
 		else
 		{
@@ -357,7 +359,7 @@ void CM17Protocol::HoldSlot(const CIp &Ip, char mod, bool last)
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////
-// private calls ([Private], PrivateCalls.h). Their log lines name no station
+// private calls ([Private], PrivateCalls.h). Every one that goes nowhere leaves one log line
 
 // A station's name goes to the station or nowhere, whether it could link or not. Not one:
 // @ALL, a # address, a word without a digit (PARROT, ECHO) and a reflector (URF..., M17-...)
@@ -376,13 +378,36 @@ bool CM17Protocol::PrivateDestination(const uint8_t *addr, std::string &callsign
 	return true;
 }
 
-// the source of a refused stream or packet for the log: not its name when the destination
-// is a station's (private), the log is public
-std::string CM17Protocol::LogSource(const uint8_t *src, const uint8_t *dst) const
+// the two stations of a private frame or packet as they are in it, without a module
+SPrivateLog CM17Protocol::PrivateLog(const char *what, const uint8_t *src, const uint8_t *dst)
 {
-	if ( IsPrivateTo(dst) )
-		return "its source";
-	return "source '" + M17Address(src) + "'";
+	const auto name = [](const uint8_t *addr) { const std::string s(LogAddress(addr)); return s.substr(0, s.find(' ', 1)); };
+	return { what, "M17", { 0, name(src) }, { 0, name(dst) } };
+}
+
+// the client is not linked: once an hour, anyone can send this
+void CM17Protocol::DropNotLinked(const SPrivateLog &log, const CIp &Ip)
+{
+	if ( RejectLog("M17: private calls and messages without a link", Ip.GetAddress()) )
+		log.Drop("its client is not linked");
+}
+
+// a frame that is no valid voice (IsValidDvPacket): one line a stream when it is for a station
+void CM17Protocol::LogRefusedFrame(const CBuffer &Buffer, const CIp &Ip)
+{
+	const CM17Packet m17(Buffer.data());
+	if ( !IsPrivateTo(Buffer.data() + 6) || IsPrivateIn(Ip, 0, m17.GetStreamId()) )
+		return;
+	const auto log = PrivateLog("Private call", Buffer.data() + 12, Buffer.data() + 6);
+	const bool linked = (nullptr != g_Reflector.GetClients()->FindClient(Ip, EProtocol::m17));
+	g_Reflector.ReleaseClients();
+	if ( !linked )
+	{
+		DropNotLinked(log, Ip);
+		return;
+	}
+	m_PrivateIn.push_back({ Ip, 0, m17.GetStreamId(), CTimer() });
+	log.Drop(m17.IsEncrypted() ? "encrypted" : ECodecType::none == m17.GetCodecType() ? "no Codec2 voice" : "the caller's name is no callsign");
 }
 
 // a station's name with [Private] on: the packet or stream goes to the station or nowhere
@@ -410,11 +435,12 @@ bool CM17Protocol::OnPrivateFrameIn(const CBuffer &Buffer, const CIp &Ip, std::u
 		std::string to;
 		if ( !g_Private.IsEnabled() || !PrivateDestination(Buffer.data() + 6, to) )
 			return false;
-		// not at its end alone
-		if ( last )
-			return true;
 		m_PrivateIn.push_back({ Ip, 0, sid, CTimer() });
-		stream = OpenPrivateCall(Header, Ip, to);
+		const auto log = PrivateLog("Private call", Buffer.data() + 12, Buffer.data() + 6);
+		if ( last )
+			log.Drop("only its end came");
+		else
+			stream = OpenPrivateCall(Header, Ip, to, log);
 		if ( !stream )
 			return true;
 	}
@@ -423,15 +449,14 @@ bool CM17Protocol::OnPrivateFrameIn(const CBuffer &Buffer, const CIp &Ip, std::u
 	return true;
 }
 
-std::shared_ptr<CPacketStream> CM17Protocol::OpenPrivateCall(std::unique_ptr<CDvHeaderPacket> &Header, const CIp &Ip, const std::string &to)
+std::shared_ptr<CPacketStream> CM17Protocol::OpenPrivateCall(std::unique_ptr<CDvHeaderPacket> &Header, const CIp &Ip, const std::string &to, const SPrivateLog &log)
 {
-	const auto drop = [](const char *why) { std::cout << "Private call from M17 dropped: " << why << std::endl; return nullptr; };
 	if ( IsListenOnlyClient(Ip) )
-		return drop("a listen-only client");
+		return log.Drop("a listen-only client");
 	if ( !g_GateKeeper.MayTransmit(Header->GetMyCallsign(), Ip, EProtocol::m17, ' ', false) )
-		return drop("the station may not transmit");
+		return log.Drop("the station may not transmit");
 	if ( to.empty() )
-		return drop("not reachable");
+		return log.Drop("not reachable");
 
 	const SStationId from { 0, CPrivateCalls::StationName(Header->GetMyCallsign()) };
 	std::shared_ptr<CPacketStream> stream;
@@ -484,6 +509,8 @@ void CM17Protocol::HandlePrivatePacket(const CPacket &packet)
 	g_Reflector.ReleaseClients();
 	if ( holds )
 		Send(frame, ip);
+	else
+		g_Private.TargetTalks(code);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////
@@ -888,20 +915,21 @@ void CM17Protocol::OnPacketModePacketIn(const CBuffer &Buffer, const CIp &Ip, ch
 	CCallsign src, rpt1, rpt2;
 	src.CodeIn(Buffer.data() + 10);
 	bool heard = false;
-	std::string to;
 
 	CClients *clients = g_Reflector.GetClients();
 	std::shared_ptr<CClient>sender = (' ' == peerModule) ? clients->FindClient(Ip, EProtocol::m17) : clients->FindClient(Ip, EProtocol::m17, peerModule);
-	if ( !IsM17ClientCallsign(Buffer.data() + 10) )
+	// a station's name: to the station or nowhere, never to the module
+	if ( (' ' == peerModule) && IsPrivateTo(Buffer.data() + 4) )
 	{
-		std::cout << "M17 packet mode data from " << Ip << " dropped, " << LogSource(Buffer.data() + 10, Buffer.data() + 4) << " doesn't look like a callsign" << std::endl;
+		OnPrivateMessage(Buffer, Ip, src, sender);
+	}
+	else if ( !IsM17ClientCallsign(Buffer.data() + 10) )
+	{
+		std::cout << "M17 packet mode data from " << Ip << " dropped, source '" << M17Address(Buffer.data() + 10) << "' doesn't look like a callsign" << std::endl;
 	}
 	else if ( (sender != nullptr) && std::static_pointer_cast<CM17Client>(sender)->IsListenOnly() )
 	{
-		std::cout << "M17 listen-only client";
-		if ( !IsPrivateTo(Buffer.data() + 4) )
-			std::cout << ' ' << sender->GetCallsign();
-		std::cout << " sent packet mode data, ignored" << std::endl;
+		std::cout << "M17 listen-only client " << sender->GetCallsign() << " sent packet mode data, ignored" << std::endl;
 	}
 	else if ( sender != nullptr )
 	{
@@ -924,11 +952,6 @@ void CM17Protocol::OnPacketModePacketIn(const CBuffer &Buffer, const CIp &Ip, ch
 			Send(reply, Ip);
 			std::cout << "M17 parrot packet from " << src << " played back to " << sender->GetCallsign() << " at " << Ip << std::endl;
 		}
-		// a station's name: to the station or nowhere, never to the module
-		else if ( (' ' == peerModule) && g_Private.IsEnabled() && PrivateDestination(Buffer.data() + 4, to) )
-		{
-			OnPrivateMessage(Buffer, src, to, sender);
-		}
 		else
 		{
 			// last heard once the clients are released, the reflector module as RPT2 like a stream
@@ -937,7 +960,16 @@ void CM17Protocol::OnPacketModePacketIn(const CBuffer &Buffer, const CIp &Ip, ch
 			rpt2 = g_Reflector.GetCallsign();
 			rpt2.SetCSModule(module);
 
-			std::cout << "M17 packet mode data (type " << unsigned(Buffer.data()[34]) << ") on module " << module << " from " << src << std::endl;
+			std::cout << "M17 packet mode data (type " << unsigned(Buffer.data()[34]) << ") on module " << module << " from " << src;
+			// SMS: print the text, up to the terminating zero
+			if ( 0x05U == Buffer.data()[34] )
+			{
+				std::string text;
+				for ( const char c : SmsText(Buffer) )
+					text += isprint(uint8_t(c)) ? c : '.';
+				std::cout << ": \"" << text << "\"";
+			}
+			std::cout << std::endl;
 
 			// forward it unchanged to all other M17 clients linked to the module, and from
 			// a local client also to interlinked reflectors (not legacy ones), as mrefd does
@@ -1005,20 +1037,52 @@ void CM17Protocol::LogDamagedPacket(CBuffer &Buffer, const CIp &Ip)
 		std::cout << line.str() << std::endl;
 }
 
-// a message to a station, with the clients locked: to that station unchanged, else dropped
-// (logged). Not a module's packet: no last heard, no text and no station in the log
-void CM17Protocol::OnPrivateMessage(const CBuffer &Buffer, const CCallsign &src, const std::string &to, const std::shared_ptr<CClient> &sender)
+// the text of an SMS (type 5), up to the terminating zero
+std::string CM17Protocol::SmsText(const CBuffer &Buffer)
 {
-	if ( to.empty() )
+	const auto begin = Buffer.data() + 35, end = Buffer.data() + Buffer.size() - 2;
+	return std::string(begin, std::find(begin, end, 0));
+}
+
+// a message to a station, with the clients locked: to that station unchanged, else dropped.
+// Not a module's packet: no last heard, and its text is never in the log
+void CM17Protocol::OnPrivateMessage(const CBuffer &Buffer, const CIp &Ip, const CCallsign &src, const std::shared_ptr<CClient> &sender)
+{
+	auto log = PrivateLog("Private message", Buffer.data() + 10, Buffer.data() + 4);
+	const uint8_t type = Buffer.data()[34];
+	if ( 0x05U == type )
 	{
-		std::cout << "Private message from M17 dropped: not reachable" << std::endl;
+		// UTF-8: all but the bytes that continue a character
+		const auto text = SmsText(Buffer);
+		log.size = std::to_string(std::count_if(text.begin(), text.end(), [](char c) { return 0x80 != (c & 0xC0); })) + " characters";
+	}
+	else
+		log.size = "type " + std::to_string(type) + ", " + std::to_string(Buffer.size()) + " bytes";
+
+	if ( !sender )
+		return DropNotLinked(log, Ip);
+	const char *why = nullptr;
+	std::string to;
+	if ( !IsM17ClientCallsign(Buffer.data() + 10) )
+		why = "the caller's name is no callsign";
+	else if ( std::static_pointer_cast<CM17Client>(sender)->IsListenOnly() )
+		why = "a listen-only client";
+	else if ( !g_GateKeeper.MayTransmit(src, Ip, EProtocol::m17, ' ', false) )
+		why = "the station may not transmit";
+	if ( why )
+	{
+		log.Drop(why);
 		return;
 	}
-	const auto route = g_Private.FindMessageTarget({ 0, CPrivateCalls::StationName(src) }, { 0, to }, sender);
-	if ( route )
+	const SStationId from { 0, CPrivateCalls::StationName(src) };
+	g_Private.Heard(from, *sender, 0);
+	PrivateDestination(Buffer.data() + 4, to);
+	if ( to.empty() )
+		log.Drop("not reachable");
+	else if ( const auto route = g_Private.FindMessageTarget(log, from, { 0, to }, sender) )
 	{
 		Send(Buffer, route->target->GetIp());
-		std::cout << "Private message M17 -> M17 delivered" << std::endl;
+		log.Write("delivered");
 	}
 }
 
@@ -1252,8 +1316,9 @@ bool CM17Protocol::IsValidDvPacket(const CBuffer &Buffer, const CIp &Ip, char pe
 		// as mrefd, only from a source that looks like a callsign
 		if ( !IsM17ClientCallsign(Buffer.data() + 12) )
 		{
-			if ( 0x8000U & m17.GetFrameNumber() )
-				std::cout << "M17 stream from " << Ip << " dropped, " << LogSource(Buffer.data() + 12, Buffer.data() + 6) << " doesn't look like a callsign" << std::endl;
+			// (a private one: LogRefusedFrame)
+			if ( (0x8000U & m17.GetFrameNumber()) && !(' ' == peerModule && IsPrivateTo(Buffer.data() + 6)) )
+				std::cout << "M17 stream from " << Ip << " dropped, source '" << M17Address(Buffer.data() + 12) << "' doesn't look like a callsign" << std::endl;
 			return false;
 		}
 

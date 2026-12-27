@@ -12,14 +12,16 @@
 // Locks: the clients first, then m_Mutex here, never the other way round. m_Mutex is
 // never held over a call into a protocol, the transcoder's sockets or a wait.
 //
-// The log is public (the admin page shows it live): its lines on private calls and
-// messages name channel, protocols and reason, never an ID, a callsign or a client.
+// The log names both stations of a private call or message (SPrivateLog), and every one
+// that is not delivered leaves a line with the reason. Nothing else shows them: no last
+// heard list, dashboard, admin status or tcd. A message's text is never in the log.
 //
 // Copyright (C) 2026
 // Licensed under the GNU General Public License v3 or later
 
 #include <array>
 #include <atomic>
+#include <cstddef>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -43,6 +45,21 @@ struct SPrivateRoute
 	uint8_t sourceSlot = 0, targetSlot = 0;	// 1 or 2, 0 for a client without slots
 	CProtocol *protocol = nullptr;	// the target's
 	uint64_t pair = 0;		// of the two stations, the same for both directions, never 0
+};
+
+// The log lines on a private call or message, all of them begin with who calls whom:
+// "Private call MMDVM -> M17 from N0CALL (1234567) to N0CALL-P". Not under m_Mutex, it asks
+// the ID database
+struct SPrivateLog
+{
+	std::string what, source;	// "Private call" or "Private message"; the caller's protocol
+	SStationId from, to;
+	std::string size = "";	// of a message: "24 characters"
+	std::string target = "?";	// the called station's protocol once it is found
+
+	std::string Begin(void) const;
+	void Write(const std::string &end) const;
+	std::nullptr_t Drop(const std::string &why) const;	// it goes nowhere
 };
 
 class CPrivateCalls
@@ -69,8 +86,14 @@ public:
 	std::shared_ptr<const SPrivateRoute> GetRoute(char code) const;
 	// the target of a message, nullptr: none (logged); no stream, no slot taken. Only from
 	// M17 to M17 so far, and with [Private] Messages on. A message that is dropped is not
-	// remembered as a conversation. Call with the clients locked
-	std::shared_ptr<const SPrivateRoute> FindMessageTarget(const SStationId &from, const SStationId &to, std::shared_ptr<CClient> source);
+	// remembered as a conversation. Call with the clients locked. The log gets what is
+	// found out about the target, for the caller's line on the delivery
+	std::shared_ptr<const SPrivateRoute> FindMessageTarget(SPrivateLog &, const SStationId &from, const SStationId &to, std::shared_ptr<CClient> source);
+	// ends the call on this channel at its protocol's next CheckStreamsTimeout; how is the
+	// end of the log line ("cut: encrypted"), none for one that has ended or is cut already
+	void Cut(char code, const std::string &how);
+	// the called client's own transmission has its slot: the call goes on without it. Logged once
+	void TargetTalks(char code);
 	// the client is about to be removed (CClients::RemoveClient calls it): the calls to
 	// it end at once, those from it at its protocol's next CheckStreamsTimeout
 	void ClientGone(const CClient &);
@@ -91,13 +114,16 @@ private:
 		SStationId from, to;	// as the caller dialled
 		bool open = false;
 		bool gone = false;	// the target went: nothing goes out any more
+		bool talks = false;	// TargetTalks was logged
+		std::string log;	// the begin of its log lines
 		PrivateClock::time_point opened, closed;
 	};
 
 	bool Enable(void);
 	void Disable(void);
 	void RouterThread(int n);
-	std::shared_ptr<SPrivateRoute> FindRoute(const char *what, const SStationId &from, const SStationId &to, const std::shared_ptr<CClient> &source, uint8_t slot);
+	void CutChannel(SChannel &, const std::string &how);	// under m_Mutex
+	std::shared_ptr<SPrivateRoute> FindRoute(SPrivateLog &, const SStationId &from, const SStationId &to, const std::shared_ptr<CClient> &source, uint8_t slot);
 	// each of these puts the client and slot it found into the route
 	bool FindHeard(const SStationId &from, const SStationId &to, SPrivateRoute &route) const;
 	static bool FindHotspot(const SStationId &to, SPrivateRoute &route);
