@@ -58,7 +58,7 @@ cd tests/e2e
 | `p25m17usrp` | P25, M17 and USRP (AllStar) |
 | `svx` | SvxLink nodes on the SVX server and the SvxReflector client between urfd-a and urfd-b |
 | `lost` | short gaps in D-Star and DMR streams filled by urfd |
-| `ambe`, `ambemany`, `ambe3000` | tcd's AMBE device handling against pretend DV3003/DV3000 sticks (`tools/fake_ambe.py`, `tools/ambe_stack.sh`), no hardware needed |
+| `ambe`, `ambemany`, `ambe3000` | tcd's AMBE device handling against pretend DV3003/DV3000 sticks (`tools/fake_ambe.py`, `tools/ambe_stack.sh`), no hardware needed; `ambemany` also runs tcd against a reflector that is a script (`tools/tcd_link.py`: private channels, a vocoder for only one of D-Star and DMR) |
 | `report` | tcd's stream report in the last heard entries |
 | `obp` | urfd-a's OpenBridge against HBlink3, HBlink4, FreeDMR and a Python peer (`tools/obp_run.sh`) |
 | `dcszero` | a DCS reflector that sends only stream id 0 (`tools/dcszero_run.sh`) |

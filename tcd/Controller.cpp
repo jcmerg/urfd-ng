@@ -2802,11 +2802,13 @@ bool CController::LaneFree(size_t c, char module, std::chrono::steady_clock::tim
 				return false;
 	}
 	// kept by another module for its next transmission (a plugin lane too, so the
-	// round goes on to the others; LaneOf takes a plugin anyway when all are kept)
+	// round goes on to the others; LaneOf takes a plugin anyway when all are kept).
+	// Not by a private channel without the devices: it takes no lane from a module
 	const auto sticky = std::chrono::seconds(g_Stats.config.device_sticky.load(std::memory_order_relaxed));
 	const int mine = ModuleSlot(module);
 	for (int m = 0; m < kModuleSlots; m++)
-		if (m != mine && module_lane[m].lane == int(c) && !module_lane[m].given_up && now - module_lane[m].last < sticky)
+		if (m != mine && module_lane[m].lane == int(c) && !module_lane[m].given_up && now - module_lane[m].last < sticky
+			&& MayUseDevices(g_Modules.CodeOfSlot(m)))
 			return false;
 	return true;
 }
@@ -2833,7 +2835,8 @@ int CController::LaneOf(char module, uint16_t streamid, std::chrono::steady_cloc
 				if (pass == 0 ? LaneFree(c, module, now) : lanes[c].pair < 0)
 				{
 					take = int(c);
-					lane_next = c + 1;
+					if (MayUseDevices(module))	// else the modules' round goes on without it
+						lane_next = c + 1;
 				}
 			}
 	if (take < 0)
@@ -2852,7 +2855,11 @@ int CController::LaneOf(char module, uint16_t streamid, std::chrono::steady_cloc
 	if (take < g_Stats.num_lanes)
 	{
 		g_Stats.lanes[take].Count(CTcdStats::LaneMinute());
-		g_Stats.lanes[take].module.store(module, std::memory_order_relaxed);
+		char none = ' ';
+		if (MayUseDevices(module))
+			g_Stats.lanes[take].module.store(module, std::memory_order_relaxed);
+		else	// the module that keeps the lane stays shown
+			g_Stats.lanes[take].module.compare_exchange_strong(none, module);
 	}
 	if (slot < kModuleSlots && slot >= 0 && slot < int(sizeof(g_Stats.modules) / sizeof(g_Stats.modules[0])))
 		g_Stats.modules[slot].lane.store(take, std::memory_order_relaxed);

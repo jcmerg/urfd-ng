@@ -145,6 +145,8 @@ run_group() {
         tcdcodecs) tools/tcdcodecs_run.sh "$g" || rc=1 ;;
         aprs)   tools/aprs_run.sh "$g" || rc=1 ;;
         ambe3000) AMBE_DEVICES=6 AMBE_KIND=3000 ./stack.sh exec "$g" pytest -q "tests/$(testfile "$g")" -p no:cacheprovider || rc=1 ;;
+        ambemany) ./stack.sh exec "$g" pytest -q $(for f in $(testfile "$g"); do echo "tests/$f"; done) -p no:cacheprovider || rc=1
+                  tools/tcd_link_run.sh "$g" || rc=1 ;;
         *)      ./stack.sh exec "$g" pytest -q $(for f in $(testfile "$g"); do echo "tests/$f"; done) -p no:cacheprovider || rc=1 ;;
     esac; fi
     if [ -n "$wpid" ]; then kill "$wpid" 2>/dev/null || true; wait "$wpid" 2>/dev/null || true; fi

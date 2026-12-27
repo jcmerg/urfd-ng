@@ -1401,7 +1401,7 @@ void CTCClient::AskRound(const std::string &modules)
 		// the reflector takes the channels from p1 up to its [Private] Channels, or it
 		// is gone: the others wait for the next round
 		if (2 == state && 2 != before)
-			std::cout << m_Prefix << "Private channels from " << ModuleLabel(m) << " on: the reflector does not take them ([Private] in urfd.ini, or an older urfd), tried again quietly" << std::endl;
+			std::cout << m_Prefix << "Private channels from " << ModuleLabel(m) << " on: the reflector does not take them ([Private] in urfd.ini, a wrong Password, or an older urfd), tried again quietly" << std::endl;
 		break;
 	}
 	if (!busy.empty())
