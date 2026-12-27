@@ -828,16 +828,19 @@ def test_m17_own_key_up_wins():
         assert [s.src for s in air.heard(air.m17)] == [DL1GGG]
 
 
-def test_m17_unknown_callsign():
+# also names no M17 client may link with, or only a listen-only one
+@pytest.mark.parametrize("to", ["DL9ZZZ", "DL100ABC", "DL100A-P", "SWL1234"])
+def test_m17_unknown_callsign(to):
     grace = Air.station(DL1GGG)
-    with Air("m17_unknown_callsign", grace) as air:
-        m17_call(grace, "DL9ZZZ", speech(2))
+    with Air("m17_unknown_callsign_" + to, grace) as air:
+        m17_call(grace, to, speech(2))
         air.quiet()
-        assert_private(air, (GRACE, "DL9ZZZ"))
+        assert_private(air, (GRACE, to))
         assert len(air.private_log()) == 1 and dropped(air, "not reachable"), air.private_log()
 
 
-@pytest.mark.parametrize("dst", ["@ALL", "URF001 A", "M17-M17 C", "ECHO"])
+@pytest.mark.parametrize("dst", ["@ALL", "URF001 A", "XLX363 C", "XRF001 B", "DCS001 C", "REF001C", "M17-M17 C", "M17-123",
+                                 "CQCQCQ", "ECHO"])
 def test_m17_public_destinations(dst):
     """No station: on the module, or the echo, as without private calls."""
     grace = Air.station(DL1GGG)
@@ -888,6 +891,26 @@ def test_m17_listen_only():
         assert_private(air, (GRACE, MIKE), {air.m17: 1})
         assert_m17(air.m17, air.heard(air.m17)[0], DL1GGG, DL1MMM)
         assert len(dropped(air, "a listen-only client")) == 1, air.private_log()
+
+
+def test_m17_listen_only_name():
+    """A listen-only client under a name only those may have."""
+    grace, swl = Air.station(DL1GGG), Air.station("SWL1234", listen=True)
+    with Air("m17_listen_only_name", grace, swl) as air:
+        n = len(m17_call(grace, "SWL1234", speech(1)))
+        air.quiet(swl)
+        assert_private(air, (GRACE, "SWL1234"), {swl: 1})
+        assert_m17(swl, air.heard(swl)[0], DL1GGG, "SWL1234", n)
+
+
+def test_m17_long_callsign():
+    """Eight characters: urfd keeps seven of them, so it must not reach the station of those."""
+    grace, other = Air.station(DL1GGG), Air.station("DL100AB", listen=True)
+    with Air("m17_long_callsign", grace, other) as air:
+        m17_call(grace, "DL100ABC", speech(1))
+        air.quiet()
+        assert_private(air, (GRACE, "DL100AB"))
+        assert len(dropped(air, "not reachable")) == 1, air.private_log()
 
 
 @pytest.mark.parametrize("how", ["relink", "unlink"])

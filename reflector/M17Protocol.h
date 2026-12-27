@@ -88,6 +88,7 @@ protected:
 	bool OnPrivateFrameIn(const CBuffer &, const CIp &, std::unique_ptr<CDvHeaderPacket> &, std::unique_ptr<CDvFramePacket> &);
 	std::shared_ptr<CPacketStream> OpenPrivateCall(std::unique_ptr<CDvHeaderPacket> &, const CIp &, const std::string &to);
 	// whether a destination address is a station's callsign, and that as SStationId has it
+	// (empty: one no station can be found under)
 	bool PrivateDestination(const uint8_t *addr, std::string &callsign) const;
 
 	// client helpers
@@ -142,4 +143,8 @@ private:
 	// as mrefd: a client (also a data source) and the more permissive listen-only callsign
 	const std::regex m_ClientRegEx { "^([0-9]?[A-Z]{1,2}[0-9]{0,2}/)?[0-9]?[A-Z]{1,2}[0-9]{1,2}[A-Z]{1,4}([ -/\\.][A-Z0-9 -/\\.]*)?$", std::regex::extended };
 	const std::regex m_ListenRegEx { "^[0-9]?[A-Z][A-Z0-9]{2,8}$", std::regex::extended };
+	// a destination that names a station: with a digit, also one that may not link (DL100ABC),
+	// with a prefix, suffix or module; and the reflectors that look like one
+	const std::regex m_StationRegEx { "^([0-9]?[A-Z]{1,2}[0-9]{0,2}/)?[0-9]?[A-Z]+[0-9][A-Z0-9]*([ -/\\.].*)?$", std::regex::extended };
+	const std::regex m_ReflectorRegEx { "^(M17([ -].*)?|(URF|XLX|XRF|DCS|REF)[A-Z0-9]{3}[ -]*[A-Z]?)$", std::regex::extended };
 };

@@ -348,12 +348,17 @@ void CM17Protocol::HoldSlot(const CIp &Ip, char mod, bool last)
 ////////////////////////////////////////////////////////////////////////////////////////
 // private calls ([Private], PrivateCalls.h). Their log lines name no station
 
-// The callsign of a client, also with a suffix or a module; not @ALL, a # address,
-// PARROT, ECHO or a reflector (URF..., M17-...), none of which looks like one
+// A station's name goes to the station or nowhere, whether it could link or not. Not one:
+// @ALL, a # address, a word without a digit (PARROT, ECHO) and a reflector (URF..., M17-...)
 bool CM17Protocol::PrivateDestination(const uint8_t *addr, std::string &callsign) const
 {
-	if ( !IsM17ClientCallsign(addr) )
+	const std::string name(M17Address(addr));
+	if ( !std::regex_match(name, m_StationRegEx) || std::regex_match(name, m_ReflectorRegEx) )
 		return false;
+	callsign.clear();
+	// CCallsign takes the 8th character for a module: DL100ABC would be DL100AB, another station
+	if ( name.size() >= CALLSIGN_LEN && std::string::npos == name.find_first_of(" -/.") )
+		return true;
 	CCallsign cs;
 	cs.CodeIn(addr);
 	callsign = CPrivateCalls::StationName(cs);
@@ -398,6 +403,8 @@ std::shared_ptr<CPacketStream> CM17Protocol::OpenPrivateCall(std::unique_ptr<CDv
 		return drop("a listen-only client");
 	if ( !g_GateKeeper.MayTransmit(Header->GetMyCallsign(), Ip, EProtocol::m17, ' ', false) )
 		return drop("the station may not transmit");
+	if ( to.empty() )
+		return drop("not reachable");
 
 	const SStationId from { 0, CPrivateCalls::StationName(Header->GetMyCallsign()) };
 	std::shared_ptr<CPacketStream> stream;
