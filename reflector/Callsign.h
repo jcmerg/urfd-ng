@@ -124,6 +124,7 @@ public:
 	// M17
 	void CodeIn(const uint8_t *code);
 	void CodeOut(uint8_t *out) const;
+	void SetM17(const std::string &);	// up to 9 characters, as CodeIn from its code ("N0CALL-P")
 
 protected:
 	void Assign(const std::string &s, bool updateids);

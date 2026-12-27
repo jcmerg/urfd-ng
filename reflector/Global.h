@@ -25,6 +25,7 @@
 #include "JsonKeys.h"
 #include "AdminSocket.h"
 #include "CredentialStore.h"
+#include "PrivateCalls.h"
 
 extern CReflector   g_Reflector;
 extern CGateKeeper  g_GateKeeper;
@@ -37,3 +38,4 @@ extern SJsonKeys    g_Keys;
 extern CTCServer    g_TCServer;
 extern CAdminSocket g_AdminSocket;
 extern CCredentialStore g_Credentials;
+extern CPrivateCalls g_Private;

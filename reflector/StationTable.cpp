@@ -4,7 +4,9 @@
 // Licensed under the GNU General Public License v3 or later
 
 #include "StationTable.h"
+#include <algorithm>
 #include <iterator>
+#include <utility>
 
 std::string CStationTable::Key(const SStationId &id)
 {
@@ -45,6 +47,19 @@ std::optional<SStationPlace> CStationTable::Find(const SStationId &from, const S
 	return std::nullopt;
 }
 
+std::vector<uint32_t> CStationTable::HeardIds(uint32_t client, PrivateClock::time_point now) const
+{
+	std::vector<std::pair<PrivateClock::time_point, uint32_t>> heard;
+	for (const auto &[key, e] : m_Location)
+		if (key[0] == '#' && Valid(e, now) && (0 == client || e.place.client == client))
+			heard.emplace_back(e.time, uint32_t(std::stoul(key.substr(1))));
+	std::sort(heard.rbegin(), heard.rend());
+	std::vector<uint32_t> ids;
+	for (const auto &h : heard)
+		ids.push_back(h.second);
+	return ids;
+}
+
 void CStationTable::ClientGone(uint32_t client)
 {
 	for (auto it = m_Location.begin(); it != m_Location.end();)
@@ -59,4 +74,18 @@ void CStationTable::Purge(PrivateClock::time_point now)
 		it = Valid(it->second, now) ? std::next(it) : m_Location.erase(it);
 	for (auto it = m_Conversation.begin(); it != m_Conversation.end();)
 		it = Valid(it->second, now) ? std::next(it) : m_Conversation.erase(it);
+}
+
+int PickPrivateStream(const std::vector<SPoolEntry> &pool, bool sameCodec, PrivateClock::time_point now)
+{
+	int best = -1;
+	for (int i = 0; i < int(pool.size()); i++)
+	{
+		const auto &e = pool[i];
+		if (e.open || now - e.closed < kPrivateReuse || (!e.transcoder && !sameCodec))
+			continue;
+		if (best < 0 || (e.transcoder != pool[best].transcoder ? e.transcoder : e.closed < pool[best].closed))
+			best = i;
+	}
+	return best;
 }

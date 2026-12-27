@@ -44,7 +44,7 @@ bool CPacketStream::InitCodecStream()
 		return m_CodecStream->InitCodecStream();
 	else
 	{
-		std::cerr << "Could not create a CCodecStream for module '" << m_PSModule << "'" << std::endl;
+		std::cerr << "Could not create a CCodecStream for module '" << ModuleLabel(m_PSModule) << "'" << std::endl;
 		return true;
 	}
 }
@@ -61,6 +61,7 @@ bool CPacketStream::OpenPacketStream(const CDvHeaderPacket &DvHeader, std::share
 		m_bLastPushed = false;
 		m_bLastRouted = false;
 		m_bEcho = echo;
+		m_bCut = false;
 		m_uiStreamId = DvHeader.GetStreamId();
 		m_uiPacketCntr = 0;
 		m_uiSourceTG = 0;
@@ -110,9 +111,9 @@ void CPacketStream::ClosePacketStream(void)
 	if (transcode)
 		CCodecStream::PrintStats(st);
 	if (lost)
-		std::cout << "Module " << m_PSModule << ": " << lost << " lost voice frames filled in" << std::endl;
+		std::cout << "Module " << ModuleLabel(m_PSModule) << ": " << lost << " lost voice frames filled in" << std::endl;
 	if (muted)
-		std::cout << "Module " << m_PSModule << ": " << muted << " repeated voice frames muted" << std::endl;
+		std::cout << "Module " << ModuleLabel(m_PSModule) << ": " << muted << " repeated voice frames muted" << std::endl;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////

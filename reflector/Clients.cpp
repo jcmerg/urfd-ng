@@ -84,7 +84,12 @@ void CClients::RemoveClient(std::shared_ptr<CClient> client)
 		if ( *it == client )
 		{
 			// found it !
-			if ( !(*it)->IsAMaster() )
+			// here for every protocol: the private calls to it end, and where it was
+			// heard is forgotten. A call of its own ends only with its stream, on its
+			// protocol's thread: until then it stays, as a master does (a protocol that
+			// wants it gone at once calls CProtocol::CloseStreamsOf first)
+			g_Private.ClientGone(**it);
+			if ( !(*it)->IsAMaster() && !(*it)->InPrivateCall() )
 			{
 				// remove it
 				std::cout << "Client " << (*it)->GetCallsign() << " at " << (*it)->GetIp() << " removed with protocol " << (*it)->GetProtocolName();

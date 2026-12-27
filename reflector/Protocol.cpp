@@ -215,6 +215,15 @@ void CProtocol::OnDvFramePacketIn(std::unique_ptr<CDvFramePacket> &Frame, const 
 		// set the packet module, the transcoder needs this; the stream's, as a
 		// client may be linked to more than one (a DMR hotspot, one per slot)
 		Frame->SetPacketModule(stream->GetModule());
+		// a private call: no position goes anywhere, and the talker is alive (a module's
+		// is the master of it, which the keepalives look at)
+		if ( stream->IsPrivate() )
+		{
+			if ( const auto owner = stream->GetOwnerClient() )
+				owner->Alive();
+			stream->Push(std::move(Frame));
+			return;
+		}
 		// D-Star positions (DPRS) in the slow data go to the last heard list
 		double lat, lon;
 		std::string aprs;
@@ -351,15 +360,17 @@ void CProtocol::CheckStreamsTimeout(void)
 	for ( auto it=m_Streams.begin(); it!=m_Streams.end(); )
 	{
 		// longer than [Modules] MaxTx allows: ended like a lost end, the rest of the
-		// transmission is dropped until the talker releases PTT
-		if ( !it->second->IsEnded() && it->second->IsOverMaxTx() )
+		// transmission is dropped until the talker releases PTT. A private call that is
+		// over MaxTx or cut (its target is gone) ends the same way, its protocol drops the rest
+		if ( !it->second->IsEnded() && (it->second->IsOverMaxTx() || it->second->IsCut()) )
 		{
 			auto owner = it->second->GetOwnerClient();
-			std::cout << "Stream of " << it->second->GetUserCallsign() << " on module " << it->second->GetModule()
-					  << " cut after " << it->second->GetMaxTx() << " s (MaxTx)" << std::endl;
+			if ( !it->second->IsCut() )
+				std::cout << "Stream of " << it->second->GetUserCallsign() << " on module " << ModuleLabel(it->second->GetModule())
+						  << " cut after " << it->second->GetMaxTx() << " s (MaxTx)" << std::endl;
 			// a station waits for its PTT release; a peer or a connector carries others
 			// too, its next stream is taken (an AllStar node is one station)
-			if ( owner && !owner->IsPeer() && (!owner->IsLink() || owner->GetProtocol() == EProtocol::usrp) )
+			if ( owner && !it->second->IsPrivate() && !owner->IsPeer() && (!owner->IsLink() || owner->GetProtocol() == EProtocol::usrp) )
 				g_Reflector.CutTalker(owner.get(), it->second->GetModule());
 			g_Reflector.EndStream(it->second);
 			HandleQueue();

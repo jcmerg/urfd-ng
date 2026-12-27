@@ -81,10 +81,15 @@ public:
 	virtual void NotAMaster(void)                       { m_ModuleMastered = ' '; }
 	char GetModuleMastered(void) const                  { return m_ModuleMastered; }
 	virtual void Heard(void)                            { m_LastHeardTime = std::time(nullptr); }
+	// the private calls it takes part in (CPrivateCalls), beside a module it may be
+	// the master of; as a master it is not removed meanwhile
+	void AddPrivateCall(int d)                          { m_PrivateCalls += d; }
+	bool InPrivateCall(void) const                      { return m_PrivateCalls > 0; }
 
 private:
 	static std::atomic<uint32_t> s_NextId;
 	const uint32_t m_Id { s_NextId++ };
+	std::atomic<int> m_PrivateCalls { 0 };	// not copied with the client
 
 protected:
 	// data

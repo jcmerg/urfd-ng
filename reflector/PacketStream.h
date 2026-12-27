@@ -26,6 +26,7 @@
 #include "CodecStream.h"
 #include "DStarDprs.h"
 #include "DMREmbeddedLC.h"
+#include "PrivateCode.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////
 
@@ -67,6 +68,10 @@ public:
 	// longer than [Modules] MaxTx allows (an echo playback has no limit)
 	bool             IsOverMaxTx(void) const        { return m_uiMaxTx && !m_bEcho && m_OpenTime.time() >= m_uiMaxTx; }
 	unsigned         GetMaxTx(void) const           { return m_uiMaxTx; }
+	// its protocol ends it at the next check, as one over MaxTx (a private call whose
+	// target is gone); from any thread
+	void             Cut(void)                      { m_bCut = true; }
+	bool             IsCut(void) const              { return m_bCut; }
 	double           GetIdleSeconds(void) const     { return m_LastPacketTime.time(); }	// since its last packet
 	// its last packet has been pushed / has been routed to the protocols
 	bool             IsLastPushed(void) const       { return m_bLastPushed; }
@@ -78,6 +83,8 @@ public:
 	uint16_t         GetStreamId(void) const        { return m_uiStreamId; }
 	uint32_t         GetLostFrames(void) const      { return m_uiLostFrames; }	// voice frames lost on the way and filled in, of the stream so far
 	char             GetModule(void) const          { return m_PSModule; }
+	// a private call's (CPrivateCalls), GetModule() is its PrivateCode
+	bool             IsPrivate(void) const          { return IsPrivateCode(m_PSModule); }
 	CCallsign        GetUserCallsign(void) const    { std::lock_guard<std::mutex> lock(m_UserMutex); return m_DvHeader.GetMyCallsign(); }
 	// the header's codec (a YSF header: p25 for VW), for the threads that do not open the stream
 	ECodecType       GetCodecIn(void) const         { std::lock_guard<std::mutex> lock(m_UserMutex); return m_DvHeader.GetCodecIn(); }
@@ -125,6 +132,7 @@ protected:
 	std::atomic<bool> m_bLastPushed { false };
 	std::atomic<bool> m_bLastRouted { false };
 	std::atomic<bool> m_bEcho { false };
+	std::atomic<bool> m_bCut { false };
 	std::atomic<uint32_t> m_uiSourceTG { 0 };	// set by the protocol after the stream opened, read by the others
 	CDStarDprs          m_Dprs;
 	CDmrGpsIn           m_DmrGps;

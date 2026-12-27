@@ -13,10 +13,12 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <vector>
 
 using PrivateClock = std::chrono::steady_clock;
 
-// who: a DMR ID (without the hotspot suffix) or an M17 callsign, one of them set
+// who: a DMR ID (without the hotspot suffix) or an M17 callsign with its suffix but
+// no module ("N0CALL-P", CPrivateCalls::StationName), one of them set
 struct SStationId
 {
 	uint32_t dmrid = 0;
@@ -44,6 +46,8 @@ public:
 	void Reached(const SStationId &from, const SStationPlace &, const SStationId &to, const SStationPlace &, PrivateClock::time_point now);
 	// where "to" is for a transmission from "from": a conversation first, then the table
 	std::optional<SStationPlace> Find(const SStationId &from, const SStationId &to, PrivateClock::time_point now) const;
+	// the DMR IDs heard and still valid, the one heard last first; client: only those there, 0: all
+	std::vector<uint32_t> HeardIds(uint32_t client, PrivateClock::time_point now) const;
 	// a client disconnected: its entries and its conversations end
 	void ClientGone(uint32_t client);
 	void Purge(PrivateClock::time_point now);
@@ -70,3 +74,16 @@ private:
 	std::map<std::string, SEntry> m_Location;
 	std::map<std::string, SConversation> m_Conversation;
 };
+
+// a private stream as the choice of one for a new call sees it
+struct SPoolEntry
+{
+	bool open;
+	bool transcoder;	// a tcd is connected for it that has the vocoders the call needs
+	PrivateClock::time_point closed;	// its last call
+};
+// the private stream for a new call, -1 for none: one with a transcoder, else, when
+// both sides have the same codec, any; of those the one closed longest ago, and none
+// closed just now (the target's protocol may still have packets of that call queued)
+constexpr std::chrono::seconds kPrivateReuse{2};
+int PickPrivateStream(const std::vector<SPoolEntry> &pool, bool sameCodec, PrivateClock::time_point now);

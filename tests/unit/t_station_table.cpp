@@ -104,6 +104,22 @@ static void Callsigns()
 	CHECK(!t.Find(A, M, t0 + min(2000)).has_value());
 }
 
+static void HeardIds()
+{
+	CStationTable t;
+	t.Heard(A, {1, 1, false}, t0);
+	t.Heard(B, {2, 2, false}, t0 + min(2));
+	t.Heard(M, {3, 0, false}, t0 + min(3));
+	const uint32_t C = 1234003;
+	t.Heard({C, ""}, {1, 2, false}, t0 + min(1));
+	// DMR IDs only, the one heard last first
+	CHECK((t.HeardIds(0, t0 + min(4)) == std::vector<uint32_t>{ B.dmrid, C, A.dmrid }));
+	// of one client
+	CHECK((t.HeardIds(1, t0 + min(4)) == std::vector<uint32_t>{ C, A.dmrid }));
+	// not those run out
+	CHECK((t.HeardIds(0, t0 + min(1441)) == std::vector<uint32_t>{ B.dmrid }));
+}
+
 static void Codes()
 {
 	for (int n = 0; n < kMaxPrivate; n++) {
@@ -124,6 +140,8 @@ static void Codes()
 	CHECK(PrivateIndex('A') == -1);
 	CHECK(PrivateLabel(PrivateCode(0)) == "p1");
 	CHECK(PrivateLabel(PrivateCode(25)) == "p26");
+	CHECK(ModuleLabel(PrivateCode(1)) == "p2");
+	CHECK(ModuleLabel('B') == "B");
 }
 
 int main()
@@ -135,6 +153,7 @@ int main()
 	ReplyOff();
 	ClientGone();
 	Callsigns();
+	HeardIds();
 	Codes();
 	return g_Failures ? 1 : 0;
 }

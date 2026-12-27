@@ -74,6 +74,7 @@ public:
 	// clients
 	CClients *GetClients(void)                      { m_Clients.Lock(); return &m_Clients; }
 	void      ReleaseClients(void)                  { m_Clients.Unlock(); }
+	CClients &GetLockedClients(void)                { return m_Clients; }	// for a caller that has them locked already
 
 	// peers
 	CPeers   *GetPeers(void)                        { m_Peers.Lock(); return &m_Peers; }
@@ -117,7 +118,8 @@ public:
 	CProtocols &GetProtocols(void)                  { return m_Protocols; }
 	const std::string &GetModules(void) const       { return m_Modules; }
 	const std::string &GetTCModules(void) const     { return m_TCmodules; }	// configured; with Modules = auto all of them
-	// transcoded now: a configured module, with Modules = auto only while tcd is connected for it
+	// transcoded now: a configured module, with Modules = auto only while tcd is connected
+	// for it, as a private channel
 	bool IsTranscoded(char module) const;
 	std::string GetTranscodedModules(void) const;
 	// a VW talker reaches YSF as VW: on a module without transcoder, and on a transcoded

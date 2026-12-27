@@ -83,7 +83,7 @@ public:
 ////////////////////////////////////////////////////////////////////////////////////////
 // what a plugin and urfd must agree on
 
-#define URFD_PLUGIN_API 1
+#define URFD_PLUGIN_API 2
 
 struct SPluginAbi
 {

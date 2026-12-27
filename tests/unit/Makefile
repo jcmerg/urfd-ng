@@ -4,12 +4,15 @@
 CXX = g++
 CXXFLAGS = -O1 -W -Werror -std=c++17 -I../../reflector -I.
 
-TESTS = t_station_table
+TESTS = t_station_table t_private_pool
 
 all : $(TESTS)
 
 t_station_table : t_station_table.cpp ../../reflector/StationTable.cpp ../../reflector/StationTable.h ../../reflector/PrivateCode.h check.h
 	$(CXX) $(CXXFLAGS) -o $@ t_station_table.cpp ../../reflector/StationTable.cpp
+
+t_private_pool : t_private_pool.cpp ../../reflector/StationTable.cpp ../../reflector/StationTable.h check.h
+	$(CXX) $(CXXFLAGS) -o $@ t_private_pool.cpp ../../reflector/StationTable.cpp
 
 # the [Private] section needs reflector/inicheck, built beforehand
 INICHECK = ../../reflector/inicheck
