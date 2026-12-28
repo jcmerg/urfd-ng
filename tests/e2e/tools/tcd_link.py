@@ -108,7 +108,7 @@ class Tcd:
 
     def stream(self, module):
         """half a second of a tone on the module: (the lane it had, its answers)"""
-        m = P1 if module == "p1" else ord(module)
+        m = P1 if module == "P1" else ord(module)
         self.got[m] = []
         Tcd.sid += 1
         for i in range(FRAMES):
@@ -151,17 +151,17 @@ def balance(plugin):
         kept = lanes[2]
         for _ in range(4):      # C goes on until A and B no longer keep the pairs
             t.stream("C")
-        lane, got = t.stream("p1")
+        lane, got = t.stream("P1")
         check("a private stream on the plugin whose lane C keeps",
               lane == kept and len(got) == FRAMES and len({p[DMR] for p in got}) > FRAMES // 2, lane)
         lane, _ = t.stream("C")
         check("C keeps its lane after the private stream", lane == kept, lane)
     with Tcd(ini + ["DeviceSticky = 0"]) as t:
-        lanes = [t.stream(m)[0] for m in ("A", "p1", "A", "p1", "A")]
+        lanes = [t.stream(m)[0] for m in ("A", "P1", "A", "P1", "A")]
         check("the round goes on as without the private streams", pair(lanes[0]) and pair(lanes[2]) and lanes[0] != lanes[2]
               and not pair(lanes[4]) and not pair(lanes[1]) and not pair(lanes[3]), lanes)
     with Tcd(ini + ["DeviceSticky = 0", "PrivateDevices = on"]) as t:
-        lanes = [t.stream(m)[0] for m in ("A", "p1", "A")]
+        lanes = [t.stream(m)[0] for m in ("A", "P1", "A")]
         check("PrivateDevices = on: the private stream has its turn", [pair(x) for x in lanes] == [True, True, False], lanes)
 
 
