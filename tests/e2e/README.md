@@ -35,7 +35,12 @@ cd tests/e2e
 - `-p` runs each group in a stack of its own, at most `E2E_MAX_PARALLEL` stacks at a time
   (default 4, `0`: all). Each stack has two tcds coding in software and a runner rating
   with PESQ, so more stacks starve each other's timing. The output of each group goes to
-  `out/logs/<group>.log`, with a summary at the end.
+  `out/logs/<group>.log`, with a summary at the end. `private`, the longest group, runs as
+  four stacks then: `private-calls`, `private-messages`, `private-links` and `private-rest`
+  (each can be named; `tools/private_parts_check.sh` checks that every test is in one part).
+- `./run_all.sh access-asan` runs `<group>-asan`, a core group on the sanitizer images (built
+  first, `E2E_NO_BUILD=1` skips that), in a stack of its own, the reports in
+  `out/results/<group>-asan/sanitizer.txt`.
 - `-q` leaves out the tests marked `slow` (they mostly wait for timers: keepalives,
   timeouts, lockouts, a restart) and, when no group is named, the `matrix` and `links`
   groups. For a change `-p -q` is enough; a release run takes everything.

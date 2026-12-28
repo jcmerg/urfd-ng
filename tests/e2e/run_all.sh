@@ -7,6 +7,10 @@
 #   ./run_all.sh -p ...     the groups at once, each in its stack (output in out/logs/<group>.log, a summary at the end),
 #                           at most E2E_MAX_PARALLEL stacks at a time (default 4, 0: all): each has two tcd
 #                           coding in software and a runner rating with PESQ, more starve each other's timing
+#                           private (42 minutes in one stack) runs as four stacks, private-calls, private-messages,
+#                           private-links and private-rest (tools/private_run.sh); one of them can be named too
+#   ./run_all.sh access-asan   <group>-asan runs a group on the sanitizer images, in a stack of its own
+#                           (never the one of the normal run), the reports in out/results/<group>-asan/sanitizer.txt
 #   ./run_all.sh -q ...     quick: without the tests that mostly wait for timers (@pytest.mark.slow:
 #                           keepalives, timeouts, lockouts, a restart) and, without groups named, without
 #                           matrix and links; for a change, the release run takes everything
@@ -78,8 +82,9 @@ groups=(${run[@]+"${run[@]}"})
 [ -n "$quick" ] && export E2E_QUICK=1
 
 if [ -z "$E2E_NO_BUILD" ]; then
-    E2E_GROUPS="${groups[*]}" ./build.sh
+    E2E_GROUPS="${groups[*]//-asan/}" ./build.sh
     case " ${groups[*]} " in *" asan "*) E2E_GROUPS=asan ./build.sh "" latest asan;; esac
+    case " ${groups[*]} " in *-asan\ *) E2E_GROUPS="${groups[*]//-asan/}" ./build.sh "" latest asan;; esac
 fi
 
 testfile() {   # bash 3.2 (macOS): no associative arrays
@@ -92,12 +97,16 @@ testfile() {   # bash 3.2 (macOS): no associative arrays
 
 # one group in its stack; 1 when its tests fail
 run_group() {
-    local g=$1 octet=$2 rc=0
+    # g: the stack's name; grp: the group it runs (<group>-asan: on the sanitizer images)
+    local g=$1 octet=$2 rc=0 grp=${1%-asan} base part=""
+    base=$grp
+    case "$grp" in private-*) base=private; part=${grp#private-};; esac
     echo "=== $g (172.30.$octet.0/24)"
-    # asan: the sanitizer images for every ./stack.sh of this group (an environment of its own)
-    local E2E_ASAN=""; [ "$g" = asan ] && E2E_ASAN=1 && rm -rf "out/e2e-$g"
+    # the sanitizer images for every ./stack.sh of this group (an environment of its own)
+    local E2E_ASAN=""; { [ "$g" = asan ] || [ "$grp" != "$g" ]; } && E2E_ASAN=1
+    [ -z "$E2E_ASAN" ] || rm -rf "out/e2e-$g"
     export E2E_ASAN
-    case "$g" in ipv4only|modaccess|access|aprs|private) E2E_VARIANT=$g ./stack.sh up "$g" $octet >/dev/null;; *) ./stack.sh up "$g" $octet >/dev/null;; esac
+    case "$base" in ipv4only|modaccess|access|aprs|private) E2E_VARIANT=$base ./stack.sh up "$g" $octet >/dev/null;; *) ./stack.sh up "$g" $octet >/dev/null;; esac
     tools/wait_ready.sh "$g"
     # a plugin group's host helper, for as long as the group runs (TERM then reaches only the
     # script itself: a watcher that starts children traps TERM and stops them)
@@ -110,7 +119,7 @@ run_group() {
         fi
     fi
     # links6: urfd-a's connectors and the URF interlink to urfd-b's IPv6 address, and back
-    if [ "$g" = links6 ]; then
+    if [ "$grp" = links6 ]; then
         c="out/stacks/$g/config"
         # (sed -i.bak and rm: the form BSD and GNU sed both take)
         for f in "$c/urfd-a/urfd.ini" "$c/urfd-a/urfd.interlink"; do
@@ -121,9 +130,9 @@ run_group() {
         ./stack.sh restart "$g" urfd-a >/dev/null && ./stack.sh restart "$g" urfd-b >/dev/null && sleep 20
     fi
     # ambe: tcd-a with a pretend DV3003 (tools/ambe_stack.sh)
-    if [ "$g" = ambe ]; then tools/ambe_stack.sh up "$g"; fi
-    if [ "$g" = ambemany ]; then tools/ambe_stack.sh up "$g" 4; fi
-    if [ "$g" = ambe3000 ]; then tools/ambe_stack.sh up "$g" 6 3000; fi
+    if [ "$grp" = ambe ]; then tools/ambe_stack.sh up "$g"; fi
+    if [ "$grp" = ambemany ]; then tools/ambe_stack.sh up "$g" 4; fi
+    if [ "$grp" = ambe3000 ]; then tools/ambe_stack.sh up "$g" 6 3000; fi
     if [ -n "$pdir" ]; then
         if [ -n "$(e2e_group RUN "$g")" ]; then
             e2e_env "$g" "$g" "$pdir/$(e2e_group RUN "$g")" "$g" || rc=1
@@ -131,7 +140,7 @@ run_group() {
             local pin="/e2e/plugins/$(e2e_group PLUGIN "$g")"
             ./stack.sh exec "$g" pytest -q $(for f in $(e2e_group FILES "$g"); do echo "$pin/$f"; done) -p no:cacheprovider || rc=1
         fi
-    else case "$g" in
+    else case "$grp" in
         matrix) ./stack.sh exec "$g" python3 tests/matrix.py --module A --label A || rc=1
                 ./stack.sh exec "$g" python3 tests/matrix.py --module A --only usrp --parallel B --label A_parallelB || rc=1 ;;
         # every protocol over IPv6 (USRP talks to the address in [USRP] IPAddress, the IPv4 one)
@@ -149,27 +158,35 @@ run_group() {
         tcdcodecs) tools/tcdcodecs_run.sh "$g" || rc=1 ;;
         access) tools/access_run.sh "$g" || rc=1 ;;
         aprs)   tools/aprs_run.sh "$g" || rc=1 ;;
-        private) tools/private_run.sh "$g" || rc=1 ;;
-        ambe3000) AMBE_DEVICES=6 AMBE_KIND=3000 ./stack.sh exec "$g" pytest -q "tests/$(testfile "$g")" -p no:cacheprovider || rc=1 ;;
-        ambemany) ./stack.sh exec "$g" pytest -q $(for f in $(testfile "$g"); do echo "tests/$f"; done) -p no:cacheprovider || rc=1
+        private|private-*) PRIVATE_PART=$part tools/private_run.sh "$g" || rc=1 ;;
+        ambe3000) AMBE_DEVICES=6 AMBE_KIND=3000 ./stack.sh exec "$g" pytest -q "tests/$(testfile "$grp")" -p no:cacheprovider || rc=1 ;;
+        ambemany) ./stack.sh exec "$g" pytest -q $(for f in $(testfile "$grp"); do echo "tests/$f"; done) -p no:cacheprovider || rc=1
                   tools/tcd_link_run.sh "$g" || rc=1 ;;
-        *)      ./stack.sh exec "$g" pytest -q $(for f in $(testfile "$g"); do echo "tests/$f"; done) -p no:cacheprovider || rc=1 ;;
+        *)      ./stack.sh exec "$g" pytest -q $(for f in $(testfile "$grp"); do echo "tests/$f"; done) -p no:cacheprovider || rc=1 ;;
     esac; fi
     if [ -n "$wpid" ]; then kill "$wpid" 2>/dev/null || true; wait "$wpid" 2>/dev/null || true; fi
-    case "$g" in ambe|ambemany|ambe3000) tools/ambe_stack.sh down "$g";; esac
+    case "$grp" in ambe|ambemany|ambe3000) tools/ambe_stack.sh down "$g";; esac
     ./stack.sh down "$g" >/dev/null
-    if [ "$g" = asan ]; then   # the reports, most frequent first
-        mkdir -p out/results/asan
+    if [ -n "$E2E_ASAN" ]; then   # the reports, most frequent first
+        mkdir -p out/results/$g
         for f in out/e2e-$g/*/*san*; do
             [ -f "$f" ] || continue
             echo "== $f"
             grep -hE "runtime error|ERROR: AddressSanitizer|^    #[0-4] " "$f" | sort | uniq -c | sort -rn | head -30
-        done > out/results/asan/sanitizer.txt
-        echo "sanitizer reports: out/results/asan/sanitizer.txt ($(grep -c '^== ' out/results/asan/sanitizer.txt) files)"
+        done > out/results/$g/sanitizer.txt
+        echo "sanitizer reports: out/results/$g/sanitizer.txt ($(grep -c '^== ' out/results/$g/sanitizer.txt) files)"
     fi
     return $rc
 }
 
+# private as its four parts at once; one stack after the other it stays one
+if [ -n "$parallel" ]; then
+    run=()
+    for g in "${groups[@]}"; do
+        if [ "$g" = private ]; then run+=(private-calls private-messages private-links private-rest); else run+=("$g"); fi
+    done
+    groups=("${run[@]}")
+fi
 octet=50
 rc=0
 if [ -z "$parallel" ]; then
