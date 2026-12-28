@@ -2394,7 +2394,8 @@ def test_standby_takes_over():
             RELOAD.ask("start tcd-a-1")
         wait_channels(8, 20)
         wait_channels(0, port=8090)
-        first, *modules = log_times("tcd-a-1", since, ".", *(f"opened for module '{m}'" for m in "ABCEFHIVYZ"))
+        time.sleep(2)   # tcd joins the lines of a second
+        first, *modules = log_times("tcd-a-1", since, ".", *(f"Connected to the reflector at .*: modules? [A-Z]*{m}" for m in "ABCEFHIVYZ"))
         assert None not in modules and max(modules) - first < 5, [m and m - first for m in modules]
         before = coded(8090)
         air.again()

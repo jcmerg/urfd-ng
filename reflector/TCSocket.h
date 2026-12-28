@@ -32,6 +32,7 @@
 
 #include "IP.h"
 #include "TCPacketDef.h"
+#include "ConnLog.h"
 #include "PrivateCode.h"
 #include "WakeFd.h"
 
@@ -98,6 +99,9 @@ protected:
 	std::string m_Password;
 	// before every log line of this socket (CTCClient::SetName), empty for none
 	std::string m_Prefix;
+	// what opened, closed or was set, joined over the modules; written by the thread
+	// that looks after the connections (TryAccept, ReConnect)
+	CConnLog m_ConnLog;
 	// a send that timed out (SO_SNDTIMEO): the connection is closed after this
 	virtual void onSendTimeout(size_t pos);
 	// true: Send() fails at once, without the socket (CTCClient: its reflector hung)

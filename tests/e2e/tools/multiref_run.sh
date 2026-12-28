@@ -86,8 +86,8 @@ phase() {   # <name> [VAR=value ...]: the tests of a phase, after the logs caugh
         pytest -q tests/test_multiref.py -p no:cacheprovider || rc=1
 }
 
-wait_log "$proj-multiref" "$start" "rb: File descriptor .* opened for module 'A'" 30 >/dev/null
-wait_log "$proj-multiref" "$start" "^File descriptor .* opened for module 'A'|ra: File descriptor .* opened for module 'A'" 10 >/dev/null
+wait_log "$proj-multiref" "$start" "rb: Connected to the reflector at .*: modules? A" 30 >/dev/null
+wait_log "$proj-multiref" "$start" "^Connected to the reflector at .*: modules? A|ra: Connected to the reflector at .*: modules? A" 10 >/dev/null
 phase both
 
 docker stop "$proj-urfd-b-1" >/dev/null
@@ -95,7 +95,7 @@ phase bdown
 
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 docker start "$proj-urfd-b-1" >/dev/null
-s=$(wait_log "$proj-multiref" "$since" "rb: File descriptor .* opened for module 'A'" 30)
+s=$(wait_log "$proj-multiref" "$since" "rb: Connected to the reflector at .*: modules? A" 30)
 phase bback MULTIREF_SECONDS="$s"
 
 # paused about 2 s into the stream on urfd-a (the test waits 1 s before it sends)
@@ -121,8 +121,8 @@ fake_start() {
     docker run -d --name "$proj-multiref-fake" --network "container:$proj-urfd-a-1" --cap-add SYS_NICE \
         -v "$(pwd)/$dir/fake:/cfg" -e LD_PRELOAD=/usr/local/lib/fake_serial_shim.so "tcd-fake:${E2E_TAG:-latest}" sh -c \
         "fake_ambe.py $stick --channels 3 --answer-voice 1e9 --tty ttyUSB8 --control 4999 & sleep 1; exec tcd /cfg/tcd.ini" >/dev/null
-    wait_log "$proj-multiref-fake" "$since" "rb: File descriptor .* opened for module 'A'" 30 >/dev/null
-    wait_log "$proj-multiref-fake" "$since" "ra: File descriptor .* opened for module 'A'" 10 >/dev/null
+    wait_log "$proj-multiref-fake" "$since" "rb: Connected to the reflector at .*: modules? A" 30 >/dev/null
+    wait_log "$proj-multiref-fake" "$since" "ra: Connected to the reflector at .*: modules? A" 10 >/dev/null
 }
 docker stop "$proj-multiref" >/dev/null
 fake_ini "rb/A ra/A"; fake_start
@@ -132,7 +132,7 @@ phase fixedswap MULTIREF_FIRST=a
 docker rm -f "$proj-multiref-fake" >/dev/null 2>&1
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 docker start "$proj-multiref" >/dev/null
-wait_log "$proj-multiref" "$since" "ra: File descriptor .* opened for module 'A'" 30 >/dev/null
+wait_log "$proj-multiref" "$since" "ra: Connected to the reflector at .*: modules? A" 30 >/dev/null
 
 urfdb_pw multiref2
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)

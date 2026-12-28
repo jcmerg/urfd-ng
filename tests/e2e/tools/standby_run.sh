@@ -65,26 +65,26 @@ phase() {   # <name> [VAR=value ...]: the tests of a phase, after the logs caugh
 
 standby_ini ""
 standby_start
-wait_log "$proj-standby" "$start" "Module A \(standby\): another transcoder has it" 30 >/dev/null
+wait_log "$proj-standby" "$start" "Standby, another transcoder is there.*: module A" 30 >/dev/null
 phase busy
 
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 docker stop "$proj-tcd-a-1" >/dev/null
-s=$(wait_log "$proj-urfd-a-1" "$since" "Standby transcoder from .* takes over module 'A'" 30)
+s=$(wait_log "$proj-urfd-a-1" "$since" "Standby transcoder from .* takes over: module A" 30)
 phase takeover STANDBY_SECONDS="$s"
 
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 docker start "$proj-tcd-a-1" >/dev/null
-s=$(wait_log "$proj-urfd-a-1" "$since" "Transcoder for module 'A' is back" 30)
+s=$(wait_log "$proj-urfd-a-1" "$since" "Transcoder is back.*: module A" 30)
 phase back STANDBY_SECONDS="$s"
 
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 docker pause "$proj-tcd-a-1" >/dev/null
-s=$(wait_log "$proj-urfd-a-1" "$since" "Standby transcoder from .* takes over module 'A'" 60)
+s=$(wait_log "$proj-urfd-a-1" "$since" "Standby transcoder from .* takes over: module A" 60)
 phase hung STANDBY_SECONDS="$s"
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 docker unpause "$proj-tcd-a-1" >/dev/null
-wait_log "$proj-urfd-a-1" "$since" "Transcoder for module 'A' is back" 60 >/dev/null
+wait_log "$proj-urfd-a-1" "$since" "Transcoder is back.*: module A" 60 >/dev/null
 
 # with a password: urfd-a and tcd-a get it, the standby a wrong one first
 pw="e2e-standby-pw"
@@ -94,18 +94,18 @@ standby_ini "not-$pw"
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 ./stack.sh restart "$name" urfd-a >/dev/null 2>&1   # tcd-a follows (stack.sh)
 standby_start                                       # so does the standby
-wait_log "$proj-tcd-a-1" "$since" "opened for module 'A'" 40 >/dev/null
+wait_log "$proj-tcd-a-1" "$since" "Connected to the reflector at .*: modules? A" 40 >/dev/null
 wait_log "$proj-standby" "$since" "Module A \(standby\): the reflector refused it" 30 >/dev/null
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 docker stop "$proj-tcd-a-1" >/dev/null
 sleep 10                                            # more than three of the standby's tries (every 3 s)
-n=$(docker logs --since "$since" "$proj-urfd-a-1" 2>&1 | grep -cE "Standby transcoder from .* takes over module 'A'")
+n=$(docker logs --since "$since" "$proj-urfd-a-1" 2>&1 | grep -cE "Standby transcoder from .* takes over: module A")
 phase wrongpw STANDBY_TAKEOVERS="$n"
 
 standby_ini "$pw"
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 docker restart "$proj-standby" >/dev/null
-s=$(wait_log "$proj-urfd-a-1" "$since" "Standby transcoder from .* takes over module 'A'" 30)
+s=$(wait_log "$proj-urfd-a-1" "$since" "Standby transcoder from .* takes over: module A" 30)
 phase rightpw STANDBY_SECONDS="$s"
 
 # as before: the stack's config, tcd-a running, no standby

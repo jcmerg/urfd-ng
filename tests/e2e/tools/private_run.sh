@@ -70,7 +70,7 @@ tcd_ini() {
 wait_tcd() {   # <since>: tcd-a has its modules
     local i
     for i in $(seq 1 40); do
-        docker logs --since "$1" "$proj-tcd-a-1" 2>&1 | grep -q "opened for module" && break
+        docker logs --since "$1" "$proj-tcd-a-1" 2>&1 | grep -q "Connected to the reflector at" && break
         sleep 1
     done
 }
