@@ -435,7 +435,8 @@ bool CConfigure::ReadData(const std::string &path)
 		auto eqpos = line.find('=');
 		if (eqpos == std::string::npos)
 		{
-			std::cout << "WARNING: line #" << counter << ": '" << line << "' does not contain an equal sign, skipping" << std::endl;
+			// not the line itself: it may be a password
+			std::cout << "WARNING: line #" << counter << " does not contain an equal sign, skipping" << std::endl;
 			continue;
 		}
 		std::vector<std::string> tokens;
@@ -454,7 +455,7 @@ bool CConfigure::ReadData(const std::string &path)
 		const std::string value(tokens[1]);
 		if (key.empty())
 		{
-			std::cout << "WARNING: line #" << counter << ": missing key: '" << line << "'" << std::endl;
+			std::cout << "WARNING: line #" << counter << ": missing key" << std::endl;
 			continue;
 		}
 		switch (section)

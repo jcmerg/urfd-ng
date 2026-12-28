@@ -474,7 +474,9 @@ int CWebsocketLwsNotifier::Callback(struct lws *wsi, enum lws_callback_reasons r
 	case LWS_CALLBACK_ESTABLISHED:
 		if (IsServicePath(wsi))
 		{
-			const auto conn = g_Services.Opened(ClientAddress(wsi), IsLoopback(PeerAddress(wsi)));
+			// through a proxy on this host it is not local
+			const auto address = ClientAddress(wsi);
+			const auto conn = g_Services.Opened(address, IsLoopback(address));
 			if (!conn)
 				return -1;
 			self->m_Programs[wsi].conn = conn;
