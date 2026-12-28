@@ -67,6 +67,38 @@ void CProtocol::Wake(void)
 	m_QueueWake.Signal();
 }
 
+bool CProtocol::PushText(const SPrivateText &text)
+{
+	{
+		std::lock_guard<std::mutex> lock(m_TextMutex);
+		if (m_Texts.size() >= kMaxTexts)
+			return false;
+		m_Texts.push_back(text);
+	}
+	Wake();
+	return true;
+}
+
+void CProtocol::HandleTexts(void)
+{
+	std::deque<SPrivateText> texts;
+	{
+		std::lock_guard<std::mutex> lock(m_TextMutex);
+		texts.swap(m_Texts);
+	}
+	for (const auto &text : texts)
+	{
+		const bool there = g_Reflector.GetClients()->IsClient(text.route->target);
+		g_Reflector.ReleaseClients();
+		if (!g_Private.CarriesMessages() || !CarriesPrivate())
+			text.Drop("messages were switched off");
+		else if (!there)
+			text.Drop("the called station's client is gone");
+		else
+			DeliverText(text);
+	}
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////
 // initialization
 
@@ -215,6 +247,15 @@ void CProtocol::OnDvFramePacketIn(std::unique_ptr<CDvFramePacket> &Frame, const 
 		// set the packet module, the transcoder needs this; the stream's, as a
 		// client may be linked to more than one (a DMR hotspot, one per slot)
 		Frame->SetPacketModule(stream->GetModule());
+		// a private call: no position goes anywhere, and the talker is alive (a module's
+		// is the master of it, which the keepalives look at)
+		if ( stream->IsPrivate() )
+		{
+			if ( const auto owner = stream->GetOwnerClient() )
+				owner->Alive();
+			stream->Push(std::move(Frame));
+			return;
+		}
 		// D-Star positions (DPRS) in the slow data go to the last heard list
 		double lat, lon;
 		std::string aprs;
@@ -346,20 +387,39 @@ std::shared_ptr<CPacketStream> CProtocol::GetStream(uint16_t uiStreamId, const C
 	return nullptr;
 }
 
+bool CProtocol::IsPrivateIn(const CIp &ip, uint8_t slot, uint32_t id)
+{
+	for (auto &c : m_PrivateIn)
+		if (c.id == id && c.slot == slot && c.ip == ip)
+		{
+			c.lastPacket.start();
+			return true;
+		}
+	return false;
+}
+
 void CProtocol::CheckStreamsTimeout(void)
 {
+	m_PrivateIn.erase(std::remove_if(m_PrivateIn.begin(), m_PrivateIn.end(), [](const SPrivateIn &c) { return c.lastPacket.time() > STREAM_TIMEOUT; }), m_PrivateIn.end());
 	for ( auto it=m_Streams.begin(); it!=m_Streams.end(); )
 	{
 		// longer than [Modules] MaxTx allows: ended like a lost end, the rest of the
-		// transmission is dropped until the talker releases PTT
-		if ( !it->second->IsEnded() && it->second->IsOverMaxTx() )
+		// transmission is dropped until the talker releases PTT. A private call that is
+		// over MaxTx or cut (its target is gone) ends the same way, its protocol drops the rest
+		if ( !it->second->IsEnded() && (it->second->IsOverMaxTx() || it->second->IsCut()) )
 		{
 			auto owner = it->second->GetOwnerClient();
-			std::cout << "Stream of " << it->second->GetUserCallsign() << " on module " << it->second->GetModule()
-					  << " cut after " << it->second->GetMaxTx() << " s (MaxTx)" << std::endl;
+			if ( it->second->IsPrivate() )
+			{
+				// (nothing for one that was cut: its line is out)
+				g_Private.Cut(it->second->GetModule(), "cut after " + std::to_string(it->second->GetMaxTx()) + " s (MaxTx)");
+			}
+			else
+				std::cout << "Stream of " << it->second->GetUserCallsign() << " on module " << it->second->GetModule()
+						  << " cut after " << it->second->GetMaxTx() << " s (MaxTx)" << std::endl;
 			// a station waits for its PTT release; a peer or a connector carries others
 			// too, its next stream is taken (an AllStar node is one station)
-			if ( owner && !owner->IsPeer() && (!owner->IsLink() || owner->GetProtocol() == EProtocol::usrp) )
+			if ( owner && !it->second->IsPrivate() && !owner->IsPeer() && (!owner->IsLink() || owner->GetProtocol() == EProtocol::usrp) )
 				g_Reflector.CutTalker(owner.get(), it->second->GetModule());
 			g_Reflector.EndStream(it->second);
 			HandleQueue();
@@ -383,14 +443,18 @@ void CProtocol::CheckStreamsTimeout(void)
 }
 
 // a client that leaves while it talks: a master can't be removed, so its
-// stream is closed first. Call it without the clients lock.
-void CProtocol::CloseStreamsOf(const CIp &Ip)
+// stream is closed first (privateOnly: a module's stays). Call it without the clients lock.
+void CProtocol::CloseStreamsOf(const CIp &Ip, bool privateOnly)
 {
 	for ( auto it=m_Streams.begin(); it!=m_Streams.end(); )
 	{
 		const CIp *owner = it->second->GetOwnerIp();
-		if ( owner && (*owner == Ip) )
+		if ( owner && (*owner == Ip) && (!privateOnly || it->second->IsPrivate()) )
+		{
+			if ( it->second->IsPrivate() )
+				g_Private.Cut(it->second->GetModule(), "cut: the caller's client is gone");
 			it = CloseStreamAt(it);
+		}
 		else
 			it++;
 	}

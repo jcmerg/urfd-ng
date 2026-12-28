@@ -242,6 +242,14 @@ ask_reflector() {
     else
         CALLHOME=false
     fi
+    echo
+    echo "Private calls let two stations talk to each other alone (DMR hotspots and M17)."
+    echo "An M17 transmission to a name with a digit in it (a callsign, TG262) then goes to that station, not to the module."
+    if ask_yn "Enable private calls between stations?" n; then
+        PRIVATE=true
+    else
+        PRIVATE=false
+    fi
 }
 
 # HTTPS for the dashboard with Caddy in Docker (service caddy, docs/HTTPS.md).
@@ -434,6 +442,11 @@ write_urfd_config() {
         set_ini "$ini" CallingHome Enable true
         set_ini "$ini" CallingHome Country "$CH_COUNTRY"
         set_ini "$ini" CallingHome Comment "${CH_COMMENT:0:100}"
+    fi
+    # private calls between stations ([Private] in urfd.ini); the template has the section commented out
+    if [ "$PRIVATE" = true ]; then
+        sed -i 's/^# \[Private\]$/[Private]/' "$ini"
+        set_ini "$ini" Private Enable true
     fi
     secure_files
 }

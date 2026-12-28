@@ -2,7 +2,7 @@
 
 **English** | [Deutsch](README.de.md)
 
-**Version 4.48.4** — the transcoder of [urfd-ng](../README.md), in the `tcd/` folder of the same repository. Based on [n7tae/tcd](https://github.com/n7tae/tcd). What changed from version to version is in the [release notes](https://github.com/jcmerg/urfd-ng/releases).
+**Version 4.49.1** — the transcoder of [urfd-ng](../README.md), in the `tcd/` folder of the same repository. Based on [n7tae/tcd](https://github.com/n7tae/tcd). What changed from version to version is in the [release notes](https://github.com/jcmerg/urfd-ng/releases).
 
 tcd converts voice between the digital modes on a URF reflector, so a D-Star user hears a DMR user and the other way round. The reflector hands the audio of its transcoded modules to tcd over TCP and gets every other mode back.
 
@@ -26,6 +26,7 @@ tcd converts voice between the digital modes on a URF reflector, so a D-Star use
 - [Codec plugins](#codec-plugins)
 - [tcd in Docker](#tcd-in-docker)
 - [Several reflectors](#several-reflectors)
+- [Private calls](#private-calls)
 - [Selecting the AMBE devices](#selecting-the-ambe-devices)
 - [Configuration (tcd.ini)](#configuration-tcdini)
 - [Audio levels](#audio-levels)
@@ -339,6 +340,22 @@ Standby works per reflector: `StandbyModules = club/S` stands by for module S of
 
 `setup.sh` sets up one reflector; more are added by hand in `tcd.ini`.
 
+## Private calls
+
+Private calls between two stations ([`[Private]`](../docs/CONFIGURATION.md#private-calls) in `urfd.ini`) are coded in private channels: connections to the reflector beside the modules, labelled `P1` to `P26` (`club/P1` with several reflectors), one call each. A channel is taken only while urfd has it (`[Private] Enable` and `Channels`); with the feature off, tcd asks again every 3 s and logs one line.
+
+```ini
+PrivateChannels = 8            # several reflectors: main/8 club/4
+PrivateStandby = auto
+PrivateDevices = off
+```
+
+- **`PrivateChannels`**: 0 to 26 channels per reflector. The default is 8 with one reflector and none with several, where each `Reflector` is named: `main/8 club/4` (one not named has none). Modules and private channels together are at most 64, standby modules included.
+- **`PrivateStandby`**: `auto` (default) makes a reflector's private channels stand by exactly when it has `StandbyModules`; `on` and `off` decide it. A channel on standby is taken only while no other tcd has it, see [Standby](#standby-a-second-tcd-for-the-same-modules).
+- **`PrivateDevices`**: `off` (default) codes private calls on the codec plugins only; `on` lets them use the AMBE devices as a module does, after the modules. With the devices on, a DMR to DMR call is decoded on the device, but its DMR is not encoded again: the level is set in the frame. In `pool` and `balance` a private call can then take a channel before a module's stream, which goes to the plugin. A private channel without a vocoder for DMR (devices off and no plugin for it) tells urfd, which passes DMR to DMR directly and drops DMR to M17.
+
+The [web dashboard](#web-dashboard) shows the private channels as a group of their own below the modules (channels in use with codec and level, the idle ones counted), and in the vocoder settings "Private calls use AMBE devices" switches `PrivateDevices` at run time, only with AMBE channels; Save writes it. `tcdmon` has a block "Private calls". Neither shows who calls whom, and a private channel has no stats CSV.
+
 ## Selecting the AMBE devices
 
 ```bash
@@ -362,7 +379,7 @@ A device that cannot be opened or does not answer is left out with a warning, an
 
 ## Configuration (tcd.ini)
 
-`/usr/local/etc/tcd.ini`; the template in [`config/tcd.ini`](config/tcd.ini) explains every key. Restart tcd after changes (`sudo systemctl restart tcd`), or change the audio settings live in the [web dashboard](#web-dashboard).
+`/usr/local/etc/tcd.ini`; the template in [`config/tcd.ini`](config/tcd.ini) explains every key. The keys are written as shown there; fixed words such as `on`, `auto` or `pool` may be in upper or lower case. Restart tcd after changes (`sudo systemctl restart tcd`), or change the audio settings live in the [web dashboard](#web-dashboard).
 
 ### Connection and devices
 
@@ -374,6 +391,9 @@ A device that cannot be opened or does not answer is left out with a warning, an
 | `Password` | — | the reflector's `[Transcoder] Password`, needed when it has one; the setup script generates it |
 | `Modules` | `FS` | transcoded modules; with the reflector's `[Transcoder] Modules = auto` this list alone decides, else the same letters as there |
 | `StandbyModules` | — | modules this tcd takes only while no other tcd has them, see [Standby](#standby-a-second-tcd-for-the-same-modules); not in `Modules` as well |
+| `PrivateChannels` | — (default `8` with one reflector, none with several) | private channels for private calls per reflector, 0 to 26, with several reflectors `main/8 club/4`; see [Private calls](#private-calls) |
+| `PrivateStandby` | — (default `auto`) | `auto`: the private channels stand by when the reflector has `StandbyModules`; `on` or `off` |
+| `PrivateDevices` | — (default `off`) | `on`: private calls may also use the AMBE devices; written by Save |
 | `DeviceSerial` | — | AMBE device to use, one line each (see [above](#selecting-the-ambe-devices)), `none` for none; `mixed` after the serial of a lone DV3003, see [Single DV3003 in mixed mode](#single-dv3003-in-mixed-mode) |
 | `CodecPlugin` | `op25`, `codec2` | codec plugin to load, one line each: the path of a shared object, or `op25` / `codec2` for tcd's own (see [Codec plugins](#codec-plugins)) |
 | `CodecDStar` / `CodecDMR` / `CodecP25` / `CodecM17` | — | the vocoder new streams get: `dvsi`, `op25`, `codec2` or a plugin's name; written by Save |

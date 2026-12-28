@@ -237,13 +237,14 @@ public:
 		std::atomic<bool>  transcode_direct{true}; // Transcode: direct (true) or audio, for the frames from now on
 		std::atomic<int>   device_pool{0};     // DeviceChannels: 0 fixed, 1 pool, 2 balance, for the streams that start from now on
 		std::atomic<int>   device_sticky{10};  // DeviceSticky: seconds a module keeps its lane (balance)
+		std::atomic<bool>  private_devices{false};	// PrivateDevices: private channels may take AMBE channels too, for the streams that start from now on
 		std::atomic<int>   device_compand{0};  // DeviceCompand: 0 linear, 1 µ-law, 3 A-law; a device takes it when it is opened again
 	} config;
 
 	// YSF DN's output gain in effect: its own, or DMR's while it has none
 	int OutgainYsf(void) const { return config.outgain_ysf_follows.load(std::memory_order_relaxed) ? config.outgain_dmr.load(std::memory_order_relaxed) : config.outgain_ysf.load(std::memory_order_relaxed); }
 
-	// the modules as codes (ModuleMap.h: the letters with one reflector), set at startup;
+	// the modules and private channels as codes (ModuleMap.h: the letters with one reflector), set at startup;
 	// shown by g_Modules.Label
 	std::string module_codes;
 
@@ -253,7 +254,7 @@ public:
 	// by ModuleSlot (a letter, or a code of several reflectors); kModuleOther stays 255
 	uint8_t device_rank[kModuleSlots] = {};	// under device_rank_mx
 	mutable std::mutex device_rank_mx;
-	// the modules of mods (CConfigure::GetTCMods) in that order
+	// the modules of mods (CConfigure::GetTCMods; with the private channels GetAllMods) in that order
 	std::string DeviceOrder(std::string mods) const
 	{
 		std::lock_guard<std::mutex> lock(device_rank_mx);

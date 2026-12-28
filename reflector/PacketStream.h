@@ -26,6 +26,7 @@
 #include "CodecStream.h"
 #include "DStarDprs.h"
 #include "DMREmbeddedLC.h"
+#include "PrivateCode.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////
 
@@ -49,11 +50,13 @@ public:
 	// echo: the playback of a recording, which already carries every codec
 	bool OpenPacketStream(const CDvHeaderPacket &, std::shared_ptr<CClient>, bool echo = false);
 	void ClosePacketStream(void);
-	// a silent last frame, for a stream that ends without one (timeout)
+	// a silent last frame, for a stream that ends without one (timeout, or lost in
+	// the transcoder); nothing if its last packet is in the output queue
 	void PushEndPacket(void);
 
 	// push & pop
-	void ReturnPacket(std::unique_ptr<CPacket> p) { m_Queue.Push(std::move(p)); }
+	// from the transcoder
+	void ReturnPacket(std::unique_ptr<CPacket> p);
 	void Push(std::unique_ptr<CPacket> packet);
 	void Tickle(void)                               { m_LastPacketTime.start(); }
 
@@ -67,9 +70,12 @@ public:
 	// longer than [Modules] MaxTx allows (an echo playback has no limit)
 	bool             IsOverMaxTx(void) const        { return m_uiMaxTx && !m_bEcho && m_OpenTime.time() >= m_uiMaxTx; }
 	unsigned         GetMaxTx(void) const           { return m_uiMaxTx; }
+	// its protocol ends it at the next check, as one over MaxTx (a private call whose
+	// target is gone); from any thread
+	void             Cut(void)                      { m_bCut = true; }
+	bool             IsCut(void) const              { return m_bCut; }
 	double           GetIdleSeconds(void) const     { return m_LastPacketTime.time(); }	// since its last packet
-	// its last packet has been pushed / has been routed to the protocols
-	bool             IsLastPushed(void) const       { return m_bLastPushed; }
+	// its last packet has been routed to the protocols
 	bool             IsEnded(void) const            { return m_bLastRouted; }
 	void             SetLastRouted(uint16_t sid)    { if (m_bOpen && sid == m_uiStreamId) m_bLastRouted = true; }
 	// the echo module plays a recording back
@@ -78,6 +84,8 @@ public:
 	uint16_t         GetStreamId(void) const        { return m_uiStreamId; }
 	uint32_t         GetLostFrames(void) const      { return m_uiLostFrames; }	// voice frames lost on the way and filled in, of the stream so far
 	char             GetModule(void) const          { return m_PSModule; }
+	// a private call's (CPrivateCalls), GetModule() is its PrivateCode
+	bool             IsPrivate(void) const          { return IsPrivateCode(m_PSModule); }
 	CCallsign        GetUserCallsign(void) const    { std::lock_guard<std::mutex> lock(m_UserMutex); return m_DvHeader.GetMyCallsign(); }
 	// the header's codec (a YSF header: p25 for VW), for the threads that do not open the stream
 	ECodecType       GetCodecIn(void) const         { std::lock_guard<std::mutex> lock(m_UserMutex); return m_DvHeader.GetCodecIn(); }
@@ -122,9 +130,12 @@ protected:
 	std::unique_ptr<CCodecStream> m_CodecStream;
 	std::atomic<bool> m_Transcode { false };	// this stream goes through the transcoder (decided when it opens)
 	std::atomic<uint8_t> m_TcdMissing { 0 };	// TC_SETTINGS_NO_DSTAR, _NO_DMR of its tcd (decided when it opens)
-	std::atomic<bool> m_bLastPushed { false };
+	std::mutex        m_EndMutex;	// the two below: a late answer of the transcoder against PushEndPacket
+	bool              m_bLastPushed { false };	// the last packet is in the output queue (not one the transcoder still has or lost)
+	bool              m_bEndMade { false };		// and it is PushEndPacket's
 	std::atomic<bool> m_bLastRouted { false };
 	std::atomic<bool> m_bEcho { false };
+	std::atomic<bool> m_bCut { false };
 	std::atomic<uint32_t> m_uiSourceTG { 0 };	// set by the protocol after the stream opened, read by the others
 	CDStarDprs          m_Dprs;
 	CDmrGpsIn           m_DmrGps;
@@ -141,6 +152,7 @@ private:
 	uint32_t            m_uiMutedRepeats { 0 };
 
 	void PushFrame(std::unique_ptr<CPacket> packet);
+	void Enqueue(std::unique_ptr<CPacket> packet);	// into the output queue, under m_EndMutex
 	bool FillLostFrames(const CPacket &next, double since);	// false: drop next, it came late or again
 	void MuteRepeatedFrame(CPacket &frame);
 };

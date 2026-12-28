@@ -26,16 +26,11 @@
 
 #include "ListFile.h"
 #include "Global.h"
-#include "YSFDefines.h"
 #include "RejectLog.h"
 #include "DMRMMDVMClient.h"
 #include "DMRMMDVMProtocol.h"
 #include "MMDVMClientProtocol.h"
 #include "Notifier.h"
-#include "BPTC19696.h"
-#include "RS129.h"
-#include "Golay2087.h"
-#include "QR1676.h"
 #include "SHA256.h"
 #include "Utils.h"
 
@@ -45,15 +40,6 @@
 #define CMD_NONE        0
 #define CMD_LINK        1
 #define CMD_UNLINK      2
-
-////////////////////////////////////////////////////////////////////////////////////////
-// constants
-
-static uint8_t g_DmrSyncBSVoice[]    = { 0x07,0x55,0xFD,0x7D,0xF7,0x5F,0x70 };
-static uint8_t g_DmrSyncBSData[]     = { 0x0D,0xFF,0x57,0xD7,0x5D,0xF5,0xD0 };
-static uint8_t g_DmrSyncMSVoice[]    = { 0x07,0xF7,0xD5,0xDD,0x57,0xDF,0xD0 };
-static uint8_t g_DmrSyncMSData[]     = { 0x0D,0x5D,0x7F,0x77,0xFD,0x75,0x70 };
-
 
 ////////////////////////////////////////////////////////////////////////////////////////
 // operation
@@ -71,9 +57,6 @@ bool CDmrmmdvmProtocol::Initialize(const char *type, const EProtocol ptype, cons
 
 	// update time
 	m_LastKeepaliveTime.start();
-
-	// random number generator
-	m_Rng.seed(std::random_device{}());
 
 	// load user passwords from config
 	{
@@ -157,7 +140,11 @@ void CDmrmmdvmProtocol::Task(void)
 		//Buffer.DebugDump(g_Reflector.m_DebugFile);
 		RefreshOwnCall(Buffer, Ip);
 		// crack the packet
-		if ( IsValidDvFramePacket(Ip, Buffer, Header, Frames) )
+		if ( OnPrivatePacketIn(Buffer, Ip) )
+		{
+			// done
+		}
+		else if ( IsValidDvFramePacket(Ip, Buffer, Header, Frames) )
 		{
 			// none while the call waits for its first voice
 			for ( int i = 0; i < 3; i++ )
@@ -282,6 +269,13 @@ void CDmrmmdvmProtocol::Task(void)
 			std::shared_ptr<CClient>client = clients->FindClient(Ip, EProtocol::dmrmmdvm);
 			if ( (client != nullptr) && (static_cast<CDmrmmdvmClient *>(client.get())->GetRawDmrId() == rawDmrId) )
 			{
+				if ( client->InPrivateCall() )
+				{
+					// a private call of its own would keep it: ended first
+					g_Reflector.ReleaseClients();
+					CloseStreamsOf(Ip);
+					clients = g_Reflector.GetClients();
+				}
 				clients->RemoveClient(client);
 			}
 			g_Reflector.ReleaseClients();
@@ -346,6 +340,7 @@ void CDmrmmdvmProtocol::Task(void)
 	// handle end of streaming timeout
 	CheckStreamsTimeout();
 	CheckPendingCalls();
+	CheckPrivate();
 	// the TGs booked for the MMDVMClient links, every second
 	if ( m_LinkTGsTime.time() >= 1.0 )
 	{
@@ -415,6 +410,7 @@ void CDmrmmdvmProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Hea
 		if ( client )
 		{
 			auto *mmdvm = static_cast<CDmrmmdvmClient*>(client.get());
+			Heard(*Header, *mmdvm, slot);
 			char targetMod = rpt2.GetCSModule();
 			bool closedTarget = false;	// the dialled module is closed to MMDVM
 			bool slotsChanged = false;	// a dynamic module linked or dropped
@@ -585,6 +581,49 @@ void CDmrmmdvmProtocol::CheckPendingCalls(void)
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////
+// private calls (DmrPrivate.h)
+
+void CDmrmmdvmProtocol::Heard(const CDvHeaderPacket &header, CClient &client, uint8_t slot)
+{
+	static_cast<CDmrmmdvmClient &>(client).SetLastSlot(slot);
+	CDmrPrivateProtocol::Heard(header, client, slot);
+}
+
+SSlotOwner *CDmrmmdvmProtocol::SlotOwner(CClient &client, uint8_t slot) const
+{
+	return static_cast<CDmrmmdvmClient &>(client).SlotOwner(slot);
+}
+
+bool CDmrmmdvmProtocol::IsCommand(uint32_t dst) const
+{
+	return (dst >= 4000 && dst < 4027) || DmrDstIdToModule(dst) != ' ';
+}
+
+void CDmrmmdvmProtocol::SendPrivate(CBuffer &dmrd, CClient &client)
+{
+	SetRepeaterId(dmrd, static_cast<CDmrmmdvmClient &>(client).GetRawDmrId());
+	Send(dmrd, client.GetIp());
+}
+
+// a hotspot logged in with the ID, or with the ID and a two digit suffix; not a
+// repeater, whose ID has six digits
+std::shared_ptr<CClient> CDmrmmdvmProtocol::FindStation(const SStationId &id, uint8_t &slot)
+{
+	if ( id.dmrid < 1000000 )
+		return nullptr;
+	for ( const auto &client : g_Reflector.GetLockedClients().OfProtocol(EProtocol::dmrmmdvm) )
+	{
+		const auto *mmdvm = static_cast<const CDmrmmdvmClient *>(client.get());
+		if ( ResolveBaseId(mmdvm->GetRawDmrId()) == id.dmrid )
+		{
+			slot = mmdvm->GetLastSlot();
+			return client;
+		}
+	}
+	return nullptr;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////
 // queue helper
 
 void CDmrmmdvmProtocol::HandleQueue(void)
@@ -596,6 +635,11 @@ void CDmrmmdvmProtocol::HandleQueue(void)
 
 		// get our sender's id
 		const auto mod = packet->GetPacketModule();
+		if ( IsPrivateCode(mod) )
+		{
+			HandlePrivatePacket(*packet);
+			continue;
+		}
 
 		// determine outbound slot from TGMap
 		uint8_t outSlot = m_TGMap.ModuleToTimeslot(mod);
@@ -625,14 +669,7 @@ void CDmrmmdvmProtocol::HandleQueue(void)
 				continue;
 			}
 			// update local stream cache
-			cache.m_dvHeader = CDvHeaderPacket(hdr);
-			cache.m_uiSeqId = 0;
-			// the talker alias, as BrandMeister sets it: callsign and first name
-			cache.m_TalkerAlias = CDmrEmbeddedLC::TalkerAlias(TalkerAliasText(cache.m_dvHeader.GetMyCallsign()));
-			cache.m_uiSuperframe = 0;
-			cache.m_uiTAIndex = 0;
-			cache.m_bEmbeddedReady = false;
-			cache.m_SourceTA = CDmrTalkerAliasIn();
+			StartCache(cache, hdr);
 		}
 		// a stream without a DMR ID: its frames and its end as well
 		else if ( m_StreamsCache[cacheKey].m_bDropped )
@@ -644,22 +681,9 @@ void CDmrmmdvmProtocol::HandleQueue(void)
 			// voice frame — update local stream cache or encode triplet; also
 			// the last one, DMR+ sends voice with it (a DMR terminator has
 			// none, sub id 0): its burst goes out before the terminator
-			switch ( packet->GetDmrPacketSubid() )
+			CBuffer out;
+			if ( EncodeBurst(m_StreamsCache[cacheKey], *packet, &out, m_DefaultId) )
 			{
-			case 1:
-				m_StreamsCache[cacheKey].m_dvFrame0 = CDvFramePacket((const CDvFramePacket &)*packet.get());
-				break;
-			case 2:
-				m_StreamsCache[cacheKey].m_dvFrame1 = CDvFramePacket((const CDvFramePacket &)*packet.get());
-				break;
-			case 3:
-			{
-				CBuffer out;
-				EncodeMMDVMPacket(m_StreamsCache[cacheKey].m_dvHeader, m_StreamsCache[cacheKey].m_dvFrame0, m_StreamsCache[cacheKey].m_dvFrame1, (const CDvFramePacket &)*packet.get(), m_StreamsCache[cacheKey].m_uiSeqId, &out);
-				TakeSourceTalkerAlias(m_StreamsCache[cacheKey]);
-				AddTalkerAlias(m_StreamsCache[cacheKey], m_StreamsCache[cacheKey].m_dvFrame0.GetDmrPacketId(), out);
-				m_StreamsCache[cacheKey].m_uiSeqId = (m_StreamsCache[cacheKey].m_uiSeqId + 1) & 0xFF;
-
 				// send voice to all linked clients, patching DstId and rptrId per-client;
 				// gathered under the clients lock and sent after it
 				std::vector<std::pair<CBuffer, CIp>> outbox;
@@ -670,24 +694,12 @@ void CDmrmmdvmProtocol::HandleQueue(void)
 					if ( const uint8_t clientSlot = TakeSlotFor(mmdvm, mod) )
 					{
 						uint32_t clientTG = GetClientTGForModule(mmdvm, mod, clientSlot);
-						out.data()[15] = (out.data()[15] & 0x7F) | ((clientSlot == DMR_SLOT2) ? 0x80 : 0x00);
-						out.data()[8]  = (uint8_t)(clientTG >> 16);
-						out.data()[9]  = (uint8_t)(clientTG >> 8);
-						out.data()[10] = (uint8_t)(clientTG);
-						uint32_t rptrId = mmdvm->GetRawDmrId();
-						out.data()[11] = (uint8_t)(rptrId >> 24);
-						out.data()[12] = (uint8_t)(rptrId >> 16);
-						out.data()[13] = (uint8_t)(rptrId >> 8);
-						out.data()[14] = (uint8_t)(rptrId);
+						AddressTo(out, clientSlot, clientTG, mmdvm->GetRawDmrId());
 						outbox.emplace_back(out, client->GetIp());
 					}
 				}
 				g_Reflector.ReleaseClients();
 				Send(outbox);
-				break;
-			}
-			default:
-				break;
 			}
 		}
 
@@ -713,20 +725,15 @@ void CDmrmmdvmProtocol::HandleQueue(void)
 					CBuffer out;
 					if ( isHeader )
 					{
-						EncodeMMDVMHeaderPacket(hdr, m_StreamsCache[cacheKey].m_uiSeqId, &out, clientTG);
+						EncodeMMDVMHeaderPacket(hdr, m_StreamsCache[cacheKey].m_uiSeqId, &out, clientTG, m_DefaultId);
 					}
 					else
 					{
-						EncodeLastMMDVMPacket(hdr, m_StreamsCache[cacheKey].m_uiSeqId, &out, clientTG);
+						EncodeLastMMDVMPacket(hdr, m_StreamsCache[cacheKey].m_uiSeqId, &out, clientTG, m_DefaultId);
 					}
 
 					// patch timeslot and rptrId
-					out.data()[15] = (out.data()[15] & 0x7F) | ((clientSlot == DMR_SLOT2) ? 0x80 : 0x00);
-					uint32_t rptrId = mmdvm->GetRawDmrId();
-					out.data()[11] = (uint8_t)(rptrId >> 24);
-					out.data()[12] = (uint8_t)(rptrId >> 16);
-					out.data()[13] = (uint8_t)(rptrId >> 8);
-					out.data()[14] = (uint8_t)(rptrId);
+					AddressTo(out, clientSlot, clientTG, mmdvm->GetRawDmrId());
 					outbox.emplace_back(std::move(out), client->GetIp());
 				}
 			}
@@ -1059,14 +1066,8 @@ bool CDmrmmdvmProtocol::IsValidDvHeaderPacket(const CBuffer &Buffer, std::unique
 		if ( (uiFrameType == DMRMMDVM_FRAMETYPE_DATASYNC) &&
 				(uiSlotType == MMDVM_SLOTTYPE_HEADER) )
 		{
-			// extract sync
 			uint8_t dmrsync[7];
-			dmrsync[0] = Buffer.data()[33] & 0x0F;
-			memcpy(&dmrsync[1], &Buffer.data()[34], 5);
-			dmrsync[6] = Buffer.data()[39] & 0xF0;
-			// and check
-			if ( (memcmp(dmrsync, g_DmrSyncMSData, sizeof(dmrsync)) == 0) ||
-					(memcmp(dmrsync, g_DmrSyncBSData, sizeof(dmrsync)) == 0))
+			if ( IsDataSync(Buffer, dmrsync) )
 			{
 				// get payload
 				//CBPTC19696 bptc;
@@ -1075,10 +1076,7 @@ bool CDmrmmdvmProtocol::IsValidDvHeaderPacket(const CBuffer &Buffer, std::unique
 
 				// crack DMR header
 				//uint8_t uiSeqId = Buffer.data()[4];
-				uint32_t uiSrcId = MAKEDWORD(MAKEWORD(Buffer.data()[7],Buffer.data()[6]),MAKEWORD(Buffer.data()[5],0));
 				uint32_t uiDstId = MAKEDWORD(MAKEWORD(Buffer.data()[10],Buffer.data()[9]),MAKEWORD(Buffer.data()[8],0));
-				uint32_t uiRptrId = MAKEDWORD(MAKEWORD(Buffer.data()[14],Buffer.data()[13]),MAKEWORD(Buffer.data()[12],Buffer.data()[11]));
-				//uint8_t uiVoiceSeq = (Buffer.data()[15] & 0x0F);
 				uint16_t uiStreamId = DmrdStreamId(Buffer, uiSlot);
 
 				// call type and slot
@@ -1104,16 +1102,7 @@ bool CDmrmmdvmProtocol::IsValidDvHeaderPacket(const CBuffer &Buffer, std::unique
 				}
 
 				// build DVHeader
-				// resolve extended DMR IDs to base for callsign lookup
-				uint32_t mySrcId = (uiSrcId > 9999999) ? uiSrcId / 100 : uiSrcId;
-				uint32_t myRptrId = (uiRptrId > 9999999) ? uiRptrId / 100 : uiRptrId;
-				CCallsign rpt1 = CCallsign("", myRptrId);
-	
-				CCallsign rpt2 = m_ReflectorCallsign;
-				rpt2.SetCSModule(dstModule);
-
-				// and packet
-				header = std::unique_ptr<CDvHeaderPacket>(new CDvHeaderPacket(mySrcId, CCallsign("CQCQCQ"), rpt1, rpt2, uiStreamId, 0, 0));
+				header = CrackHeader(Buffer, uiStreamId, dstModule);
 				if ( header && header->IsValid() )
 					return true;
 			}
@@ -1137,10 +1126,7 @@ bool CDmrmmdvmProtocol::IsValidDvFramePacket(const CIp &Ip, const CBuffer &Buffe
 		{
 			// crack DMR header
 			//uint8_t uiSeqId = Buffer.data()[4];
-			uint32_t uiSrcId = MAKEDWORD(MAKEWORD(Buffer.data()[7],Buffer.data()[6]),MAKEWORD(Buffer.data()[5],0));
 			uint32_t uiDstId = MAKEDWORD(MAKEWORD(Buffer.data()[10],Buffer.data()[9]),MAKEWORD(Buffer.data()[8],0));
-			uint32_t uiRptrId = MAKEDWORD(MAKEWORD(Buffer.data()[14],Buffer.data()[13]),MAKEWORD(Buffer.data()[12],Buffer.data()[11]));
-			uint8_t uiVoiceSeq = (Buffer.data()[15] & 0x0F);
 			uint16_t uiStreamId = DmrdStreamId(Buffer, uiSlot);
 
 			auto stream = GetStream(uiStreamId, &Ip);
@@ -1175,16 +1161,8 @@ bool CDmrmmdvmProtocol::IsValidDvFramePacket(const CIp &Ip, const CBuffer &Buffe
 					cmd = CMD_NONE;
 				}
 
-				// build DVHeader — resolve extended DMR IDs to base
-				uint32_t mySrcId = (uiSrcId > 9999999) ? uiSrcId / 100 : uiSrcId;
-				uint32_t myRptrId = (uiRptrId > 9999999) ? uiRptrId / 100 : uiRptrId;
-				CCallsign rpt1 = CCallsign("", myRptrId);
-	
-				CCallsign rpt2 = m_ReflectorCallsign;
-				rpt2.SetCSModule(dstModule);
-
-				// and packet
-				header = std::unique_ptr<CDvHeaderPacket>(new CDvHeaderPacket(mySrcId, CCallsign("CQCQCQ"), rpt1, rpt2, uiStreamId, 0, 0));
+				// build DVHeader
+				header = CrackHeader(Buffer, uiStreamId, dstModule);
 
 				if ( g_GateKeeper.MayTransmit(header->GetMyCallsign(), Ip, EProtocol::dmrmmdvm) )
 				{
@@ -1193,40 +1171,7 @@ bool CDmrmmdvmProtocol::IsValidDvFramePacket(const CIp &Ip, const CBuffer &Buffe
 				}
 			}
 
-			// crack payload
-			uint8_t dmrframe[33];
-			uint8_t dmr3ambe[27];
-			uint8_t dmrambe[9];
-			uint8_t dmrsync[7];
-			// get the 33 bytes ambe
-			memcpy(dmrframe, &(Buffer.data()[20]), 33);
-			// extract the 3 ambe frames
-			memcpy(dmr3ambe, dmrframe, 14);
-			dmr3ambe[13] &= 0xF0;
-			dmr3ambe[13] |= (dmrframe[19] & 0x0F);
-			memcpy(&dmr3ambe[14], &dmrframe[20], 13);
-			// extract sync
-			dmrsync[0] = dmrframe[13] & 0x0F;
-			memcpy(&dmrsync[1], &dmrframe[14], 5);
-			dmrsync[6] = dmrframe[19] & 0xF0;
-
-			// debug
-			//CBuffer dump;
-			//dump.Set(dmrsync, 6);
-			//dump.DebugDump(g_Reflector.m_DebugFile);
-
-			// and create 3 dv frames
-			// frame1
-			memcpy(dmrambe, &dmr3ambe[0], 9);
-			frames[0] = std::unique_ptr<CDvFramePacket>(new CDvFramePacket(dmrambe, dmrsync, uiStreamId, uiVoiceSeq, 1, false));
-
-			// frame2
-			memcpy(dmrambe, &dmr3ambe[9], 9);
-			frames[1] = std::unique_ptr<CDvFramePacket>(new CDvFramePacket(dmrambe, dmrsync, uiStreamId, uiVoiceSeq, 2, false));
-
-			// frame3
-			memcpy(dmrambe, &dmr3ambe[18], 9);
-			frames[2] = std::unique_ptr<CDvFramePacket>(new CDvFramePacket(dmrambe, dmrsync, uiStreamId, uiVoiceSeq, 3, false));
+			const bool zero = CrackVoiceBurst(Buffer, uiStreamId, frames);
 
 			// a call that waits for its first voice: three frames of zero bytes
 			// are none, anything else opens its stream (the late entry above
@@ -1234,9 +1179,6 @@ bool CDmrmmdvmProtocol::IsValidDvFramePacket(const CIp &Ip, const CBuffer &Buffe
 			pending = m_PendingCalls.find(uiStreamId);
 			if ( !stream && pending != m_PendingCalls.end() && pending->second.ip == Ip )
 			{
-				bool zero = true;
-				for ( auto b : dmr3ambe )
-					zero = zero && (b == 0);
 				if ( zero )
 				{
 					pending->second.zeroFrames += 3;
@@ -1254,71 +1196,6 @@ bool CDmrmmdvmProtocol::IsValidDvFramePacket(const CIp &Ip, const CBuffer &Buffe
 		}
 	}
 	return false;
-}
-
-bool CDmrmmdvmProtocol::IsValidDvLastFramePacket(const CBuffer &Buffer, std::unique_ptr<CDvFramePacket> &frame)
-{
-	uint8_t tag[] = { 'D','M','R','D' };
-
-	if ( (Buffer.size() == 55) && (Buffer.Compare(tag, sizeof(tag)) == 0) )
-	{
-		// frame details
-		uint8_t uiFrameType = (Buffer.data()[15] & 0x30) >> 4;
-		uint8_t uiSlot = (Buffer.data()[15] & 0x80) ? DMR_SLOT2 : DMR_SLOT1;
-		uint8_t uiCallType = (Buffer.data()[15] & 0x40) ? DMR_PRIVATE_CALL : DMR_GROUP_CALL;
-		uint8_t uiSlotType = Buffer.data()[15] & 0x0F;
-		// private calls (module link commands) never open a stream, so their terminator has none to close
-		if ( (uiFrameType == DMRMMDVM_FRAMETYPE_DATASYNC) &&
-				(uiSlotType == MMDVM_SLOTTYPE_TERMINATOR) &&
-				(uiCallType == DMR_GROUP_CALL) )
-		{
-			// extract sync
-			uint8_t dmrsync[7];
-			dmrsync[0] = Buffer.data()[33] & 0x0F;
-			memcpy(&dmrsync[1], &Buffer.data()[34], 5);
-			dmrsync[6] = Buffer.data()[39] & 0xF0;
-			// and check
-			if ( (memcmp(dmrsync, g_DmrSyncMSData, sizeof(dmrsync)) == 0) ||
-					(memcmp(dmrsync, g_DmrSyncBSData, sizeof(dmrsync)) == 0))
-			{
-				// get payload
-				//CBPTC19696 bptc;
-				//uint8_t lcdata[12];
-				//bptc.decode(&(Buffer.data()[20]), lcdata);
-
-				// crack DMR header
-				//uint8_t uiSeqId = Buffer.data()[4];
-				//uint32_t uiSrcId = MAKEDWORD(MAKEWORD(Buffer.data()[7],Buffer.data()[6]),MAKEWORD(Buffer.data()[5],0));
-				//uint32_t uiDstId = MAKEDWORD(MAKEWORD(Buffer.data()[10],Buffer.data()[9]),MAKEWORD(Buffer.data()[8],0));
-				//uint32_t uiRptrId = MAKEDWORD(MAKEWORD(Buffer.data()[14],Buffer.data()[13]),MAKEWORD(Buffer.data()[12],Buffer.data()[11]));
-				//uint8_t uiVoiceSeq = (Buffer.data()[15] & 0x0F);
-				uint16_t uiStreamId = DmrdStreamId(Buffer, uiSlot);
-
-				// the last frame: AMBE+2 silence (72 zero bits would decode as voice)
-				uint8_t ambe[9];
-				memcpy(ambe, AMBE72_SILENCE, sizeof(ambe));
-
-
-				// and packet
-				frame = std::unique_ptr<CDvFramePacket>(new CDvFramePacket(ambe, dmrsync, uiStreamId, 0, 0, true));
-				if (frame)
-					return true;
-			}
-		}
-	}
-	return false;
-}
-
-// The DMRD stream id has 32 bits, urfd's have 16: fold it, with the slot, so
-// the calls on the two slots of a dual slot hotspot get streams of their own
-uint16_t CDmrmmdvmProtocol::DmrdStreamId(const CBuffer &Buffer, uint8_t slot)
-{
-	const uint8_t *sid = Buffer.data() + 16;
-	uint16_t id = (uint16_t)(((sid[0] ^ sid[2]) << 8) | (sid[1] ^ sid[3]));
-	if ( slot == DMR_SLOT2 )
-		id ^= 0x8000;
-	// OpenStream refuses a stream id of 0
-	return (id != 0) ? id : 1;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////
@@ -1362,172 +1239,6 @@ void CDmrmmdvmProtocol::EncodeClosePacket(CBuffer *Buffer, std::shared_ptr<CClie
 	uint8_t tag[] = { 'M','S','T','C','L' };
 
 	Buffer->Set(tag, sizeof(tag));
-}
-
-
-bool CDmrmmdvmProtocol::EncodeMMDVMHeaderPacket(const CDvHeaderPacket &Packet, uint8_t seqid, CBuffer *Buffer, uint32_t overrideDstId) const
-{
-	uint8_t tag[] = { 'D','M','R','D' };
-
-	Buffer->Set(tag, sizeof(tag));
-
-	// DMR header
-	// uiSeqId
-	Buffer->Append((uint8_t)seqid);
-	// uiSrcId
-	uint32_t uiSrcId = Packet.GetMyCallsign().GetDmrid();
-	if (uiSrcId == 0)
-		uiSrcId = m_DefaultId;
-	AppendDmrIdToBuffer(Buffer, uiSrcId);
-	// uiDstId — use override if provided, else from TG map
-	uint32_t uiDstId = (overrideDstId != 0) ? overrideDstId : ModuleToDmrDestId(Packet.GetRpt2Module());
-	AppendDmrIdToBuffer(Buffer, uiDstId);
-	// uiRptrId
-	uint32_t uiRptrId = Packet.GetRpt1Callsign().GetDmrid();
-	AppendDmrRptrIdToBuffer(Buffer, uiRptrId);
-	// uiBitField
-	uint8_t outSlot = m_TGMap.ModuleToTimeslot(Packet.GetRpt2Module());
-	if (outSlot == 0) outSlot = DMR_SLOT2;  // default TS2
-	uint8_t uiBitField =
-		(DMRMMDVM_FRAMETYPE_DATASYNC << 4) |
-		((outSlot == DMR_SLOT2) ? 0x80 : 0x00) |
-		MMDVM_SLOTTYPE_HEADER;
-	Buffer->Append((uint8_t)uiBitField);
-	// uiStreamId
-	uint32_t uiStreamId = Packet.GetStreamId();
-	Buffer->Append((uint32_t)uiStreamId);
-
-	// Payload
-	AppendVoiceLCToBuffer(Buffer, uiSrcId, uiDstId);
-
-	// BER
-	Buffer->Append((uint8_t)0);
-
-	// RSSI
-	Buffer->Append((uint8_t)0);
-
-	// done
-	return true;
-}
-
-void CDmrmmdvmProtocol::EncodeMMDVMPacket(const CDvHeaderPacket &Header, const CDvFramePacket &DvFrame0, const CDvFramePacket &DvFrame1, const CDvFramePacket &DvFrame2, uint8_t seqid, CBuffer *Buffer) const
-{
-	uint8_t tag[] = { 'D','M','R','D' };
-	Buffer->Set(tag, sizeof(tag));
-	// DMR header
-	// uiSeqId
-	Buffer->Append((uint8_t)seqid);
-	// uiSrcId
-	uint32_t uiSrcId = Header.GetMyCallsign().GetDmrid();
-
-    if(uiSrcId == 0){
-		uiSrcId = DvFrame0.GetMyCallsign().GetDmrid();
-	}
-	if(uiSrcId == 0){
-		uiSrcId = DvFrame1.GetMyCallsign().GetDmrid();
-	}
-	if(uiSrcId == 0){
-		uiSrcId = DvFrame2.GetMyCallsign().GetDmrid();
-	}
-	if(uiSrcId == 0){
-		uiSrcId = m_DefaultId;
-	}
-
-	AppendDmrIdToBuffer(Buffer, uiSrcId);
-	// uiDstId from TG map
-	uint32_t uiDstId = ModuleToDmrDestId(Header.GetRpt2Module());
-	AppendDmrIdToBuffer(Buffer, uiDstId);
-	// uiRptrId
-	uint32_t uiRptrId = Header.GetRpt1Callsign().GetDmrid();
-	AppendDmrRptrIdToBuffer(Buffer, uiRptrId);
-	// uiBitField
-	uint8_t outSlot = m_TGMap.ModuleToTimeslot(Header.GetRpt2Module());
-	if (outSlot == 0) outSlot = DMR_SLOT2;  // default TS2
-	uint8_t uiBitField =
-		((outSlot == DMR_SLOT2) ? 0x80 : 0x00);
-	if ( DvFrame0.GetDmrPacketId() == 0 )
-	{
-		uiBitField |= (DMRMMDVM_FRAMETYPE_VOICESYNC << 4);
-	}
-	else
-	{
-		uiBitField |= (DMRMMDVM_FRAMETYPE_VOICE << 4);
-	}
-	uiBitField |= (DvFrame0.GetDmrPacketId() & 0x0F);
-	Buffer->Append((uint8_t)uiBitField);
-
-	// uiStreamId
-	uint32_t uiStreamId = Header.GetStreamId();
-	Buffer->Append((uint32_t)uiStreamId);
-
-	// Payload
-	// frame0
-	Buffer->ReplaceAt(20, DvFrame0.GetCodecData(ECodecType::dmr), 9);
-	// 1/2 frame1
-	Buffer->ReplaceAt(29, DvFrame1.GetCodecData(ECodecType::dmr), 5);
-	Buffer->ReplaceAt(33, (uint8_t)(Buffer->at(33) & 0xF0));
-	// 1/2 frame1
-	Buffer->ReplaceAt(39, DvFrame1.GetCodecData(ECodecType::dmr)+4, 5);
-	Buffer->ReplaceAt(39, (uint8_t)(Buffer->at(39) & 0x0F));
-	// frame2
-	Buffer->ReplaceAt(44, DvFrame2.GetCodecData(ECodecType::dmr), 9);
-
-	// sync or embedded signaling
-	ReplaceEMBInBuffer(Buffer, DvFrame0.GetDmrPacketId());
-
-	// debug
-	//CBuffer dump;
-	//dump.Set(&(Buffer->data()[33]), 7);
-	//dump.DebugDump(g_Reflector.m_DebugFile);
-
-	// BER
-	Buffer->Append((uint8_t)0);
-
-	// RSSI
-	Buffer->Append((uint8_t)0);
-}
-
-
-void CDmrmmdvmProtocol::EncodeLastMMDVMPacket(const CDvHeaderPacket &Packet, uint8_t seqid, CBuffer *Buffer, uint32_t overrideDstId) const
-{
-	uint8_t tag[] = { 'D','M','R','D' };
-
-	Buffer->Set(tag, sizeof(tag));
-
-	// DMR header
-	// uiSeqId
-	Buffer->Append((uint8_t)seqid);
-	// uiSrcId
-	uint32_t uiSrcId = Packet.GetMyCallsign().GetDmrid();
-	if (uiSrcId == 0)
-		uiSrcId = m_DefaultId;
-	AppendDmrIdToBuffer(Buffer, uiSrcId);
-	// uiDstId — use override if provided, else from TG map
-	uint32_t uiDstId = (overrideDstId != 0) ? overrideDstId : ModuleToDmrDestId(Packet.GetRpt2Module());
-	AppendDmrIdToBuffer(Buffer, uiDstId);
-	// uiRptrId
-	uint32_t uiRptrId = Packet.GetRpt1Callsign().GetDmrid();
-	AppendDmrRptrIdToBuffer(Buffer, uiRptrId);
-	// uiBitField
-	uint8_t outSlot = m_TGMap.ModuleToTimeslot(Packet.GetRpt2Module());
-	if (outSlot == 0) outSlot = DMR_SLOT2;  // default TS2
-	uint8_t uiBitField =
-		(DMRMMDVM_FRAMETYPE_DATASYNC << 4) |
-		((outSlot == DMR_SLOT2) ? 0x80 : 0x00) |
-		MMDVM_SLOTTYPE_TERMINATOR;
-	Buffer->Append((uint8_t)uiBitField);
-	// uiStreamId
-	uint32_t uiStreamId = Packet.GetStreamId();
-	Buffer->Append((uint32_t)uiStreamId);
-
-	// Payload
-	AppendTerminatorLCToBuffer(Buffer, uiSrcId, uiDstId);
-
-	// BER
-	Buffer->Append((uint8_t)0);
-
-	// RSSI
-	Buffer->Append((uint8_t)0);
 }
 
 
@@ -1627,28 +1338,6 @@ uint8_t CDmrmmdvmProtocol::TakeSlotFor(CDmrmmdvmClient *client, char mod) const
 		return 0;
 	client->SetSlotOwner(slot, mod);
 	return slot;
-}
-
-void CDmrmmdvmProtocol::RefreshOwnCall(const CBuffer &Buffer, const CIp &Ip)
-{
-	// a voice packet of the hotspot's own open call keeps its slot (the hang
-	// time counts from its last packet)
-	uint8_t tag[] = { 'D','M','R','D' };
-	if ( Buffer.size() != 55 || Buffer.Compare(tag, sizeof(tag)) != 0 )
-		return;
-	const uint8_t slot = (Buffer.data()[15] & 0x80) ? DMR_SLOT2 : DMR_SLOT1;
-	auto stream = GetStream(DmrdStreamId(Buffer, slot), &Ip);
-	if ( !stream )
-		return;
-	const char mod = stream->GetModule();
-	std::shared_ptr<CClient>client = g_Reflector.GetClients()->FindClient(Ip, EProtocol::dmrmmdvm);
-	if ( client )
-	{
-		auto *mmdvm = static_cast<CDmrmmdvmClient *>(client.get());
-		if ( mmdvm->GetSlotOwner(slot) == mod )
-			mmdvm->SetSlotOwner(slot, mod);
-	}
-	g_Reflector.ReleaseClients();
 }
 
 char CDmrmmdvmProtocol::SlotActiveModule(const CDmrmmdvmClient *client, uint8_t slot) const
@@ -1762,244 +1451,6 @@ uint32_t CDmrmmdvmProtocol::SlotTGForLink(uint32_t tg, uint8_t callType) const
 	if (callType == DMR_PRIVATE_CALL && tg > 4000 && tg < 4027 && m_TGMap.TGToModule(tg) == ' ')
 		return 9;
 	return tg;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////
-// Buffer & LC helpers
-
-void CDmrmmdvmProtocol::AppendVoiceLCToBuffer(CBuffer *buffer, uint32_t uiSrcId, uint32_t uiDstId) const
-{
-	uint8_t payload[33];
-
-	// fill payload
-	CBPTC19696 bptc;
-	memset(payload, 0, sizeof(payload));
-	// LC data
-	uint8_t lc[12];
-	{
-		// service options (lc[2]) stay 0 on purpose: a reflector does not pass
-		// a single source's OVCM, emergency or privacy on to every linked client
-		memset(lc, 0, sizeof(lc));
-		// uiDstId
-		lc[3] = (uint8_t)LOBYTE(HIWORD(uiDstId));
-		lc[4] = (uint8_t)HIBYTE(LOWORD(uiDstId));
-		lc[5] = (uint8_t)LOBYTE(LOWORD(uiDstId));
-		// uiSrcId
-		lc[6] = (uint8_t)LOBYTE(HIWORD(uiSrcId));
-		lc[7] = (uint8_t)HIBYTE(LOWORD(uiSrcId));
-		lc[8] = (uint8_t)LOBYTE(LOWORD(uiSrcId));
-		// parity
-		uint8_t parity[4];
-		CRS129::encode(lc, 9, parity);
-		lc[9]  = parity[2] ^ DMR_VOICE_LC_HEADER_CRC_MASK;
-		lc[10] = parity[1] ^ DMR_VOICE_LC_HEADER_CRC_MASK;
-		lc[11] = parity[0] ^ DMR_VOICE_LC_HEADER_CRC_MASK;
-	}
-	// sync
-	memcpy(payload+13, g_DmrSyncBSData, sizeof(g_DmrSyncBSData));
-	// slot type
-	{
-		// slot type
-		uint8_t slottype[3];
-		memset(slottype, 0, sizeof(slottype));
-		slottype[0]  = (DMRMMDVM_REFLECTOR_COLOUR << 4) & 0xF0;
-		slottype[0] |= (DMR_DT_VOICE_LC_HEADER  << 0) & 0x0FU;
-		CGolay2087::encode(slottype);
-		payload[12U] = (payload[12U] & 0xC0U) | ((slottype[0U] >> 2) & 0x3FU);
-		payload[13U] = (payload[13U] & 0x0FU) | ((slottype[0U] << 6) & 0xC0U) | ((slottype[1U] >> 2) & 0x30U);
-		payload[19U] = (payload[19U] & 0xF0U) | ((slottype[1U] >> 2) & 0x0FU);
-		payload[20U] = (payload[20U] & 0x03U) | ((slottype[1U] << 6) & 0xC0U) | ((slottype[2U] >> 2) & 0x3CU);
-
-	}
-	// and encode
-	bptc.encode(lc, payload);
-
-	// and append
-	buffer->Append(payload, sizeof(payload));
-}
-
-void CDmrmmdvmProtocol::AppendTerminatorLCToBuffer(CBuffer *buffer, uint32_t uiSrcId, uint32_t uiDstId) const
-{
-	uint8_t payload[33];
-
-	// fill payload
-	CBPTC19696 bptc;
-	memset(payload, 0, sizeof(payload));
-	// LC data
-	uint8_t lc[12];
-	{
-		memset(lc, 0, sizeof(lc));
-		// uiDstId
-		lc[3] = (uint8_t)LOBYTE(HIWORD(uiDstId));
-		lc[4] = (uint8_t)HIBYTE(LOWORD(uiDstId));
-		lc[5] = (uint8_t)LOBYTE(LOWORD(uiDstId));
-		// uiSrcId
-		lc[6] = (uint8_t)LOBYTE(HIWORD(uiSrcId));
-		lc[7] = (uint8_t)HIBYTE(LOWORD(uiSrcId));
-		lc[8] = (uint8_t)LOBYTE(LOWORD(uiSrcId));
-		// parity
-		uint8_t parity[4];
-		CRS129::encode(lc, 9, parity);
-		lc[9]  = parity[2] ^ DMR_TERMINATOR_WITH_LC_CRC_MASK;
-		lc[10] = parity[1] ^ DMR_TERMINATOR_WITH_LC_CRC_MASK;
-		lc[11] = parity[0] ^ DMR_TERMINATOR_WITH_LC_CRC_MASK;
-	}
-	// sync
-	memcpy(payload+13, g_DmrSyncBSData, sizeof(g_DmrSyncBSData));
-	// slot type
-	{
-		// slot type
-		uint8_t slottype[3];
-		memset(slottype, 0, sizeof(slottype));
-		slottype[0]  = (DMRMMDVM_REFLECTOR_COLOUR << 4) & 0xF0;
-		slottype[0] |= (DMR_DT_TERMINATOR_WITH_LC  << 0) & 0x0FU;
-		CGolay2087::encode(slottype);
-		payload[12U] = (payload[12U] & 0xC0U) | ((slottype[0U] >> 2) & 0x3FU);
-		payload[13U] = (payload[13U] & 0x0FU) | ((slottype[0U] << 6) & 0xC0U) | ((slottype[1U] >> 2) & 0x30U);
-		payload[19U] = (payload[19U] & 0xF0U) | ((slottype[1U] >> 2) & 0x0FU);
-		payload[20U] = (payload[20U] & 0x03U) | ((slottype[1U] << 6) & 0xC0U) | ((slottype[2U] >> 2) & 0x3CU);
-	}
-	// and encode
-	bptc.encode(lc, payload);
-
-	// and append
-	buffer->Append(payload, sizeof(payload));
-}
-
-// The talker alias is the same for every client, so it goes into the voice
-// frame built once for all of them: at burst A the next of its LCs is encoded,
-// bursts B-E carry it, F carries nothing.
-// Every other superframe stays empty: MMDVMHost puts its own voice LC (with
-// this client's TG and its OVCM setting) into a superframe without valid
-// embedded data, which a radio needs for late entry
-void CDmrmmdvmProtocol::AddTalkerAlias(CDmrmmdvmStreamCacheItem &cache, uint8_t uiDmrPacketId, CBuffer &buffer) const
-{
-	if ( cache.m_TalkerAlias.empty() )
-		return;
-	if ( 0 == uiDmrPacketId )
-	{
-		const unsigned superframe = cache.m_uiSuperframe++;
-		cache.m_bEmbeddedReady = (0 == (superframe % 2));
-		if ( cache.m_bEmbeddedReady )
-			cache.m_Embedded.Encode(cache.m_TalkerAlias[cache.m_uiTAIndex++ % cache.m_TalkerAlias.size()].data());
-	}
-	else if ( cache.m_bEmbeddedReady && (uiDmrPacketId <= 4) )
-	{
-		// the EMB clears the embedded bits, so it goes first; LCSS: B first, E last
-		const uint8_t lcss = (1 == uiDmrPacketId) ? 1 : ((4 == uiDmrPacketId) ? 2 : 3);
-		ReplaceEMBInBuffer(&buffer, uiDmrPacketId, lcss);
-		cache.m_Embedded.Fragment(uiDmrPacketId, buffer.data() + 20);
-	}
-}
-
-// A DMR source's own talker alias (from BrandMeister or the radio) is kept
-// in the frames: collect its LCs, and once all of them arrived send its text
-// instead of ours, in our format: it may be 7 bit, ISO 8 bit or UTF-8, and a
-// Motorola radio shows only UTF-16
-void CDmrmmdvmProtocol::TakeSourceTalkerAlias(CDmrmmdvmStreamCacheItem &cache) const
-{
-	const auto &frame = cache.m_dvFrame0;
-	if ( ECodecType::dmr != frame.GetCodecIn() )
-		return;
-
-	std::string text;
-	if ( !cache.m_SourceTA.Collect(frame.GetDmrPacketId(), frame.GetDvSync(), text) )
-		return;
-	auto alias = CDmrEmbeddedLC::TalkerAlias(text);
-	if ( alias.empty() || alias == cache.m_TalkerAlias )
-		return;
-	// start over with the header, so no block of ours is taken for one of it
-	cache.m_TalkerAlias = std::move(alias);
-	cache.m_uiTAIndex = 0;
-}
-
-// "CALLSIGN Firstname" from the DMR ID database, or the callsign alone
-std::string CDmrmmdvmProtocol::TalkerAliasText(const CCallsign &my)
-{
-	std::string text = my.GetBase();
-	while ( !text.empty() && ' ' == text.back() )
-		text.pop_back();
-	// no alias for a source without a callsign: its ID says more
-	if ( text.empty() || text == UNKNOWN_CALLSIGN )
-		return {};
-
-	g_LDid.Lock();
-	// an ID only known from its talker alias is not in the database yet
-	uint32_t dmrid = g_LDid.FindDmrid(my.GetKey());
-	if ( 0 == dmrid )
-		dmrid = my.GetDmrid();
-	const std::string name = dmrid ? g_LDid.FindName(dmrid) : std::string();
-	g_LDid.Unlock();
-	const auto first = name.find_first_not_of(' ');
-	if ( std::string::npos != first )
-		text += " " + name.substr(first, name.find(' ', first) - first);
-	return text;
-}
-
-void CDmrmmdvmProtocol::ReplaceEMBInBuffer(CBuffer *buffer, uint8_t uiDmrPacketId, uint8_t lcss) const
-{
-	// voice packet A ?
-	if ( uiDmrPacketId == 0 )
-	{
-		// sync
-		buffer->ReplaceAt(33, (uint8_t)(buffer->at(33) | (g_DmrSyncBSVoice[0] & 0x0F)));
-		buffer->ReplaceAt(34, g_DmrSyncBSVoice+1, 5);
-		buffer->ReplaceAt(39, (uint8_t)(buffer->at(39) | (g_DmrSyncBSVoice[6] & 0xF0)));
-	}
-	// voice packet B,C,D,E ?
-	else if ( (uiDmrPacketId >= 1) && (uiDmrPacketId <= 4 ) )
-	{
-		// EMB LC
-		uint8_t emb[2];
-		emb[0]  = (DMRMMDVM_REFLECTOR_COLOUR << 4) & 0xF0;
-		//emb[0] |= PI ? 0x08U : 0x00;
-		emb[0] |= (lcss << 1) & 0x06;
-		emb[1]  = 0x00;
-		// encode
-		CQR1676::encode(emb);
-		// and append
-		buffer->ReplaceAt(33, (uint8_t)((buffer->at(33) & 0xF0) | ((emb[0U] >> 4) & 0x0F)));
-		buffer->ReplaceAt(34, (uint8_t)((emb[0U] << 4) & 0xF0));
-		buffer->ReplaceAt(35, (uint8_t)0);
-		buffer->ReplaceAt(36, (uint8_t)0);
-		buffer->ReplaceAt(37, (uint8_t)0);
-		buffer->ReplaceAt(38, (uint8_t)((emb[1U] >> 4) & 0x0F));
-		buffer->ReplaceAt(39, (uint8_t)((buffer->at(39) & 0x0F) | ((emb[1U] << 4) & 0xF0)));
-	}
-	// voice packet F
-	else
-	{
-		uint8_t emb[2];
-		emb[0]  = (DMRMMDVM_REFLECTOR_COLOUR << 4) & 0xF0;
-		//emb[0] |= PI ? 0x08U : 0x00;
-		//emb[0] |= (LCSS << 1) & 0x06;
-		emb[1]  = 0x00;
-		// encode
-		CQR1676::encode(emb);
-		// and append
-		buffer->ReplaceAt(33, (uint8_t)((buffer->at(33) & 0xF0) | ((emb[0U] >> 4) & 0x0F)));
-		buffer->ReplaceAt(34, (uint8_t)((emb[0U] << 4) & 0xF0));
-		buffer->ReplaceAt(35, (uint8_t)0);
-		buffer->ReplaceAt(36, (uint8_t)0);
-		buffer->ReplaceAt(37, (uint8_t)0);
-		buffer->ReplaceAt(38, (uint8_t)((emb[1U] >> 4) & 0x0F));
-		buffer->ReplaceAt(39, (uint8_t)((buffer->at(39) & 0x0F) | ((emb[1U] << 4) & 0xF0)));
-	}
-}
-
-void CDmrmmdvmProtocol::AppendDmrIdToBuffer(CBuffer *buffer, uint32_t id) const
-{
-	buffer->Append((uint8_t)LOBYTE(HIWORD(id)));
-	buffer->Append((uint8_t)HIBYTE(LOWORD(id)));
-	buffer->Append((uint8_t)LOBYTE(LOWORD(id)));
-}
-
-void CDmrmmdvmProtocol::AppendDmrRptrIdToBuffer(CBuffer *buffer, uint32_t id) const
-{
-	buffer->Append((uint8_t)HIBYTE(HIWORD(id)));
-	buffer->Append((uint8_t)LOBYTE(HIWORD(id)));
-	buffer->Append((uint8_t)HIBYTE(LOWORD(id)));
-	buffer->Append((uint8_t)LOBYTE(LOWORD(id)));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////

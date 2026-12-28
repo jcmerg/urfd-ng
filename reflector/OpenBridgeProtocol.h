@@ -17,7 +17,8 @@
 // packets by default, as FreeDMR itself upgrades.
 //
 // Calls are told apart by their stream ID, not by a timeslot: every talkgroup the
-// link maps runs at the same time as the others, one call per module.
+// link maps runs at the same time as the others, one call per module, and beside them
+// any number of private calls (PrivateCalls).
 //
 // Copyright (C) 2026
 // Licensed under the GNU General Public License v3 or later
@@ -59,15 +60,29 @@ public:
 	// for the admin status: target, network, dialect, when the other end was last heard
 	nlohmann::json Status(void) const;
 
+	// private calls ([Private], DmrPrivate.h): no timeslots, its slot is 0
+	void LoadPrivateCalls(void) override;
+	std::shared_ptr<CClient> LinkClient(uint8_t &slot) override;
+
 protected:
 	void SendDMRD(CBuffer &buffer, char module) override;
 	std::shared_ptr<CClient> MakeModuleClient(const CCallsign &cs, const CIp &ip, char module) override;
 	uint32_t TerminatorSrcId(const SMMDVMClientStreamCache &c) const override { return c.srcId; }
+	SSlotOwner *SlotOwner(CClient &, uint8_t) const override { return nullptr; }
+	void SendPrivate(CBuffer &dmrd, CClient &) override;
+	uint32_t PrivateStreamId(const CClient *source, uint32_t) override;
+	// a classic end sends no keepalives: it counts as up
+	bool IsLinkUp(void) const override;
 
 private:
 	void HandleOpenBridge(const CBuffer &Buffer, const CIp &Ip);
 	// the DMRD part of a classic or DMRE packet that passed its checks
 	void TakeDMRD(const uint8_t *dmrd, uint32_t streamId);
+	void TakePrivate(const uint8_t *dmrd, uint32_t streamId);
+	// the log line on a private call or message that is dropped before it is opened, one for each
+	void DropPrivate(const CBuffer &dmrd, const char *why);
+	// a DMRD packet of ours in the link's dialect. rptr: the repeater the call comes from, 0 for none
+	void SendCall(CBuffer &dmrd, uint32_t rptr);
 	void Upgrade(const char *why);
 	void Alive(void);
 
@@ -108,9 +123,16 @@ private:
 	// the repeater of the call each module sends now (PreserveSourcePeer, and
 	// FreeDMR's source repeater), 0 for none
 	std::map<char, uint32_t> m_SourceRptr;
+	// the same of the private calls and messages, by their stream ID, as long as that is in m_Ours
+	std::map<uint32_t, uint32_t> m_PrivateRptr;
 	// stream IDs on the wire: ours (a loop back to us) and the other end's that
 	// ended or were quenched, with when
 	std::map<uint32_t, CTimer> m_Ours, m_Ended, m_Quenched;
+	// the other end's of messages that were refused: quenched once, their bursts are still looked
+	// at, as another message may follow with the same ID
+	std::map<uint32_t, CTimer> m_Refused;
+	// the two stations of the messages in DropPrivate, whose packets may each have an ID of their own
+	std::map<uint64_t, CTimer> m_Dropped;
 	// the other end's streams by when they were last heard: one that stops
 	// without its terminator leaves the base class's mapping behind
 	std::map<uint32_t, CTimer> m_Heard;

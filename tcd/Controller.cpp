@@ -83,9 +83,10 @@ static void FrameLevels(const std::shared_ptr<CTranscoderPacket> &packet, const 
 	if (i == kModuleOther)
 		return;
 	const auto &ms = g_Stats.modules[i];
-	g_StatsLog.LogFrame(packet->GetModule(), packet->GetStreamId(), codec,
-		ms.rms_in.load(), ms.peak_in.load(), ms.rms_out.load(), ms.peak_out.load(),
-		ms.agc_gain_db.load(), ms.agc_gate.load());
+	if (!g_Modules.IsPrivate(packet->GetModule()))	// no record of private calls
+		g_StatsLog.LogFrame(packet->GetModule(), packet->GetStreamId(), codec,
+			ms.rms_in.load(), ms.peak_in.load(), ms.rms_out.load(), ms.peak_out.load(),
+			ms.agc_gain_db.load(), ms.agc_gate.load());
 	g_Reports.Levels(packet->GetModule(), packet->GetStreamId(), ms.rms_in.load(), ms.peak_in.load(), ms.rms_out.load(),
 		ms.agc_gain_db.load(), g_Stats.config.agc_enabled.load(std::memory_order_relaxed));
 }
@@ -611,7 +612,10 @@ bool CController::Start()
 		const auto &rc = g_Modules.Reflector(r);
 		auto client = std::make_unique<CTCClient>();
 		client->SetPassword(rc.password);
-		client->SetStandby(rc.standby);
+		std::string standby(rc.standby);
+		for (int n = 0; rc.privStandby && n < rc.priv; n++)
+			standby += PrivateCode(n);
+		client->SetStandby(standby);
 		if (g_Modules.Multi())
 		{
 			client->SetName(rc.name);
@@ -635,7 +639,10 @@ bool CController::Start()
 		const auto &rc = g_Modules.Reflector(r);
 		// in every ping: the reflector sends no stream of a codec without a vocoder here
 		tcClients[r]->SetNoVocoder((HasVocoder(kChoiceDStar) ? 0 : TC_SETTINGS_NO_DSTAR) | (HasVocoder(kChoiceDMR) ? 0 : TC_SETTINGS_NO_DMR));
-		failed = tcClients[r]->Open(rc.address, rc.modules + rc.standby, rc.port);
+		std::string modules(rc.modules + rc.standby);
+		for (int n = 0; n < rc.priv; n++)
+			modules += PrivateCode(n);
+		failed = tcClients[r]->Open(rc.address, modules, rc.port);
 	}
 	if (failed)
 	{
@@ -1018,8 +1025,9 @@ bool CController::InitVocoders()
 			return true;
 	}
 	// the fixed channels in the order of DeviceModules, then of Modules
-	g_Stats.SetDeviceOrder(g_Conf.GetDeviceMods(), modules);
-	const std::string order(g_Stats.DeviceOrder(modules));
+	// and last the private channels
+	g_Stats.SetDeviceOrder(g_Conf.GetDeviceMods(), g_Conf.GetAllMods());
+	const std::string order(g_Stats.DeviceOrder(g_Conf.GetPrivateDevices() ? g_Conf.GetAllMods() : modules));
 	for (int k : { kChoiceDStar, kChoiceDMR })
 		hw_modules[k] = order.substr(0, std::min(hw_channels[k].size(), order.size()));
 	g_Stats.pool_available.store(HwAny(kChoiceDStar) || HwAny(kChoiceDMR));
@@ -1184,6 +1192,7 @@ void CController::ReadReflectorThread()
 {
 	SetThreadName("tcd-reflector");
 	uint32_t reconf_counter = 0;
+	SetPrivateNoVocoder();	// before their first connection
 	std::vector<struct pollfd> pfds;
 	std::vector<size_t> first(tcClients.size());	// a client's slice of pfds
 	static std::atomic<int64_t> told_unknown{0};
@@ -1204,9 +1213,11 @@ void CController::ReadReflectorThread()
 		{
 			reconf_counter = 0;
 			ReconfigureAGC();
+			// PrivateDevices, DeviceChannels and the device order change in the monitor
+			SetPrivateNoVocoder();
 
 			// Age idle timers and reset stale modules
-			for (char mod : g_Conf.GetTCMods())
+			for (char mod : g_Conf.GetAllMods())
 			{
 				const int idx = ModuleSlot(mod);
 				if (idx == kModuleOther) continue;
@@ -1305,13 +1316,14 @@ void CController::ReadReflectorThread()
 		{
 			bool conn = false;
 			int linked_of[CTcdStats::MAX_REFLECTORS] = {};
-			for (char m : g_Conf.GetTCMods())
+			for (char m : g_Conf.GetAllMods())
 			{
 				const size_t r = g_Modules.ReflectorOf(m);
 				const bool linked = ClientOf(m).GetFD(g_Modules.LetterOf(m)) >= 0;
-				conn = conn || linked;
+				const bool priv = g_Modules.IsPrivate(m);
+				conn = conn || (linked && !priv);
 				// the regular modules only, as in ReflectorLinkStats::modules
-				if (linked && r < size_t(g_Stats.num_reflectors) && !ClientOf(m).IsStandby(g_Modules.LetterOf(m)))
+				if (linked && !priv && r < size_t(g_Stats.num_reflectors) && !ClientOf(m).IsStandby(g_Modules.LetterOf(m)))
 					linked_of[r]++;
 				if (ModuleSlot(m) != kModuleOther)
 					g_Stats.modules[ModuleSlot(m)].linked.store(linked, std::memory_order_relaxed);
@@ -1349,7 +1361,7 @@ void CController::ReadReflectorThread()
 					if (0 == code)
 					{
 						if (OncePerSecond(told_unknown))
-							std::cerr << (g_Modules.Multi() ? g_Modules.Reflector(r).name + ": " : std::string()) << "Packet for module '" << p->module << "', not one of this reflector's in tcd.ini: dropped" << std::endl;
+							std::cerr << (g_Modules.Multi() ? g_Modules.Reflector(r).name + ": " : std::string()) << "Packet for module '" << ModuleLabel(p->module) << "', not one of this reflector's in tcd.ini: dropped" << std::endl;
 						continue;
 					}
 					p->module = code;
@@ -1369,7 +1381,7 @@ void CController::ReadReflectorThread()
 		if (queue.empty())
 		{
 			bool any_connected = false;
-			for (char m : g_Conf.GetTCMods())
+			for (char m : g_Conf.GetAllMods())
 				if (ClientOf(m).GetFD(g_Modules.LetterOf(m)) >= 0) { any_connected = true; break; }
 			if (!any_connected)
 				std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -1484,13 +1496,13 @@ static int UsableCores(void)
 
 void CController::StartWorkers(void)
 {
-	const std::string mods(g_Conf.GetTCMods());
+	const std::string mods(g_Conf.GetAllMods());
 	int n = g_Conf.GetWorkers();
 	if (n <= 0)
 		n = UsableCores();
 	n = std::max(1, std::min(n, int(mods.size())));	// a worker per module at most
 	static_assert(CTcdStats::MAX_WORKERS >= kMaxModules, "a worker per module at most");
-	// the modules in turn, in the order of Modules and StandbyModules
+	// the modules in turn, in the order of Modules and StandbyModules, then the private channels
 	std::vector<std::string> of(n);
 	for (size_t i = 0; i < mods.size(); i++)
 	{
@@ -2600,8 +2612,31 @@ void CController::PurgePinned(void)
 	PrintLines(lines);
 }
 
+bool CController::MayUseDevices(char module)
+{
+	return !g_Modules.IsPrivate(module) || g_Stats.config.private_devices.load(std::memory_order_relaxed);
+}
+
+uint8_t CController::PrivateNoVocoder(char module) const
+{
+	uint8_t flags = 0;
+	for (int k : { kChoiceDStar, kChoiceDMR })
+		if (!PluginHas(k) && !(MayUseDevices(module) && (Pool() ? HwAny(k) : g_Stats.Rank(module) < hw_channels[k].size())))
+			flags |= k == kChoiceDStar ? TC_SETTINGS_NO_DSTAR : TC_SETTINGS_NO_DMR;
+	return flags;
+}
+
+void CController::SetPrivateNoVocoder(void)
+{
+	for (char m : g_Conf.GetAllMods())
+		if (g_Modules.IsPrivate(m))
+			ClientOf(m).SetPrivateNoVocoder(g_Modules.LetterOf(m), PrivateNoVocoder(m));
+}
+
 int CController::FindChannel(int k, char module) const
 {
+	if (!MayUseDevices(module))
+		return -1;
 	const auto &list = hw_channels[k];
 	const auto now = std::chrono::steady_clock::now();
 	// a device that is lost or phased out takes no new stream
@@ -2661,7 +2696,7 @@ int CController::TakeChannel(int k, char module, uint16_t streamid)
 
 bool CController::ChannelFreeFor(int k, int i, char module, std::chrono::steady_clock::time_point now) const
 {
-	if (i < 0 || i >= int(hw_channels[k].size()))
+	if (i < 0 || i >= int(hw_channels[k].size()) || !MayUseDevices(module))
 		return false;
 	const auto &c = hw_channels[k][i];
 	return Usable(c) && (!c.busy || c.module == module || now - c.last > std::chrono::milliseconds(1500));
@@ -2759,7 +2794,7 @@ bool CController::LaneFree(size_t c, char module, std::chrono::steady_clock::tim
 	// set to a plugin; the pair needs one codec still on a device it can use
 	if (lane.pair >= 0)
 	{
-		if (!PairTakes(lane.pair))
+		if (!PairTakes(lane.pair) || !MayUseDevices(module))
 			return false;
 		for (int k : { kChoiceDStar, kChoiceDMR })
 			if (OnDevice(k) && lane.pair < int(hw_channels[k].size()) && Usable(hw_channels[k][lane.pair])
@@ -2767,11 +2802,13 @@ bool CController::LaneFree(size_t c, char module, std::chrono::steady_clock::tim
 				return false;
 	}
 	// kept by another module for its next transmission (a plugin lane too, so the
-	// round goes on to the others; LaneOf takes a plugin anyway when all are kept)
+	// round goes on to the others; LaneOf takes a plugin anyway when all are kept).
+	// Not by a private channel without the devices: it takes no lane from a module
 	const auto sticky = std::chrono::seconds(g_Stats.config.device_sticky.load(std::memory_order_relaxed));
 	const int mine = ModuleSlot(module);
 	for (int m = 0; m < kModuleSlots; m++)
-		if (m != mine && module_lane[m].lane == int(c) && !module_lane[m].given_up && now - module_lane[m].last < sticky)
+		if (m != mine && module_lane[m].lane == int(c) && !module_lane[m].given_up && now - module_lane[m].last < sticky
+			&& MayUseDevices(g_Modules.CodeOfSlot(m)))
 			return false;
 	return true;
 }
@@ -2798,7 +2835,8 @@ int CController::LaneOf(char module, uint16_t streamid, std::chrono::steady_cloc
 				if (pass == 0 ? LaneFree(c, module, now) : lanes[c].pair < 0)
 				{
 					take = int(c);
-					lane_next = c + 1;
+					if (MayUseDevices(module))	// else the modules' round goes on without it
+						lane_next = c + 1;
 				}
 			}
 	if (take < 0)
@@ -2817,7 +2855,11 @@ int CController::LaneOf(char module, uint16_t streamid, std::chrono::steady_cloc
 	if (take < g_Stats.num_lanes)
 	{
 		g_Stats.lanes[take].Count(CTcdStats::LaneMinute());
-		g_Stats.lanes[take].module.store(module, std::memory_order_relaxed);
+		char none = ' ';
+		if (MayUseDevices(module))
+			g_Stats.lanes[take].module.store(module, std::memory_order_relaxed);
+		else	// the module that keeps the lane stays shown
+			g_Stats.lanes[take].module.compare_exchange_strong(none, module);
 	}
 	if (slot < kModuleSlots && slot >= 0 && slot < int(sizeof(g_Stats.modules) / sizeof(g_Stats.modules[0])))
 		g_Stats.modules[slot].lane.store(take, std::memory_order_relaxed);
@@ -3314,7 +3356,10 @@ static void NoChannel(const char *codec, char module)
 void CController::NoVocoder(int k, const std::shared_ptr<CTranscoderPacket> &packet)
 {
 	static const uint8_t (&DMR_SILENCE)[9] = AMBE72_SILENCE;
-	if (StreamDecodes(k, packet->GetCodecIn()))
+	// the stream's own codec: silence in all others; else in codec k alone, the
+	// other of the two may have a vocoder
+	const bool all = StreamDecodes(k, packet->GetCodecIn());
+	if (all)
 	{
 		// a urfd before 4.45.2 sends these streams: silence, not the zeros of a
 		// codec never set, which decode as noise
@@ -3326,9 +3371,9 @@ void CController::NoVocoder(int k, const std::shared_ptr<CTranscoderPacket> &pac
 		packet->SetM17Data(m17);
 		packet->SetUSRPData(pcm);
 	}
-	if (!packet->DStarIsSet())
+	if ((all || k == kChoiceDStar) && !packet->DStarIsSet())
 		packet->SetDStarData(AmbeFrameCheck::DSTAR_SILENCE);
-	if (!packet->DMRIsSet())
+	if ((all || k == kChoiceDMR) && !packet->DMRIsSet())
 		packet->SetDMRData(DMR_SILENCE);
 	SendIfDone(packet);
 }
@@ -3349,6 +3394,8 @@ void CController::ToDStar(std::shared_ptr<CTranscoderPacket> packet)
 	}
 	if (dev)
 		dev->AddPacketToChannel(packet, ch);
+	else if (g_Modules.IsPrivate(packet->GetModule()))
+		NoVocoder(kChoiceDStar, packet);	// the call's other codecs go on
 	else
 		NoChannel("D-Star", packet->GetModule());
 	if (packet->IsLast())
@@ -3371,6 +3418,8 @@ void CController::ToDmr(std::shared_ptr<CTranscoderPacket> packet)
 	}
 	if (dev)
 		dev->AddPacketToChannel(packet, ch);
+	else if (g_Modules.IsPrivate(packet->GetModule()))
+		NoVocoder(kChoiceDMR, packet);
 	else
 		NoChannel("DMR", packet->GetModule());
 	if (packet->IsLast())

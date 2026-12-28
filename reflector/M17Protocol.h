@@ -24,11 +24,15 @@
 #include "DVHeaderPacket.h"
 #include "DVFramePacket.h"
 #include "M17CRC.h"
+#include "PrivateCalls.h"
 
 #include <regex>
 
 ////////////////////////////////////////////////////////////////////////////////////////
 // define
+
+// the type of a packet with a text message
+#define M17_PACKET_SMS 0x05U
 
 ////////////////////////////////////////////////////////////////////////////////////////
 // class
@@ -52,9 +56,16 @@ public:
 	// task
 	void Task(void);
 
+	// private calls (Protocol.h)
+	bool CarriesPrivate(void) const { return true; }
+	bool TakePrivateSlot(CClient &, uint8_t slot, char code, uint64_t pair, bool own);
+	bool CarriesTexts(void) const { return true; }
+
 protected:
 	// queue helper
 	void HandleQueue(void);
+	// a packet of a private call, to its target alone
+	void HandlePrivatePacket(const CPacket &);
 
 	// keepalive helpers
 	void HandleKeepalives(void);
@@ -74,6 +85,23 @@ protected:
 
 	// stream helpers
 	void OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &, const CIp &, char peerModule = ' ');
+	void OnVoiceFrameIn(std::unique_ptr<CDvFramePacket> &, const CIp &);
+	// a frame of the client's own call on this module or PrivateCode
+	static void HoldSlot(const CIp &, char mod, bool last);
+
+	// private calls: true when the frame is one's and done with
+	bool OnPrivateFrameIn(const CBuffer &, const CIp &, std::unique_ptr<CDvHeaderPacket> &, std::unique_ptr<CDvFramePacket> &);
+	std::shared_ptr<CPacketStream> OpenPrivateCall(std::unique_ptr<CDvHeaderPacket> &, const CIp &, const std::string &to, const SPrivateLog &);
+	// whether a destination address is a station's callsign, and that as SStationId has it
+	// (empty: one no station can be found under)
+	bool PrivateDestination(const uint8_t *addr, std::string &callsign) const;
+	bool IsPrivateTo(const uint8_t *dst) const;
+	static SPrivateLog PrivateLog(const char *what, const uint8_t *src, const uint8_t *dst);
+	static void DropNotLinked(const SPrivateLog &, const CIp &);
+	void LogRefusedFrame(const CBuffer &, const CIp &);
+	static std::string SmsText(const CBuffer &);
+	void DeliverText(const SPrivateText &);
+	void OnPrivateMessage(const CBuffer &, const CIp &, const CCallsign &src, const std::shared_ptr<CClient> &sender);
 
 	// client helpers
 	bool IsListenOnlyClient(const CIp &);
@@ -87,9 +115,11 @@ protected:
 
 	// packet mode helpers
 	void OnPacketModePacketIn(const CBuffer &, const CIp &, char peerModule = ' ');
+	void LogDamagedPacket(CBuffer &, const CIp &);
 
 	// the callsign checks of mrefd, on the raw M17 address
 	static std::string M17Address(const uint8_t *);
+	static std::string LogAddress(const uint8_t *);
 	bool IsM17ClientCallsign(const uint8_t *) const;
 	bool IsValidWithSuffix(CCallsign callsign) const;
 	static bool IsParrotAddress(const uint8_t *);
@@ -127,4 +157,8 @@ private:
 	// as mrefd: a client (also a data source) and the more permissive listen-only callsign
 	const std::regex m_ClientRegEx { "^([0-9]?[A-Z]{1,2}[0-9]{0,2}/)?[0-9]?[A-Z]{1,2}[0-9]{1,2}[A-Z]{1,4}([ -/\\.][A-Z0-9 -/\\.]*)?$", std::regex::extended };
 	const std::regex m_ListenRegEx { "^[0-9]?[A-Z][A-Z0-9]{2,8}$", std::regex::extended };
+	// a destination that names a station: with a digit, also one that may not link (DL100ABC),
+	// with a prefix, suffix or module; and the reflectors that look like one
+	const std::regex m_StationRegEx { "^([0-9]?[A-Z]{1,2}[0-9]{0,2}/)?[0-9]?[A-Z]+[0-9][A-Z0-9]*([ -/\\.].*)?$", std::regex::extended };
+	const std::regex m_ReflectorRegEx { "^(M17([ -].*)?|(URF|XLX|XRF|DCS|REF)[A-Z0-9]{3}[ -]*[A-Z]?)$", std::regex::extended };
 };

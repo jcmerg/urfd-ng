@@ -40,6 +40,7 @@ CLookupYsf   g_LYtr;
 CTCServer    g_TCServer;
 CAdminSocket g_AdminSocket;
 CCredentialStore g_Credentials;
+CPrivateCalls g_Private;
 
 ////////////////////////////////////////////////////////////////////////////////////////
 

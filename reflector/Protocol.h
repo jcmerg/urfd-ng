@@ -22,7 +22,10 @@
 #include "PacketStream.h"
 #include "DVHeaderPacket.h"
 #include "DVFramePacket.h"
+#include "StationTable.h"
+#include "PrivateCalls.h"
 #include <poll.h>
+#include <deque>
 #include <set>
 #include <unordered_set>
 #include <string>
@@ -134,6 +137,46 @@ public:
 	// only those of its codec. ECodecType::none, the default: every stream as it
 	// comes, and its streams go everywhere (as before 4.48.2)
 	virtual ECodecType GetCodec(void) const { return ECodecType::none; }
+	// whether this protocol blocks what goes to the other (BlockProtocols), by its
+	// type or, for one MMDVMClient connection, by its name
+	bool BlocksTarget(const CProtocol &dst) const
+	{
+		const unsigned n = dst.GetMmdvmConnection();
+		return IsSourceBlocked(dst.GetProtocolType()) || (n && IsMmdvmConnectionBlocked(n));
+	}
+
+	// private calls and messages (g_Private, PrivateCalls.h). A protocol that carries
+	// them calls g_Private.Heard for every transmission it accepted, opens a private one
+	// with g_Private.Open and keeps it in m_Streams, and sends the packets whose module
+	// is a PrivateCode to the target of g_Private.GetRoute alone. One that does not
+	// override these three takes no part and never gets such a packet
+	virtual bool CarriesPrivate(void) const { return false; }
+	// These three are called from the thread of the caller's protocol, which has the
+	// clients locked. So they may touch the clients (g_Reflector.GetLockedClients(),
+	// never GetClients()) and what is under the clients lock everywhere, constants,
+	// atomics and data under a lock of its own that is never held while waiting for the
+	// clients; not m_Streams, sockets or anything else of this protocol's thread, and of
+	// g_Private only GetRoute, IsOpen and IsEnabled. They must not wait, all protocols wait
+	// for the clients meanwhile.
+	// Whether the slot (1, 2, 0: no slots) takes a private call of this pair now
+	// (SPrivateRoute::pair), and take it. own: the client itself talks there, which
+	// always wins
+	virtual bool TakePrivateSlot(CClient & /*client*/, uint8_t /*slot*/, char /*code*/, uint64_t /*pair*/, bool /*own*/) { return false; }
+	// a client this id could have without having been heard, and its slot; nullptr for none
+	virtual std::shared_ptr<CClient> FindStation(const SStationId &, uint8_t & /*slot*/) { return nullptr; }
+	// a link to another network: the client through which a station known nowhere is called, and
+	// the slot; nullptr for none, one that is down or carries no private calls
+	virtual std::shared_ptr<CClient> LinkClient(uint8_t & /*slot*/) { return nullptr; }
+
+	// text messages from and to other protocols: one that reads its own and has DeliverText,
+	// with HandleTexts in its task. Two CDmrPrivateProtocol do not read them for each other
+	virtual bool CarriesTexts(void) const { return false; }
+	// whether a text waits for the slot while a message between the same two (pair) has it, in
+	// either direction; with the clients locked, as TakePrivateSlot
+	virtual bool WaitsForSlot(const CClient & /*client*/, uint8_t /*slot*/, uint64_t /*pair*/) const { return false; }
+	// a text for a client of this protocol, from the thread of the caller's; false: too many
+	// wait already, nothing is logged
+	bool PushText(const SPrivateText &);
 
 protected:
 	// stream helpers
@@ -144,9 +187,21 @@ protected:
 	// default, a call without an owner found nothing ever
 	std::shared_ptr<CPacketStream> GetStream(uint16_t, const CIp *);
 	void CheckStreamsTimeout(void);
-	void CloseStreamsOf(const CIp &);
+	void CloseStreamsOf(const CIp &, bool privateOnly = false);
 	using StreamMap = std::unordered_map<uint16_t, std::shared_ptr<CPacketStream>>;
 	StreamMap::iterator CloseStreamAt(StreamMap::iterator it);
+	// the private transmissions coming in, until STREAM_TIMEOUT after their last packet:
+	// one is opened once, at its first packet. What still comes when it was refused, cut
+	// or has ended is dropped. By the stream id as it is on the wire
+	struct SPrivateIn {
+		CIp ip;
+		uint8_t slot;
+		uint32_t id;
+		CTimer lastPacket;
+	};
+	std::vector<SPrivateIn> m_PrivateIn;
+	// whether a packet is of one of them
+	bool IsPrivateIn(const CIp &, uint8_t slot, uint32_t id);
 	// a stream left m_Streams: what a protocol keeps per stream id goes with it
 	virtual void StreamClosed(uint16_t streamid);
 	// stream ids for peers whose packets carry none (DMR+, YSF, NXDN, P25, USRP),
@@ -183,6 +238,11 @@ protected:
 
 	// queue helper
 	virtual void HandleQueue(void) = 0;
+	// the texts of PushText on this protocol's thread. One that cannot go any more is dropped,
+	// each of the others goes to DeliverText, without the clients lock
+	void HandleTexts(void);
+	virtual void DeliverText(const SPrivateText &) {}
+	static constexpr size_t kMaxTexts = 8;
 
 	// keepalive helpers
 	virtual void HandleKeepalives(void) = 0;
@@ -248,6 +308,8 @@ protected:
 	// queue, and what wakes the receive wait when it got a packet
 	CSafePacketQueue<std::unique_ptr<CPacket>> m_Queue;
 	CWakeFd m_QueueWake;
+	std::mutex m_TextMutex;	// held alone
+	std::deque<SPrivateText> m_Texts;	// under m_TextMutex
 
 	// thread
 	std::atomic<bool> keep_running;

@@ -23,27 +23,19 @@
 #include <set>
 #include <unordered_map>
 
-#include "DMREmbeddedLC.h"
+#include "DmrPrivate.h"
 #include "Defines.h"
 #include "Timer.h"
 #include "Protocol.h"
 #include "DVHeaderPacket.h"
 #include "DVFramePacket.h"
 #include "TGModuleMap.h"
+#include "PrivateCalls.h"
 
 class CDmrmmdvmClient;
 
 ////////////////////////////////////////////////////////////////////////////////////////
 // define
-
-// frame type
-#define DMRMMDVM_FRAMETYPE_VOICE     0
-#define DMRMMDVM_FRAMETYPE_VOICESYNC 1
-#define DMRMMDVM_FRAMETYPE_DATASYNC  2
-
-// slot type
-#define MMDVM_SLOTTYPE_HEADER        1
-#define MMDVM_SLOTTYPE_TERMINATOR    2
 
 // DMRMMDVM Module ID (legacy, used as default CSModule for client callsigns)
 
@@ -51,36 +43,10 @@ class CDmrmmdvmClient;
 // pending auth timeout
 #define MMDVM_AUTH_TIMEOUT          30
 
-// a slot stays with the module of its last call this long (seconds) before
-// another module's call may take it
-#define MMDVM_SLOT_HANGTIME         5
-
 ////////////////////////////////////////////////////////////////////////////////////////
 // class
 
-class CDmrmmdvmStreamCacheItem
-{
-public:
-	CDvHeaderPacket m_dvHeader;
-	CDvFramePacket  m_dvFrame0;
-	CDvFramePacket  m_dvFrame1;
-
-	uint8_t  m_uiSeqId;
-	bool     m_bDropped = false;	// no DMR ID for the stream, nothing of it goes out
-
-	// talker alias of the stream, one of its LCs per superframe
-	std::vector<std::array<uint8_t, 9>> m_TalkerAlias;
-	unsigned        m_uiSuperframe = 0;
-	unsigned        m_uiTAIndex = 0;	// next of its LCs to send
-	bool            m_bEmbeddedReady = false;
-	CDmrEmbeddedLC  m_Embedded;
-	// a talker alias the DMR source sends (BrandMeister, the radio) replaces
-	// ours, its text in our format
-	CDmrTalkerAliasIn m_SourceTA;
-};
-
-
-class CDmrmmdvmProtocol : public CProtocol
+class CDmrmmdvmProtocol : public CDmrPrivateProtocol
 {
 public:
 	// initialization
@@ -117,6 +83,9 @@ public:
 	// a copy: the admin thread reads it while the protocol thread updates it
 	std::unordered_map<std::string, SPeerInfo> GetPeerInfo() const { std::lock_guard<std::mutex> lock(m_PeerInfoMutex); return m_PeerInfoMap; }
 
+	// private calls (Protocol.h)
+	std::shared_ptr<CClient> FindStation(const SStationId &, uint8_t &slot);
+
 protected:
 	// queue helper
 	void HandleQueue(void);
@@ -137,9 +106,15 @@ protected:
 	bool IsValidKeepAlivePacket(const CBuffer &, CCallsign *);
 	bool IsValidRssiPacket(const CBuffer &, CCallsign *, int *);
 	bool IsValidDvHeaderPacket(const CBuffer &, std::unique_ptr<CDvHeaderPacket> &, uint8_t *, uint8_t *, uint8_t *slot);
-	static uint16_t DmrdStreamId(const CBuffer &, uint8_t slot);
 	bool IsValidDvFramePacket(const CIp &, const CBuffer &, std::unique_ptr<CDvHeaderPacket> &, std::array<std::unique_ptr<CDvFramePacket>, 3> &);
-	bool IsValidDvLastFramePacket(const CBuffer &, std::unique_ptr<CDvFramePacket> &);
+
+	// private calls (DmrPrivate.h)
+	SSlotOwner *SlotOwner(CClient &, uint8_t slot) const;
+	bool IsCommand(uint32_t dst) const;	// 4000 to 4026 and the IDs of the TG map
+	void SendPrivate(CBuffer &dmrd, CClient &);
+	std::string LogName(void) const { return "MMDVM"; }
+	bool KeepsSlotForAnswer(void) const { return true; }
+	void Heard(const CDvHeaderPacket &, CClient &, uint8_t slot);
 
 	// calls waiting for their first voice
 	void OpenPendingCall(uint16_t streamId);
@@ -162,9 +137,6 @@ protected:
 	void EncodeConnectAckPacket(CBuffer *, const CCallsign &, uint32_t);
 	void EncodeNackPacket(CBuffer *, const CCallsign &);
 	void EncodeClosePacket(CBuffer *, std::shared_ptr<CClient>);
-	bool EncodeMMDVMHeaderPacket(const CDvHeaderPacket &, uint8_t, CBuffer *, uint32_t overrideDstId = 0) const;
-	void EncodeMMDVMPacket(const CDvHeaderPacket &, const CDvFramePacket &, const CDvFramePacket &, const CDvFramePacket &, uint8_t, CBuffer *) const;
-	void EncodeLastMMDVMPacket(const CDvHeaderPacket &, uint8_t, CBuffer *, uint32_t overrideDstId = 0) const;
 
 	// dmr DstId to Module helper
 	char DmrDstIdToModule(uint32_t) const;
@@ -179,18 +151,7 @@ protected:
 	// TG remembered for a slot linked with this TG (XLX private calls 4001-4026 -> TG9)
 	uint32_t SlotTGForLink(uint32_t tg, uint8_t callType) const;
 
-	// Buffer & LC helpers
-	void AppendVoiceLCToBuffer(CBuffer *, uint32_t uiSrcId, uint32_t uiDstId) const;
-	void AppendTerminatorLCToBuffer(CBuffer *, uint32_t uiSrcId, uint32_t uiDstId) const;
-	void ReplaceEMBInBuffer(CBuffer *, uint8_t, uint8_t lcss = 0) const;
-	void AddTalkerAlias(CDmrmmdvmStreamCacheItem &, uint8_t, CBuffer &) const;
-	void TakeSourceTalkerAlias(CDmrmmdvmStreamCacheItem &) const;
-	static std::string TalkerAliasText(const CCallsign &);
-	void AppendDmrIdToBuffer(CBuffer *, uint32_t) const;
-	void AppendDmrRptrIdToBuffer(CBuffer *, uint32_t) const;
-
 	// auth helpers
-	static uint32_t ResolveBaseId(uint32_t extId) { return (extId > 9999999) ? extId / 100 : extId; }
 	bool VerifyAuthHash(uint32_t rawDmrId, const CIp &Ip, const uint8_t *clientHash);
 	static std::string PendingAuthKey(uint32_t rawDmrId, const CIp &Ip);
 	void CleanupPendingAuth();
@@ -206,8 +167,6 @@ protected:
 	// the client's slot a packet of this module goes out on now, taking it for the
 	// module; 0: not linked, or the slot carries another call (one call per slot)
 	uint8_t TakeSlotFor(CDmrmmdvmClient *, char mod) const;
-	// a packet of the hotspot's own open call keeps its slot
-	void RefreshOwnCall(const CBuffer &, const CIp &);
 	// the module an unmapped TG on this slot goes to
 	char SlotActiveModule(const CDmrmmdvmClient *, uint8_t slot) const;
 
@@ -254,7 +213,6 @@ protected:
 		std::chrono::steady_clock::time_point created;
 	};
 	std::unordered_map<std::string, SPendingAuthEntry> m_PendingAuth;  // "rawDmrId@ip:port" -> salt
-	std::mt19937 m_Rng;
 
 	// user passwords — base DMR ID -> password
 	mutable std::mutex m_PasswordMutex;

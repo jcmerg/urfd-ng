@@ -57,6 +57,8 @@ jobs:
           sed -e 's/^Callsign = URF???/Callsign = URF001/' -e 's/^IPv4Binding = .*/&\nIPv4External = 192.0.2.1/' \
             config/urfd.ini > "$RUNNER_TEMP/urfd.ini"
           ./reflector/inicheck -q "$RUNNER_TEMP/urfd.ini"
+      - name: Unit tests
+        run: make -C tests/unit check CXX=${{ matrix.cxx }}
 
   tcd:
     needs: changes
@@ -78,6 +80,10 @@ jobs:
       # clang: the VLAs of codec2 (as the Makefile does on macOS)
       - name: Build (-Werror)
         run: make -C tcd -j"$(nproc)" GCC="${{ matrix.cxx }}${{ matrix.cxx == 'clang++' && ' -Wno-vla-cxx-extension' || '' }}"
+      - name: Module map test
+        run: |
+          make -C tcd/tools moduletest CXX=${{ matrix.cxx }}
+          tcd/tools/moduletest
 
   lint:
     needs: changes

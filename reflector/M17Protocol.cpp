@@ -19,6 +19,8 @@
 
 #include <string.h>
 #include <algorithm>
+#include <iomanip>
+#include <sstream>
 #include "M17Client.h"
 #include "M17Peer.h"
 #include "M17Protocol.h"
@@ -79,8 +81,13 @@ void CM17Protocol::Task(void)
 		}
 		else if ( IsValidDvPacket(Buffer, Ip, PeerModule, Header, Frame) )
 		{
+			// to a station's callsign ([Private]): not on the module
+			if ( (' ' == PeerModule) && OnPrivateFrameIn(Buffer, Ip, Header, Frame) )
+			{
+				// done
+			}
 			// listen-only clients may not transmit
-			if ( (' ' == PeerModule) && IsListenOnlyClient(Ip) )
+			else if ( (' ' == PeerModule) && IsListenOnlyClient(Ip) )
 			{
 				if ( Frame->IsLastPacket() )
 					std::cout << "M17 listen-only client at " << Ip << " transmitted as " << Header->GetMyCallsign() << ", ignored" << std::endl;
@@ -102,17 +109,7 @@ void CM17Protocol::Task(void)
 					OnGnssIn(my, stream ? stream->GetModule() : ' ', stream && stream->IsFromPeer(), Frame->GetNonce());
 				}
 
-				// xrf needs a voice frame every 20 ms and an M17 frame is 40 ms, so we need a duplicate
-				auto secondFrame = std::unique_ptr<CDvFramePacket>(new CDvFramePacket(*Frame.get()));
-
-				// This is not a second packet, so clear the last packet status, since the real last packet it the secondFrame
-				if (Frame->IsLastPacket())
-					Frame->SetLastPacket(false);
-
-				// push the "first" packet
-				OnDvFramePacketIn(Frame, &Ip);
-				// push the "second" packet
-				OnDvFramePacketIn(secondFrame, &Ip); // push two packet because we need a packet every 20 ms
+				OnVoiceFrameIn(Frame, Ip);
 			}
 		}
 		else if ( IsValidConnectPacket(Buffer, Callsign, ToLinkModule) || IsValidListenPacket(Buffer, Callsign, ToLinkModule) )
@@ -129,7 +126,9 @@ void CM17Protocol::Task(void)
 					// acknowledge the request
 					Send("ACKN", Ip);
 
-					// a new link replaces any earlier one from this node, e.g. on another module
+					// a new link replaces any earlier one from this node, e.g. on another module;
+					// a private call of its own would keep that: ended first
+					CloseStreamsOf(Ip, true);
 					CClients *clients = g_Reflector.GetClients();
 					std::vector<std::shared_ptr<CClient>> old;
 					auto it = clients->begin();
@@ -223,9 +222,15 @@ void CM17Protocol::Task(void)
 		{
 			OnPacketModePacketIn(Buffer, Ip, PeerModule);
 		}
+		else if ( 0 == Buffer.Compare((uint8_t *)"M17P", 4) )
+		{
+			LogDamagedPacket(Buffer, Ip);
+		}
 		else if ( (sizeof(SM17Frame) == Buffer.size()) && (0 == Buffer.Compare((uint8_t *)"M17 ", 4)) )
 		{
 			// a stream frame not taken: not linked, encrypted or no callsign as source
+			if ( ' ' == PeerModule )
+				LogRefusedFrame(Buffer, Ip);
 		}
 		else
 		{
@@ -245,6 +250,7 @@ void CM17Protocol::Task(void)
 
 	// handle queue from reflector
 	HandleQueue();
+	HandleTexts();
 
 	// keep client alive
 	if ( m_LastKeepaliveTime.time() > M17_KEEPALIVE_PERIOD )
@@ -276,6 +282,8 @@ void CM17Protocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header, 
 		// stream already open
 		// skip packet, but tickle the stream
 		stream->Tickle();
+		if ( ' ' == peerModule )
+			HoldSlot(Ip, stream->GetModule(), false);
 	}
 	else
 	{
@@ -297,6 +305,12 @@ void CM17Protocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header, 
 			{
 				// keep the handle
 				m_Streams[stream->GetStreamId()] = stream;
+				if ( ' ' == peerModule )
+				{
+					// what a private call sends it ends: its own key-up wins
+					static_cast<CM17Client *>(client.get())->Slot().Set(stream->GetModule());
+					g_Private.Heard({ 0, CPrivateCalls::StationName(my) }, *client, 0);
+				}
 			}
 		}
 		// release
@@ -311,6 +325,195 @@ void CM17Protocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header, 
 	}
 }
 
+void CM17Protocol::OnVoiceFrameIn(std::unique_ptr<CDvFramePacket> &Frame, const CIp &Ip)
+{
+	// xrf needs a voice frame every 20 ms and an M17 frame is 40 ms, so we need a duplicate
+	auto secondFrame = std::unique_ptr<CDvFramePacket>(new CDvFramePacket(*Frame.get()));
+
+	// This is not a second packet, so clear the last packet status, since the real last packet it the secondFrame
+	if (Frame->IsLastPacket())
+		Frame->SetLastPacket(false);
+
+	// push the "first" packet
+	OnDvFramePacketIn(Frame, &Ip);
+	// push the "second" packet
+	OnDvFramePacketIn(secondFrame, &Ip); // push two packet because we need a packet every 20 ms
+}
+
+void CM17Protocol::HoldSlot(const CIp &Ip, char mod, bool last)
+{
+	auto client = g_Reflector.GetClients()->FindClient(Ip, EProtocol::m17);
+	if ( client )
+	{
+		auto &slot = static_cast<CM17Client *>(client.get())->Slot();
+		// a late frame of a private call that has ended does not take the slot back from the
+		// partner's answer
+		if ( !IsPrivateCode(mod) || (slot.mod == mod) )
+		{
+			slot.Set(mod);
+			// the end of a private call: its partner may answer at once
+			if ( last )
+				slot.talking = false;
+		}
+	}
+	g_Reflector.ReleaseClients();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////
+// private calls ([Private], PrivateCalls.h). Every one that goes nowhere leaves one log line
+
+// A station's name goes to the station or nowhere, whether it could link or not. Not one:
+// @ALL, a # address, a word without a digit (PARROT, ECHO) and a reflector (URF..., M17-...)
+bool CM17Protocol::PrivateDestination(const uint8_t *addr, std::string &callsign) const
+{
+	const std::string name(M17Address(addr));
+	if ( !std::regex_match(name, m_StationRegEx) || std::regex_match(name, m_ReflectorRegEx) )
+		return false;
+	callsign.clear();
+	// CCallsign takes the 8th character for a module: DL100ABC would be DL100AB, another station
+	if ( name.size() >= CALLSIGN_LEN && std::string::npos == name.find_first_of(" -/.") )
+		return true;
+	CCallsign cs;
+	cs.CodeIn(addr);
+	callsign = CPrivateCalls::StationName(cs);
+	return true;
+}
+
+// the two stations of a private frame or packet as they are in it, without a module
+SPrivateLog CM17Protocol::PrivateLog(const char *what, const uint8_t *src, const uint8_t *dst)
+{
+	const auto name = [](const uint8_t *addr) { const std::string s(LogAddress(addr)); return s.substr(0, s.find(' ', 1)); };
+	return { what, "M17", { 0, name(src) }, { 0, name(dst) } };
+}
+
+// the client is not linked: once an hour, anyone can send this
+void CM17Protocol::DropNotLinked(const SPrivateLog &log, const CIp &Ip)
+{
+	if ( RejectLog("M17: private calls and messages without a link", Ip.GetAddress()) )
+		log.Drop("its client is not linked");
+}
+
+// a frame that is no valid voice (IsValidDvPacket): one line a stream when it is for a station
+void CM17Protocol::LogRefusedFrame(const CBuffer &Buffer, const CIp &Ip)
+{
+	const CM17Packet m17(Buffer.data());
+	if ( !IsPrivateTo(Buffer.data() + 6) || IsPrivateIn(Ip, 0, m17.GetStreamId()) )
+		return;
+	const auto log = PrivateLog("Private call", Buffer.data() + 12, Buffer.data() + 6);
+	const bool linked = (nullptr != g_Reflector.GetClients()->FindClient(Ip, EProtocol::m17));
+	g_Reflector.ReleaseClients();
+	if ( !linked )
+	{
+		DropNotLinked(log, Ip);
+		return;
+	}
+	m_PrivateIn.push_back({ Ip, 0, m17.GetStreamId(), CTimer() });
+	log.Drop(m17.IsEncrypted() ? "encrypted" : ECodecType::none == m17.GetCodecType() ? "no Codec2 voice" : "the caller's name is no callsign");
+}
+
+// a station's name with [Private] on: the packet or stream goes to the station or nowhere
+bool CM17Protocol::IsPrivateTo(const uint8_t *dst) const
+{
+	std::string to;
+	return g_Private.IsEnabled() && PrivateDestination(dst, to);
+}
+
+bool CM17Protocol::OnPrivateFrameIn(const CBuffer &Buffer, const CIp &Ip, std::unique_ptr<CDvHeaderPacket> &Header, std::unique_ptr<CDvFramePacket> &Frame)
+{
+	const uint16_t sid = Header->GetStreamId();
+	const bool last = Frame->IsLastPacket();
+	std::shared_ptr<CPacketStream> stream;
+	if ( IsPrivateIn(Ip, 0, sid) )
+	{
+		stream = GetStream(sid, &Ip);
+		if ( !stream || !stream->IsPrivate() )
+			return true;	// refused, cut or ended
+	}
+	else
+	{
+		// after the lookup: the rest of a call goes nowhere, also when a reload switched
+		// private calls off meanwhile
+		std::string to;
+		if ( !g_Private.IsEnabled() || !PrivateDestination(Buffer.data() + 6, to) )
+			return false;
+		m_PrivateIn.push_back({ Ip, 0, sid, CTimer() });
+		const auto log = PrivateLog("Private call", Buffer.data() + 12, Buffer.data() + 6);
+		if ( last )
+			log.Drop("only its end came");
+		else
+			stream = OpenPrivateCall(Header, Ip, to, log);
+		if ( !stream )
+			return true;
+	}
+	HoldSlot(Ip, stream->GetModule(), last);
+	OnVoiceFrameIn(Frame, Ip);
+	return true;
+}
+
+std::shared_ptr<CPacketStream> CM17Protocol::OpenPrivateCall(std::unique_ptr<CDvHeaderPacket> &Header, const CIp &Ip, const std::string &to, const SPrivateLog &log)
+{
+	if ( IsListenOnlyClient(Ip) )
+		return log.Drop("a listen-only client");
+	if ( !g_GateKeeper.MayTransmit(Header->GetMyCallsign(), Ip, EProtocol::m17, ' ', false) )
+		return log.Drop("the station may not transmit");
+	if ( to.empty() )
+		return log.Drop("not reachable");
+
+	const SStationId from { 0, CPrivateCalls::StationName(Header->GetMyCallsign()) };
+	std::shared_ptr<CPacketStream> stream;
+	auto client = g_Reflector.GetClients()->FindClient(Ip, EProtocol::m17);
+	if ( client )
+	{
+		g_Private.Heard(from, *client, 0);
+		stream = g_Private.Open(Header, from, { 0, to }, client, 0);
+		if ( stream )
+			m_Streams[stream->GetStreamId()] = stream;
+	}
+	g_Reflector.ReleaseClients();
+	return stream;
+}
+
+bool CM17Protocol::TakePrivateSlot(CClient &client, uint8_t, char code, uint64_t pair, bool own)
+{
+	return static_cast<CM17Client &>(client).Slot().TakePrivate(code, pair, own);
+}
+
+void CM17Protocol::HandlePrivatePacket(const CPacket &packet)
+{
+	const char code = packet.GetPacketModule();
+	auto &cache = m_StreamsCache[code];
+	if ( packet.IsDvHeader() )
+	{
+		cache.m_dvHeader = CDvHeaderPacket(static_cast<const CDvHeaderPacket &>(packet));
+		cache.m_iSeqCounter = 0;
+		return;
+	}
+	const auto route = g_Private.GetRoute(code);
+	if ( !route || cache.m_dvHeader.GetStreamId() != packet.GetStreamId() )
+		return;		// the target is gone
+	const uint32_t seq = cache.m_iSeqCounter++;
+	if ( (0 == seq % 2) && !packet.IsLastPacket() )
+		return;
+
+	SM17Frame frame;
+	EncodeM17Packet(frame, cache.m_dvHeader, static_cast<const CDvFramePacket *>(&packet), seq);
+	route->toCs.CodeOut(frame.lich.addr_dst);
+	frame.crc = htons(m17crc.CalcCRC(frame.magic, sizeof(SM17Frame)-2));
+
+	g_Reflector.GetClients();
+	// its own key-up has ended this call for it
+	auto &slot = static_cast<CM17Client *>(route->target.get())->Slot();
+	const bool holds = (slot.mod == code);
+	if ( holds )
+		slot.Set(code);
+	const CIp ip = route->target->GetIp();
+	g_Reflector.ReleaseClients();
+	if ( holds )
+		Send(frame, ip);
+	else
+		g_Private.TargetTalks(code);
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////
 // queue helper
 
@@ -323,6 +526,11 @@ void CM17Protocol::HandleQueue(void)
 
 		// get our sender's id
 		const auto module = packet->GetPacketModule();
+		if ( IsPrivateCode(module) )
+		{
+			HandlePrivatePacket(*packet);
+			continue;
+		}
 
 		// check if it's header and update cache
 		if ( packet->IsDvHeader() )
@@ -357,7 +565,14 @@ void CM17Protocol::HandleQueue(void)
 					}
 					// is this client busy ?
 					else if ( !client->IsAMaster() && ((client->GetReflectorModule() == module) || IsEchoPlaybackFor(*client, module)) )
+					{
+						// or is a private call's, its hang time included?
+						auto &slot = static_cast<CM17Client *>(client.get())->Slot();
+						if ( IsPrivateCode(slot.mod) && slot.time.time() < MMDVM_SLOT_HANGTIME )
+							continue;
+						slot.Set(module);
 						listeners.push_back(client->GetIp());
+					}
 				}
 				g_Reflector.ReleaseClients();
 				Send(peers);
@@ -704,7 +919,12 @@ void CM17Protocol::OnPacketModePacketIn(const CBuffer &Buffer, const CIp &Ip, ch
 
 	CClients *clients = g_Reflector.GetClients();
 	std::shared_ptr<CClient>sender = (' ' == peerModule) ? clients->FindClient(Ip, EProtocol::m17) : clients->FindClient(Ip, EProtocol::m17, peerModule);
-	if ( !IsM17ClientCallsign(Buffer.data() + 10) )
+	// a station's name: to the station or nowhere, never to the module
+	if ( (' ' == peerModule) && IsPrivateTo(Buffer.data() + 4) )
+	{
+		OnPrivateMessage(Buffer, Ip, src, sender);
+	}
+	else if ( !IsM17ClientCallsign(Buffer.data() + 10) )
 	{
 		std::cout << "M17 packet mode data from " << Ip << " dropped, source '" << M17Address(Buffer.data() + 10) << "' doesn't look like a callsign" << std::endl;
 	}
@@ -715,7 +935,10 @@ void CM17Protocol::OnPacketModePacketIn(const CBuffer &Buffer, const CIp &Ip, ch
 	else if ( sender != nullptr )
 	{
 		const char module = sender->GetReflectorModule();
-		if ( !g_GateKeeper.MayTransmit(src, Ip, EProtocol::m17, module) )
+		const bool allowed = g_GateKeeper.MayTransmit(src, Ip, EProtocol::m17, module);
+		if ( allowed && (' ' == peerModule) )
+			g_Private.Heard({ 0, CPrivateCalls::StationName(src) }, *sender, 0);
+		if ( !allowed )
 		{
 			// muted
 		}
@@ -740,11 +963,11 @@ void CM17Protocol::OnPacketModePacketIn(const CBuffer &Buffer, const CIp &Ip, ch
 
 			std::cout << "M17 packet mode data (type " << unsigned(Buffer.data()[34]) << ") on module " << module << " from " << src;
 			// SMS: print the text, up to the terminating zero
-			if ( 0x05U == Buffer.data()[34] )
+			if ( M17_PACKET_SMS == Buffer.data()[34] )
 			{
 				std::string text;
-				for ( auto p = Buffer.data() + 35; p < Buffer.data() + Buffer.size() - 2 && *p; p++ )
-					text += isprint(*p) ? char(*p) : '.';
+				for ( const char c : SmsText(Buffer) )
+					text += isprint(uint8_t(c)) ? c : '.';
 				std::cout << ": \"" << text << "\"";
 			}
 			std::cout << std::endl;
@@ -784,6 +1007,123 @@ void CM17Protocol::OnPacketModePacketIn(const CBuffer &Buffer, const CIp &Ip, ch
 	}
 }
 
+// packet mode data with a wrong size or CRC: a line with what is wrong, each time from a
+// linked client (people send them by hand). What came is dumped, once an hour, only when it
+// was surely for @ALL, a private message's text is never in the log
+void CM17Protocol::LogDamagedPacket(CBuffer &Buffer, const CIp &Ip)
+{
+	const bool linked = (nullptr != g_Reflector.GetClients()->FindClient(Ip, EProtocol::m17));
+	g_Reflector.ReleaseClients();
+	if ( !linked && !RejectLog("M17: unknown packets", Ip.GetAddress()) )
+		return;
+
+	const uint8_t *p = Buffer.data();
+	const size_t len = Buffer.size();
+	const auto received = [p](size_t at) { return unsigned((p[at] << 8) | p[at + 1]); };
+	const bool setup = (len >= 34) && (m17crc.CalcCRC(p + 4, 28) == received(32));	// the link setup part is right
+	std::ostringstream line;
+	line << "M17 message from " << Ip << " refused: ";
+	if ( len > 34 )
+		line << LogAddress(p + 10) << " to " << LogAddress(p + 4) << ", type " << unsigned(p[34]) << ", ";
+	line << len << " bytes, " << std::uppercase << std::setfill('0');
+	if ( (len < 37) || (len > 859) )
+		line << "wrong size (37 to 859)";
+	else if ( !setup )
+		line << "link setup CRC " << std::hex << std::setw(4) << received(32) << ", expected " << std::setw(4) << m17crc.CalcCRC(p + 4, 28);
+	else
+		line << "payload CRC " << std::hex << std::setw(4) << received(len - 2) << ", expected " << std::setw(4) << m17crc.CalcCRC(p + 34, len - 36);
+	if ( setup && (LogAddress(p + 4) == "@ALL") && RejectLog("M17: dumps of damaged packets", Ip.GetAddress()) )
+		Buffer.Dump(line.str());
+	else
+		std::cout << line.str() << std::endl;
+}
+
+// the text of an SMS, up to the terminating zero
+std::string CM17Protocol::SmsText(const CBuffer &Buffer)
+{
+	const auto begin = Buffer.data() + 35, end = Buffer.data() + Buffer.size() - 2;
+	return std::string(begin, std::find(begin, end, 0));
+}
+
+// a message to a station, with the clients locked: to that station unchanged, else dropped.
+// Not a module's packet: no last heard, and its text is never in the log
+void CM17Protocol::OnPrivateMessage(const CBuffer &Buffer, const CIp &Ip, const CCallsign &src, const std::shared_ptr<CClient> &sender)
+{
+	auto log = PrivateLog("Private message", Buffer.data() + 10, Buffer.data() + 4);
+	const uint8_t type = Buffer.data()[34];
+	const auto text = (M17_PACKET_SMS == type) ? SmsText(Buffer) : std::string();
+	if ( M17_PACKET_SMS == type )
+		log.SetCharacters(text);
+	else
+		log.size = "type " + std::to_string(type) + ", " + std::to_string(Buffer.size()) + " bytes";
+
+	if ( !sender )
+		return DropNotLinked(log, Ip);
+	const char *why = nullptr;
+	std::string to;
+	if ( !IsM17ClientCallsign(Buffer.data() + 10) )
+		why = "the caller's name is no callsign";
+	else if ( std::static_pointer_cast<CM17Client>(sender)->IsListenOnly() )
+		why = "a listen-only client";
+	else if ( !g_GateKeeper.MayTransmit(src, Ip, EProtocol::m17, ' ', false) )
+		why = "the station may not transmit";
+	if ( why )
+	{
+		log.Drop(why);
+		return;
+	}
+	const SStationId from { 0, CPrivateCalls::StationName(src) };
+	g_Private.Heard(from, *sender, 0);
+	PrivateDestination(Buffer.data() + 4, to);
+	if ( to.empty() )
+		log.Drop("not reachable");
+	else if ( const auto route = g_Private.FindMessageTarget(log, from, { 0, to }, sender, 0, !text.empty()) )
+	{
+		if ( route->protocol != this )
+		{
+			if ( !route->protocol->PushText({ route, log, text }) )
+				log.Drop("too many messages wait");
+			return;
+		}
+		Send(Buffer, route->target->GetIp());
+		log.Write("delivered");
+	}
+}
+
+// a text from a station of another protocol, as SMS
+void CM17Protocol::DeliverText(const SPrivateText &text)
+{
+	// what a packet takes, without type, closing zero and CRC. A longer text in parts that fit
+	// whatever is in them: a UTF-16 unit is at most three bytes of UTF-8
+	constexpr size_t room = 825 - 4;
+	const auto &utf8 = text.utf8;
+	const auto parts = (utf8.size() <= room) ? std::vector<std::string>{ utf8 } : SplitDmrText(utf8, room / 3);
+
+	uint8_t setup[28] = {};
+	text.route->toCs.CodeOut(setup);
+	CCallsign from;
+	from.SetM17(text.route->from.callsign);
+	from.CodeOut(setup + 6);
+	setup[13] = 0x02U;	// TYPE: a packet with data
+	for ( const auto &part : parts )
+	{
+		std::vector<uint8_t> payload { M17_PACKET_SMS };
+		payload.insert(payload.end(), part.begin(), part.end());
+		payload.push_back(0);
+		CBuffer packet;
+		packet.Append((const uint8_t *)"M17P", 4);
+		for ( const auto &[data, size] : { std::make_pair((const uint8_t *)setup, sizeof(setup)), std::make_pair((const uint8_t *)payload.data(), payload.size()) } )
+		{
+			const uint16_t crc = m17crc.CalcCRC(data, size);
+			packet.Append(data, int(size));
+			packet.Append(uint8_t(crc >> 8));
+			packet.Append(uint8_t(crc));
+		}
+		Send(packet, text.route->target->GetIp());
+	}
+	text.Deliver("delivered");
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////
 // keepalive helpers
 
@@ -796,6 +1136,7 @@ void CM17Protocol::HandleKeepalives(void)
 	EncodeKeepAlivePacket(keepalive);
 
 	// iterate on clients
+	std::vector<std::shared_ptr<CClient>> banned;
 	CClients *clients = g_Reflector.GetClients();
 	auto it = clients->begin();
 	std::shared_ptr<CClient>client = nullptr;
@@ -833,11 +1174,18 @@ void CM17Protocol::HandleKeepalives(void)
 			g_Reflector.GetCallsign().CodeOut(disconnect.data() + 4);
 			Send(disconnect, client->GetIp());
 			std::cout << "M17 client " << client->GetCallsign() << " is no longer allowed to link, disconnected" << std::endl;
-			clients->RemoveClient(client);
+			banned.push_back(client);
 		}
 
 	}
 	g_Reflector.ReleaseClients();
+	for ( const auto &c : banned )
+	{
+		// a private call of its own would keep it: ended first
+		CloseStreamsOf(c->GetIp(), true);
+		g_Reflector.GetClients()->RemoveClient(c);
+		g_Reflector.ReleaseClients();
+	}
 
 	// interlinked reflectors, keepalive with our M17 designator
 	if ( m_bInterlink )
@@ -884,6 +1232,15 @@ std::string CM17Protocol::M17Address(const uint8_t *in)
 	for ( ; coded; coded /= 40 )
 		s += alphabet[coded % 40];
 	return s;
+}
+
+// for the log; "?" for a # address or an invalid one
+std::string CM17Protocol::LogAddress(const uint8_t *in)
+{
+	const std::string s(M17Address(in));
+	if ( !s.empty() )
+		return s;
+	return std::all_of(in, in + 6, [](uint8_t b) { return 0xFF == b; }) ? "@ALL" : "?";
 }
 
 // PARROT, /PARROT or ECHO, also as # address (#PARROT), the echo test
@@ -997,7 +1354,8 @@ bool CM17Protocol::IsValidDvPacket(const CBuffer &Buffer, const CIp &Ip, char pe
 		// as mrefd, only from a source that looks like a callsign
 		if ( !IsM17ClientCallsign(Buffer.data() + 12) )
 		{
-			if ( 0x8000U & m17.GetFrameNumber() )
+			// (a private one: LogRefusedFrame)
+			if ( (0x8000U & m17.GetFrameNumber()) && !(' ' == peerModule && IsPrivateTo(Buffer.data() + 6)) )
 				std::cout << "M17 stream from " << Ip << " dropped, source '" << M17Address(Buffer.data() + 12) << "' doesn't look like a callsign" << std::endl;
 			return false;
 		}

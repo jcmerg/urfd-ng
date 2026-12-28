@@ -35,6 +35,7 @@
 
 #include "Version.h"
 #include "Configure.h"	// CIniSection
+#include "DmrPrivate.h"	// CDmrPrivateProtocol, in the layout check
 
 class CProtocol;
 
@@ -83,14 +84,14 @@ public:
 ////////////////////////////////////////////////////////////////////////////////////////
 // what a plugin and urfd must agree on
 
-#define URFD_PLUGIN_API 1
+#define URFD_PLUGIN_API 3
 
 struct SPluginAbi
 {
 	unsigned api;           // URFD_PLUGIN_API
 	int version;            // CVersion::GetVersion() of the urfd source
 	unsigned flags;         // build options that change class layouts
-	size_t sizes[9];        // of the main classes
+	size_t sizes[10];       // of the main classes
 };
 
 #define URFD_ABI_NO_DHT  0x01u
@@ -111,7 +112,8 @@ struct SPluginAbi
 // so it is used in Plugins.cpp and in URFD_PLUGIN only (Reflector.h, Global.h)
 #define URFD_PLUGIN_ABI_VALUE(ver) SPluginAbi{ URFD_PLUGIN_API, (ver), URFD_ABI_FLAG_DHT | URFD_ABI_FLAG_DEBUG, \
 	{ sizeof(CReflector), sizeof(CProtocol), sizeof(CClient), sizeof(CConfigure), \
-	  sizeof(CPacket), sizeof(CDvHeaderPacket), sizeof(CDvFramePacket), sizeof(CPacketStream), sizeof(SJsonKeys) } }
+	  sizeof(CPacket), sizeof(CDvHeaderPacket), sizeof(CDvFramePacket), sizeof(CPacketStream), sizeof(SJsonKeys), \
+	  sizeof(CDmrPrivateProtocol) } }
 
 // the urfd version of the source tree (Version.h), as CVersion::GetVersion()
 #define URFD_SOURCE_VERSION (0x10000 * URFD_VERSION_MAJOR + 0x100 * URFD_VERSION_MINOR + URFD_VERSION_REVISION)

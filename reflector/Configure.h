@@ -29,10 +29,11 @@
 #include <shared_mutex>
 #include <nlohmann/json.hpp>
 #include "JsonKeys.h"
+#include "PrivateCode.h"
 
 enum class ErrorLevel { fatal, mild };
 enum class ERefreshType { file, http, both };
-enum class ESection { none, names, ip, modules, urf, dplus, dextra, dcs, g3, dmrplus, mmdvm, nxdn, bm, ysf, p25, m17, usrp, dmrid, nxdnid, ysffreq, files, tc, mmdvmclient, echo, svx, svxserver, plugins, extra, admin, dcsclient, ysfclient, dextraclient, dplusclient, callinghome, websocket, dashboard, credentials, openbridge, dht, aprs };
+enum class ESection { none, names, ip, modules, urf, dplus, dextra, dcs, g3, dmrplus, mmdvm, nxdn, bm, ysf, p25, m17, usrp, dmrid, nxdnid, ysffreq, files, tc, mmdvmclient, echo, svx, svxserver, plugins, extra, admin, dcsclient, ysfclient, dextraclient, dplusclient, callinghome, websocket, dashboard, credentials, openbridge, dht, aprs, priv };
 
 // the lines of an ini section in the order of the file: key, value
 using CIniSection = std::vector<std::pair<std::string, std::string>>;
@@ -46,12 +47,9 @@ class CConfigure
 public:
 	// a module's talkgroup ([Modules] TG<M> = <number>), 0 for none
 	unsigned GetModuleTG(char module) const { return Contains(ModuleTGKey(module)) ? GetUnsigned(ModuleTGKey(module)) : 0; }
-	// [Modules] MaxTx<M>, else MaxTx: seconds a transmission on the module may last, 0 = no limit
-	unsigned GetModuleMaxTx(char module) const
-	{
-		if (Contains(ModuleMaxTxKeyOf(module))) return GetUnsigned(ModuleMaxTxKeyOf(module));
-		return Contains(ModuleMaxTxKey) ? GetUnsigned(ModuleMaxTxKey) : 0;
-	}
+	// [Modules] MaxTx<M>, else MaxTx: seconds a transmission on the module may last, 0 = no limit;
+	// for a private channel [Private] MaxTx
+	unsigned GetModuleMaxTx(char module) const;
 	CConfigure();
 	// fills this object from the ini; not while other threads read it: a reload
 	// reads into a new CConfigure and hands its data over with SetData
@@ -100,6 +98,7 @@ private:
 	bool checkModules(std::string &m) const;
 	bool aprsSources(const std::string &value, std::string &list) const;
 	void checkAprs(bool &rval);
+	void checkPrivate();
 	void checkFile(const std::string &section, const std::string &key, const std::string &filepath) const;
 #ifdef INICHECK
 	void checkInterlinkWithoutDht(const std::string &filepath) const;

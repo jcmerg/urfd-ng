@@ -97,11 +97,11 @@ struct SJsonKeys {
 	struct FILES { const std::string pid, white, black, interlink, terminal; }
 	files { "pidFilePath", "whitelistFilePath", "blacklistFilePath", "interlinkFilePath", "g3TerminalFilePath" };
 	// [MMDVMClient]; [MMDVMClient2] to [MMDVMClient9] use MmdvmClientKeys() in MmdvmClientConfig.h
-	struct MMDVMCLIENT { const std::string enable, address, port, localport, dmrid, password, callsign, latitude, longitude, location, description, url, rxfreq, txfreq, software, firmware, fallbackdmrid, blockprotocols, bmapikey, network; }
-	mmdvmclient { "mmdvmcliEnable", "mmdvmcliAddress", "mmdvmcliPort", "mmdvmcliLocalPort", "mmdvmcliDmrId", "mmdvmcliPassword", "mmdvmcliCallsign", "mmdvmcliLatitude", "mmdvmcliLongitude", "mmdvmcliLocation", "mmdvmcliDescription", "mmdvmcliUrl", "mmdvmcliRxFreq", "mmdvmcliTxFreq", "mmdvmcliSoftware", "mmdvmcliFirmware", "mmdvmcliFallbackDmrId", "mmdvmcliBlockProtocols", "mmdvmcliBmApiKey", "mmdvmcliNetwork" };
+	struct MMDVMCLIENT { const std::string enable, address, port, localport, dmrid, password, callsign, latitude, longitude, location, description, url, rxfreq, txfreq, software, firmware, fallbackdmrid, blockprotocols, bmapikey, network, privatecalls; }
+	mmdvmclient { "mmdvmcliEnable", "mmdvmcliAddress", "mmdvmcliPort", "mmdvmcliLocalPort", "mmdvmcliDmrId", "mmdvmcliPassword", "mmdvmcliCallsign", "mmdvmcliLatitude", "mmdvmcliLongitude", "mmdvmcliLocation", "mmdvmcliDescription", "mmdvmcliUrl", "mmdvmcliRxFreq", "mmdvmcliTxFreq", "mmdvmcliSoftware", "mmdvmcliFirmware", "mmdvmcliFallbackDmrId", "mmdvmcliBlockProtocols", "mmdvmcliBmApiKey", "mmdvmcliNetwork", "mmdvmcliPrivateCalls" };
 	// [OpenBridge]: a DMR network linked server to server (OpenBridgeProtocol.h)
-	struct OPENBRIDGE { const std::string enable, address, port, localport, networkid, sourceserver, peerid, passphrase, dialect, autoupgrade, preservesourcepeer, fallbackdmrid, blockprotocols, network; }
-	openbridge { "obpEnable", "obpAddress", "obpPort", "obpLocalPort", "obpNetworkId", "obpSourceServer", "obpPeerId", "obpPassphrase", "obpDialect", "obpAutoUpgrade", "obpPreserveSourcePeer", "obpFallbackDmrId", "obpBlockProtocols", "obpNetwork" };
+	struct OPENBRIDGE { const std::string enable, address, port, localport, networkid, sourceserver, peerid, passphrase, dialect, autoupgrade, preservesourcepeer, fallbackdmrid, blockprotocols, network, privatecalls; }
+	openbridge { "obpEnable", "obpAddress", "obpPort", "obpLocalPort", "obpNetworkId", "obpSourceServer", "obpPeerId", "obpPassphrase", "obpDialect", "obpAutoUpgrade", "obpPreserveSourcePeer", "obpFallbackDmrId", "obpBlockProtocols", "obpNetwork", "obpPrivateCalls" };
 	struct SVX { const std::string enable, host, port, callsign, password, blockprotocols, rxgain, txgain, software; }
 	svx { "svxEnable", "svxHost", "svxPort", "svxCallsign", "svxPassword", "svxBlockProtocols", "svxRxGain", "svxTxGain", "svxSoftware" };
 	struct SVXS { const std::string enable, port, blockprotocols, rxgain, txgain; }
@@ -136,6 +136,10 @@ struct SJsonKeys {
 	// [APRS]: positions to APRS-IS (Aprs.h); Sources<M> and Precision<M> per module, see below
 	struct APRS { const std::string enable, callsign, passcode, server, modules, sources, precision, ssid, latitude, longitude; }
 	aprs { "aprsEnable", "aprsCallsign", "aprsPasscode", "aprsServer", "aprsModules", "aprsSources", "aprsPrecision", "aprsSsid", "aprsLatitude", "aprsLongitude" };
+
+	// [Private]: private calls and messages ("priv": private is a keyword)
+	struct PRIV { const std::string enable, channels, maxtx, locationtimeout, replytimeout, messages, messageformat; }
+	priv { "privEnable", "privChannels", "privMaxTx", "privLocationTimeout", "privReplyTimeout", "privMessages", "privMessageFormat" };
 };
 
 // [APRS] Sources<M> and Precision<M>: a module's own value, before Sources and Precision

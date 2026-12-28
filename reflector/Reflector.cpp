@@ -38,6 +38,7 @@
 #include "Notifier.h"
 #include "Plugins.h"
 #include "ProtocolNames.h"
+#include "ModuleIndex.h"
 #include "ThreadName.h"
 #include <cctype>
 
@@ -120,8 +121,17 @@ bool CReflector::Start(void)
 		// a slot and (below) a codec stream for every module, so [Transcoder] Modules
 		// can change with a reload; the filter takes the modules configured now
 		g_TCServer.SetPassword(g_Configure.GetString(g_Keys.tc.password));
-		g_TCServer.SetAcceptFilter([](char m) { return std::string::npos != g_Configure.GetString(g_Keys.tc.modules).find(m); });
-		if (g_TCServer.Open(g_Configure.GetString(g_Keys.tc.bind), m_Modules, port))
+		// and the private channels, also with [Private] Enable = false: their codec
+		// streams come with the reload that switches it on. Until then the filter
+		// takes no tcd for them. Nothing but g_TCServer lists them as modules
+		std::string codes(m_Modules);
+		for (int n = 0; n < kMaxPrivate; n++)
+		{
+			SetModuleSlot(PrivateCode(n), 26 + n);
+			codes += PrivateCode(n);
+		}
+		g_TCServer.SetAcceptFilter([](char m) { return IsPrivateCode(m) ? g_Private.AcceptsChannel(m) : std::string::npos != g_Configure.GetString(g_Keys.tc.modules).find(m); });
+		if (g_TCServer.Open(g_Configure.GetString(g_Keys.tc.bind), codes, port))
 			return true;
 	}
 
@@ -195,6 +205,10 @@ bool CReflector::Start(void)
 		return true;
 	}
 
+	// private calls ([Private]), nothing when they are off
+	if (g_Private.Start())
+		return true;
+
 	// start one thread per reflector module
 	for (auto c : m_Modules)
 	{
@@ -263,6 +277,8 @@ bool CReflector::Start(void)
 
 bool CReflector::IsTranscoded(char module) const
 {
+	if (IsPrivateCode(module))
+		return g_TCServer.GetFD(module) >= 0;
 	if (!g_Configure.GetUnsigned(g_Keys.tc.port) || std::string::npos == g_Configure.GetString(g_Keys.tc.modules).find(module))
 		return false;
 	return !g_Configure.GetBoolean(g_Keys.tc.automatic) || g_TCServer.GetFD(module) >= 0;
@@ -321,10 +337,15 @@ void CReflector::ReloadConfig(const std::string &configPath)
 		for (auto *mmdvm : m_Protocols.MmdvmClients())
 		{
 			mmdvm->GetTGMap().ReloadStaticFromConfig(MmdvmClientPrefix(mmdvm->GetInstance()), mmdvm->GetName());
+			mmdvm->LoadPrivateCalls();
 			mmdvm->RequestReconnect();
 		}
-		if (auto *obp = m_Protocols.FindByType(EProtocol::openbridge))
-			static_cast<COpenBridgeProtocol *>(obp)->GetTGMap().ReloadStaticFromConfig("obp", "OpenBridge");
+		if (auto *proto = m_Protocols.FindByType(EProtocol::openbridge))
+		{
+			auto *obp = static_cast<COpenBridgeProtocol *>(proto);
+			obp->GetTGMap().ReloadStaticFromConfig("obp", "OpenBridge");
+			obp->LoadPrivateCalls();
+		}
 		CDmrmmdvmProtocol::LoadDynamicTimeout(true);	// a hotspot's dynamic module: the new time from its next check
 
 		auto *svxProto = m_Protocols.FindByType(EProtocol::svxreflector);
@@ -363,6 +384,8 @@ void CReflector::ReloadConfig(const std::string &configPath)
 					g_TCServer.Close(m);
 				}
 
+		g_Private.Reload();
+
 		std::cout << "Configuration reloaded successfully" << std::endl;
 	}
 	catch (const std::exception &e)
@@ -388,6 +411,7 @@ void CReflector::Stop(void)
 	// "malloc_consolidate(): unaligned fastbin chunk" at every stop)
 	for (auto &stream : m_Stream)
 		stream.second->StopCodecStream();
+	g_Private.Stop();
 
 	// stop transcoder comms
 	// if it was never opened, then there is nothing to close;
@@ -659,17 +683,18 @@ void CReflector::EndStream(std::shared_ptr<CPacketStream> stream)
 		// Wait for transcoder pipeline to finish (input queue + pending responses)
 		// Without this, the end-of-TX frame gets lost because ClosePacketStream
 		// sets m_IsOpen=false and CodecStream discards pending transcoder responses
+		// (not once the end is out: CloseStream comes here again, and a tcd that does
+		// not answer must not hold it up, its answers are dropped now)
 		{
 			int waitMs = 0;
-			while ((!stream->IsEmpty() || !stream->IsCodecPipelineEmpty()) && waitMs < 1000)
+			while (!stream->IsEnded() && (!stream->IsEmpty() || !stream->IsCodecPipelineEmpty()) && waitMs < 1000)
 			{
 				std::this_thread::sleep_for(std::chrono::milliseconds(10));
 				waitMs += 10;
 			}
 		}
 
-		if ( !stream->IsLastPushed() )
-			stream->PushEndPacket();
+		stream->PushEndPacket();	// unless it has its last packet
 
 		// and the router has sent it out (it reads the stream's owner while it does)
 		for (int waitMs = 0; !stream->IsEnded() && waitMs < 200; waitMs += 10)
@@ -704,9 +729,17 @@ void CReflector::CloseStream(std::shared_ptr<CPacketStream> stream)
 		EndStream(stream);
 
 		// Wait for output queue to fully drain (router distributes to protocols)
-		while (!stream->IsEmpty())
+		// (at shutdown the routers are gone and nothing drains it)
+		while (!stream->IsEmpty() && keep_running)
 		{
 			std::this_thread::sleep_for(std::chrono::milliseconds(10));
+		}
+
+		// a private call has no module, master or last heard entry
+		if (stream->IsPrivate())
+		{
+			g_Private.Close(stream);
+			return;
 		}
 
 		GetClients();	// lock clients
@@ -953,15 +986,13 @@ void CReflector::RouterThread(const char ThisModule)
 			// the other way round: the source blocks the destination, by type or,
 			// for one MMDVMClient connection, by its name
 			bool reverseBlocked = false;
-			const unsigned dstConn = (*it)->GetMmdvmConnection();
-			auto blocksDst = [&](const CProtocol *p) { return p->IsSourceBlocked(dstProto) || (dstConn && p->IsMmdvmConnectionBlocked(dstConn)); };
 			if (srcInstance)
-				reverseBlocked = blocksDst(srcInstance);	// only the instance the call came from
+				reverseBlocked = srcInstance->BlocksTarget(**it);	// only the instance the call came from
 			else
 			{
 				for (auto sit=m_Protocols.begin(); sit!=m_Protocols.end(); sit++)
 				{
-					if ((*sit)->GetProtocolType() == srcProto && blocksDst((*sit).get()))
+					if ((*sit)->GetProtocolType() == srcProto && (*sit)->BlocksTarget(**it))
 					{ reverseBlocked = true; break; }
 				}
 			}
@@ -1074,6 +1105,8 @@ void CReflector::MaintenanceThread()
 				g_TCServer.TakeReports(reports);
 				for (const auto &r : reports)
 				{
+					if (IsPrivateCode(r.module))
+						continue;	// a private call has no last heard entry
 					GetUsers()->Report(r.module, r.streamid, r.report);
 					ReleaseUsers();
 				}
@@ -1112,7 +1145,7 @@ bool CReflector::IsStreamIdOpen(uint16_t streamid)
 		if ( (it->second->GetStreamId() == streamid) && (it->second->IsOpen()) )
 			return true;
 	}
-	return false;
+	return g_Private.IsStreamIdOpen(streamid);
 }
 
 char CReflector::GetStreamModule(std::shared_ptr<CPacketStream> stream)

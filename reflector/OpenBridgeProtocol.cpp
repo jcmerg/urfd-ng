@@ -28,6 +28,27 @@ static void PutBe32(uint8_t *p, uint32_t v)
 	p[0] = uint8_t(v >> 24); p[1] = uint8_t(v >> 16); p[2] = uint8_t(v >> 8); p[3] = uint8_t(v);
 }
 
+static bool IsTerminator(uint8_t flags)
+{
+	return (flags & MMDVMCLI_FLAG_DATA_SYNC) && (flags & 0x0F) == DMR_DT_TERMINATOR_WITH_LC;
+}
+
+// a private packet: of a text message, not of a call
+static bool IsPrivateData(uint8_t flags)
+{
+	return (flags & MMDVMCLI_FLAG_DATA_SYNC) && (flags & 0x0F) > DMR_DT_TERMINATOR_WITH_LC;
+}
+
+// the DMRD part of a packet as MMDVM has it, with BER and RSSI
+static CBuffer MmdvmDMRD(const uint8_t *dmrd)
+{
+	CBuffer buffer(const_cast<uint8_t *>(dmrd), OBP_DMRD_LENGTH);
+	buffer.ReplaceAt(0, (const uint8_t *)"DMRD", 4);
+	buffer.Append((uint8_t)0);
+	buffer.Append((uint8_t)0);
+	return buffer;
+}
+
 COpenBridgeProtocol::COpenBridgeProtocol() : CMMDVMClientProtocol(std::string("OpenBridge"))
 {
 }
@@ -66,6 +87,7 @@ bool COpenBridgeProtocol::Initialize(const char *type, const EProtocol ptype, co
 	ResolveMaster();
 	m_Network = MmdvmClientNetwork(g_Configure.Contains(k.network) ? g_Configure.GetString(k.network) : "", m_MasterAddress);
 
+	LoadPrivateCalls();
 	ParseBlockProtocols(k.blockprotocols, m_Name);
 	SaveBlockDefaults();
 	m_TGMap.NoTimeslots();
@@ -162,7 +184,12 @@ void COpenBridgeProtocol::Task(void)
 			g_Reflector.ReleaseClients();
 		}
 		Expire(m_Ours, OBP_ENDED_WINDOW);
+		for (auto it = m_PrivateRptr.begin(); it != m_PrivateRptr.end();)
+			it = m_Ours.count(it->first) ? std::next(it) : m_PrivateRptr.erase(it);
+		for (auto it = m_Dropped.begin(); it != m_Dropped.end();)
+			it = (it->second.time() < STREAM_TIMEOUT) ? std::next(it) : m_Dropped.erase(it);
 		Expire(m_Ended, OBP_ENDED_WINDOW);
+		Expire(m_Refused, OBP_ENDED_WINDOW);
 		Expire(m_Quenched, OBP_QUENCH_WINDOW);	// else gone with the call's end
 		// streams of the other end that went quiet without their terminator
 		for (auto it = m_Heard.begin(); it != m_Heard.end();)
@@ -180,6 +207,8 @@ void COpenBridgeProtocol::Task(void)
 	}
 
 	CheckStreamsTimeout();
+	CheckLinkClient();
+	CheckPrivate();
 	HandleQueue();
 }
 
@@ -315,8 +344,11 @@ void COpenBridgeProtocol::HandleOpenBridge(const CBuffer &Buffer, const CIp &Ip)
 		{
 			if (!m_Ended.count(sid))
 			{
-				std::cout << m_Name << ": call on TG" << ((unsigned(d[8]) << 16) | (unsigned(d[9]) << 8) | d[10]) << " dropped, "
-				          << (hops > OBP_MAX_HOPS ? "too many hops" : "its packets are more than 5 s old (is the clock synchronised?)") << std::endl;
+				const char *why = hops > OBP_MAX_HOPS ? "too many hops" : "its packets are more than 5 s old (is the clock synchronised?)";
+				if ((d[15] & 0x40) && IsPrivateOn())
+					DropPrivate(Buffer, why);
+				else
+					std::cout << m_Name << ": call on TG" << ((unsigned(d[8]) << 16) | (unsigned(d[9]) << 8) | d[10]) << " dropped, " << why << std::endl;
 				SendQuench(d + 8, d + 16);
 			}
 			m_Ended[sid].start();
@@ -343,7 +375,9 @@ void COpenBridgeProtocol::HandleOpenBridge(const CBuffer &Buffer, const CIp &Ip)
 		{
 			uint32_t sid;
 			memcpy(&sid, d + 7, 4);
-			if (!m_Quenched.count(sid))
+			if (m_PrivateRptr.count(sid))
+				CutPrivateCall(sid, "the other end wants no more of it (source quench)");
+			else if (!m_Quenched.count(sid))
 				std::cout << m_Name << ": the other end wants no more of our call on TG" << ((unsigned(d[4]) << 16) | (unsigned(d[5]) << 8) | d[6]) << " (source quench)" << std::endl;
 			m_Quenched[sid].start();
 		}
@@ -365,25 +399,110 @@ void COpenBridgeProtocol::TakeDMRD(const uint8_t *dmrd, uint32_t streamId)
 		return;	// our own call come back, or the rest of one that ended
 	const uint8_t flags = dmrd[15];
 	const uint32_t tg = (uint32_t(dmrd[8]) << 16) | (uint32_t(dmrd[9]) << 8) | dmrd[10];
-	if ((flags & 0x40) || !m_TGMap.IsTGMapped(tg))
+	if (flags & 0x40)
 	{
-		// a private call (urfd has none) or a TG the link does not map: FreeDMR
-		// sends every call of its bridges until it is told to stop
+		TakePrivate(dmrd, streamId);
+		return;
+	}
+	if (!m_TGMap.IsTGMapped(tg))
+	{
+		// FreeDMR sends every call of its bridges until it is told to stop
 		SendQuench(dmrd + 8, dmrd + 16);
 		m_Ended[streamId].start();
 		return;
 	}
 	m_Heard[streamId].start();
-	CBuffer buffer(const_cast<uint8_t *>(dmrd), OBP_DMRD_LENGTH);
-	buffer.ReplaceAt(0, (const uint8_t *)"DMRD", 4);
-	buffer.Append((uint8_t)0);	// BER and RSSI, as MMDVM has them
-	buffer.Append((uint8_t)0);
-	OnDMRDPacketIn(buffer);
-	if ((flags & MMDVMCLI_FLAG_DATA_SYNC) && (flags & 0x0F) == DMR_DT_TERMINATOR_WITH_LC)
+	OnDMRDPacketIn(MmdvmDMRD(dmrd));
+	if (IsTerminator(flags))
 	{
 		m_Ended[streamId].start();
 		m_Heard.erase(streamId);
 	}
+}
+
+// a packet of a private call or message: to a station of this reflector, or the other end is told to stop
+void COpenBridgeProtocol::TakePrivate(const uint8_t *dmrd, uint32_t streamId)
+{
+	bool refused = true;
+	if (IsPrivateOn())
+	{
+		const CBuffer buffer = MmdvmDMRD(dmrd);
+		CheckLinkClient();	// the link may have come up just now
+		if (!m_LinkClient)
+			DropPrivate(buffer, "the other end stunned the link");
+		else
+		{
+			OnPrivatePacketIn(buffer, m_LinkIp, false);
+			if (IsPrivateData(dmrd[15]))
+			{
+				if (IsMessageRefused(buffer, *m_LinkClient, 0))
+				{
+					if (!m_Refused.count(streamId))
+						SendQuench(dmrd + 8, dmrd + 16);
+					m_Refused[streamId].start();
+				}
+				return;
+			}
+			// a call is refused or cut when it was opened and has no stream
+			const auto stream = GetStream(DmrdStreamId(buffer, 0), &m_LinkIp);
+			refused = IsPrivateIn(m_LinkIp, 0, streamId) && !(stream && stream->IsPrivate());
+		}
+	}
+	if (refused)
+		SendQuench(dmrd + 8, dmrd + 16);
+	if (refused || IsTerminator(dmrd[15]))
+		m_Ended[streamId].start();
+}
+
+void COpenBridgeProtocol::DropPrivate(const CBuffer &dmrd, const char *why)
+{
+	const uint8_t *d = dmrd.data();
+	if (IsPrivateData(d[15]))
+	{
+		const uint64_t stations = (uint64_t(Be32(d + 4) & 0x00FFFFFF) << 32) | (Be32(d + 7) & 0x00FFFFFF);
+		const auto last = m_Dropped.find(stations);
+		const bool same = last != m_Dropped.end() && last->second.time() < STREAM_TIMEOUT;
+		m_Dropped[stations].start();
+		if (same)
+			return;
+	}
+	PrivateLog(IsPrivateData(d[15]) ? "Private message" : "Private call", dmrd).Drop(why);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////
+// private calls (DmrPrivate.h)
+
+void COpenBridgeProtocol::LoadPrivateCalls(void)
+{
+	const auto &key = g_Keys.openbridge.privatecalls;
+	m_PrivateCalls = g_Configure.Contains(key) && g_Configure.GetBoolean(key);
+}
+
+std::shared_ptr<CClient> COpenBridgeProtocol::LinkClient(uint8_t &slot)
+{
+	slot = 0;
+	return m_PrivateCalls ? m_LinkClient : nullptr;
+}
+
+bool COpenBridgeProtocol::IsLinkUp(void) const
+{
+	return !m_Stunned && !m_MasterIp.AddressIsZero() && (!m_FreeDmr || (m_HeardFrom && m_AliveTimer.time() < OBP_ALIVE_TIMEOUT));
+}
+
+uint32_t COpenBridgeProtocol::PrivateStreamId(const CClient *source, uint32_t)
+{
+	const uint32_t id = NextStreamId();
+	const auto *dmr = dynamic_cast<const CDmrmmdvmClient *>(source);
+	m_PrivateRptr[id] = dmr ? dmr->GetRawDmrId() : 0;
+	return id;
+}
+
+void COpenBridgeProtocol::SendPrivate(CBuffer &dmrd, CClient &)
+{
+	uint32_t sid;
+	memcpy(&sid, dmrd.data() + 16, 4);
+	const auto rptr = m_PrivateRptr.find(sid);
+	SendCall(dmrd, rptr != m_PrivateRptr.end() ? rptr->second : 0);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////
@@ -391,22 +510,10 @@ void COpenBridgeProtocol::TakeDMRD(const uint8_t *dmrd, uint32_t streamId)
 
 void COpenBridgeProtocol::SendDMRD(CBuffer &buffer, char module)
 {
-	if (m_Stunned || buffer.size() < OBP_DMRD_LENGTH)
+	if (buffer.size() < OBP_DMRD_LENGTH)
 		return;
-	uint8_t *d = buffer.data();
-	uint32_t sid;
-	memcpy(&sid, d + 16, 4);
-	m_Ours[sid].start();
-	if (m_Quenched.count(sid))
-	{
-		if ((d[15] & MMDVMCLI_FLAG_DATA_SYNC) && (d[15] & 0x0F) == DMR_DT_TERMINATOR_WITH_LC)
-			m_Quenched.erase(sid);
-		return;
-	}
-
-	const uint8_t flags = d[15];
+	const uint8_t flags = buffer.data()[15];
 	const bool header = (flags & MMDVMCLI_FLAG_DATA_SYNC) && (flags & 0x0F) == DMR_DT_VOICE_LC_HEADER;
-	const bool last = (flags & MMDVMCLI_FLAG_DATA_SYNC) && (flags & 0x0F) == DMR_DT_TERMINATOR_WITH_LC;
 	if (header || !m_SourceRptr.count(module))
 	{
 		// the hotspot or repeater the call comes from, where urfd knows it
@@ -417,9 +524,27 @@ void COpenBridgeProtocol::SendDMRD(CBuffer &buffer, char module)
 			rptr = dmr->GetRawDmrId();
 		m_SourceRptr[module] = rptr;
 	}
-	const uint32_t rptr = m_SourceRptr[module];
+	SendCall(buffer, m_SourceRptr[module]);
+	if (IsTerminator(flags))
+		m_SourceRptr.erase(module);
+}
 
-	d[15] = flags & 0x7F;	// no timeslot on the wire
+void COpenBridgeProtocol::SendCall(CBuffer &dmrd, uint32_t rptr)
+{
+	if (m_Stunned)
+		return;
+	uint8_t *d = dmrd.data();
+	uint32_t sid;
+	memcpy(&sid, d + 16, 4);
+	m_Ours[sid].start();
+	if (m_Quenched.count(sid))
+	{
+		if (IsTerminator(d[15]))
+			m_Quenched.erase(sid);
+		return;
+	}
+
+	d[15] &= 0x7F;	// no timeslot on the wire
 	// FreeDMR wants our ID here, and the repeater in its own field
 	PutBe32(d + 11, (m_PreserveSourcePeer && !m_FreeDmr && rptr) ? rptr : m_NetworkId);
 
@@ -448,11 +573,6 @@ void COpenBridgeProtocol::SendDMRD(CBuffer &buffer, char module)
 		if (!Blake2b(p, 73, p + 73))
 			return;
 		Send(CBuffer(p, OBP_DMRE5_LENGTH), m_MasterIp);
-	}
-	if (last)
-	{
-		m_SourceRptr.erase(module);
-		m_Quenched.erase(sid);
 	}
 }
 
@@ -487,7 +607,7 @@ void COpenBridgeProtocol::SendVersion(void)
 
 void COpenBridgeProtocol::SendQuench(const uint8_t *tg, const uint8_t *streamId)
 {
-	if (!m_FreeDmr)
+	if (!m_FreeDmr || m_Stunned)
 		return;	// a classic end does not know it
 	uint8_t data[7];
 	memcpy(data, tg, 3);

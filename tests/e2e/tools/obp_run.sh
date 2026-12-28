@@ -8,9 +8,14 @@
 cd "$(dirname "$0")/.."
 name=$1; shift
 phases=("$@")
-[ ${#phases[@]} -gt 0 ] || phases=(py-classic py-freedmr py-long hblink3 hblink4 freedmr freedmr-up freedmr1 freedmr4 hblink3-long)
+[ ${#phases[@]} -gt 0 ] || phases=(py-classic py-freedmr py-private-classic py-private-freedmr py-long hblink3 hblink4 freedmr freedmr-up freedmr1 freedmr4 hblink3-long)
 proj="e2e-$name"; dir="out/stacks/$name/obp"
 tools/obp_peers.sh up "$name" || exit 1
+# what the private calls' tests ask of the host: a reload of urfd-a
+ctl="out/stacks/$name/ctl"
+rm -rf "$ctl"; mkdir -p "$ctl"
+tools/hup_watch.sh "$name" "$ctl" & watcher=$!
+trap 'kill "$watcher" 2>/dev/null' EXIT
 rc=0
 for ph in "${phases[@]}"; do
     echo "--- obp phase $ph"
@@ -27,7 +32,7 @@ for ph in "${phases[@]}"; do
     sleep 2
     : > "$log"
     (tools/follow_log.sh "$log" --since "$since" "$proj-urfd-a-1" &)
-    ./stack.sh exec "$name" env OBP_PHASE="$ph" OBP_STACK="$name" \
+    ./stack.sh exec "$name" env OBP_PHASE="$ph" OBP_STACK="$name" PRIVATE_CTL="/e2e/$ctl" \
         pytest -q tests/test_openbridge.py -p no:cacheprovider || rc=1
 done
 tools/obp_peers.sh down "$name"

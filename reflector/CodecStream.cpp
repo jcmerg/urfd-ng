@@ -94,7 +94,7 @@ void CCodecStream::Stop(void)
 		catch (const std::exception &e)
 		{
 			// the destructor calls this too, where a throw would end the process
-			std::cerr << "Codec thread of module '" << m_CSModule << "' ended with: " << e.what() << std::endl;
+			std::cerr << "Codec thread of module '" << ModuleLabel(m_CSModule) << "' ended with: " << e.what() << std::endl;
 		}
 		m_Wake = nullptr;
 	}
@@ -375,7 +375,7 @@ bool CCodecStream::InitCodecStream()
 	catch(const std::exception& e)
 	{
 		m_Wake = nullptr;
-		std::cerr << "Could not start Codec processing on module '" << m_CSModule << "': " << e.what() << std::endl;
+		std::cerr << "Could not start Codec processing on module '" << ModuleLabel(m_CSModule) << "': " << e.what() << std::endl;
 		return true;
 	}
 	return false;
@@ -386,7 +386,9 @@ bool CCodecStream::InitCodecStream()
 
 void CCodecStream::Thread()
 {
-	SetThreadName(std::string("urfd-codec-") + char(std::tolower((unsigned char)m_CSModule)));
+	std::string name = ModuleLabel(m_CSModule);
+	name[0] = char(std::tolower((unsigned char)name[0]));
+	SetThreadName("urfd-codec-" + name);
 	while (keep_running)
 	{
 		Task();
@@ -404,9 +406,9 @@ void CCodecStream::Answer(const STCPacket &pack, uint32_t connection)
 		answerLocked(pack, connection, skipped, mismatch);
 	}
 	if (skipped)
-		std::cerr << "Transcoder lost frames on module " << m_CSModule << ", skipped" << std::endl;
+		std::cerr << "Transcoder lost frames on module " << ModuleLabel(m_CSModule) << ", skipped" << std::endl;
 	if (mismatch)
-		std::cerr << "Transcoder mismatch on module " << m_CSModule << " (stale packet discarded)" << std::endl;
+		std::cerr << "Transcoder mismatch on module " << ModuleLabel(m_CSModule) << " (stale packet discarded)" << std::endl;
 }
 
 // skipped, mismatch: the first of the stream, to be logged

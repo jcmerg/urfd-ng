@@ -94,6 +94,53 @@ ECodecType GetCodec(void) const override { return ECodecType::dmr; }
   streams go to every protocol, as before 4.48.2. That suits a plugin that
   only carries streams on, e.g. a link to another reflector.
 
+### Private calls
+
+A protocol can carry [private calls](CONFIGURATION.md#private-calls) between two stations (`reflector/PrivateCalls.h`, `g_Private`). A protocol whose `CarriesPrivate()` stays false takes no part: its clients are not found and it never gets the packet of such a call.
+
+| Method | Purpose |
+|---|---|
+| `CarriesPrivate()` | `true`: the protocol takes part |
+| `TakePrivateSlot(client, slot, code, pair, own)` | whether the slot (1 or 2, 0 without slots) of the client takes a private call of this pair now, and takes it; `own`: the client itself talks there, which always wins |
+| `FindStation(id, slot)` | the client a DMR ID or callsign could have without having been heard, and its slot; `nullptr` for none |
+| `LinkClient(slot)` | for a link to another network: the client through which a station known nowhere is called, and the slot; `nullptr` for a protocol that is none, or whose link is down or carries no private calls. What comes in through a client with `IsLink()` never goes out through another |
+| `CarriesTexts()` | `true`: the protocol reads its text messages and takes those of other protocols; between two protocols without it no message goes. Two that derive from `CDmrPrivateProtocol` do not read them for each other, their bursts go on as they are |
+| `WaitsForSlot(client, slot, pair)` | `true`: a text for this slot is taken and waits, since a message between the same two stations has it (in either direction); the clients are locked |
+| `DeliverText(text)` | a text (UTF-8) for a client of the protocol, on its own thread: `Task()` has to call `HandleTexts()`. Ends with `text.Deliver(how)` or `text.Drop(why)`, the line in the log; the text itself never goes there |
+
+A protocol that carries them:
+
+- calls `g_Private.Heard(id, client, slot)` for every transmission it accepted, with the clients locked
+- opens a private call with `g_Private.Open(header, from, to, client, slot)` (clients locked), keeps the stream it returns in `m_Streams` like any other, and drops the rest of a transmission `Open` refused
+- logs a call it refuses itself with `SPrivateLog{...}.Drop(reason)`, and ends a running one with `g_Private.Cut(code, how)`: one line with both stations for every call that is not delivered
+- sends the packets whose module is a private code (`IsPrivateCode`) to the target of `g_Private.GetRoute(code)` alone, the route names the target and the stations as its side knows them; a private call never goes to a module
+
+Locks: the clients first, then `g_Private`'s own mutex, never the other way round. `TakePrivateSlot`, `FindStation` and `LinkClient` run on the caller's protocol thread with the clients locked: they may use `g_Reflector.GetLockedClients()` (never `GetClients()`), constants, atomics and data under a lock of their own that is never held while waiting for the clients, and of `g_Private` only `GetRoute`, `IsOpen` and `IsEnabled`. They must not wait, all protocols wait for the clients meanwhile; they touch neither `m_Streams` nor sockets.
+
+A protocol whose clients send and take DMR bursts derives from `CDmrPrivateProtocol` (`reflector/DmrPrivate.h`) instead of `CProtocol` and gets all of this for calls and messages, as `[MMDVM]` has it: it hands over the packets that came in and those of its queue as DMRD packets of 55 bytes, and overrides these hooks. The code is in the urfd executable, a plugin includes only the header. A plugin that carries no private calls stays with `CProtocol`.
+
+| Hook | Purpose |
+|---|---|
+| `SlotOwner(client, slot)` | the `SSlotOwner` of the client's timeslot, `CDmrmmdvmClient` has them; `nullptr` for a client without timeslots, which is never busy |
+| `SendPrivate(dmrd, client)` | sends a packet to a client; the repeater ID in it (`SetRepeaterId`) is the protocol's to set |
+| `LogName()` | the protocol in the log; the same as its clients' `GetProtocolName()`, else one side has two names there |
+| `ClientAt(ip)` | the client a packet comes from; by default the protocol's client at this address |
+| `IsCommand(id)` | whether a private call to this ID links or unlinks a module and is left to the protocol; for `[MMDVM]` 4000 to 4026 and the IDs of its TG map |
+| `Heard(header, client, slot)` | a transmission was accepted; by default it calls `g_Private.Heard` |
+| `PrivateStreamId(source, id)` | the stream ID a call or message going out has in its packets; by default the one urfd has for it. `source`: the client it comes from, `nullptr` for a text urfd wrote itself |
+| `TakesAllPreambles()` | whether a message goes out with every preamble the radio sent; by default with the first of several in a row, MMDVMHost makes its own of it |
+| `IsMessageWaiting(id)` | whether bursts of the message with this stream ID, handed over with `SendPrivate`, still wait in the protocol to be sent; by default none does. The log line of the message waits as long. A protocol that drops them calls `CutPrivateCall(id, why)`, and the line says so |
+| `KeepsSlotForAnswer()` | whether a text that waits for the radio's confirmation keeps the timeslot until its last try, as `[MMDVM]` does. By default it does not: 5 s after a try a group call may take the slot, and the text is dropped (`busy`) if that call has it when the next try is due |
+
+The head of `DmrPrivate.h` says what the protocol's `Task()` and `HandleQueue()` have to call. `CarriesPrivate()` is `true` in this class, a protocol with a switch for private calls overrides it; switched off, no call or message begins and those under way end. `EndPrivateCalls(client, why)` ends the calls from and to one client, with their terminators, and the messages coming in from it, before the protocol removes it. `CutPrivateCall(id, why)` ends the call or message that goes out with this stream ID, for a network that wants no more of it.
+
+Text messages need nothing more. One that comes in as data packets (preamble, header and blocks: control block or data header, rate 1/2, 3/4 or 1) goes to:
+
+- a station of the same protocol or of another one that derives from `CDmrPrivateProtocol`: burst by burst, the 33 bytes unchanged. For another protocol the base class hands each burst over with `PushData(data)`; `SPrivateData` has the route, the data type (`DMR_DT_*`) and the 33 bytes. The target's thread takes them in `CheckPrivate()` and sends them with `SendPrivate()`, with a stream ID and sequence numbers of its own. `PushData` returns `false` when 256 bursts wait; that message is dropped then
+- a station of a protocol that takes texts only, such as M17: the text is read, and handed over with `PushText(text)`; the radio gets its acknowledgements. Texts to a radio come the same way and go out as data packets through `SendPrivate()`, one every 60 ms
+
+The protocol of the caller writes the log line of a message between DMR stations. The protocol of the called one stops a message by setting `data.state->refused` to the reason (a string literal), as `CutPrivateCall` does. After `OnPrivatePacketIn`, `IsMessageRefused(packet, client, slot)` tells whether the packet is of a message that goes nowhere, for a protocol that can tell the other side to stop.
+
 ### Positions
 
 A position a protocol reads goes to `CUsers::Location(const SPosition &)`

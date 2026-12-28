@@ -597,6 +597,21 @@ void CCallsign::CodeIn(const uint8_t *in)
 	}
 }
 
+void CCallsign::SetM17(const std::string &s)
+{
+	const std::string m17_alphabet(M17CHARACTERS);
+	uint64_t coded = 0;
+	for (size_t i = MIN(s.size(), size_t(9)); i-- > 0; )
+	{
+		const auto pos = m17_alphabet.find(s[i]);
+		coded = coded * 40 + (std::string::npos == pos ? 0 : pos);
+	}
+	uint8_t code[6];
+	for (int i = 5; i >= 0; i--, coded >>= 8)
+		code[i] = uint8_t(coded);
+	CodeIn(code);
+}
+
 void CCallsign::CodeOut(uint8_t *out) const
 {
 	memset(out, 0, 6);

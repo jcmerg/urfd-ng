@@ -104,6 +104,10 @@ section > header { display: flex; flex-wrap: wrap; justify-content: space-betwee
 .key.pinned { box-shadow: inset 0 0 0 2px var(--lcd); }
 .key.on.pinned { box-shadow: inset 0 0 0 2px var(--lcd-ink); }
 .key.standby, .mod.standby .lcd { opacity: 0.55; }
+/* private channels: keys of a group of their own, not clickable (no card) */
+.key.priv { cursor: default; }
+#privs { margin-top: 1.25rem; }
+#privs .keys { margin: 0.6rem 0 0; }
 /* balance lanes: a key per lane, lit with the module on it; the bar its last hour against the busiest lane */
 td.lanes-cell { padding: 0.55rem 0.7rem 0.7rem; }
 .lanes { display: flex; flex-wrap: wrap; gap: 0.5rem; }
@@ -434,6 +438,7 @@ table.measure tr.grp, table.measure tr.lanes-row { display: none; }
       <div class="keys" id="keys" hidden></div>
       <p class="empty" id="mods-quiet" hidden>No module on the air. Click a module to keep its card open.</p>
       <div class="mods" id="modules"><p class="empty">Waiting for the first report from tcd</p></div>
+      <div id="privs" hidden></div>
     </section>
 
     <section aria-labelledby="h-ref">
@@ -473,10 +478,11 @@ table.measure tr.grp, table.measure tr.lanes-row { display: none; }
             <div class="row" id="transcode_row" hidden><label for="transcode_direct" title="Between D-Star, DMR/YSF DN and P25/YSF VW, with a codec plugin that can">Direct transcoding</label><select id="transcode_direct"><option value="direct">Transcode from the frames</option><option value="audio">Transcode from the audio</option></select></div>
             <div class="row" id="pool_row" hidden><label for="device_pool">AMBE channels</label><select id="device_pool"><option value="0">Fixed: one per module, in the order below</option><option value="1">Pool: any module, first come</option><option value="2">Balance: round the devices and plugins</option></select></div>
             <div class="row" id="sticky_row" hidden><label for="device_sticky" title="A module keeps its lane while it pauses less than this">QSO keeps its lane</label><select id="device_sticky"></select></div>
+            <div class="row" id="private_row" hidden><label for="private_devices" title="Whether a private call may take an AMBE channel, like a module">Private calls use AMBE devices</label><select id="private_devices"><option value="0">No: codec plugins only</option><option value="1">Yes: like a module</option></select></div>
             <div class="row" id="compand_row" hidden><label for="device_compand">AMBE speech</label><select id="device_compand"><option value="0">Linear, 16 bits</option><option value="1">µ-law, 8 bits</option><option value="3">A-law, 8 bits</option></select></div>
             <div class="row" id="devmods_row" hidden><span class="lbl" id="devmods_lbl">Channels go to</span><div class="order" id="device_modules" role="group" aria-labelledby="devmods_lbl"></div></div>
             <p class="hint state-bad" id="devmods_msg" aria-live="polite"></p>
-            <p class="hint" id="ambe_note" hidden>The AMBE channels and their order count only when D-Star or DMR/YSF DN is set to DVSI hardware</p>
+            <p class="hint" id="ambe_note" hidden>The AMBE channels, their order and the private calls on them count only when D-Star or DMR/YSF DN is set to DVSI hardware</p>
           </div>
         </div>
         <div class="group">
@@ -582,8 +588,17 @@ function signed(v) { v = num(v); return (v >= 0 ? '+' : '−') + (fmtDec1 ? fmtD
 function refOf(label) { var i = String(label).indexOf('/'); return i < 0 ? '' : String(label).slice(0, i); }
 function letterOf(label) { var i = String(label).indexOf('/'); return i < 0 ? String(label) : String(label).slice(i + 1); }
 function refIndex(name) { var r = (data && data.reflectors) || []; for (var i = 0; i < r.length; i++) if (r[i].name === name) return i; return r.length; }
-// modules by reflector (in the order of the Reflector lines), then by letter
-function modSort(a, b) { var d = refIndex(refOf(a)) - refIndex(refOf(b)); return d || (letterOf(a) < letterOf(b) ? -1 : letterOf(a) > letterOf(b) ? 1 : 0); }
+// a private channel (P1, club/P1): its letter is "P" and a number
+function isPriv(label) { return /^P\d+$/.test(letterOf(label)); }
+// modules by reflector (in the order of the Reflector lines), then by letter; the private
+// channels of a reflector after its modules, by number (P2 before P10)
+function modSort(a, b) {
+  var d = refIndex(refOf(a)) - refIndex(refOf(b));
+  if (d) return d;
+  if (isPriv(a) !== isPriv(b)) return isPriv(a) ? 1 : -1;
+  if (isPriv(a)) return letterOf(a).slice(1) - letterOf(b).slice(1);
+  return letterOf(a) < letterOf(b) ? -1 : letterOf(a) > letterOf(b) ? 1 : 0;
+}
 // the letter, with several reflectors the name beneath in small type
 function modMark(label) { var r = refOf(label); return esc(letterOf(label)) + (r ? '<small class="rn">' + esc(r) + '</small>' : ''); }
 // several reflectors: the marks with a name beneath one width (--rn-w on the root), from
@@ -616,7 +631,8 @@ function swMods(mods) {
   return '<span class="sw-mods">' + out + '</span>';
 }
 // a list of modules as the stats give it: letters ("AE") or labels with a space between
-function modList(v) { return Array.isArray(v) ? v.slice() : String(v || '').indexOf('/') >= 0 ? String(v).split(' ').filter(Boolean) : String(v || '').split(''); }
+// (several reflectors, or private channels: "A E P1")
+function modList(v) { return Array.isArray(v) ? v.slice() : /[\/0-9]/.test(v || '') ? String(v).split(' ').filter(Boolean) : String(v || '').split(''); }
 // the legend over a reflector's modules: its name and how many of its regular
 // modules are linked (standby ones are another tcd's normally, not counted)
 function refLegend(name) {
@@ -812,7 +828,7 @@ function setView(v) {
 }
 $('view-cards').addEventListener('click', function () { setView('cards'); });
 $('view-compact').addEventListener('click', function () { setView('compact'); });
-var keys = {}, legends = {};
+var keys = {}, legends = {}, privShown = '';
 function makeKey(mod) {
   var k = document.createElement('button');
   k.type = 'button';
@@ -828,7 +844,9 @@ function makeKey(mod) {
 
 function render() {
   if (!data) return;
-  var cfg = data.config, mods = Object.keys(data.modules).sort(modSort);
+  var cfg = data.config, all = Object.keys(data.modules).sort(modSort);
+  // the private channels are a group of their own below the modules: no cards
+  var mods = all.filter(function (m) { return !data.modules[m].private; });
   rnWidth();
   var box = $('modules');
   if (mods.join() !== Object.keys(cards).sort(modSort).join()) {
@@ -909,6 +927,28 @@ function render() {
     legends[r].forEach(function (h) { if (h.innerHTML !== html) h.innerHTML = html; });
     legends[r][0].hidden = !mods.some(function (m) { return refOf(m) === r && !cards[m].el.hidden; });
   });
+
+  // the private channels (private calls), a group of their own: the ones in use as a key
+  // with the source and the level after the AGC, the idle ones only counted in the legend.
+  // Nothing says who talks: tcd does not know
+  var groups = [], byRef = {}, privHtml = '';
+  all.forEach(function (k) {
+    if (!data.modules[k].private) return;
+    var r = refOf(k);
+    if (!byRef[r]) { byRef[r] = []; groups.push(r); }
+    byRef[r].push(k);
+  });
+  groups.forEach(function (r) {
+    var used = byRef[r].filter(function (k) { var m = data.modules[k]; return m.codec_in !== 'none' && m.idle < 2; });
+    privHtml += '<h3 class="rgrp">' + (r ? esc(r) + '<span>, private calls' : 'Private calls<span>') + ', ' + used.length + ' of ' + byRef[r].length + ' channels in use</span></h3>' +
+      (used.length ? '<div class="keys">' + used.map(function (k) {
+        var m = data.modules[k];
+        return '<div class="key priv on" title="Private channel ' + esc(k) + ': ' + esc(sourceName(m.codec_in)) + (m.lane ? ', on ' + esc(m.lane) : '') + '"><b>' + esc(letterOf(k)) + '</b><span>' +
+          esc(sourceName(m.codec_in)) + '</span><span class="kbar"><i style="width:' + pos(m.rms_out) + '%"></i></span></div>';
+      }).join('') + '</div>' : '');
+  });
+  if (privHtml !== privShown) { $('privs').innerHTML = privHtml; privShown = privHtml; }
+  $('privs').hidden = !privHtml;
 
   // vocoders: DVSI devices and the codecs of codec plugins
   // hardware: the AMBE devices and their channels; software: codec plugins and tcd's own vocoders
@@ -1050,6 +1090,7 @@ function render() {
   $('device_modules').dataset.n = hwn;
   devmodsRender(modList(data.config.device_modules), hwn);
   if (document.activeElement !== $('device_compand')) $('device_compand').value = String(data.config.device_compand || 0);
+  if (document.activeElement !== $('private_devices')) $('private_devices').value = data.config.private_devices ? '1' : '0';
   // Transcode as well: another browser or the API may have switched it
   if (document.activeElement !== $('transcode_direct')) $('transcode_direct').value = data.config.transcode_direct === false ? 'audio' : 'direct';
 
@@ -1188,6 +1229,8 @@ function loadCodecs(codecs) {
   $('device_pool').options[2].hidden = $('device_pool').options[2].disabled = !data.balance_available;
   stickyOptions(data.config.device_sticky);
   $('sticky_row').hidden = data.config.device_pool !== 2;
+  $('private_row').hidden = !data.pool_available;
+  $('private_devices').value = data.config.private_devices ? '1' : '0';
   $('compand_row').hidden = !data.pool_available;
   $('device_compand').value = String(data.config.device_compand || 0);
   $('codec_group').hidden = !any && !data.pool_available && !data.transcode_available;
@@ -1196,7 +1239,7 @@ function loadCodecs(codecs) {
 // the AMBE rows (channels, order, speech) only count for a mode on the DVSI hardware: dimmed with a note otherwise
 function ambeNote() {
   var used = ['dstar', 'dmr'].some(function (k) { return $('codec_' + k).value === 'dvsi'; });
-  ['pool_row', 'sticky_row', 'devmods_row', 'compand_row'].forEach(function (id) { $(id).classList.toggle('idle', !used); });
+  ['pool_row', 'sticky_row', 'devmods_row', 'private_row', 'compand_row'].forEach(function (id) { $(id).classList.toggle('idle', !used); });
   $('ambe_note').hidden = used || !data.pool_available;
 }
 $('device_pool').addEventListener('change', function (e) { post('api/pool', { channels: ['fixed', 'pool', 'balance'][+e.target.value] }); });
@@ -1291,6 +1334,7 @@ $('device_modules').addEventListener('drop', function (e) {
   devmodsDrag = '';
 });
 // the speech packets of the AMBE devices: each is opened again for it when its streams are done
+$('private_devices').addEventListener('change', function (e) { post('api/private', { devices: e.target.value === '1' }); });
 $('device_compand').addEventListener('change', function (e) { post('api/compand', { compand: { '0': 'linear', '1': 'ulaw', '3': 'alaw' }[e.target.value] }); });
 // the table is built anew with every stats change (about each second with streams on
 // the air), and a button replaced between press and release never gets its click:

@@ -1,0 +1,103 @@
+#!/bin/sh
+# The [Private] section as inicheck reads it: the keys and ranges, the defaults.
+# usage: inicheck_private.sh [path of inicheck]
+INICHECK=${1:-../../reflector/inicheck}
+EXAMPLE=../../config/urfd.ini
+TMP=$(mktemp -d) || exit 1
+trap 'rm -rf "$TMP"' EXIT
+fails=0
+
+# the example as build.yml prepares it, plus the lines given here as a [Private] section
+run() {
+	sed -e 's/^Callsign = URF???/Callsign = URF001/' -e 's/^IPv4Binding = .*/&\nIPv4External = 192.0.2.1/' "$EXAMPLE" > "$TMP/urfd.ini"
+	[ $# -gt 0 ] && { echo "[Private]"; for l in "$@"; do echo "$l"; done; } >> "$TMP/urfd.ini"
+	"$INICHECK" -v "$TMP/urfd.ini" 2>&1
+}
+
+# expect NAME PATTERN OUTPUT: the output has the pattern
+expect() {
+	if ! printf '%s\n' "$3" | grep -q -- "$2"; then echo "FAIL $1: no '$2'"; fails=$((fails + 1)); fi
+}
+# expect_not NAME PATTERN OUTPUT
+expect_not() {
+	if printf '%s\n' "$3" | grep -q -- "$2"; then echo "FAIL $1: found '$2'"; fails=$((fails + 1)); fi
+}
+
+out=$(run "Enable = true" "Channels = 3" "MaxTx = 120" "LocationTimeout = 60" "ReplyTimeout = 5" "Messages = false")
+expect_not accepted "Private" "$out"
+expect_not accepted "ERROR" "$out"
+expect accepted '"privEnable": true' "$out"
+expect accepted '"privChannels": 3' "$out"
+expect accepted '"privMaxTx": 120' "$out"
+expect accepted '"privLocationTimeout": 60' "$out"
+expect accepted '"privReplyTimeout": 5' "$out"
+expect accepted '"privMessages": false' "$out"
+
+# no section: the defaults
+out=$(run)
+expect_not omitted "Private" "$out"
+expect omitted '"privEnable": false' "$out"
+expect omitted '"privChannels": 8' "$out"
+expect omitted '"privMaxTx": 0' "$out"
+expect omitted '"privLocationTimeout": 1440' "$out"
+expect omitted '"privReplyTimeout": 10' "$out"
+expect omitted '"privMessages": true' "$out"
+expect omitted '"privMessageFormat": "motorola"' "$out"
+
+# the ends of the ranges are in, one beyond is not
+for pair in "Channels 0 26 27" "MaxTx 0 3600 3601" "LocationTimeout 1 10080 0" "LocationTimeout 1 10080 10081" "ReplyTimeout 0 1440 1441"; do
+	set -- $pair
+	out=$(run "$1 = $2" "$1 = $3")
+	expect_not "range $1" "Private $1" "$out"
+	out=$(run "$1 = $4")
+	expect "range $1 $4" "Private $1" "$out"
+done
+
+out=$(run "Foo = 1")
+expect unknown "Unexpected parameter: 'Foo'" "$out"
+# one of two words in any case
+for f in Motorola:motorola STANDARD:standard; do
+	out=$(run "MessageFormat = ${f%:*}")
+	expect_not messageformat "ERROR" "$out"
+	expect messageformat "\"privMessageFormat\": \"${f#*:}\"" "$out"
+done
+out=$(run "MessageFormat = hytera")
+expect messageformat "MessageFormat = hytera: only motorola or standard is known" "$out"
+expect messageformat '"privMessageFormat": "motorola"' "$out"
+
+# PrivateCalls of the MMDVMClient connections: off by default, a named one takes it from [MMDVMClient]
+links() {
+	{ cat "$TMP/base.ini"; for l in "$@"; do echo "$l"; done; } > "$TMP/urfd.ini"
+	"$INICHECK" -v "$TMP/urfd.ini" 2>&1
+}
+sed -e 's/^Callsign = URF???/Callsign = URF001/' -e 's/^IPv4Binding = .*/&\nIPv4External = 192.0.2.1/' -e '/^\[MMDVMClient\]/,/^\[/{/^\[MMDVMClient\]/!{/^\[/!d;};}' -e '/^\[MMDVMClient\]/d' "$EXAMPLE" > "$TMP/base.ini"
+login="[MMDVMClient]|Enable = true|MasterAddress = 192.0.2.2|MasterPort = 62031|DmrId = 1234567|Password = x|Callsign = N0CALL"
+links_ini() { oldifs=$IFS; IFS='|'; set -- $1; IFS=$oldifs; links "$@"; }
+out=$(links_ini "$login|TG91 = A")
+expect_not link_default "ERROR" "$out"
+expect_not link_default 'PrivateCalls": true' "$out"
+out=$(links_ini "$login|TG91 = A|PrivateCalls = true")
+expect_not link_on "ERROR" "$out"
+expect_not link_on "Unexpected parameter" "$out"
+expect link_on '"mmdvmcliPrivateCalls": true' "$out"
+out=$(links_ini "$login|PrivateCalls = true|[MMDVMClient.01]|TG91 = A|[MMDVMClient.02]|TG92 = A|PrivateCalls = false")
+expect_not link_named "ERROR" "$out"
+expect link_named 'PrivateCalls": true' "$out"
+expect link_named 'PrivateCalls": false' "$out"
+
+# the same of [OpenBridge]
+obp="[OpenBridge]|Enable = true|TargetAddress = obp.example.net|TargetPort = 62035|NetworkId = 1234567|Passphrase = x|TG91 = A"
+out=$(links_ini "$obp")
+expect_not obp_default "ERROR" "$out"
+expect_not obp_default 'PrivateCalls": true' "$out"
+out=$(links_ini "$obp|PrivateCalls = true")
+expect_not obp_on "ERROR" "$out"
+expect_not obp_on "Unexpected parameter" "$out"
+expect obp_on '"obpPrivateCalls": true' "$out"
+
+# the example is untouched by a section that is not there
+sed -e 's/^Callsign = URF???/Callsign = URF001/' -e 's/^IPv4Binding = .*/&\nIPv4External = 192.0.2.1/' "$EXAMPLE" > "$TMP/urfd.ini"
+"$INICHECK" -q "$TMP/urfd.ini" > /dev/null 2>&1 || { echo "FAIL example: inicheck -q"; fails=$((fails + 1)); }
+
+[ $fails -eq 0 ] && echo "inicheck_private: ok"
+exit $fails

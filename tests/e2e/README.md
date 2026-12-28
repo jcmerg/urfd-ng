@@ -58,15 +58,16 @@ cd tests/e2e
 | `p25m17usrp` | P25, M17 and USRP (AllStar) |
 | `svx` | SvxLink nodes on the SVX server and the SvxReflector client between urfd-a and urfd-b |
 | `lost` | short gaps in D-Star and DMR streams filled by urfd |
-| `ambe`, `ambemany`, `ambe3000` | tcd's AMBE device handling against pretend DV3003/DV3000 sticks (`tools/fake_ambe.py`, `tools/ambe_stack.sh`), no hardware needed |
+| `ambe`, `ambemany`, `ambe3000` | tcd's AMBE device handling against pretend DV3003/DV3000 sticks (`tools/fake_ambe.py`, `tools/ambe_stack.sh`), no hardware needed; `ambemany` also runs tcd against a reflector that is a script (`tools/tcd_link.py`: private channels, a vocoder for only one of D-Star and DMR) |
 | `report` | tcd's stream report in the last heard entries |
-| `obp` | urfd-a's OpenBridge against HBlink3, HBlink4, FreeDMR and a Python peer (`tools/obp_run.sh`) |
+| `obp` | urfd-a's OpenBridge against HBlink3, HBlink4, FreeDMR and a Python peer, with the Python peer also private calls and messages (`tools/obp_run.sh`) |
 | `dcszero` | a DCS reflector that sends only stream id 0 (`tools/dcszero_run.sh`) |
 | `standby` | a standby tcd taking over from tcd-a (`tools/standby_run.sh`) |
 | `multiref` | one tcd for both reflectors (`tools/multiref_run.sh`) |
 | `tcdcodecs` | P25 and M17 on tcd's built-in vocoders, per tcd-a configuration `op25`, `nop25`, `nobuiltin` (`tools/tcdcodecs_run.sh`) |
 | `modaccess` | per-module protocol access and `HideUnlisted` |
 | `aprs` | the `[APRS]` upload to a pretend APRS-IS server in the runner (`tools/fake_aprsis.py`, `tools/aprs_run.sh`) |
+| `private` | private calls and messages (`[Private]`) between hotspots and M17 clients, and over MMDVMClient connections to two simulated masters: who hears them, the slots, late entry, logouts, and that nothing about them shows; without tcd, with a frozen one, a standby one, one for both reflectors and one with a pretend AMBE device (`tools/private_run.sh`, in phases) |
 | `ipv6` | every protocol over IPv6, audio between IPv4 and IPv6 clients |
 | `ipv4only` | both reflectors without IPv6 |
 | `matrix`, `matrix6` | the cross-protocol matrix: every protocol to every other (`tests/matrix.py`), over IPv4 or IPv6 |
@@ -231,6 +232,8 @@ and the pytest runs of `E2E_RUN` scripts):
 - `@pytest.mark.needs_ambe`: the test needs an AMBE vocoder (D-Star or DMR transcoded by
   tcd, or AMBE coded by the runner's vocoder); skipped without a codec plugin.
 - `@pytest.mark.slow`: the test mostly waits for timers; skipped with `-q`.
+- `@pytest.mark.phase("<name>")`: the test runs only in that phase of its group (`E2E_PHASE`,
+  set by the group's run script).
 - A test that hangs fails after 600 s (pytest-timeout); `@pytest.mark.timeout(<s>)` gives a
   test longer.
 
@@ -297,6 +300,14 @@ checks the plugin discovery, `--list`, the overlay order and the compose overrid
 the fixture plugins in `selftest/plugins/` (`E2E_PLUGIN_DIRS`, colon-separated plugin
 directories, points discovery there). It needs no Docker. `python3 -m pytest
 tools/test_ini_patch.py` (pytest on the host) tests the fragment syntax.
+
+## Checking a DMR network by hand
+
+`tools/bm_private.py --config FILE` logs in to a DMR master as a hotspot, makes a private
+call to 9990 (the parrot) and reports whether the answer came as a private call from 9990, or
+what came instead (see `-h` for the config file). It logs in to a real network, so only the
+operator runs it, by hand; no test does. `python3 -m pytest tools/test_bm_private.py` tests it
+against the simulated master, needing neither urfd nor Docker.
 
 ## Third-party material
 

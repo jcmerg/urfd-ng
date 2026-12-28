@@ -48,6 +48,10 @@ public:
 	std::string GetTCMods(void) const { return tcmods; }
 	// StandbyModules: modules taken only while no other tcd has them (codes)
 	const std::string &GetStandbyMods(void) const { return standbymods; }
+	// GetTCMods, then the private channels of all reflectors (PrivateChannels)
+	const std::string &GetAllMods(void) const { return allmods; }
+	// PrivateDevices: the private channels may use the AMBE devices too, not only the codec plugins
+	bool GetPrivateDevices(void) const { return private_devices; }
 	// the one reflector of ServerAddress/Port/Password, or the first Reflector line
 	std::string GetAddress(void) const { return address; }
 	const std::string &GetPassword(void) const { return password; }
@@ -148,9 +152,10 @@ public:
 	const std::string &GetCodecChoice(int choice) const { return codec_choice[choice]; }
 
 private:
-	std::string tcmods, standbymods, devicemods, address, password, ini_path;
+	std::string tcmods, standbymods, allmods, devicemods, address, password, ini_path;
 	std::vector<std::string> device_serials, mixed_serials;
 	bool no_devices = false;
+	bool private_devices = false;
 	int device_channels = 0;
 	int device_sticky = 10;
 	int device_compand = 0;

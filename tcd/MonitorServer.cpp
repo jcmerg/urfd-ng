@@ -149,14 +149,19 @@ std::string CMonitorServer::BuildStatsJson()
 		const int idx = ModuleSlot(mod);
 		if (idx == kModuleOther) continue;
 		auto &m = g_Stats.modules[idx];
+		// a private channel the reflector does not take (private calls off there, an older urfd)
+		if (g_Modules.IsPrivate(mod) && !m.linked.load(std::memory_order_relaxed)) continue;
 
 		if (!first) js << ",";
 		first = false;
 
+		// a private channel shows its load and vocoder, not who talks: no stream id
+		const bool priv = g_Modules.IsPrivate(mod);
 		js << "\"" << jlabel(mod) << "\":{"
-		   << "\"codec_in\":\"" << codec_name(m.codec_in.load(std::memory_order_relaxed)) << "\""
+		   << "\"private\":" << (priv ? "true" : "false")
+		   << ",\"codec_in\":\"" << codec_name(m.codec_in.load(std::memory_order_relaxed)) << "\""
 		   << ",\"last_codec\":\"" << codec_name(m.last_codec.load(std::memory_order_relaxed)) << "\""
-		   << ",\"stream_id\":" << m.stream_id.load(std::memory_order_relaxed)
+		   << ",\"stream_id\":" << (priv ? 0 : m.stream_id.load(std::memory_order_relaxed))
 		   << ",\"rms_in\":" << m.rms_in.load(std::memory_order_relaxed)
 		   << ",\"peak_in\":" << m.peak_in.load(std::memory_order_relaxed)
 		   << ",\"rms_out\":" << m.rms_out.load(std::memory_order_relaxed)
@@ -175,7 +180,7 @@ std::string CMonitorServer::BuildStatsJson()
 	}
 	js << "},\"devices\":[";
 	const bool fixed = g_Stats.config.device_pool.load(std::memory_order_relaxed) == 0;
-	const std::string order(fixed ? g_Stats.DeviceOrder(g_Conf.GetTCMods()) : std::string());
+	const std::string order(!fixed ? std::string() : g_Stats.DeviceOrder(g_Stats.config.private_devices.load(std::memory_order_relaxed) ? g_Conf.GetAllMods() : g_Conf.GetTCMods()));
 	for (int i = 0; i < g_Stats.num_devices; i++)
 	{
 		auto &d = g_Stats.devices[i];
@@ -334,6 +339,7 @@ std::string CMonitorServer::BuildStatsJson()
 	   << ",\"device_sticky\":" << g_Stats.config.device_sticky.load()
 	   << ",\"device_modules\":" << DeviceModulesJson(g_Stats.DeviceOrder(g_Conf.GetTCMods()))
 	   << ",\"device_compand\":" << g_Stats.config.device_compand.load()
+	   << ",\"private_devices\":" << (g_Stats.config.private_devices.load() ? "true" : "false")
 	   << "}}";
 
 	return js.str();
@@ -627,6 +633,26 @@ int CMonitorServer::HandleRest(const std::string &uri, const std::string &body, 
 		reply = "{\"status\":\"ok\"}";
 		return 200;
 	}
+	else if (uri == "/api/private" && !body.empty())
+	{
+		// POST {"devices": true|false}: PrivateDevices for the streams that start from now
+		// on, whether the private channels may use the AMBE devices too; Save keeps it
+		bool on;
+		if (!json_get_bool(body.c_str(), body.size(), "devices", on))
+		{
+			reply = "{\"status\":\"error\",\"message\":\"devices: true or false expected\"}";
+			return 400;
+		}
+		if (!g_Stats.pool_available.load())
+		{
+			reply = "{\"status\":\"error\",\"message\":\"no AMBE channels\"}";
+			return 400;
+		}
+		if (g_Stats.config.private_devices.exchange(on) != on)
+			std::cout << "Monitor: private calls " << (on ? "use" : "do not use") << " the AMBE devices for new streams" << std::endl;
+		reply = "{\"status\":\"ok\"}";
+		return 200;
+	}
 	else if (uri == "/api/devmods" && !body.empty())
 	{
 		// POST {"modules": "SF"} (one reflector) or {"modules": ["main/S", "club/A"]}
@@ -664,7 +690,7 @@ int CMonitorServer::HandleRest(const std::string &uri, const std::string &body, 
 			return 400;
 		}
 		const std::string before(g_Stats.DeviceOrder(mods));
-		g_Stats.SetDeviceOrder(first, mods);
+		g_Stats.SetDeviceOrder(first, g_Conf.GetAllMods());	// the private channels stay last
 		const std::string order(g_Stats.DeviceOrder(mods));
 		if (order != before)
 			std::cout << "Monitor: the fixed AMBE channels go to the modules in the order " << g_Modules.Labels(order, ' ') << " for new streams" << std::endl;
@@ -1431,7 +1457,7 @@ bool CMonitorServer::SaveConfig(const std::string &ini_path)
 	bool codecWritten[kNumChoices] = {};
 	bool ownWritten = own_lines.empty();
 	auto codecLine = [](int k) { return g_Stats.codec_options[k][g_Stats.config.codec_choice[k].load()]; };
-	bool viewWritten = false, poolWritten = false, stickyWritten = false, compandWritten = false, transcodeWritten = false, orderWritten = false;
+	bool viewWritten = false, poolWritten = false, stickyWritten = false, compandWritten = false, transcodeWritten = false, orderWritten = false, privateWritten = false;
 	// DeviceModules: the whole order; not written anew while it is that of Modules
 	const std::string codes(g_Stats.DeviceOrder(g_Conf.GetTCMods()));
 	const std::string order(g_Modules.Labels(codes, ' '));	// as read: letters with one reflector
@@ -1441,6 +1467,7 @@ bool CMonitorServer::SaveConfig(const std::string &ini_path)
 	const char *pool_name = channel_modes[std::clamp(pool, 0, 2)];
 	const int sticky = g_Stats.config.device_sticky.load();
 	const int compand = g_Stats.config.device_compand.load();
+	const bool privateDevices = g_Stats.config.private_devices.load();
 	static const char *views[] = { "auto", "cards", "compact" };
 	const int view = std::clamp(g_Stats.config.monitor_view.load(), 0, 2);
 	// a following key the ini lacks, off its default, comes after the line it follows
@@ -1499,6 +1526,7 @@ bool CMonitorServer::SaveConfig(const std::string &ini_path)
 			if (key == "DeviceChannels" && g_Stats.pool_available.load()) { out << key << " = " << pool_name << "\n"; poolWritten = true; continue; }
 			if (key == "DeviceSticky" && g_Stats.pool_available.load()) { out << key << " = " << sticky << "\n"; stickyWritten = true; continue; }
 			if (key == "DeviceModules" && g_Stats.pool_available.load()) { out << key << " = " << order << "\n"; orderWritten = true; continue; }
+			if (key == "PrivateDevices" && g_Stats.pool_available.load()) { out << key << " = " << (privateDevices ? "on" : "off") << "\n"; privateWritten = true; continue; }
 			if (key == "DeviceCompand" && g_Stats.pool_available.load()) { out << key << " = " << CompandName(compand) << "\n"; compandWritten = true; continue; }
 			const int k = ChoiceOfIni(key);
 			if (k >= 0 && g_Stats.codec_options[k].size() > (g_CodecChoices[k].own ? 1u : 0u))
@@ -1539,13 +1567,15 @@ bool CMonitorServer::SaveConfig(const std::string &ini_path)
 			out << g_CodecChoices[k].ini << " = " << codecLine(k) << "\n";
 	if (!viewWritten && view != 0)
 		out << "MonitorView = " << views[view] << "\n";
-	if (!poolWritten && pool)
+	if (!poolWritten && g_Stats.pool_available.load() && pool)
 		out << "DeviceChannels = " << pool_name << "\n";
 	if (!stickyWritten && g_Stats.pool_available.load() && sticky != 10)
 		out << "DeviceSticky = " << sticky << "\n";
 	if (!orderWritten && g_Stats.pool_available.load() && codes != g_Conf.GetTCMods())
 		out << "DeviceModules = " << order << "\n";
-	if (!compandWritten && compand)
+	if (!privateWritten && g_Stats.pool_available.load() && privateDevices)
+		out << "PrivateDevices = on\n";
+	if (!compandWritten && g_Stats.pool_available.load() && compand)
 		out << "DeviceCompand = " << CompandName(compand) << "\n";
 	if (!transcodeWritten && !direct)
 		out << "Transcode = audio\n";

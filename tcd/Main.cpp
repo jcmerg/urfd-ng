@@ -23,6 +23,7 @@
 
 #include "Controller.h"
 #include "Configure.h"
+#include "ModuleMap.h"
 #include "TcdStats.h"
 #include "MonitorServer.h"
 #include "StatsLogger.h"
@@ -108,6 +109,7 @@ int main(int argc, char *argv[])
 	for (int k = 0; k < CConfigure::kSameModes; k++)
 		g_Stats.config.same_mode[k].store(g_Conf.GetSameMode(k));
 	g_Stats.config.transcode_direct.store(g_Conf.GetTranscodeDirect());
+	g_Stats.config.private_devices.store(g_Conf.GetPrivateDevices());
 
 	if (g_Cont.Start())
 		return EXIT_FAILURE;
@@ -117,10 +119,13 @@ int main(int argc, char *argv[])
 	// Start monitor server (web dashboard + stats socket)
 	if (g_Conf.GetMonitorEnabled())
 	{
-		g_Stats.module_codes = g_Conf.GetTCMods();
+		g_Stats.module_codes = g_Conf.GetAllMods();
 		for (char m : g_Conf.GetStandbyMods())
 			if (ModuleSlot(m) != kModuleOther)
 				g_Stats.modules[ModuleSlot(m)].standby = true;
+		for (char m : g_Stats.module_codes)
+			if (g_Modules.IsPrivate(m))
+				g_Stats.modules[ModuleSlot(m)].standby = g_Modules.Reflector(g_Modules.ReflectorOf(m)).privStandby;
 		g_Monitor.Start(g_Conf.GetMonitorBindAddress(), g_Conf.GetMonitorHttpPort(), g_Conf.GetMonitorStatsPort(), g_Conf.GetMonitorUser(), g_Conf.GetMonitorPassword());
 	}
 

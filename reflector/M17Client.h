@@ -18,6 +18,7 @@
 
 #include "Defines.h"
 #include "Client.h"
+#include "SlotOwner.h"
 
 // simple and listen-only clients are nodes, reflector and legacy are the modules of an
 // interlinked mrefd (>= 1.0, or older with the legacy addressing)
@@ -46,8 +47,13 @@ public:
 	bool IsListenOnly(void) const               { return EM17ClientType::listenonly == m_Type; }
 	bool IsReflector(void) const                { return EM17ClientType::reflector == m_Type || EM17ClientType::legacy == m_Type; }
 
+	// the call it has now: it hears or talks in one at a time, as a DMR timeslot does.
+	// A module's traffic only waits for a private call, not for another module's
+	SSlotOwner &Slot(void)                      { return m_Slot; }
+
 protected:
 	EM17ClientType m_Type;
+	SSlotOwner m_Slot;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////

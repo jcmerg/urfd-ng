@@ -106,6 +106,7 @@
 #define JDASHBOARD               "Dashboard"
 #define JDHT                     "DHT"
 #define JAPRS                    "APRS"
+#define JPRIVATE                 "Private"
 #define JWHITELISTPATH           "WhitelistPath"
 #define JXMLPATH                 "XmlPath"
 #define JYSF                     "YSF"
@@ -332,6 +333,8 @@ bool CConfigure::ReadData(const std::string &path)
 				section = ESection::dht;
 			else if (0 == hname.compare(JAPRS))
 				section = ESection::aprs;
+			else if (0 == hname.compare(JPRIVATE))
+				section = ESection::priv;
 			else if (0 == hname.compare(JDCSCLIENT))
 				section = ESection::dcsclient;
 			else if (0 == hname.compare(JOPENBRIDGE))
@@ -817,6 +820,8 @@ bool CConfigure::ReadData(const std::string &path)
 					data[ck.bmapikey] = value;
 				else if (0 == key.compare("Network"))
 					data[ck.network] = value;
+				else if (0 == key.compare("PrivateCalls"))
+					data[ck.privatecalls] = IS_TRUE(value[0]);
 				else if (0 == key.compare("TS1") || 0 == key.compare("TS2"))
 					data[MmdvmClientPrefix(cliInstance) + key] = value;	// the modules' talkgroups on this timeslot, resolved below
 				else if (0 == key.compare(0, 2, "TG"))
@@ -876,6 +881,8 @@ bool CConfigure::ReadData(const std::string &path)
 					data[ok.blockprotocols] = value;
 				else if (0 == key.compare("Network"))
 					data[ok.network] = value;
+				else if (0 == key.compare("PrivateCalls"))
+					data[ok.privatecalls] = IS_TRUE(value[0]);
 				else if (0 == key.compare("TGs"))
 					data["obpAutoTGs"] = value;	// auto: every module with a talkgroup, resolved below
 				else if (0 == key.compare("Modules"))
@@ -1162,6 +1169,31 @@ bool CConfigure::ReadData(const std::string &path)
 						else
 							data[lat ? g_Keys.aprs.latitude : g_Keys.aprs.longitude] = value;
 					}
+				}
+				else
+					badParam(key);
+				break;
+			case ESection::priv:
+				if (0 == key.compare(JENABLE))
+					data[g_Keys.priv.enable] = IS_TRUE(value[0]);
+				else if (0 == key.compare("Channels"))
+					data[g_Keys.priv.channels] = getUnsigned(value, "Private Channels", 0, kMaxPrivate, 8);
+				else if (0 == key.compare("MaxTx"))
+					data[g_Keys.priv.maxtx] = getUnsigned(value, "Private MaxTx", 0, 3600, 0);
+				else if (0 == key.compare("LocationTimeout"))
+					data[g_Keys.priv.locationtimeout] = getUnsigned(value, "Private LocationTimeout", 1, 10080, 1440);
+				else if (0 == key.compare("ReplyTimeout"))
+					data[g_Keys.priv.replytimeout] = getUnsigned(value, "Private ReplyTimeout", 0, 1440, 10);
+				else if (0 == key.compare("Messages"))
+					data[g_Keys.priv.messages] = IS_TRUE(value[0]);
+				else if (0 == key.compare("MessageFormat"))
+				{
+					std::string f(value);
+					for (auto &c : f) c = char(std::tolower((unsigned char)c));
+					if (f == "motorola" || f == "standard")
+						data[g_Keys.priv.messageformat] = f;
+					else
+						std::cerr << "ERROR: line #" << counter << ": [" << JPRIVATE << "] MessageFormat = " << value << ": only motorola or standard is known, motorola it is" << std::endl;
 				}
 				else
 					badParam(key);
@@ -1835,6 +1867,9 @@ bool CConfigure::ReadData(const std::string &path)
 	// APRS: off unless switched on, then Callsign and Passcode are needed
 	checkAprs(rval);
 
+	// private calls: the defaults of an omitted section or key
+	checkPrivate();
+
 	// TS1 / TS2 = <modules> in an MMDVMClient section: each module's talkgroup
 	// ([Modules] TG<M>) on that timeslot, as if written TG<number> = <module>,TS<n>
 	for (unsigned n = 1; n <= MMDVMCLI_MAX_INSTANCES; n++)
@@ -1886,7 +1921,7 @@ bool CConfigure::ReadData(const std::string &path)
 				data[ck.network] = data[base.network];
 			for (const auto &[own, shared] : { std::pair<std::string, std::string>{ ck.address, base.address }, { ck.port, base.port },
 					{ ck.password, base.password }, { ck.callsign, base.callsign }, { ck.fallbackdmrid, base.fallbackdmrid },
-					{ ck.software, base.software }, { ck.firmware, base.firmware } })
+					{ ck.software, base.software }, { ck.firmware, base.firmware }, { ck.privatecalls, base.privatecalls } })
 				if (!data.contains(own) && data.contains(shared))
 					data[own] = data[shared];
 			const std::string suffixKey = MmdvmClientPrefix(n) + "DmrIdSuffix";
@@ -2478,6 +2513,27 @@ void CConfigure::checkAprs(bool &rval)
 		std::cout << "WARNING: [" << JAPRS << "] Latitude and Longitude go together, the reflector is not sent as an object" << std::endl;
 		data.erase(k.latitude);
 		data.erase(k.longitude);
+	}
+}
+
+unsigned CConfigure::GetModuleMaxTx(char module) const
+{
+	if (IsPrivateCode(module))
+		return GetUnsigned(g_Keys.priv.maxtx);
+	if (Contains(ModuleMaxTxKeyOf(module)))
+		return GetUnsigned(ModuleMaxTxKeyOf(module));
+	return Contains(ModuleMaxTxKey) ? GetUnsigned(ModuleMaxTxKey) : 0;
+}
+
+void CConfigure::checkPrivate()
+{
+	const auto &k = g_Keys.priv;
+	const std::pair<const std::string &, nlohmann::json> defaults[] = {
+		{ k.enable, false }, { k.channels, 8u }, { k.maxtx, 0u }, { k.locationtimeout, 1440u }, { k.replytimeout, 10u }, { k.messages, true }, { k.messageformat, "motorola" } };	// unsigned, for GetUnsigned()
+	for (const auto &[key, def] : defaults)
+	{
+		if (!data.contains(key))
+			data[key] = def;
 	}
 }
 

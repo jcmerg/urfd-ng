@@ -3,6 +3,7 @@
 // Copyright (C) 2026
 // Licensed under the GNU General Public License v3 or later
 
+#include <algorithm>
 #include <cctype>
 #include <cstring>
 #include <iostream>
@@ -97,7 +98,7 @@ bool CModuleMap::Build(const std::vector<SReflectorConf> &refl, const std::strin
 		return false;
 	}
 	std::vector<SReflectorConf> conf(refl);
-	size_t total = 0;
+	size_t total = 0, priv = 0;
 	for (size_t r = 0; r < conf.size(); r++)
 	{
 		auto &c = conf[r];
@@ -144,31 +145,40 @@ bool CModuleMap::Build(const std::vector<SReflectorConf> &refl, const std::strin
 				return false;
 			}
 		total += c.modules.size() + c.standby.size();
+		priv += size_t(c.priv);
 	}
 	if (total > size_t(kMaxModules))
 	{
 		error = "at most 64 modules in all Reflector lines and StandbyModules, " + std::to_string(total) + " given";
 		return false;
 	}
+	if (total + priv > size_t(kMaxModules))
+	{
+		error = "PrivateChannels: at most 64 modules and private channels together, " + std::to_string(total) + " and " + std::to_string(priv) + " given";
+		return false;
+	}
 
 	m_refl = conf;
 	const bool multi = m_refl.size() > 1;
 	int i = 0;
+	// slot: with one reflector; with several they go in turn
+	auto add = [&](size_t r, char link, int slot) {
+		const char code = multi ? char(0x80 + i) : link;
+		SetModuleSlot(code, multi ? i : slot);
+		m_reflOf[uint8_t(code)] = uint8_t(r);
+		m_letterOf[uint8_t(code)] = link;
+		m_codes[r] += code;
+		i++;
+	};
 	for (size_t r = 0; r < m_refl.size(); r++)
 	{
-		std::string codes;
+		m_codes.emplace_back();
 		for (char m : m_refl[r].modules + m_refl[r].standby)
-		{
-			const char code = multi ? char(0x80 + i) : m;
-			if (multi)
-				SetModuleSlot(code, i);
-			m_reflOf[uint8_t(code)] = uint8_t(r);
-			m_letterOf[uint8_t(code)] = m;
-			codes += code;
-			i++;
-		}
-		m_codes.push_back(codes);
+			add(r, m, m - 'A');
 	}
+	for (size_t r = 0; r < m_refl.size(); r++)
+		for (int n = 0; n < m_refl[r].priv; n++)
+			add(r, PrivateCode(n), 26 + n);
 
 	// the modules that take the fixed AMBE channels first, in this order
 	std::vector<std::pair<size_t, char>> refs;
@@ -221,6 +231,8 @@ char CModuleMap::CodeOfSlot(int slot) const
 {
 	if (Multi())
 		return (slot >= 0 && slot < kMaxModules) ? char(0x80 + slot) : ' ';
+	if (slot >= 26 && IsPrivate(PrivateCode(slot - 26)))
+		return PrivateCode(slot - 26);
 	return (slot >= 0 && slot < 26) ? char('A' + slot) : ' ';
 }
 
@@ -229,11 +241,11 @@ std::string CModuleMap::Label(char code) const
 	if (' ' == code || 0 == code)
 		return std::string();
 	if (!Multi())
-		return std::string(1, code);
+		return ModuleLabel(code);
 	const size_t r = ReflectorOf(code);
 	if (r >= m_refl.size())
 		return "?";
-	return m_refl[r].name + "/" + m_letterOf[uint8_t(code)];
+	return m_refl[r].name + "/" + ModuleLabel(m_letterOf[uint8_t(code)]);
 }
 
 std::string CModuleMap::Codes(size_t r) const
@@ -243,10 +255,11 @@ std::string CModuleMap::Codes(size_t r) const
 
 std::string CModuleMap::AllCodes() const
 {
-	std::string all;
+	std::string all, priv;
 	for (const auto &codes : m_codes)
-		all += codes;
-	return all;
+		for (char code : codes)
+			(IsPrivate(code) ? priv : all) += code;
+	return all + priv;
 }
 
 bool CModuleMap::ParseLabels(const std::string &text, std::string &codes) const
@@ -269,7 +282,7 @@ bool CModuleMap::ParseLabels(const std::string &text, std::string &codes) const
 std::string CModuleMap::Labels(const std::string &codes, char sep) const
 {
 	// one reflector: the letters as today, without a separator
-	if (!Multi())
+	if (!Multi() && std::none_of(codes.begin(), codes.end(), [this](char code) { return IsPrivate(code); }))
 		return codes;
 	std::string text;
 	for (char code : codes)
