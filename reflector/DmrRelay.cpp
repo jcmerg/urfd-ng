@@ -43,6 +43,9 @@ static bool IsPrivacyHeader(const uint8_t *h)
 	return (0x10 == h[1] && 1 != (h[0] >> 4)) || 0x68 == h[1] || 0x77 == h[1];
 }
 
+// no encryption for certain: Motorola's with SAP 1
+static bool IsPlainSecondHeader(const uint8_t *h) { return 0x10 == h[1] && 1 == (h[0] >> 4); }
+
 bool RelayedData(const uint8_t *burst, uint8_t dataType, std::string &why, SDataBurst *info)
 {
 	SDataBurst found;
@@ -73,9 +76,13 @@ bool RelayedData(const uint8_t *burst, uint8_t dataType, std::string &why, SData
 			why = "damaged";
 		else if (0x3D != (block[0] & 0x3F) || 0 != block[1])
 			why = "a control block that is not carried";
-		else if (block[2] & 0x40)
-			why = "addressed to a talkgroup";
-		found.dst = Id(block + 4);
+		else
+		{
+			found.kind = EDataBurst::preamble;
+			if (block[2] & 0x40)
+				why = "addressed to a talkgroup";
+			found.dst = Id(block + 4);
+		}
 	}
 	else if (DT_DATA_HEADER == dataType)
 	{
@@ -83,15 +90,24 @@ bool RelayedData(const uint8_t *burst, uint8_t dataType, std::string &why, SData
 		if (!Decode(burst, 0xCC, block))
 			why = "damaged";
 		else if (0x0F == (block[0] & 0x0F))
-			why = IsPrivacyHeader(block) ? "encrypted" : "";
+		{
+			found.kind = EDataBurst::second;
+			if (!IsPlainSecondHeader(block))
+				why = IsPrivacyHeader(block) ? "encrypted" : "a second header of an unknown manufacturer";
+		}
 		else
 		{
+			found.kind = EDataBurst::header;
 			if (block[0] & 0x80)
 				why = "addressed to a talkgroup";
 			found.dst = Id(block + 2);
 			found.response = (0x01 == (block[0] & 0x0F));
+			// SAP 9, proprietary packet data; a response has the SAP of what it answers
+			found.secondFollows = (!found.response && 9 == (block[1] >> 4));
 		}
 	}
+	else
+		found.kind = EDataBurst::block;
 	if (info)
 		*info = found;
 	return why.empty();

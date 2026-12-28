@@ -102,6 +102,8 @@ public:
 	// whether a tcd may connect for this channel: enabled and below [Private] Channels
 	bool AcceptsChannel(char code) const { return m_Enabled && IsPrivateCode(code) && PrivateIndex(code) < m_Channels; }
 	bool IsStreamIdOpen(uint16_t) const;
+	// whether a call runs on this channel; from any thread, false for a code that is none
+	bool IsOpen(char code) const;
 
 	// a callsign as SStationId has it: with an M17 suffix, without the module
 	static std::string StationName(const CCallsign &);

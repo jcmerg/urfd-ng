@@ -154,7 +154,7 @@ public:
 	// never GetClients()) and what is under the clients lock everywhere, constants,
 	// atomics and data under a lock of its own that is never held while waiting for the
 	// clients; not m_Streams, sockets or anything else of this protocol's thread, and of
-	// g_Private only GetRoute and IsEnabled. They must not wait, all protocols wait
+	// g_Private only GetRoute, IsOpen and IsEnabled. They must not wait, all protocols wait
 	// for the clients meanwhile.
 	// Whether the slot (1, 2, 0: no slots) takes a private call of this pair now
 	// (SPrivateRoute::pair), and take it. own: the client itself talks there, which

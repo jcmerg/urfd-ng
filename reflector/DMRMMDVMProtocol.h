@@ -287,6 +287,9 @@ protected:
 		std::shared_ptr<const SPrivateRoute> route {};	// from its first burst that was carried
 		bool over = false;	// dropped and logged, the rest goes nowhere
 		std::string why {};	// of the first burst that was not carried
+		uint8_t seen = 0;	// of its packet, also when nothing goes out: 1 a header, 2 a block
+		bool preamble = false;	// the last burst that went out was one
+		bool secondFollows = false;	// its header announced a second one, which has not come
 		bool header = false;	// one went out
 		bool response = false;	// they are all of responses
 		unsigned blocks = 0;	// that went out after it

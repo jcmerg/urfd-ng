@@ -76,7 +76,7 @@ static void Preamble()
 {
 	SDataBurst info;
 	CHECK(Passes(Csbk(0x3D, 0), CSBK, "", &info));
-	CHECK(info.dst == 1234568 && !info.response);
+	CHECK(info.kind == EDataBurst::preamble && info.dst == 1234568 && !info.response);
 	CHECK(Refused(Csbk(0x3D, 0, 0xC0), CSBK, GROUP));
 	// one as a radio sent it: ok-dmrlib, test_csbk.py
 	const uint8_t real[12] = { 0xBD, 0x00, 0xC0, 0x06, 0x00, 0x00, 0x01, 0x00, 0x00, 0xCA, 0x3F, 0x08 };
@@ -133,12 +133,18 @@ static void Headers()
 	{
 		SDataBurst info;
 		CHECK(Passes(Coded(h.block, HEADER), HEADER, "", &info));
-		CHECK(info.dst == h.dst && info.response == h.response);
+		CHECK(info.kind == EDataBurst::header && info.dst == h.dst && info.response == h.response && !info.secondFollows);
 	}
+	// SAP 9 announces a second header, in a response it is the SAP of the message it answers
+	SDataBurst info;
+	CHECK(Passes(Control({ 0x02, 0x90, 0x12, 0xD6, 0x88, 0x12, 0xD6, 0x87, 0x82, 0 }, HEADER), HEADER, "", &info));
+	CHECK(info.kind == EDataBurst::header && info.secondFollows);
+	CHECK(Passes(Control({ 0x01, 0x90, 0x12, 0xD6, 0x88, 0x12, 0xD6, 0x87, 0x00, 0x08 }, HEADER), HEADER, "", &info));
+	CHECK(info.response && !info.secondFollows);
 	CHECK(Refused(Control({ 0x82, 0x40, 0x12, 0xD6, 0x88, 0x12, 0xD6, 0x87, 0x82, 0 }, HEADER), HEADER, GROUP));
 }
 
-static void PrivacyHeaders()
+static void SecondHeaders()
 {
 	// Hytera's as DSD-FME's dmr_block.c quotes it off the air, its CRC included
 	const uint8_t hytera[12] = { 0x3F, 0x68, 0x01, 0x01, 0, 0, 0, 0, 0, 0, 0xE6, 0x71 };
@@ -148,7 +154,9 @@ static void PrivacyHeaders()
 	// Motorola's other second header (network interface service), which is no encryption
 	SDataBurst info;
 	CHECK(Passes(Control({ 0x1F, 0x10, 0x02 }, HEADER), HEADER, "", &info));
-	CHECK(info.dst == 0);
+	CHECK(info.kind == EDataBurst::second && info.dst == 0);
+	CHECK(Refused(Control({ 0x1F, 0x08, 0x02 }, HEADER), HEADER, "a second header of an unknown manufacturer"));
+	CHECK(Refused(Control({ 0x1F, 0x00 }, HEADER), HEADER, "a second header of an unknown manufacturer"));
 }
 
 static void Blocks()
@@ -158,7 +166,7 @@ static void Blocks()
 	{
 		SDataBurst info;
 		CHECK(Passes(Coded(block, uint8_t(dt)), uint8_t(dt), "", &info));
-		CHECK(info.dst == 0 && !info.response);
+		CHECK(info.kind == EDataBurst::block && info.dst == 0 && !info.response);
 	}
 }
 
@@ -169,7 +177,7 @@ int main()
 	Damaged();
 	DisguisedControlBlock();
 	Headers();
-	PrivacyHeaders();
+	SecondHeaders();
 	Blocks();
 	if (g_Failures)
 		return 1;

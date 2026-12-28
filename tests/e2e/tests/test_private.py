@@ -26,8 +26,8 @@ import pytest
 import audio
 import floors
 from base import Admin, env_host, last_heard_list
-from clients.dmr import (MMDVMClient, control_burst, csbk, data_burst, data_message, data_response, encode_pcm, load_dmrid,
-                         SYNC_MS_DATA)
+from clients.dmr import (DT_CSBK, MMDVMClient, control_burst, csbk, data_burst, data_message, data_response, encode_pcm,
+                         load_dmrid, SYNC_MS_DATA)
 from clients.m17 import M17Client, encode_callsign
 from reload import Reload
 from test_ambe import api, stick, Module
@@ -689,9 +689,15 @@ def message(src, dst, blocks=4, rate="1/2", **kw):
     return data_message(src, dst, text + bytes(size * blocks - 7 - 2 * len(text)) + text, rate, **kw)
 
 
+def carried(bursts):
+    """what goes out of them: one preamble of several in a row, the first (a hotspot makes 15 of each)"""
+    return [b for before, b in zip([None] + bursts, bursts) if not (before and before[0] == b[0] == DT_CSBK)]
+
+
 def assert_message(client, src, dst, sent, slot=2, rptr=None):
-    """the client got these bursts on the slot, one message, and nothing on the other slot"""
+    """the client got these bursts (carried) on the slot, one message, and nothing on the other slot"""
     got = client.data_packets(slot)
+    sent = carried(sent)
     assert [(p["dt"], p["burst"]) for p in got] == sent, [(p["dt"], p["burst"].hex()) for p in got]
     assert {(p["src"], p["dst"], p["rptr"], p["private"]) for p in got} == {(src, dst, rptr or client.repeater_id, True)}, got
     assert [p["seq"] for p in got] == list(range(len(sent))) and len({p["sid"] for p in got}) == 1, got
@@ -711,14 +717,16 @@ def assert_message_log(air, *ends):
 
 
 def test_dmr_message():
-    """A message goes to the called station alone, every burst as it was sent, whatever its rate."""
+    """A message goes to the called station alone, its header and blocks as they were sent, whatever
+    their rate, after one preamble of the 16 a radio sends."""
     with Air("dmr_message") as air:
         for rate in ("1/2", "3/4", "1"):
             air.bob.raw_rx = []
-            sent = message(ALICE, BOB, 5, rate)
+            sent = message(ALICE, BOB, 5, rate, preambles=16)
             air.alice.send_data(BOB, sent)
             time.sleep(HOLD)
             assert_message(air.bob, ALICE, BOB, sent)
+            assert [(p["dt"], p["burst"]) for p in air.bob.data_packets()] == sent[:1] + sent[16:]
         air.quiet()
         assert_private(air, (ALICE, BOB))
         assert_silent(air, air.bob)
@@ -737,6 +745,16 @@ def test_dmr_message_slot():
         time.sleep(HOLD)
         assert_message(air.bob, ALICE, BOB, sent, slot=1)
         assert_message_log(air, (ALICE, BOB, ", 4 blocks, delivered"))
+
+
+def test_dmr_message_repeated():
+    """The same packet again at once: with its preamble."""
+    with Air("dmr_message_repeated") as air:
+        sent = message(ALICE, BOB)
+        air.alice.send_data(BOB, sent * 2)
+        time.sleep(HOLD)
+        assert [(p["dt"], p["burst"]) for p in air.bob.data_packets()] == (sent[:1] + sent[3:]) * 2
+        assert_message_log(air, (ALICE, BOB, ", 8 blocks, delivered"))
 
 
 def test_dmr_message_reply():
@@ -786,17 +804,33 @@ def test_dmr_message_stream_ids():
 
 
 def test_dmr_message_busy():
-    """The called slot has a call: the message is dropped, the call is whole. After its hang time one goes."""
+    """The called slot has a call: a message is dropped, and so is the next one right after it, each
+    with its line. The call is whole."""
     with Air("dmr_message_busy") as air:
         t = background(call, air.carol, BOB, speech(3))
         air.on_air(air.bob, 1.0)
-        air.alice.send_data(BOB, message(ALICE, BOB))
+        air.alice.send_data(BOB, message(ALICE, BOB) * 2)
+        t.join()
+        air.quiet(air.bob)
+        assert not air.bob.data_packets()
+        assert_message_log(air, *[(ALICE, BOB, " dropped: busy")] * 2)
+        assert_private(air, (ALICE, BOB, CAROL), {air.bob: 1})
+        assert_call(air.heard(air.bob)[0], CAROL, BOB, len(encode_pcm(speech(3))))
+
+
+def test_dmr_message_own_call():
+    """Not into the call that runs between the same two stations either."""
+    with Air("dmr_message_own_call") as air:
+        t = background(call, air.alice, BOB, speech(3))
+        air.on_air(air.bob, 1.0)
+        air.alice.send_data(BOB, message(ALICE, BOB), slot=1)
         t.join()
         air.quiet(air.bob)
         assert not air.bob.data_packets()
         assert_message_log(air, (ALICE, BOB, " dropped: busy"))
-        assert_private(air, (ALICE, BOB, CAROL), {air.bob: 1})
-        assert_call(air.heard(air.bob)[0], CAROL, BOB, len(encode_pcm(speech(3))))
+        assert_private(air, (ALICE, BOB), {air.bob: 1})
+        assert_call(air.heard(air.bob)[0], ALICE, BOB, len(encode_pcm(speech(3))))
+        assert not [line for line in air.private_log() if "goes on without" in line]
 
 
 def test_dmr_message_two():
@@ -824,7 +858,7 @@ def test_dmr_message_target_talks():
         t.join()
         time.sleep(HOLD)
         got = [(p["dt"], p["burst"]) for p in air.bob.data_packets()]
-        assert 5 <= len(got) <= 15 and got == first[:len(got)], len(got)
+        assert 5 <= len(got) <= 15 and got == carried(first)[:len(got)], len(got)
         assert_message(air.carol, BOB, CAROL, other)
         assert_private(air, (ALICE, BOB, CAROL))
         assert_message_log(air, (ALICE, BOB, " dropped: the called station talks itself"), (BOB, CAROL, ", 4 blocks, delivered"))
@@ -899,16 +933,34 @@ def test_dmr_message_control_block():
 
 
 def test_dmr_message_encrypted():
-    """Encrypted data has a second header that says so: at most what came before it goes out."""
+    """A header with SAP 9 announces a second one, which says whether the data is encrypted: no block
+    goes out without it (MMDVMHost never sends it on) or after one that is not known to be plain."""
     with Air("dmr_message_encrypted") as air:
-        plain = message(ALICE, BOB, sap=9)
-        privacy = control_burst(bytes([0x4F, 0x10, 0x11, 1, 0, 0, 1, 2, 3, 4]), 6)
-        air.alice.send_data(BOB, plain[:4] + [privacy] + plain[4:])
-        time.sleep(HOLD)
-        assert_message(air.bob, ALICE, BOB, plain[:4])
+        def second(*octets):
+            return [control_burst(bytes(octets) + bytes(10 - len(octets)), 6)]
+        announced = message(ALICE, BOB, sap=9)
+        ahead, blocks = announced[:4], announced[4:]
+        plain, privacy = second(0x1F, 0x10, 0x02), second(0x4F, 0x10, 0x11, 1, 0, 0, 1, 2, 3, 4)
+        encrypted, delivered = " dropped: encrypted", ", 4 blocks, delivered"
+        ends = []
+        for sent, out, *end in (
+                (announced, ahead, encrypted),
+                (ahead + privacy + blocks, ahead, encrypted),
+                (ahead + second(0x1F, 0x08) + blocks, ahead, " dropped: a second header of an unknown manufacturer"),
+                (ahead + plain + blocks, ahead + plain + blocks, delivered),
+                # the second header holds for its own packet alone
+                (ahead + plain + blocks + ahead[3:] + blocks, ahead + plain + blocks + ahead[3:], encrypted),
+                # a message right after a refused one
+                (announced + message(ALICE, BOB), ahead + message(ALICE, BOB), encrypted, delivered)):
+            air.bob.raw_rx = []
+            air.alice.send_data(BOB, sent)
+            time.sleep(HOLD)
+            got = [(p["dt"], p["burst"]) for p in air.bob.data_packets()]
+            assert got == carried(out), (end, [dt for dt, _ in got])
+            ends += [(ALICE, BOB, e) for e in end]
         assert_private(air, (ALICE, BOB))
         assert_silent(air, air.bob)
-        assert_message_log(air, (ALICE, BOB, " dropped: encrypted"))
+        assert_message_log(air, *ends)
 
 
 def test_dmr_message_damaged():
@@ -934,7 +986,7 @@ def test_dmr_message_off():
             t.join()
             time.sleep(HOLD)
             got = [(p["dt"], p["burst"]) for p in air.bob.data_packets()]
-            assert 5 <= len(got) < len(first) and got == first[:len(got)], len(got)
+            assert 5 <= len(got) < len(first) and got == carried(first)[:len(got)], len(got)
             air.bob.raw_rx = []
             air.alice.send_data(BOB, message(ALICE, BOB))
             time.sleep(HOLD)

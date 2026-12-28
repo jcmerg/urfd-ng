@@ -729,22 +729,43 @@ std::shared_ptr<const SPrivateRoute> CDmrmmdvmProtocol::RelayMessage(const CBuff
 	}
 	auto &m = *it;
 	m.time.start();
-	if ( m.over )
-		return nullptr;
 
 	std::string why;	// the burst is not carried
 	SDataBurst burst;
-	if ( RelayedData(Buffer.data() + 20, dataType, why, &burst) )
+	const bool carried = RelayedData(Buffer.data() + 20, dataType, why, &burst);
+	if ( m.over )
+	{
+		// the rest of it, or already the next packet of the two
+		const bool next = (EDataBurst::preamble == burst.kind && m.seen) || (EDataBurst::header == burst.kind && 2 == m.seen);
+		if ( next && g_Private.IsEnabled() )
+		{
+			m = { client, slot, m.src, m.dst, log };
+			m.time.start();
+		}
+	}
+	if ( DMR_DT_DATA_HEADER == dataType )
+		m.seen = 1;
+	else if ( EDataBurst::block == burst.kind )
+		m.seen = 2;
+	else if ( EDataBurst::preamble == burst.kind )
+		m.seen = 0;
+	if ( m.over )
+		return nullptr;
+
+	if ( carried )
 	{
 		if ( burst.dst && burst.dst != m.dst )
 			why = "addressed to another station";
 		else if ( !burst.dst && !m.header )
 			why = "its header did not come";
+		// the second header is missing: MMDVMHost, for one, never sends it on
+		else if ( EDataBurst::block == burst.kind && m.secondFollows )
+			why = "encrypted";
 	}
 	if ( !why.empty() )
 	{
 		// a control block among the preambles does not end it, a refused header does
-		if ( DMR_DT_DATA_HEADER == dataType )
+		if ( DMR_DT_DATA_HEADER == dataType || "encrypted" == why )
 		{
 			m.over = true;
 			m.log.Drop(why);
@@ -779,12 +800,22 @@ std::shared_ptr<const SPrivateRoute> CDmrmmdvmProtocol::RelayMessage(const CBuff
 	// the hotspot itself sends: nothing goes out to it, and the answer waits
 	TakePrivateSlot(*client, slot, kPrivateData, m.route->pair, true);
 
-	if ( DMR_DT_DATA_HEADER == dataType && burst.dst )
+	// one preamble of several in a row: MMDVMHost makes 15 of each, and its queue would run
+	// over with the 15 or 16 a radio sends
+	const bool again = (EDataBurst::preamble == burst.kind && m.preamble);
+	m.preamble = (EDataBurst::preamble == burst.kind);
+	if ( again )
+		return nullptr;
+
+	if ( EDataBurst::header == burst.kind )
 	{
+		m.secondFollows = burst.secondFollows;
 		m.response = burst.response && (m.response || !m.header);
 		m.header = true;
 	}
-	else if ( DMR_DT_DATA_HEADER != dataType && DMR_DT_CSBK != dataType )
+	else if ( EDataBurst::second == burst.kind )
+		m.secondFollows = false;
+	else if ( EDataBurst::block == burst.kind )
 		m.blocks++;
 
 	out = Buffer;
@@ -910,7 +941,11 @@ std::shared_ptr<CPacketStream> CDmrmmdvmProtocol::OpenPrivateCall(const CBuffer 
 
 bool CDmrmmdvmProtocol::TakePrivateSlot(CClient &client, uint8_t slot, char code, uint64_t pair, bool own)
 {
-	return static_cast<CDmrmmdvmClient &>(client).TakeSlotPrivate(slot, code, pair, own);
+	auto &mmdvm = static_cast<CDmrmmdvmClient &>(client);
+	// a message does not go into a call that runs, not even between the same two stations
+	if ( !own && kPrivateData == code && g_Private.IsOpen(mmdvm.GetSlotOwner(slot)) && mmdvm.GetSlotOwnerTime(slot).time() < MMDVM_SLOT_HANGTIME )
+		return false;
+	return mmdvm.TakeSlotPrivate(slot, code, pair, own);
 }
 
 // a hotspot logged in with the ID, or with the ID and a two digit suffix; not a
