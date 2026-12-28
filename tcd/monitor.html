@@ -242,9 +242,11 @@ table:not(.narrow) #devices tr:not(.grp):not(.lanes-row) > td:nth-child(-n+3):no
    layoutWorkers: all in one row where they fit, else rows of the same length,
    4 + 4 rather than 7 + 1. Many modules (Workers = 1) wrap inside the panel */
 .workers { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.5rem, 11rem)); gap: 0.5rem; }
-.wk { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.35rem 0.6rem; min-width: 0;
+.wk { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 1fr auto; align-items: center; gap: 0.35rem 0.6rem; min-width: 0;
       box-sizing: border-box; padding: 0.45rem 0.65rem; border-radius: 8px; background: var(--bezel); color: var(--lcd); font-size: var(--fs-s); }
 .wk .wk-mods { display: flex; flex-wrap: wrap; gap: 0.2rem; min-width: 0; }
+/* one of the row with more modules is higher: the bars stay level at the bottom */
+.wk .wk-mods, .wk .wk-mods + .wk-n { align-self: start; }
 .wk .mod-tag { margin: 0; }
 .wk .wk-n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .wk .wk-n.ms { font-size: var(--fs-xs); opacity: 0.8; }
