@@ -484,6 +484,22 @@ def test_link_message_from_m17(masters):
                 but=[t.air.net1])
 
 
+def test_link_message_unanswered_group(masters):
+    """A text that waits for its confirmation leaves the timeslot to a group call after the hang time. The
+    call has it when the next try is due: the text is dropped."""
+    with link_texts("message_unanswered_group", masters) as t:
+        air = t.air
+        radio = Radio(air.net1, GRACE)
+        sms(t.grace, CALLSIGNS[NINA])
+        p = radio.wait()
+        assert p and p["text"] == TEXT, p
+        air.carol.send_pcm(speech(8))
+        air.quiet(air.net1)
+        assert air.heard(air.net1), air.caps[air.net1].summary()
+        assert not radio.wait(7)
+        assert_lines(air, ("M17 -> MMDVMClient.NET1", DL1GGG, NINA, f", {len(TEXT)} characters, dropped: busy"))
+
+
 def test_link_message_busy(masters):
     """A group call has the timeslot: a message and a text are dropped. A message has it: neither a group
     call nor a call of the same station goes out, and the message is whole."""

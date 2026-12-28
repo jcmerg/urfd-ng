@@ -406,6 +406,29 @@ static void Both()
 	CHECK(a.ends.size() == 1 && End(a).second == EDmrEnd::confirmed);
 }
 
+// what the caller asks: whether the text has its end, whether something is to be sent
+static void States()
+{
+	SAir a;
+	CHECK(!a.x.IsUnderWay() && !a.x.IsWaiting());
+	a.x.Send(motorola, TEXT, a.Time());
+	CHECK(a.x.IsUnderWay() && !a.x.IsWaiting());
+	a.Run(3000);
+	CHECK(a.out.size() == 1 && a.x.IsUnderWay() && a.x.IsWaiting());
+	a.Run(5000);
+	CHECK(a.out.size() == 2 && a.x.IsUnderWay());		// again
+	// the response to it: it has ended, its TMS acknowledgement is still waited for
+	a.Respond(a.Out(1), kDmrAck);
+	a.Run(100);
+	CHECK(a.ends.size() == 1 && a.x.HasText() && !a.x.IsUnderWay() && a.x.IsWaiting());
+	// the radio writes itself: it gets its response and acknowledgement
+	CHECK(EDmrGot::text == a.Radio(EncodeDmrMessage(Written(motorola, "answer", 3), 1, 0)));
+	a.x.Accept(a.Time());
+	CHECK(!a.x.IsUnderWay() && !a.x.IsWaiting());
+	a.x.Stop();
+	CHECK(!a.x.IsBusy() && !a.x.IsUnderWay() && !a.x.IsWaiting());
+}
+
 // whatever comes: no crash, no text twice at once, and never faster than the slot (Run)
 static void Random()
 {
@@ -454,6 +477,7 @@ int main()
 	Damaged();
 	Unknown();
 	Both();
+	States();
 	Random();
 	if (g_Failures)
 		return 1;

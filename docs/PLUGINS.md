@@ -123,12 +123,13 @@ A protocol whose clients send and take DMR bursts derives from `CDmrPrivateProto
 |---|---|
 | `SlotOwner(client, slot)` | the `SSlotOwner` of the client's timeslot, `CDmrmmdvmClient` has them; `nullptr` for a client without timeslots, which is never busy |
 | `SendPrivate(dmrd, client)` | sends a packet to a client; the repeater ID in it (`SetRepeaterId`) is the protocol's to set |
-| `LogName()` | the protocol in the log |
+| `LogName()` | the protocol in the log; the same as its clients' `GetProtocolName()`, else one side has two names there |
 | `ClientAt(ip)` | the client a packet comes from; by default the protocol's client at this address |
 | `IsCommand(id)` | whether a private call to this ID links or unlinks a module and is left to the protocol; for `[MMDVM]` 4000 to 4026 and the IDs of its TG map |
 | `Heard(header, client, slot)` | a transmission was accepted; by default it calls `g_Private.Heard` |
 | `PrivateStreamId(source, id)` | the stream ID a call or message going out has in its packets; by default the one urfd has for it. `source`: the client it comes from, `nullptr` for a text urfd wrote itself |
 | `TakesAllPreambles()` | whether a message goes out with every preamble the radio sent; by default with the first of several in a row, MMDVMHost makes its own of it |
+| `KeepsSlotForAnswer()` | whether a text that waits for the radio's confirmation keeps the timeslot until its last try, as `[MMDVM]` does. By default it does not: 5 s after a try a group call may take the slot, and the text is dropped (`busy`) if that call has it when the next try is due |
 
 The head of `DmrPrivate.h` says what the protocol's `Task()` and `HandleQueue()` have to call. `CarriesPrivate()` is `true` in this class, a protocol with a switch for private calls overrides it; switched off, no call or message begins and those under way end. `EndPrivateCalls(client, why)` ends the calls from and to one client, with their terminators, and the messages coming in from it, before the protocol removes it. `CutPrivateCall(id, why)` ends the call or message that goes out with this stream ID, for a network that wants no more of it.
 

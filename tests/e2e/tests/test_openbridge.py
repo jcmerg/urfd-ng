@@ -1282,6 +1282,29 @@ def test_private_message_quenched(private_link):
 
 @phase("py-private-freedmr")
 @pytest.mark.needs_ambe
+def test_private_message_quenched_late(private_link):
+    """The quench comes after the radio's response, while its TMS acknowledgement is waited for: the text
+    is over, the one behind it still goes out."""
+    with link_texts("message_quenched_late", private_link) as t:
+        radio = Radio(t.air.link, GRACE, slot=1)
+        radio.me = NINA
+        radio.send = lambda bursts: t.air.link.send_data(GRACE, bursts, src=NINA)
+        for text in (SMILE, TEXT):
+            sms(t.grace, CALLSIGNS[NINA], text)
+        for text in (SMILE, TEXT):
+            p = radio.wait()
+            assert p and p["text"] == text, p
+            sid = bytes.fromhex(t.air.link.data_packets(1)[-1]["sid"])
+            radio.respond(p)
+            time.sleep(1.0)
+            t.air.link.bcsq(NINA, sid)      # with the second one no text is left
+        time.sleep(HOLD)
+        assert t.air.admin.cmd("status")
+        t.check([], to_dmr(CONFIRMED, NINA, len(SMILE), "OpenBridge"), to_dmr(CONFIRMED, NINA, side="OpenBridge"), but=[t.air.link])
+
+
+@phase("py-private-freedmr")
+@pytest.mark.needs_ambe
 def test_private_message_hops(private_link):
     """Too many hops, a stream ID in every packet: one line."""
     with LinkAir("message_hops", private_link) as air:

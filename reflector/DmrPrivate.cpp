@@ -99,7 +99,8 @@ void CDmrPrivateProtocol::CutPrivateCall(uint32_t wireId, const char *why)
 	for ( auto &e : m_Exchanges )
 		if ( e.streamId == wireId )
 		{
-			if ( e.x.HasText() )
+			EndText(e, DmrClock::now());	// Stop() forgets it
+			if ( e.x.IsUnderWay() )
 			{
 				e.texts.front().Drop(why);
 				e.texts.pop_front();
@@ -805,6 +806,24 @@ void CDmrPrivateProtocol::CheckExchanges(void)
 	m_Exchanges.erase(std::remove_if(m_Exchanges.begin(), m_Exchanges.end(), [&](const SExchange &e) { return !e.IsActive() && e.x.IsOver(now); }), m_Exchanges.end());
 }
 
+// the line on the text to the radio when it has ended
+void CDmrPrivateProtocol::EndText(SExchange &e, DmrClock::time_point now)
+{
+	const auto end = e.x.TextEnd(now);
+	if ( !end )
+		return;
+	const auto &text = e.texts.front();
+	// the parts behind one that is not confirmed do not go out
+	const auto part = (e.x.Parts() > 1) ? "part " + std::to_string(e.x.Part()) + " of " + std::to_string(e.x.Parts()) : std::string();
+	if ( EDmrEnd::confirmed == *end )
+		text.Deliver("delivered, the radio confirmed it");
+	else if ( EDmrEnd::refused == *end )
+		text.Drop("the radio refused " + (part.empty() ? "it" : part));
+	else
+		text.Deliver(part + (part.empty() ? "" : " ") + "sent " + std::to_string(kDmrTries) + " times, the radio did not confirm it");
+	e.texts.pop_front();
+}
+
 // what is due of an exchange, with the clients locked
 void CDmrPrivateProtocol::RunExchange(SExchange &e, std::vector<std::pair<CBuffer, std::shared_ptr<CClient>>> &out)
 {
@@ -815,19 +834,7 @@ void CDmrPrivateProtocol::RunExchange(SExchange &e, std::vector<std::pair<CBuffe
 			e.x.Accept(now);
 		e.handed = nullptr;
 	}
-	if ( const auto end = e.x.TextEnd(now) )
-	{
-		const auto &text = e.texts.front();
-		// the parts behind one that is not confirmed do not go out
-		const auto part = (e.x.Parts() > 1) ? "part " + std::to_string(e.x.Part()) + " of " + std::to_string(e.x.Parts()) : std::string();
-		if ( EDmrEnd::confirmed == *end )
-			text.Deliver("delivered, the radio confirmed it");
-		else if ( EDmrEnd::refused == *end )
-			text.Drop("the radio refused " + (part.empty() ? "it" : part));
-		else
-			text.Deliver(part + (part.empty() ? "" : " ") + "sent " + std::to_string(kDmrTries) + " times, the radio did not confirm it");
-		e.texts.pop_front();
-	}
+	EndText(e, now);
 	if ( !e.x.HasText() && !e.texts.empty() )
 	{
 		if ( !e.x.Send(g_Private.TextFormatFor(e.radio), e.texts.front().utf8, now) )
@@ -840,13 +847,15 @@ void CDmrPrivateProtocol::RunExchange(SExchange &e, std::vector<std::pair<CBuffe
 		return;
 
 	const auto *owner = SlotOwner(*e.client, e.slot);
+	const bool leaves = e.x.IsWaiting() && !KeepsSlotForAnswer();
 	const char *why = nullptr;
 	if ( !AreMessagesOn() )
 		why = "messages were switched off";
 	else if ( !g_Reflector.GetLockedClients().IsClient(e.client) )
 		why = "the called station's client is gone";
-	else if ( owner && owner->IsOfAnother(kPrivateData, e.pair) )
-		why = "the called station talks itself";
+	else if ( !leaves && owner && owner->IsOfAnother(kPrivateData, e.pair) )
+		// a slot that is kept can only be taken by the client's own call
+		why = (KeepsSlotForAnswer() || owner->talking) ? "the called station talks itself" : "busy";
 	if ( why )
 	{
 		// what was read stays known, the radio may repeat it
@@ -856,6 +865,8 @@ void CDmrPrivateProtocol::RunExchange(SExchange &e, std::vector<std::pair<CBuffe
 		e.x.Stop();
 		return;
 	}
+	if ( leaves )
+		return;
 	// it is held also while nothing is due. Not free: the radio sends, its answer most likely
 	SDmrBurst burst;
 	bool first = false;

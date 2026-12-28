@@ -132,7 +132,7 @@ protected:
 	// repeater ID (SetRepeaterId) is the protocol's to set. On its own thread, without the clients lock
 	virtual void SendPrivate(CBuffer &dmrd, CClient &) = 0;
 	// The protocol in the log, a connection by its name. On its own thread, with or without the clients lock: a constant
-	virtual std::string LogName(void) const = 0;
+	virtual std::string LogName(void) const = 0;	// the same as its clients' GetProtocolName()
 	// The client a packet from this address is of, nullptr: none is logged in; by default the one
 	// of this protocol there. On its own thread, with the clients locked
 	virtual std::shared_ptr<CClient> ClientAt(const CIp &) const;
@@ -149,6 +149,10 @@ protected:
 	// Whether a message goes out with all its preambles. false: with the first of several in a row,
 	// MMDVMHost makes 15 of each. A constant, from any thread
 	virtual bool TakesAllPreambles(void) const { return false; }
+	// Whether a text that waits for the radio's answer keeps the timeslot until its last try.
+	// false: only for the hang time, then a group call may take it; the text is dropped if that has
+	// the slot when the next try is due. A constant, on its own thread
+	virtual bool KeepsSlotForAnswer(void) const { return false; }
 
 	////////////////////////////////////////////////////////////////////////////////////////
 	// for the protocol's task
@@ -246,6 +250,7 @@ private:
 	SExchange *FindExchange(const std::shared_ptr<CClient> &, uint8_t slot, uint32_t radio, uint32_t station);
 	SExchange &GetExchange(const std::shared_ptr<CClient> &, uint8_t slot, uint32_t radio, uint32_t station, uint64_t pair);
 	void CheckExchanges(void);
+	static void EndText(SExchange &, DmrClock::time_point now);
 	void RunExchange(SExchange &, std::vector<std::pair<CBuffer, std::shared_ptr<CClient>>> &out);
 
 	// private calls of which only burst A came so far, by the stream id as it is on the wire

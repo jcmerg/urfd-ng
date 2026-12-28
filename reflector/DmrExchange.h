@@ -54,6 +54,10 @@ public:
 	// False: it has none
 	bool Send(EDmrTextFormat format, const std::string &utf8, DmrClock::time_point now);
 	bool HasText(void) const { return EStep::none != m_Step; }
+	// it has no end yet; HasText() also while the acknowledgement of one that ended is waited for
+	bool IsUnderWay(void) const { return HasText() && !m_Parts.empty(); }
+	// nothing is to be sent before the radio answers or the time for that is over
+	bool IsWaiting(void) const { return (EStep::sent == m_Step || EStep::confirmed == m_Step) && m_Bursts.empty() && m_Response.empty() && !m_TmsAck; }
 	// how it ended, once
 	std::optional<EDmrEnd> TextEnd(DmrClock::time_point now);
 	// the part it is at or ended with, from 1, and how many it has
@@ -70,7 +74,7 @@ public:
 	// nothing more goes out; the text to the radio is gone without a TextEnd()
 	void Stop(void);
 
-	// something goes out or is waited for: the timeslot is the exchange's until then
+	// something goes out or is waited for
 	bool IsBusy(void) const { return HasText() || !m_Bursts.empty() || !m_Response.empty() || m_TmsAck; }
 	// the next burst if one is due, never two within kDmrBurstTime. first: of its packet
 	bool NextBurst(DmrClock::time_point now, SDmrBurst &burst, bool &first);
