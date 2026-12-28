@@ -87,7 +87,7 @@ bool CClient::Refuses(char module, bool linked) const
 {
 	if ( ' ' == module || IsPeer() || IsLink() )
 		return false;
-	const auto answer = g_Access.MayListen(m_Callsign, GetProtocol(), module, m_Ip, !linked);
+	const auto answer = g_Access.MayListen(m_Callsign, GetProtocol(), module, m_Ip, !linked, this);
 	return CAccess::EAnswer::no == answer || (CAccess::EAnswer::pending == answer && !linked);
 }
 
@@ -98,6 +98,26 @@ bool CClient::IsNewReject(uint16_t sid)
 			return false;
 	m_Rejects[m_NextReject++ % 4] = sid;
 	return true;
+}
+
+void CClient::DropStream(uint16_t sid)
+{
+	if (IsDropped(sid))
+		return;
+	auto &d = m_Dropped[m_NextDropped++ % 4];
+	d.sid = sid;
+	d.asked.start();
+}
+
+bool CClient::IsDropped(uint16_t sid)
+{
+	for (auto &d : m_Dropped)
+		if (d.sid == sid && d.asked.time() < 1.0)
+		{
+			d.asked.start();
+			return true;
+		}
+	return false;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////

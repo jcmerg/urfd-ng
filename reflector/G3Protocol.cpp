@@ -572,7 +572,10 @@ void CG3Protocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header, c
 				if (client->GetReflectorModule() != rpt2.GetCSModule())
 				{
 					auto new_module = rpt2.GetCSModule();
-					if (m_Options.ModuleAllowed(new_module) && CAccess::EAnswer::yes == g_Access.MayListen(client->GetCallsign(), EProtocol::g3, new_module, Ip))
+					const auto may = m_Options.ModuleAllowed(new_module) ? g_Access.MayListen(client->GetCallsign(), EProtocol::g3, new_module, Ip) : CAccess::EAnswer::no;
+					if (CAccess::EAnswer::pending == may)
+						client->DropStream(Header->GetStreamId());
+					if (CAccess::EAnswer::yes == may)
 					{
 						client->SetReflectorModule(new_module);
 					}

@@ -163,6 +163,7 @@ bool CReflector::Start(void)
 		cc.cachettl = g_Configure.GetUnsigned(g_Keys.cred.cachettl);
 		cc.negativettl = g_Configure.GetUnsigned(g_Keys.cred.negativettl);
 		cc.cachesize = g_Configure.GetUnsigned(g_Keys.cred.cachesize);
+		cc.service = g_Configure.GetString(g_Keys.cred.service);
 		if (! g_Credentials.Open(cc))
 			return true;
 	}
@@ -619,9 +620,11 @@ std::shared_ptr<CPacketStream> CReflector::OpenStream(std::unique_ptr<CDvHeaderP
 		}
 
 		// the rules of [Access]: the client on the module, and the station that talks
-		if (' ' == target && client->IsRefused())
+		if ((' ' == target && client->IsRefused()) || client->IsDropped(DvHeader->GetStreamId()))
 			return nullptr;
 		const auto may = g_Access.MayTalk(DvHeader->GetMyCallsign(), *client, target);
+		if (CAccess::EAnswer::pending == may)
+			client->DropStream(DvHeader->GetStreamId());
 		if (CAccess::EAnswer::yes != may)
 		{
 			if (CAccess::EAnswer::no == may && logReject())

@@ -12,6 +12,7 @@
 #include "Notifier.h"
 #include "ProtocolNames.h"
 #include "RejectLog.h"
+#include "ServiceProtocol.h"
 #include "ThreadName.h"
 
 // the one name of a protocol, where it has several
@@ -32,11 +33,6 @@ static std::string ModulesOf(const CClient &client)
 	return modules;
 }
 
-static CAccess::EAnswer AnswerOf(EAccess a)
-{
-	return EAccess::yes == a ? CAccess::EAnswer::yes : CAccess::EAnswer::no;
-}
-
 // whether the ID of a station comes from the station, else it is one of its callsign's. A P25
 // gateway links with a callsign, its radios talk with their IDs
 static bool SendsDmrid(EProtocol p, bool talk)
@@ -49,6 +45,8 @@ static bool SendsDmrid(EProtocol p, bool talk)
 
 bool CAccess::Start(void)
 {
+	g_Services.SetHandler("access_result", [this](const SService &s, uint32_t login, const nlohmann::json &m) { OnResult(s, login, m); });
+	g_Services.SetHandler("revoke", [this](const SService &s, uint32_t login, const nlohmann::json &m) { OnRevoke(s, login, m); });
 	Load();
 	if (m_Enabled)
 		m_Future = std::async(std::launch::async, &CAccess::Thread, this);
@@ -88,7 +86,20 @@ void CAccess::Load(void)
 	m_Loads++;
 	SCredConfig db;
 	db.backend = "ini";
-	if (g_Configure.GetBoolean(k.enable))
+	const bool enabled = g_Configure.GetBoolean(k.enable);
+	const std::string service = enabled ? g_Configure.GetString(k.service) : "";
+	const bool otherService = service != m_Service;
+	m_Api = enabled && "api" == g_Configure.GetString(k.backend);
+	m_Service = service;
+	{
+		std::lock_guard<std::mutex> ask(m_AskMutex);
+		const std::string fallback = g_Configure.GetString(k.ontimeout);
+		m_Answers.SetPolicy(std::chrono::milliseconds(g_Configure.GetUnsigned(k.asktimeout)),
+			"allow" == fallback ? CAccessAnswers::EFallback::allow : "deny" == fallback ? CAccessAnswers::EFallback::deny : CAccessAnswers::EFallback::last);
+		if (otherService)
+			m_Answers.Clear();
+	}
+	if (enabled && !m_Api)
 	{
 		db.backend = g_Configure.GetString(k.backend);
 		db.path = g_Configure.GetString(k.path);
@@ -106,6 +117,8 @@ void CAccess::Load(void)
 		m_Known = m_Connected = false;
 		m_Read = 0;
 	}
+	if (otherService)
+		m_Rows.clear();	// read anew: ask may be right now, or no more
 	m_Db = db;
 	m_Failed = false;
 	m_ReadAt = std::chrono::steady_clock::now();
@@ -115,7 +128,7 @@ void CAccess::Load(void)
 		m_DbRules.clear();
 		m_Bad.clear();
 	}
-	if (!g_Configure.GetBoolean(k.enable))
+	if (!enabled)
 	{
 		if (m_Enabled)
 			std::cout << "Access: off" << std::endl;
@@ -138,15 +151,15 @@ void CAccess::Load(void)
 	}
 	if ("ini" == db.backend)
 		m_Read = std::time(nullptr);
-	std::cout << "Access: " << m_IniRules.size() << " rules from urfd.ini, Default = " << m_Default << std::endl;
+	std::cout << "Access: " << m_IniRules.size() << " rules from urfd.ini, " << (m_Api ? "service " + m_Service + " decides the rest" : "Default = " + m_Default) << std::endl;
 	Publish();
 }
 
 void CAccess::Publish(void)
 {
 	auto set = std::make_shared<SRules>();
-	set->listen = ("deny" == m_Default) ? EAccess::no : EAccess::yes;
-	set->talk = ("allow" == m_Default) ? EAccess::yes : EAccess::no;
+	set->listen = m_Api ? EAccess::ask : ("deny" == m_Default) ? EAccess::no : EAccess::yes;
+	set->talk = m_Api ? EAccess::ask : ("allow" == m_Default) ? EAccess::yes : EAccess::no;
 	for (const auto *rules : { &m_IniRules, &m_DbRules })
 		for (const auto &rule : *rules)
 		{
@@ -166,6 +179,11 @@ CAccess::SStatus CAccess::GetStatus(void) const
 	std::lock_guard<std::mutex> lock(m_Mutex);
 	if (!m_Enabled || !set)
 		return { false, "ini", false, 0, 0 };
+	if (m_Api)
+	{
+		std::lock_guard<std::mutex> ask(m_AskMutex);
+		return { true, "api", 0 != m_Login, set->rules.Size(), m_Read };
+	}
 	return { true, m_Db.backend, "ini" == m_Db.backend || m_Connected, set->rules.Size(), m_Read };
 }
 
@@ -232,7 +250,7 @@ void CAccess::TakeRows(std::vector<SAccessRow> &&rows)
 		if (ParseAccessRow(m_Rows[i], rule, err))
 		{
 			const auto protocol = FindProtocolName(rule.mode);
-			if (EAccess::ask == rule.listen || EAccess::ask == rule.talk)
+			if (m_Service.empty() && (EAccess::ask == rule.listen || EAccess::ask == rule.talk))
 				err = "ask needs Service";
 			else if (rule.mode != "*" && EProtocol::none == protocol)
 				err = "unknown protocol " + rule.mode;
@@ -255,12 +273,12 @@ void CAccess::TakeRows(std::vector<SAccessRow> &&rows)
 ////////////////////////////////////////////////////////////////////////////////////////
 // the answers
 
-EAccess CAccess::Find(const CCallsign &callsign, EProtocol protocol, char module, bool talk) const
+EAccess CAccess::Find(const CCallsign &callsign, EProtocol protocol, char module, bool talk, SAccessWho &who) const
 {
 	const auto set = Rules();
 	if (!m_Enabled || !set)
 		return EAccess::yes;
-	SAccessWho who { SendsDmrid(protocol, talk) ? callsign.GetDmrid() : 0, callsign.GetBase() };
+	who = { SendsDmrid(protocol, talk) ? callsign.GetDmrid() : 0, callsign.GetBase() };
 	UCallsign key = callsign.GetKey();
 	const auto mode = ModeOf(protocol);
 	g_LDid.Lock();
@@ -290,19 +308,31 @@ EAccess CAccess::Find(const CCallsign &callsign, EProtocol protocol, char module
 	return talk ? set->talk : set->listen;
 }
 
-CAccess::EAnswer CAccess::MayListen(const CCallsign &callsign, EProtocol protocol, char module, const CIp &ip, bool report)
+CAccess::EAnswer CAccess::Decide(const CCallsign &callsign, EProtocol protocol, char module, bool talk, const CClient *client)
+{
+	SAccessWho who;
+	switch (Find(callsign, protocol, module, talk, who))
+	{
+	case EAccess::yes: return EAnswer::yes;
+	case EAccess::no:  return EAnswer::no;
+	case EAccess::ask: break;
+	}
+	return Ask(who, protocol, module, talk, client);
+}
+
+CAccess::EAnswer CAccess::MayListen(const CCallsign &callsign, EProtocol protocol, char module, const CIp &ip, bool report, const CClient *client)
 {
 	if (!m_Enabled)
 		return EAnswer::yes;
-	const auto answer = AnswerOf(Find(callsign, protocol, module, false));
+	const auto answer = Decide(callsign, protocol, module, false, client);
 	if (report && EAnswer::no == answer && RejectLog(("Access: links to module " + std::string(1, module)).c_str(), ip.GetAddress()))
 		std::cout << "Access: " << callsign << " @ " << ip << " may not listen on module " << module << " using protocol " << g_GateKeeper.ProtocolName(protocol) << std::endl;
 	return answer;
 }
 
-CAccess::EAnswer CAccess::MayTalk(const CCallsign &callsign, EProtocol protocol, char module, const CIp &)
+CAccess::EAnswer CAccess::MayTalk(const CCallsign &callsign, EProtocol protocol, char module, const CIp &, const CClient *client)
 {
-	return m_Enabled ? AnswerOf(Find(callsign, protocol, module, true)) : EAnswer::yes;
+	return m_Enabled ? Decide(callsign, protocol, module, true, client) : EAnswer::yes;
 }
 
 CAccess::EAnswer CAccess::MayTalk(const CCallsign &callsign, const CClient &client, char module)
@@ -311,11 +341,115 @@ CAccess::EAnswer CAccess::MayTalk(const CCallsign &callsign, const CClient &clie
 		return EAnswer::yes;
 	if (module != '-')
 	{
-		const auto listen = MayListen(client.GetCallsign(), client.GetProtocol(), module, client.GetIp(), false);
+		const auto listen = MayListen(client.GetCallsign(), client.GetProtocol(), module, client.GetIp(), false, &client);
 		if (EAnswer::yes != listen)
 			return listen;
 	}
-	return MayTalk(callsign, client.GetProtocol(), module, client.GetIp());
+	return MayTalk(callsign, client.GetProtocol(), module, client.GetIp(), &client);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////
+// the program
+
+CAccess::EAnswer CAccess::Ask(const SAccessWho &who, EProtocol protocol, char module, bool talk, const CClient *client)
+{
+	const SAccessKey key { who.dmrid && !who.guessed ? std::to_string(who.dmrid) : who.callsign, ModeOf(protocol), module, talk };
+	if (key.who.empty())
+		return EAnswer::no;
+	uint64_t ref = 0;
+	uint32_t login;
+	{
+		std::lock_guard<std::mutex> lock(m_AskMutex);
+		switch (m_Answers.Get(key, who, CAccessAnswers::Clock::now(), ref))
+		{
+		case CAccessAnswers::EResult::yes:  return EAnswer::yes;
+		case CAccessAnswers::EResult::no:   return EAnswer::no;
+		case CAccessAnswers::EResult::open: return EAnswer::pending;
+		case CAccessAnswers::EResult::ask:  break;
+		}
+		login = m_Login;
+	}
+	// a node of the SVXServer is asked for once it has logged in with its callsign
+	const char *auth = EProtocol::svx == protocol ? "login" : client ? client->GetAuth(who.dmrid) : "none";
+	const nlohmann::json from = { { "id", who.dmrid }, { "call", who.callsign }, { "mode", key.mode }, { "via", CServiceProtocol::Via(protocol) }, { "auth", auth } };
+	g_Services.Send(login, { { "type", "access" }, { "ref", ref }, { "ask", talk ? "talk" : "listen" }, { "from", from }, { "module", std::string(1, module) } });
+	return EAnswer::pending;
+}
+
+void CAccess::Changed(void)
+{
+	std::lock_guard<std::mutex> lock(m_Mutex);
+	m_Changed = true;
+}
+
+void CAccess::OnService(uint32_t login)
+{
+	{
+		std::lock_guard<std::mutex> lock(m_AskMutex);
+		m_Login = login;
+		m_Answers.Connected(0 != login);
+	}
+	Changed();	// who is linked without an answer that counts
+}
+
+void CAccess::OnResult(const SService &service, uint32_t login, const nlohmann::json &message)
+{
+	const auto ref = message.value("ref", nlohmann::json());
+	const std::string decision = message.value("decision", "");
+	const int64_t ttl = message.value("ttl", int64_t(std::chrono::seconds(CAccessAnswers::kMaxTtl).count()));
+	std::string wrong;
+	if (!service.access)
+		wrong = "not allowed (Allow = access)";
+	else if (decision != "allow" && decision != "deny" && decision != "wait")
+		wrong = "decision: allow, deny or wait";
+	else
+	{
+		std::lock_guard<std::mutex> lock(m_AskMutex);
+		if (!m_Answers.Answer(ref.get<uint64_t>(), "allow" == decision ? CAccessAnswers::EDecision::allow : "deny" == decision ? CAccessAnswers::EDecision::deny : CAccessAnswers::EDecision::wait,
+			std::chrono::seconds(ttl), CAccessAnswers::Clock::now()))
+			wrong = "ref: no open question";
+	}
+	if (!wrong.empty())
+		g_Services.Send(login, ServiceError(ref, wrong));
+	else if (decision != "wait")
+		Changed();
+}
+
+void CAccess::OnRevoke(const SService &service, uint32_t login, const nlohmann::json &message)
+{
+	const auto who = message.value("who", nlohmann::json(""));
+	const std::string module = message.value("module", "*");
+	SAccessRule rule;
+	std::string wrong;
+	if (!service.access)
+		wrong = "not allowed (Allow = access)";
+	else
+		ParseAccessRow({ who.is_number_unsigned() ? std::to_string(who.get<uint64_t>()) : who.get<std::string>(), "", module, "", "", "", "", "" }, rule, wrong);
+	if (!wrong.empty())
+	{
+		g_Services.Send(login, ServiceError(message.value("ref", nlohmann::json()), wrong));
+		return;
+	}
+	CAccessRules rules;
+	rules.Add(rule);
+	bool any;
+	{
+		std::lock_guard<std::mutex> lock(m_AskMutex);
+		any = m_Answers.Revoke([&rules](const SAccessWho &station, char m)
+		{
+			return nullptr != rules.Find(station, "", m, 0, [&station](uint32_t id)
+			{
+				// one of the IDs of its callsign
+				g_LDid.Lock();
+				const auto *found = g_LDid.FindCallsign(id);
+				const bool same = found && CCallsign(*found).GetBase() == station.callsign;
+				g_LDid.Unlock();
+				return same;
+			});
+		});
+	}
+	if (any)
+		Changed();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////
@@ -344,7 +478,12 @@ void CAccess::Thread(void)
 		const unsigned l = g_LDid.GetLoads();
 		const bool loaded = m_Enabled && set->rules.Size() && l != loads;
 		loads = l;
-		if (!m_Changed && !passed && !loaded)
+		bool answers;	// one is over, or did not come in time
+		{
+			std::lock_guard<std::mutex> ask(m_AskMutex);
+			answers = m_Answers.Tick(std::chrono::steady_clock::now()) && m_Enabled;
+		}
+		if (!m_Changed && !passed && !loaded && !answers)
 			continue;
 		m_Changed = false;
 		lock.unlock();

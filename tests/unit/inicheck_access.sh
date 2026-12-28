@@ -52,15 +52,40 @@ run "Rule1 = N0CALL" "Rule01 = 1234567"
 bad twice "line #$((lines + 3)): \[Access\] Rule01 is there twice"
 
 run "Backend = redis"
-bad backend "\[Access\] Backend must be ini, sqlite, mysql or postgresql"
-run "Backend = api"
-bad api "\[Access\] Backend must be"
+bad backend "\[Access\] Backend must be ini, sqlite, mysql, postgresql or api"
 run "Default = maybe"
 bad default "line #$((lines + 2)): \[Access\] Default = maybe: allow, listen or deny"
 for a in listen talk; do
 	run "Rule1 = *; $a=ask"
 	bad ask "Rule1: ask needs Service"
 done
+
+# a program that decides
+GATE="[Service.gate]
+Token = 0123456789abcdef
+Allow = access"
+run "Rule1 = *; talk=ask" "Service = gate" "$GATE"
+good "ask with a service"
+expect_not "ask with a service" "Allow = access does nothing"
+expect "ask with a service" '"accessService": "gate"'
+expect "ask with a service" '"accessAskTimeout": 1000'
+expect "ask with a service" '"accessOnTimeout": "last"'
+run "Backend = api" "Service = gate" "AskTimeout = 500" "OnTimeout = Deny" "$GATE"
+good api
+expect api '"accessBackend": "api"'
+expect api '"accessAskTimeout": 500'
+expect api '"accessOnTimeout": "deny"'
+run "Backend = api" "$GATE"
+bad "api alone" "\[Access\] Backend = api needs Service"
+run "Service = gate"
+bad "no service" "\[Access\] Service = gate: there is no \[Service.gate\]"
+run "Service = gate" "[Service.gate]" "Token = 0123456789abcdef" "Allow = position"
+bad "no right" "\[Access\] Service = gate: \[Service.gate\] needs Allow = access"
+run "$GATE"
+good "not named"
+expect "not named" "WARNING: \[Service.gate\] Allow = access does nothing"
+run "OnTimeout = maybe"
+bad timeout "line #$((lines + 2)): \[Access\] OnTimeout = maybe: last, deny or allow"
 
 # a database: the login's settings unless the section has its own; a build may lack the backend
 for b in sqlite mysql postgresql; do

@@ -6,7 +6,8 @@
 // (CServiceClient). g_Private finds it by its numbers and its name before any station
 // (CPrivateCalls::FindRoute), from there on it is a target and a source as any other. No socket:
 // the hub has the connections, its thread calls the On... handlers here, which leave the work to
-// this protocol's task. That runs since there was a service first.
+// this protocol's task. That runs since there was a service first. The rights to access and
+// credentials are g_Access's and g_Credentials's own, they are told here who is connected.
 //
 //   {"type":"text","to":4711,"from":{"id":1234567,"call":"N0CALL","mode":"DMR","via":"hotspot","auth":"login"},"text":"..."}
 //   {"type":"send_text","ref":1,"from":4711,"to":1234567,"text":"..."}
@@ -40,6 +41,9 @@ public:
 	bool CarriesTexts(void) const override { return true; }
 	// the connected service with this number or name
 	std::shared_ptr<CClient> FindStation(const SStationId &, uint8_t &slot) override;
+
+	// "via" of a station that comes in over this protocol
+	static std::string Via(EProtocol);
 
 protected:
 	void HandleQueue(void) override {}	// it gets no packets

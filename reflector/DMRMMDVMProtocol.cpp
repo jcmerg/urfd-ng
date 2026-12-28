@@ -101,7 +101,7 @@ bool CDmrmmdvmProtocol::Initialize(const char *type, const EProtocol ptype, cons
 		else if (m_Passwords.empty() && !g_Credentials.Enabled())
 			std::cout << "MMDVM: no users configured, all logins rejected" << std::endl;
 		else
-			std::cout << "MMDVM: " << m_Passwords.size() << " user(s) configured" << (g_Credentials.Enabled() ? ", more in the credential database" : "") << std::endl;
+			std::cout << "MMDVM: " << m_Passwords.size() << " user(s) configured" << (g_Credentials.Enabled() ? g_Credentials.ByProgram() ? ", more from a program" : ", more in the credential database" : "") << std::endl;
 	}
 
 	// BlockProtocols: urfd.ini had the key, but nothing read it before 4.20.0
@@ -178,6 +178,8 @@ void CDmrmmdvmProtocol::Task(void)
 				// acknowledge the request with per-connection salt
 				uint32_t salt = m_Rng();
 				m_PendingAuth[PendingAuthKey(rawDmrId, Ip)] = { salt, std::chrono::steady_clock::now() };
+				if ( m_RequireAuth )
+					PrefetchPassword(ResolveBaseId(rawDmrId));
 				EncodeConnectAckPacket(&Buffer, Callsign, salt);
 				Send(Buffer, Ip);
 			}
@@ -203,7 +205,8 @@ void CDmrmmdvmProtocol::Task(void)
 
 			// verify authentication
 			auto login = CDmrmmdvmClient::ELogin::open;
-			bool authOk = m_RequireAuth ? VerifyAuthHash(rawDmrId, Ip, Buffer.data() + 8, login) : true;
+			bool unchecked = false;
+			bool authOk = m_RequireAuth ? VerifyAuthHash(rawDmrId, Ip, Buffer.data() + 8, login, unchecked) : true;
 
 			if (authOk && g_GateKeeper.MayLink(Callsign, Ip, EProtocol::dmrmmdvm))
 			{
@@ -255,7 +258,7 @@ void CDmrmmdvmProtocol::Task(void)
 			}
 			else
 			{
-				if (!authOk && RejectLog("MMDVM: failed logins", Ip.GetAddress()))
+				if (!authOk && !unchecked && RejectLog("MMDVM: failed logins", Ip.GetAddress()))
 					std::cout << "MMDVM: auth FAILED for " << Callsign << " (DMR ID " << rawDmrId << ") at " << Ip << std::endl;
 				// deny the request
 				EncodeNackPacket(&Buffer, Callsign);
@@ -418,6 +421,7 @@ void CDmrmmdvmProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Hea
 			bool closedTarget = false;	// the dialled module is closed to MMDVM
 			bool slotsChanged = false;	// a dynamic module linked or dropped
 			const auto &cs = client->GetCallsign();
+			auto may = CAccess::EAnswer::yes;
 
 			if ( cmd == CMD_UNLINK )
 			{
@@ -438,10 +442,12 @@ void CDmrmmdvmProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Hea
 				closedTarget = true;
 				g_Reflector.MayLinkModule(targetMod, EProtocol::dmrmmdvm);	// logs the refusal
 			}
-			else if ( targetMod != ' ' && g_Reflector.IsValidModule(targetMod) && CAccess::EAnswer::yes != g_Access.MayListen(cs, EProtocol::dmrmmdvm, targetMod, Ip) )
+			else if ( targetMod != ' ' && g_Reflector.IsValidModule(targetMod) && CAccess::EAnswer::yes != (may = g_Access.MayListen(cs, EProtocol::dmrmmdvm, targetMod, Ip, true, mmdvm)) )
 			{
 				// the same for one the hotspot may not listen on ([Access])
 				closedTarget = true;
+				if ( CAccess::EAnswer::pending == may )
+					client->DropStream(Header->GetStreamId());
 			}
 			else if ( targetMod != ' ' )
 			{
@@ -1471,7 +1477,18 @@ std::string CDmrmmdvmProtocol::PendingAuthKey(uint32_t rawDmrId, const CIp &Ip)
 	return std::to_string(rawDmrId) + "@" + Ip.GetAddress() + ":" + std::to_string(Ip.GetPort());
 }
 
-bool CDmrmmdvmProtocol::VerifyAuthHash(uint32_t rawDmrId, const CIp &Ip, const uint8_t *clientHash, CDmrmmdvmClient::ELogin &login)
+// a program is asked for the password already when the login begins
+void CDmrmmdvmProtocol::PrefetchPassword(uint32_t baseId)
+{
+	{
+		std::lock_guard<std::mutex> lock(m_PasswordMutex);
+		if (m_Passwords.count(baseId))
+			return;
+	}
+	g_Credentials.Prefetch(ECredService::mmdvm, std::to_string(baseId));
+}
+
+bool CDmrmmdvmProtocol::VerifyAuthHash(uint32_t rawDmrId, const CIp &Ip, const uint8_t *clientHash, CDmrmmdvmClient::ELogin &login, bool &unchecked)
 {
 	// find the pending auth salt for this DMR ID and address
 	auto it = m_PendingAuth.find(PendingAuthKey(rawDmrId, Ip));
@@ -1502,9 +1519,12 @@ bool CDmrmmdvmProtocol::VerifyAuthHash(uint32_t rawDmrId, const CIp &Ip, const u
 		const auto r = g_Credentials.Lookup(ECredService::mmdvm, std::to_string(baseId), cred);
 		if (CCredentialStore::EResult::found != r)
 		{
-			if (RejectLog("MMDVM: failed logins (no password)", Ip.GetAddress()))
-				std::cerr << "MMDVM: auth failed for DMR ID " << rawDmrId << " (base " << baseId << ") - "
-				          << (CCredentialStore::EResult::error == r ? "credential database unavailable" : "no password configured") << std::endl;
+			// each reason a kind of its own: a program that answers after the first try must not
+			// keep the others out of the log
+			unchecked = CCredentialStore::EResult::error == r;
+			const std::string why = unchecked ? g_Credentials.WhyError() : "no password configured";
+			if (RejectLog(("MMDVM: failed logins (" + why + ")").c_str(), Ip.GetAddress()))
+				std::cerr << "MMDVM: auth failed for DMR ID " << rawDmrId << " (base " << baseId << ") - " << why << std::endl;
 			return false;
 		}
 		password = cred.password;

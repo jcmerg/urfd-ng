@@ -153,7 +153,9 @@ protected:
 	uint32_t SlotTGForLink(uint32_t tg, uint8_t callType) const;
 
 	// auth helpers
-	bool VerifyAuthHash(uint32_t rawDmrId, const CIp &Ip, const uint8_t *clientHash, CDmrmmdvmClient::ELogin &login);
+	void PrefetchPassword(uint32_t baseId);
+	// unchecked: refused since the password could not be looked up; has its line in the log
+	bool VerifyAuthHash(uint32_t rawDmrId, const CIp &Ip, const uint8_t *clientHash, CDmrmmdvmClient::ELogin &login, bool &unchecked);
 	static std::string PendingAuthKey(uint32_t rawDmrId, const CIp &Ip);
 	void CleanupPendingAuth();
 

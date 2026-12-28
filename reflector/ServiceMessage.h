@@ -94,3 +94,6 @@ private:
 // callsigns and texts come from the air: invalid UTF-8 is replaced
 std::string ServiceText(const nlohmann::json &message);
 std::string ServiceAudio(uint32_t call, const int16_t *pcm);
+// an answer to a message of the program, with its ref when it had one
+nlohmann::json ServiceAnswer(const char *type, const nlohmann::json &ref);
+nlohmann::json ServiceError(const nlohmann::json &ref, const std::string &reason);

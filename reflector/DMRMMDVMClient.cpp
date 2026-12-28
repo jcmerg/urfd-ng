@@ -136,7 +136,7 @@ bool CDmrmmdvmClient::CheckAccess(bool)
 	for (uint8_t slot = 1; slot <= 2; slot++)
 	{
 		const char dynamic = m_Slot[slot-1].dynamic;
-		if (dynamic != ' ' && refused.find(dynamic) != std::string::npos && CAccess::EAnswer::no == g_Access.MayListen(m_Callsign, GetProtocol(), dynamic, m_Ip, false))
+		if (dynamic != ' ' && refused.find(dynamic) != std::string::npos && CAccess::EAnswer::no == g_Access.MayListen(m_Callsign, GetProtocol(), dynamic, m_Ip, false, this))
 			ClearSlotDynamic(slot);
 		Rebuild(slot);
 	}

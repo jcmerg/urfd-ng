@@ -29,6 +29,8 @@ for f in $files; do
         done
     done
     case "$f" in
+        docs/examples/gate*) add access ;;
+        docs/examples/urfd_service.py) add access service ;;
         docs/examples/*) add service ;;
         *.md|docs/*|config/*|*/config/*|dashboard/*) ;;
         reflector/DStar*|reflector/DCS*|reflector/DExtra*|reflector/DPlus*|reflector/G3*) add dstar ;;
@@ -37,7 +39,8 @@ for f in $files; do
         reflector/Configure*) add $all ;;
         reflector/DMR*|reflector/MMDVM*|reflector/BrandMeister*|reflector/BPTC*|reflector/Golay*) add dmr private ;;
         reflector/Access*) add access ;;
-        reflector/Service*) add service ;;
+        reflector/Service*) add access service ;;
+        reflector/Credential*) add access dmr svx ;;
         reflector/Private*|reflector/StationTable*) add private ;;
         reflector/YSFVW*) add ysfvw ;;
         reflector/YSF*|reflector/NXDN*) add ysfnxdn ysfvw ;;

@@ -867,6 +867,12 @@ static nlohmann::json UserReply(const std::string &who, bool added, bool saved)
 		: " removed, but urfd.ini could not be changed (see the log): it is back after a restart")}};
 }
 
+// a user who is not in urfd.ini, while a program knows the others
+static nlohmann::json ManagedReply(void)
+{
+	return {{"status", "error"}, {"message", "service " + g_Credentials.GetProgram() + " manages the users ([Credentials] Backend = api); here only those in urfd.ini can be changed"}};
+}
+
 nlohmann::json CAdminSocket::CmdSvxsUserAdd(const nlohmann::json &cmd)
 {
 	if (!cmd.contains("callsign") || !cmd.contains("password"))
@@ -889,7 +895,7 @@ nlohmann::json CAdminSocket::CmdSvxsUserAdd(const nlohmann::json &cmd)
 	protocols.Unlock();
 	bool saved = true;
 	if (!svxs->AddUser(callsign, password, &saved))
-		return {{"status", "error"}, {"message", "failed to add user (credential database)"}};
+		return g_Credentials.ByProgram() ? ManagedReply() : nlohmann::json{{"status", "error"}, {"message", "failed to add user (credential database)"}};
 
 	return UserReply("user " + callsign, true, saved);
 }
@@ -917,7 +923,7 @@ nlohmann::json CAdminSocket::CmdSvxsUserRemove(const nlohmann::json &cmd)
 	if (r < 0)
 		return {{"status", "error"}, {"message", "credential database unavailable, the user may still be there"}};
 	if (0 == r)
-		return {{"status", "error"}, {"message", "user not found"}};
+		return g_Credentials.ByProgram() ? ManagedReply() : nlohmann::json{{"status", "error"}, {"message", "user not found"}};
 	return UserReply("user " + callsign, false, saved);
 }
 
@@ -930,6 +936,8 @@ nlohmann::json CAdminSocket::CmdSvxsUserList(void)
 	protocols.Unlock();
 	nlohmann::json result;
 	result["status"] = "ok";
+	if (g_Credentials.ByProgram())
+		result["managed_by"] = g_Credentials.GetProgram();	// who has the users that are not listed
 	result["users"] = nlohmann::json::array();
 	if (proto)
 	{
@@ -1877,7 +1885,7 @@ nlohmann::json CAdminSocket::CmdMmdvmUserAdd(const nlohmann::json &cmd)
 		std::string callsign = cmd["callsign"];
 		bool saved = true;
 		if (!mmdvm->AddUserByCallsign(callsign, password, &saved))
-			return {{"status", "error"}, {"message", "failed to add user by callsign (not found in DMR ID database)"}};
+			return g_Credentials.ByProgram() ? ManagedReply() : nlohmann::json{{"status", "error"}, {"message", "failed to add user by callsign (not found in DMR ID database)"}};
 		return UserReply("user " + callsign, true, saved);
 	}
 	else if (cmd.contains("dmrid"))
@@ -1885,7 +1893,7 @@ nlohmann::json CAdminSocket::CmdMmdvmUserAdd(const nlohmann::json &cmd)
 		uint32_t dmrid = cmd["dmrid"];
 		bool saved = true;
 		if (!mmdvm->AddUser(dmrid, password, &saved))
-			return {{"status", "error"}, {"message", "failed to add user (credential database)"}};
+			return g_Credentials.ByProgram() ? ManagedReply() : nlohmann::json{{"status", "error"}, {"message", "failed to add user (credential database)"}};
 		return UserReply("user " + std::to_string(dmrid), true, saved);
 	}
 
@@ -1910,7 +1918,7 @@ nlohmann::json CAdminSocket::CmdMmdvmUserRemove(const nlohmann::json &cmd)
 		if (r < 0)
 			return {{"status", "error"}, {"message", "credential database unavailable, the user may still be there"}};
 		if (0 == r)
-			return {{"status", "error"}, {"message", "user not found"}};
+			return g_Credentials.ByProgram() ? ManagedReply() : nlohmann::json{{"status", "error"}, {"message", "user not found"}};
 		return UserReply("user " + callsign, false, saved);
 	}
 	else if (cmd.contains("dmrid"))
@@ -1921,7 +1929,7 @@ nlohmann::json CAdminSocket::CmdMmdvmUserRemove(const nlohmann::json &cmd)
 		if (r < 0)
 			return {{"status", "error"}, {"message", "credential database unavailable, the user may still be there"}};
 		if (0 == r)
-			return {{"status", "error"}, {"message", "user not found"}};
+			return g_Credentials.ByProgram() ? ManagedReply() : nlohmann::json{{"status", "error"}, {"message", "user not found"}};
 		return UserReply("user " + std::to_string(dmrid), false, saved);
 	}
 
@@ -1937,6 +1945,8 @@ nlohmann::json CAdminSocket::CmdMmdvmUserList(void)
 
 	nlohmann::json result;
 	result["status"] = "ok";
+	if (g_Credentials.ByProgram())
+		result["managed_by"] = g_Credentials.GetProgram();	// who has the users that are not listed
 	result["users"] = nlohmann::json::array();
 	if (proto)
 	{
@@ -2161,7 +2171,7 @@ nlohmann::json CAdminSocket::CmdSvxsPeerList(void)
 	return result;
 }
 
-// forgets cached database logins: all, or one with "service" (mmdvm, svx, a plugin's) and "user"
+// forgets cached logins of the database or the program: all, or one with "service" (mmdvm, svx, a plugin's) and "user"
 nlohmann::json CAdminSocket::CmdCredentialsFlush(const nlohmann::json &cmd)
 {
 	if (!cmd.contains("service") && !cmd.contains("user"))
@@ -2181,7 +2191,7 @@ nlohmann::json CAdminSocket::CmdCredentialsFlush(const nlohmann::json &cmd)
 nlohmann::json CAdminSocket::CmdCredentialsStatus(void)
 {
 	const auto st = g_Credentials.GetStatus();
-	return {{"status", "ok"}, {"backend", st.backend}, {"connected", st.connected}, {"cached", st.cached},
+	return {{"status", "ok"}, {"backend", st.backend}, {"service", g_Credentials.GetProgram()}, {"connected", st.connected}, {"cached", st.cached},
 		{"hits", st.hits}, {"misses", st.misses}, {"errors", st.errors}, {"built", CCredentialStore::BuiltBackends()}};
 }
 

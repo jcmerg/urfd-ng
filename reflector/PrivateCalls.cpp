@@ -40,6 +40,18 @@ static std::string SideName(const CClient &client)
 	return link ? link->GetName() : client.GetProtocolName();
 }
 
+// [Access]: why the station's call or message goes nowhere, nullptr: it may
+static const char *MayNotTalk(const SStationId &from, const CClient &source)
+{
+	switch (g_Access.MayTalk(CallsignOf(from), source, '-'))
+	{
+	case CAccess::EAnswer::yes:     return nullptr;
+	case CAccess::EAnswer::no:      break;
+	case CAccess::EAnswer::pending: return "it is not decided yet whether the station may talk (Access)";
+	}
+	return "the station may not talk (Access)";
+}
+
 std::string SPrivateLog::Begin(void) const
 {
 	return what + ' ' + source + " -> " + target + " from " + LogName(from) + " to " + LogName(to);
@@ -587,8 +599,8 @@ std::shared_ptr<const SPrivateRoute> CPrivateCalls::FindMessageTarget(SPrivateLo
 {
 	if (!CarriesMessages())
 		return log.Drop("messages are off");
-	if (CAccess::EAnswer::yes != g_Access.MayTalk(CallsignOf(from), *source, '-'))
-		return log.Drop("the station may not talk (Access)");
+	if (const char *why = MayNotTalk(from, *source))
+		return log.Drop(why);
 	auto route = FindRoute(log, from, to, source, slot);
 	if (!route)
 		return nullptr;
@@ -673,8 +685,8 @@ std::shared_ptr<CPacketStream> CPrivateCalls::Open(std::unique_ptr<CDvHeaderPack
 	const uint16_t sid = header->GetStreamId();
 	if (0 == sid || g_Reflector.IsStreamIdOpen(sid))
 		return log.Drop("its stream id is zero or in use (a loop?)");
-	if (CAccess::EAnswer::yes != g_Access.MayTalk(CallsignOf(from), *source, '-'))
-		return log.Drop("the station may not talk (Access)");
+	if (const char *why = MayNotTalk(from, *source))
+		return log.Drop(why);
 	const auto route = FindRoute(log, from, to, source, slot);
 	if (!route)
 		return nullptr;

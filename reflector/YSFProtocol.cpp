@@ -310,8 +310,11 @@ void CYsfProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header, 
 				char newModule = 'A' + (dgid - 10);
 				if (client->GetReflectorModule() != newModule) {
 					// the call is dropped, it does not go out on the client's module instead
-					if (CAccess::EAnswer::yes != g_Access.MayListen(client->GetCallsign(), EProtocol::ysf, newModule, Ip))
+					const auto may = g_Access.MayListen(client->GetCallsign(), EProtocol::ysf, newModule, Ip);
+					if (CAccess::EAnswer::yes != may)
 					{
+						if (CAccess::EAnswer::pending == may)
+							client->DropStream(Header->GetStreamId());
 						g_Reflector.ReleaseClients();
 						return;
 					}

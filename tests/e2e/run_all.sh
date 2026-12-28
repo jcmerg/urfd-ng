@@ -37,7 +37,8 @@
 # configuration op25, nop25, nobuiltin (tools/tcdcodecs_run.sh, tests/test_tcdcodecs.py).
 # modaccess: module P open to M17 only ([Modules] ProtocolsP) and HideUnlisted = P
 # (config-variants/modaccess, tests/test_module_access.py).
-# access: [Access], who may listen and talk, on modules S, T and A, with reloads
+# access: [Access], who may listen and talk, on modules S, T and A, with reloads, and a program
+# that decides and has the logins
 # (config-variants/access, tools/access_run.sh, tests/test_access.py).
 # service: the operator's own programs ([Service.<id>]) on the WebSocket path /service, with reloads
 # (config-variants/service, tools/service_run.sh, tests/test_service.py).

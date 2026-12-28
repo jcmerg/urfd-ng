@@ -101,6 +101,8 @@ private:
 	void checkAprs(bool &rval);
 	void checkPrivate();
 	void checkAccess(const std::map<unsigned, std::pair<unsigned, std::string>> &rules, bool &rval);	// number: line, text
+	// [Access] and [Credentials], after checkServices: the program that key (Service) names
+	void checkProgram(const std::string &section, const std::string &key, const std::string &right, bool needed, bool &rval);
 	// a [Service.<id>] section: its line, its keys and the line of each
 	struct SServiceSection { unsigned line; ServiceKeys keys; std::map<std::string, unsigned> lines; };
 	void checkServices(const std::map<std::string, SServiceSection> &sections, bool &rval);	// by id

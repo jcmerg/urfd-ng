@@ -71,6 +71,11 @@ public:
 	// under the clients lock: whether a refused stream of this client is not one of the last
 	// ones, for one log line each (a hotspot has two at once, a link more)
 	bool IsNewReject(uint16_t sid);
+	// under the clients lock: a transmission that began before it was known whether it may
+	// (CAccess::EAnswer::pending) goes nowhere until its end, which is a second without a
+	// packet that asks: some protocols give the next one the same id
+	void DropStream(uint16_t sid);
+	bool IsDropped(uint16_t sid);
 
 	// identity
 	virtual EProtocol GetProtocol(void) const            { return EProtocol::none; }
@@ -108,6 +113,8 @@ private:
 	std::atomic<int> m_PrivateCalls { 0 };	// not copied with the client
 	uint16_t m_Rejects[4] {};	// stream ids, for IsNewReject
 	unsigned m_NextReject = 0;
+	struct { uint16_t sid = 0; CTimer asked; } m_Dropped[4];
+	unsigned m_NextDropped = 0;
 
 protected:
 	// whether the client may not be linked to the module; linked: it is, which an answer not known yet leaves

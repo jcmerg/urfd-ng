@@ -287,3 +287,18 @@ std::string ServiceAudio(uint32_t call, const int16_t *pcm)
 	}
 	return s;
 }
+
+nlohmann::json ServiceAnswer(const char *type, const nlohmann::json &ref)
+{
+	nlohmann::json m = { { "type", type } };
+	if (!ref.is_null())
+		m["ref"] = ref;
+	return m;
+}
+
+nlohmann::json ServiceError(const nlohmann::json &ref, const std::string &reason)
+{
+	auto m = ServiceAnswer("error", ref);
+	m["reason"] = reason;
+	return m;
+}

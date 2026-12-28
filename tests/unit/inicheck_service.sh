@@ -65,5 +65,20 @@ good "access without private calls"
 run "[WebSocket]" "Enable = false" "[Service.a]" "$T" "Allow = access"
 bad websocket "line #$((lines + 3)): \[Service.a\] needs \[WebSocket\] Enable = true"
 
+# the logins from a program
+C="Allow = credentials"
+run "[Service.gate]" "$T" "$C"
+good "not used"
+expect "not used" "WARNING: \[Service.gate\] Allow = credentials does nothing"
+run "[Credentials]" "Backend = api" "Service = gate" "[Service.gate]" "$T" "$C"
+good logins
+expect_not logins "WARNING: \[Service.gate\]"
+expect logins '"credBackend": "api"'
+expect logins '"credService": "gate"'
+run "[Credentials]" "Backend = api" "[Service.gate]" "$T" "$C"
+bad "logins alone" "\[Credentials\] Backend = api needs Service"
+run "[Credentials]" "Backend = api" "Service = gate" "[Service.gate]" "$T" "Allow = access"
+bad "no right" "\[Credentials\] Service = gate: \[Service.gate\] needs Allow = credentials"
+
 [ $fails -eq 0 ] && echo "inicheck_service: ok"
 exit $fails

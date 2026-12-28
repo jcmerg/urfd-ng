@@ -119,8 +119,8 @@ struct SJsonKeys {
 	struct ADMIN { const std::string enable, port, user, password, bindaddress; }
 	admin { "adminEnable", "adminPort", "adminUser", "adminPassword", "adminBindAddress" };
 
-	struct CRED { const std::string backend, path, host, port, database, user, password, table, timeout, cachettl, negativettl, cachesize; }
-	cred { "credBackend", "credPath", "credHost", "credPort", "credDatabase", "credUser", "credPassword", "credTable", "credTimeout", "credCacheTTL", "credNegativeTTL", "credCacheSize" };
+	struct CRED { const std::string backend, path, host, port, database, user, password, table, timeout, cachettl, negativettl, cachesize, service; }
+	cred { "credBackend", "credPath", "credHost", "credPort", "credDatabase", "credUser", "credPassword", "credTable", "credTimeout", "credCacheTTL", "credNegativeTTL", "credCacheSize", "credService" };
 
 	struct WS { const std::string enable, port, bindaddress, maxclients, queuelen, pinginterval, idletimeout; }
 	ws { "wsEnable", "wsPort", "wsBindAddress", "wsMaxClients", "wsQueueLen", "wsPingInterval", "wsIdleTimeout" };
@@ -143,9 +143,10 @@ struct SJsonKeys {
 
 	// [Access]: who may listen and talk (Access.h); enable: the section is there; the rules
 	// one per line, in the order of their numbers
-	struct ACCESS { const std::string enable, backend, fallback, rules, path, host, port, database, user, password, table, timeout, refresh; }
+	struct ACCESS { const std::string enable, backend, fallback, rules, path, host, port, database, user, password, table, timeout, refresh, service, asktimeout, ontimeout; }
 	access { "accessEnable", "accessBackend", "accessDefault", "accessRules",
-		"accessPath", "accessHost", "accessPort", "accessDatabase", "accessUser", "accessPassword", "accessTable", "accessTimeout", "accessRefresh" };
+		"accessPath", "accessHost", "accessPort", "accessDatabase", "accessUser", "accessPassword", "accessTable", "accessTimeout", "accessRefresh",
+		"accessService", "accessAskTimeout", "accessOnTimeout" };
 
 	// the [Service.<id>] sections (ServiceHub.h), an object: id to an object of its keys and values
 	struct SERVICE { const std::string sections; }

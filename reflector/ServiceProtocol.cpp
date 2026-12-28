@@ -47,6 +47,10 @@ void CServiceProtocol::Task(void)
 
 void CServiceProtocol::OnHello(const SService &service, uint32_t login)
 {
+	if (service.access)
+		g_Access.OnService(login);
+	if (service.credentials)
+		g_Credentials.OnService(login);
 	if (!service.text && !service.voice)
 		return;
 	CCallsign cs;
@@ -61,6 +65,10 @@ void CServiceProtocol::OnHello(const SService &service, uint32_t login)
 
 void CServiceProtocol::OnGone(const SService &service)
 {
+	if (service.access)
+		g_Access.OnService(0);
+	if (service.credentials)
+		g_Credentials.OnService(0);
 	const auto it = m_Clients.find(service.id);
 	if (it == m_Clients.end())
 		return;
@@ -89,11 +97,8 @@ static nlohmann::json StationJson(const SStationId &id)
 	return id.dmrid ? nlohmann::json(id.dmrid) : nlohmann::json(id.callsign);
 }
 
-static std::string Via(const CClient &client)
+std::string CServiceProtocol::Via(EProtocol p)
 {
-	const EProtocol p = client.GetProtocol();
-	if (client.IsLink())
-		return "link";
 	if (IsPluginProtocol(p))
 		return g_Plugins.GetName(p);
 	return EProtocol::m17 == p ? "m17" : "hotspot";
@@ -108,7 +113,7 @@ void CServiceProtocol::DeliverText(const SPrivateText &text)
 		{ "id", id },
 		{ "call", r.from.dmrid ? CPrivateCalls::StationName(r.fromCs) : r.from.callsign },
 		{ "mode", r.from.dmrid ? "DMR" : "M17" },
-		{ "via", Via(*r.source) },
+		{ "via", r.source->IsLink() ? "link" : Via(r.source->GetProtocol()) },
 		{ "auth", r.source->GetAuth(id) } };
 	if (!g_Services.Send(client.GetLogin(), { { "type", "text" }, { "to", StationJson(r.to) }, { "from", from }, { "text", text.utf8 } }))
 		text.Drop("not reachable: service " + client.GetService().id + " is not connected");
@@ -118,15 +123,6 @@ void CServiceProtocol::DeliverText(const SPrivateText &text)
 
 ////////////////////////////////////////////////////////////////////////////////////////
 // texts from a program
-
-// a message on a request of the program, with its ref when it had one
-static nlohmann::json Answer(const char *type, const nlohmann::json &ref)
-{
-	nlohmann::json m = { { "type", type } };
-	if (!ref.is_null())
-		m["ref"] = ref;
-	return m;
-}
 
 void CServiceProtocol::OnSendText(const SService &service, uint32_t login, const nlohmann::json &message)
 {
@@ -141,9 +137,7 @@ void CServiceProtocol::OnSendText(const SService &service, uint32_t login, const
 		wrong = ParseSendText(message, service, out.text);
 	if (!wrong.empty())
 	{
-		auto error = Answer("error", out.ref);
-		error["reason"] = wrong;
-		g_Services.Send(login, error);
+		g_Services.Send(login, ServiceError(out.ref, wrong));
 		return;
 	}
 	out.client = m_Clients.at(service.id);
@@ -181,7 +175,7 @@ void CServiceProtocol::SendTexts(void)
 		text.utf8 = t.text.text;
 		text.result = [client = t.client, ref = t.ref](ETextResult result, const std::string &reason)
 		{
-			auto m = Answer("text_result", ref);
+			auto m = ServiceAnswer("text_result", ref);
 			m["result"] = ResultName(result);
 			if (!reason.empty())
 				m["reason"] = reason;

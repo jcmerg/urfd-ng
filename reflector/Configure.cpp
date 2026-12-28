@@ -190,16 +190,17 @@ static bool CredBackendBuilt(const std::string &backend)
 	return false;
 }
 
-// [Credentials] and [Access]: a database that this build has, and a table name that can go
-// into the SQL text
+// [Credentials] and [Access]: a program (checkProgram) or a database that this build has, and a
+// table name that can go into the SQL text
 static void CheckDatabase(const std::string &section, const std::string &backend, const std::string &table, bool &rval)
 {
-	if (backend != "ini" && backend != "sqlite" && backend != "mysql" && backend != "postgresql")
+	const bool database = backend != "ini" && backend != "api";
+	if (database && backend != "sqlite" && backend != "mysql" && backend != "postgresql")
 	{
-		std::cerr << "ERROR: [" << section << "] Backend must be ini, sqlite, mysql or postgresql" << std::endl;
+		std::cerr << "ERROR: [" << section << "] Backend must be ini, sqlite, mysql, postgresql or api" << std::endl;
 		rval = true;
 	}
-	else if (backend != "ini" && !CredBackendBuilt(backend))
+	else if (database && !CredBackendBuilt(backend))
 	{
 		std::cerr << "ERROR: [" << section << "] Backend = " << backend << ", but this urfd was built without it (install its client library and rebuild)" << std::endl;
 		rval = true;
@@ -1131,6 +1132,8 @@ bool CConfigure::ReadData(const std::string &path)
 					data[g_Keys.cred.negativettl] = getUnsigned(value, "Credentials NegativeTTL", 0, 86400, 60);
 				else if (0 == key.compare("CacheSize"))
 					data[g_Keys.cred.cachesize] = getUnsigned(value, "Credentials CacheSize", 0, 1000000, 1000);
+				else if (0 == key.compare("Service"))
+					data[g_Keys.cred.service] = value;
 				else
 					badParam(key);
 				break;
@@ -1321,6 +1324,21 @@ bool CConfigure::ReadData(const std::string &path)
 					data[g_Keys.access.timeout] = getUnsigned(value, "Access Timeout", 1, 30, 3);
 				else if (0 == key.compare("Refresh"))
 					data[g_Keys.access.refresh] = getUnsigned(value, "Access Refresh", 5, 3600, 60);
+				else if (0 == key.compare("Service"))
+					data[g_Keys.access.service] = value;
+				else if (0 == key.compare("AskTimeout"))
+					data[g_Keys.access.asktimeout] = getUnsigned(value, "Access AskTimeout", 100, 30000, 1000);
+				else if (0 == key.compare("OnTimeout"))
+				{
+					std::string o(value);
+					for (auto &c : o) c = char(std::tolower((unsigned char)c));
+					if (o != "last" && o != "deny" && o != "allow")
+					{
+						std::cerr << "ERROR: line #" << counter << ": [" << JACCESS << "] OnTimeout = " << value << ": last, deny or allow" << std::endl;
+						rval = true;
+					}
+					data[g_Keys.access.ontimeout] = o;
+				}
 				else if (key.size() > 4 && key.size() <= 10 && 0 == key.compare(0, 4, "Rule") && std::all_of(key.begin() + 4, key.end(), [](unsigned char c) { return std::isdigit(c); }))
 				{
 					if (!accessRules.emplace(unsigned(std::stoul(key.substr(4))), std::make_pair(counter, value)).second)
@@ -1738,7 +1756,7 @@ bool CConfigure::ReadData(const std::string &path)
 			{ g_Keys.cred.backend, "ini" }, { g_Keys.cred.path, dbpath },
 			{ g_Keys.cred.host, "localhost" }, { g_Keys.cred.port, 0u }, { g_Keys.cred.database, "urfd" },
 			{ g_Keys.cred.user, "urfd" }, { g_Keys.cred.password, "" }, { g_Keys.cred.table, "urfd_credentials" },
-			{ g_Keys.cred.timeout, 3u }, { g_Keys.cred.cachettl, 300u }, { g_Keys.cred.negativettl, 60u }, { g_Keys.cred.cachesize, 1000u } };	// unsigned, for GetUnsigned()
+			{ g_Keys.cred.timeout, 3u }, { g_Keys.cred.cachettl, 300u }, { g_Keys.cred.negativettl, 60u }, { g_Keys.cred.cachesize, 1000u }, { g_Keys.cred.service, "" } };	// unsigned, for GetUnsigned()
 		for (const auto &[key, def] : credDefaults)
 		{
 			if (!data.contains(key))
@@ -2000,6 +2018,7 @@ bool CConfigure::ReadData(const std::string &path)
 
 	// [Service.<id>]: after [WebSocket], [Private] and the talkgroups
 	checkServices(services, rval);
+	checkProgram("Credentials", g_Keys.cred.service, "credentials", "api" == GetString(g_Keys.cred.backend), rval);
 
 	// TS1 / TS2 = <modules> in an MMDVMClient section: each module's talkgroup
 	// ([Modules] TG<M>) on that timeslot, as if written TG<number> = <module>,TS<n>
@@ -2687,13 +2706,15 @@ void CConfigure::checkAccess(const std::map<unsigned, std::pair<unsigned, std::s
 	const auto &c = g_Keys.cred;	// has its own defaults by now
 	const std::pair<const std::string &, nlohmann::json> defaults[] = { { k.enable, false }, { k.backend, "ini" }, { k.fallback, "allow" },
 		{ k.path, data[c.path] }, { k.host, data[c.host] }, { k.port, data[c.port] }, { k.database, data[c.database] }, { k.user, data[c.user] },
-		{ k.password, data[c.password] }, { k.timeout, data[c.timeout] }, { k.table, "urfd_access" }, { k.refresh, 60u } };	// unsigned, for GetUnsigned()
+		{ k.password, data[c.password] }, { k.timeout, data[c.timeout] }, { k.table, "urfd_access" }, { k.refresh, 60u },
+		{ k.service, "" }, { k.asktimeout, 1000u }, { k.ontimeout, "last" } };	// unsigned, for GetUnsigned()
 	for (const auto &[key, def] : defaults)
 	{
 		if (!data.contains(key))
 			data[key] = def;
 	}
 	CheckDatabase(JACCESS, GetString(k.backend), GetString(k.table), rval);
+	checkProgram(JACCESS, k.service, "access", "api" == GetString(k.backend), rval);
 	std::string list;
 	for (const auto &[number, line] : rules)
 	{
@@ -2701,7 +2722,7 @@ void CConfigure::checkAccess(const std::map<unsigned, std::pair<unsigned, std::s
 		SAccessRule rule;
 		std::string err;
 		const bool parsed = ParseAccessRule(line.second, rule, err);
-		if (parsed && (EAccess::ask == rule.listen || EAccess::ask == rule.talk))
+		if (parsed && GetString(k.service).empty() && (EAccess::ask == rule.listen || EAccess::ask == rule.talk))
 			err = "ask needs Service";
 		else if (parsed && rule.mode != "*" && EProtocol::none == FindProtocolName(rule.mode))
 		{
@@ -2720,6 +2741,36 @@ void CConfigure::checkAccess(const std::map<unsigned, std::pair<unsigned, std::s
 		list += line.second + '\n';
 	}
 	data[k.rules] = list;
+}
+
+void CConfigure::checkProgram(const std::string &section, const std::string &key, const std::string &right, bool needed, bool &rval)
+{
+	const std::string id = GetString(key);
+	// ask in a rule needs no Backend = api, it may be in the database
+	const bool used = needed || (right == "access" && !id.empty());
+	std::string err;
+	if (id.empty() && needed)
+		err = "Backend = api needs Service";
+	else if (!id.empty() && !data[g_Keys.service.sections].contains(id))
+		err = "Service = " + id + ": there is no [Service." + id + "]";
+	for (const auto &[sid, keys] : data[g_Keys.service.sections].items())
+	{
+		SService service;
+		ServiceRemarks errors, warnings;
+		ParseService(sid, keys.get<ServiceKeys>(), "", service, errors, warnings);
+		const auto rights = service.Allow();
+		const bool has = rights.end() != std::find(rights.begin(), rights.end(), right);
+		if (sid == id && !has)
+			err = "Service = " + id + ": [Service." + id + "] needs Allow = " + right;
+		else if (has && !used)
+			std::cout << "WARNING: [Service." << sid << "] Allow = " << right << " does nothing without " << (right == "credentials" ? "Backend = api and " : "")
+			          << "Service = " << sid << " in [" << section << ']' << std::endl;
+	}
+	if (!err.empty())
+	{
+		std::cerr << "ERROR: [" << section << "] " << err << std::endl;
+		rval = true;
+	}
 }
 
 void CConfigure::checkServices(const std::map<std::string, SServiceSection> &sections, bool &rval)

@@ -325,6 +325,7 @@ function removeYsfMap(localMod) {
 
 function refreshSvxsUserList() {
     adminPost('svxs_user_list', {}, function (resp) {
+        managedHint('svxs-user-managed', resp.managed_by);
         var body = tbody('svxs-user-table-body');
         if (resp.status === 'ok' && resp.users) {
             resp.users.forEach(function (u) {
@@ -426,6 +427,7 @@ function removeAccess(list, callsign) {
 
 function refreshMmdvmUserList() {
     adminPost('mmdvm_user_list', {}, function (resp) {
+        managedHint('mmdvm-user-managed', resp.managed_by);
         var body = tbody('mmdvm-user-table-body');
         if (resp.status === 'ok' && resp.users) {
             resp.users.forEach(function (u) {
@@ -855,6 +857,13 @@ function dbTag(source) {
     return source === 'db' ? ' <span class="muted">(database)</span>' : '';
 }
 
+// the service that has the users who are not in urfd.ini ([Credentials] Backend = api)
+function managedHint(id, service) {
+    var e = q(id);
+    if (e) e.textContent = service ? 'Service ' + service + ' manages the users. Here are only those in urfd.ini, and only they can be changed.' : '';
+    display(id, !!service);
+}
+
 function refreshCredentials() {
     adminPost('credentials_status', {}, function (resp) {
         var body = tbody('cred-table-body');
@@ -867,12 +876,13 @@ function refreshCredentials() {
             display('btn-cred-flush', false);
             return;
         }
+        var program = resp.backend === 'api';
         [
-            ['Backend', esc(resp.backend)],
-            ['Database', resp.connected ? '<span class="state-ok">connected</span>' : '<span class="state-bad">not connected</span>'],
+            ['Backend', program ? 'service ' + esc(resp.service) : esc(resp.backend)],
+            [program ? 'Program' : 'Database', resp.connected ? '<span class="state-ok">connected</span>' : '<span class="state-bad">not connected</span>'],
             ['Logins in the cache', esc(resp.cached)],
             ['Cache hits / misses', esc(resp.hits) + ' / ' + esc(resp.misses)],
-            ['Database errors', esc(resp.errors)]
+            [program ? 'Lookups without the program' : 'Database errors', esc(resp.errors)]
         ].forEach(function (r) { append(body, '<tr><th scope="row">' + r[0] + '</th><td>' + r[1] + '</td></tr>'); });
         display('btn-cred-flush', true);
     });
@@ -996,6 +1006,7 @@ var MARKUP = '' +
 '            </section>' +
 '            <section class="admin-sec" id="svxs-user-section" style="display:none;">' +
 '                <header><h2>SVX users</h2><button class="btn small quiet" onclick="URFAdmin.refreshSvxsUserList()">Refresh</button></header>' +
+'                <p class="hint" id="svxs-user-managed" style="display:none;"></p>' +
 '                <form class="form-row" data-submit="addSvxsUser">' +
 '                    <label>Callsign <input type="text" class="field w-s" id="svxs-callsign" placeholder="N0CALL" required></label>' +
 '                    <label>Password <input type="text" class="field w-m" id="svxs-password" required></label>' +
@@ -1012,6 +1023,7 @@ var MARKUP = '' +
 '            <div id="plugin-sections"></div>' +
 '            <section class="admin-sec" id="mmdvm-user-section" style="display:none;">' +
 '                <header><h2>MMDVM users</h2><button class="btn small quiet" onclick="URFAdmin.refreshMmdvmUserList()">Refresh</button></header>' +
+'                <p class="hint" id="mmdvm-user-managed" style="display:none;"></p>' +
 '                <div id="mmdvm-user-alerts"></div>' +
 '                <form class="form-row" data-submit="addMmdvmUser">' +
 '                    <label>Callsign or DMR ID <input type="text" class="field w-m" id="mmdvm-user-id" placeholder="N0CALL or 2634000" required></label>' +
@@ -1049,7 +1061,7 @@ var MARKUP = '' +
 '            <section class="admin-sec" id="sec-cred">' +
 '                <header><h2>Credential database</h2><button class="btn small quiet" onclick="URFAdmin.refreshCredentials()">Refresh</button></header>' +
 '                <div id="cred-alerts"></div>' +
-'                <p class="hint">Logins of MMDVM and SVX users (and those of plugins) who are not in urfd.ini. After a change made directly in the database, flush the cache so it counts at the next login; changes made on this page count at once.</p>' +
+'                <p class="hint">Logins of MMDVM and SVX users (and those of plugins) who are not in urfd.ini. After a change made directly in the database or by the service with the logins, flush the cache so it counts at the next login; changes made on this page count at once.</p>' +
 '                <div class="scroll"><table class="t narrow"><tbody id="cred-table-body"><tr class="empty"><td colspan="2">Loading</td></tr></tbody></table></div>' +
 '                <div style="margin-top:0.75rem"><button class="btn" id="btn-cred-flush" onclick="URFAdmin.doCredentialsFlush()" style="display:none;">Flush cache</button></div>' +
 '            </section>' +
