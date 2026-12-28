@@ -80,7 +80,7 @@ def test_link_out(masters):
         assert (m["emb_lc_flco"], m["emb_lc_src"], m["emb_lc_dst"]) == (3, ALICE, NINA), m
         started, ended = air.private_log()
         stations = r"Private call P\d MMDVM -> MMDVMClient\.NET1 from DL1AAA \(1234001\) to DL1NNN \(1234014\) "
-        assert re.search(stations + "started, transcoded$", started) and re.search(stations + r"ended after \d+ s$", ended), air.private_log()
+        assert re.search(stations + "started, through tcd, level only$", started) and re.search(stations + r"ended after \d+ s$", ended), air.private_log()
         floor = audio.quality(pcm, audio.decode("dmr", encode_pcm(pcm)))["pesq"] - floors.get("dmr_loopback_margin")
         assert audio.quality(pcm, air.pcm(air.net1), "link")["pesq"] >= floor
 

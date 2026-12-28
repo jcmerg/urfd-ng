@@ -289,6 +289,18 @@ def assert_private(air, parties, private=None, group=(), talked=()):
 
 # ------------------------------------------------------------------ the call
 
+def assert_coded(want, module=r"P\d+", timeout=5.0):
+    """the codecs tcd-a's line (StreamLog) names for the last stream on the module: in and out, no other"""
+    end = time.monotonic() + timeout
+    while True:
+        lines = [line for line in RELOAD.ask("logs tcd-a-1").splitlines() if re.search(rf"Stream 0x\w+ module {module}: ", line)]
+        got = [" ".join(part.split()[:2]) for part in lines[-1].split("; ")[1:]] if lines else []
+        if sorted(got) == sorted(want):
+            return
+        assert time.monotonic() < end, (want, lines[-3:])
+        time.sleep(0.3)
+
+
 def test_dmr_to_dmr():
     with Air("dmr_to_dmr") as air:
         pcm = speech(8)
@@ -307,7 +319,8 @@ def test_dmr_to_dmr():
         assert m["talker_alias"] == "DL1AAA Alice" and m["talker_alias_complete"], m
         started, ended = air.private_log()
         stations = r"Private call P\d MMDVM -> MMDVM from DL1AAA \(1234001\) to DL1BBB \(1234002\) "
-        assert re.search(stations + "started, transcoded$", started) and re.search(stations + r"ended after \d+ s$", ended), air.private_log()
+        assert re.search(stations + "started, through tcd, level only$", started) and re.search(stations + r"ended after \d+ s$", ended), air.private_log()
+        assert_coded(["DMR in"])
         private = audio.quality(pcm, air.pcm(air.bob), "private")
 
         # the same on module A
@@ -317,6 +330,7 @@ def test_dmr_to_dmr():
         air.quiet(air.bob)
         group = audio.quality(pcm, air.pcm(air.bob), "module")
         assert terminators(air.bob) == 1
+        assert_coded(["DMR in", "D-Star out", "P25 out", "M17 out"], "A")
         assert [s.ended for s in air.heard(air.m17)] == [True], air.caps[air.m17].summary()
         floor = audio.quality(pcm, audio.decode("dmr", encode_pcm(pcm)))["pesq"] - floors.get("dmr_loopback_margin")
         assert private["pesq"] >= floor, (private, floor)
@@ -1550,7 +1564,8 @@ def test_m17_to_m17():
         s = air.heard(heidi)[0]
         assert_m17(heidi, s, DL1GGG, DL1HHH, n)
         assert abs(s.meta["gnss"][0] - 50.0) < 0.01, s.meta        # his radio gets it, no list does
-        assert any(re.search(r"P\d M17 -> M17 from DL1GGG to DL1HHH started, transcoded", line) for line in air.private_log()), air.private_log()
+        assert any(re.search(r"P\d M17 -> M17 from DL1GGG to DL1HHH started, through tcd, level only$", line) for line in air.private_log()), air.private_log()
+        assert_coded(["M17 in"])
         assert_level(air, heidi, pcm, lambda: grace.send_pcm(pcm), floors.get("c2_3200"))
 
 
@@ -1597,7 +1612,8 @@ def test_dmr_to_m17():
         air.quiet(grace)
         assert_private(air, (ALICE, GRACE), {grace: 1})
         assert_m17(grace, air.heard(grace)[0], DL1AAA, DL1GGG)
-        assert any(re.search(r"P\d MMDVM -> M17 from DL1AAA \(1234001\) to DL1GGG started, transcoded", line) for line in air.private_log()), air.private_log()
+        assert any(re.search(r"P\d MMDVM -> M17 from DL1AAA \(1234001\) to DL1GGG started, transcoded DMR to M17$", line) for line in air.private_log()), air.private_log()
+        assert_coded(["DMR in", "M17 out"])
         assert_level(air, grace, pcm, lambda: air.alice.send_pcm(pcm), 2.0)
 
 
@@ -1611,7 +1627,8 @@ def test_m17_to_dmr():
         s = air.heard(air.bob)[0]
         assert_call(s, GRACE, BOB)
         assert s.meta["talker_alias"] == "DL1GGG Grace" and s.meta["talker_alias_complete"], s.meta
-        assert any(re.search(r"P\d M17 -> MMDVM from DL1GGG to DL1BBB \(1234002\) started, transcoded", line) for line in air.private_log()), air.private_log()
+        assert any(re.search(r"P\d M17 -> MMDVM from DL1GGG to DL1BBB \(1234002\) started, transcoded M17 to DMR$", line) for line in air.private_log()), air.private_log()
+        assert_coded(["M17 in", "DMR out"])
         assert_level(air, air.bob, pcm, lambda: grace.send_pcm(pcm), 2.0)
 
 
@@ -2156,7 +2173,7 @@ def assert_transcoded(air, caller, listener):
     pcm = speech(2)
     call(caller, to, pcm)
     air.quiet(listener)
-    assert [line for line in air.private_log()[seen:] if re.search("MMDVM -> M17 from .* started, transcoded", line)], air.private_log()
+    assert [line for line in air.private_log()[seen:] if re.search("MMDVM -> M17 from .* started, transcoded DMR to M17$", line)], air.private_log()
     s = air.heard(listener)[-1]
     assert_m17(listener, s, CALLSIGNS[caller.dmrid], listener.callsign)
     q = audio.quality(pcm, air.pcm(listener, -1))
@@ -2352,7 +2369,7 @@ def test_channels_used_up():
         air.quiet()
         assert_private(air, (ALICE, BOB, CAROL, DAVE, GRACE), {air.bob: 1, dave: 1})
         assert_call(air.heard(air.bob)[0], ALICE, BOB)
-        assert len([line for line in air.private_log() if "started, transcoded" in line]) == 1, air.private_log()
+        assert len([line for line in air.private_log() if "started, through tcd" in line]) == 1, air.private_log()
         assert len(dropped(air, "no transcoder channel free")) == 1, air.private_log()
 
 
@@ -2516,7 +2533,7 @@ def test_devices_on():
         air.quiet(air.bob)
         assert len(air.heard(air.bob)) == 1, air.caps[air.bob].summary()
         assert_call(air.heard(air.bob)[0], ALICE, BOB, n[0])
-        assert [line for line in air.private_log() if "started, transcoded" in line], air.private_log()
+        assert [line for line in air.private_log() if "started, through tcd, level only" in line], air.private_log()
         # decoded there for the AGC; from DMR to DMR nothing is encoded, the level is set in the frame
         assert both - alone >= 0.95 * n[0], (alone, both, n)
 

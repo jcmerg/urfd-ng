@@ -48,7 +48,8 @@ public:
 
 	// open / close
 	// echo: the playback of a recording, which already carries every codec
-	bool OpenPacketStream(const CDvHeaderPacket &, std::shared_ptr<CClient>, bool echo = false);
+	// target: the only codec the transcoder makes of it (STCPacket::codec_out), none for all
+	bool OpenPacketStream(const CDvHeaderPacket &, std::shared_ptr<CClient>, bool echo = false, ECodecType target = ECodecType::none);
 	void ClosePacketStream(void);
 	// a silent last frame, for a stream that ends without one (timeout, or lost in
 	// the transcoder); nothing if its last packet is in the output queue

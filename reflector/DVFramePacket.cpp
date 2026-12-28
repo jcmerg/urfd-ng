@@ -266,11 +266,12 @@ void CDvFramePacket::SetDmrData(const uint8_t *ambe2)
 	memcpy(m_TCPack.dmr, ambe2, sizeof(m_TCPack.dmr));
 }
 
-void CDvFramePacket::SetTCParams(uint32_t seq, char module)
+void CDvFramePacket::SetTCParams(uint32_t seq, char module, ECodecType codec_out)
 {
 	m_TCPack.sequence = seq;
 	m_TCPack.streamid = m_uiStreamId;
 	m_TCPack.is_last = m_bLastPacket;
 	m_TCPack.module = module;
+	m_TCPack.codec_out = codec_out;
     m_cModule = module;
 }

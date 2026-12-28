@@ -13,6 +13,7 @@ Checked: a vocoder for D-Star only gives D-Star from the device and silence in D
 DeviceChannels = balance and PrivateDevices = off a private stream is coded on the plugin,
 also while a module keeps that lane, the module keeps it, and the round of the modules goes
 on as without the private stream; with PrivateDevices = on it takes its turn as a module.
+A private stream whose packets name one codec is coded to that one alone.
 """
 import json
 import math
@@ -27,9 +28,9 @@ import time
 import urllib.request
 
 SIZE = 376              # sizeof(STCPacket)
-USRP, PING = 6, 0xff    # ECodecType
+C_DMR, C_M17, USRP, PING = 2, 4, 6, 0xff      # ECodecType
 P1 = 0xa0               # PrivateCode(0)
-DSTAR, DMR = slice(9, 18), slice(18, 27)
+DSTAR, DMR, M17, P25, PCM = slice(9, 18), slice(18, 27), slice(27, 43), slice(43, 54), slice(54, 374)
 DEVICE = bytes(9)       # what the pretend stick codes
 DMR_SILENCE = bytes.fromhex("b9e881526173002a6b")
 STICK = "usb-FTDI_DVstick-33_FAKE3003-if00-port0"
@@ -106,15 +107,22 @@ class Tcd:
             if p[8] != PING:
                 self.got.setdefault(m, []).append(p)
 
-    def stream(self, module):
-        """half a second of a tone on the module: (the lane it had, its answers)"""
+    def stream(self, module, frames=None, codec_out=0):
+        """half a second on the module, a tone or these DMR frames, coded to codec_out (0: to every
+        codec): (the lane it had, its answers)"""
         m = P1 if module == "P1" else ord(module)
         self.got[m] = []
         Tcd.sid += 1
         for i in range(FRAMES):
             pcm = [int(8000 * math.sin(2 * math.pi * (150 + 5 * i) * n / 8000)) for n in range(160)]
-            self.conns[m].sendall(struct.pack("<IBBHB", i, m, i == FRAMES - 1, Tcd.sid, USRP) + bytes(45)
-                                  + struct.pack("<160h", *pcm) + bytes(2))
+            p = bytearray(SIZE)
+            p[:9] = struct.pack("<IBBHB", i, m, i == FRAMES - 1, Tcd.sid, C_DMR if frames else USRP)
+            if frames:
+                p[DMR] = frames[i]
+            else:
+                p[PCM] = struct.pack("<160h", *pcm)
+            p[374] = codec_out
+            self.conns[m].sendall(p)
             time.sleep(0.02)
         time.sleep(0.5)
         with urllib.request.urlopen("http://127.0.0.1:8080/api/stats", timeout=5) as r:
@@ -165,8 +173,27 @@ def balance(plugin):
         check("PrivateDevices = on: the private stream has its turn", [pair(x) for x in lanes] == [True, True, False], lanes)
 
 
+def one_codec(plugin):
+    """what a private call asks for: its answers have the codec it came in and the one it names"""
+    names = {"D-Star": DSTAR, "DMR": DMR, "M17": M17, "P25": P25, "PCM": PCM}
+
+    def coded(got):
+        return {n for n, at in names.items() if any(any(p[at]) for p in got)}
+
+    with Tcd(["Modules = A", f"CodecPlugin = {plugin}"]) as t:
+        got = t.stream("P1")[1]
+        check("no codec named: every codec", len(got) == FRAMES and coded(got) == set(names), coded(got))
+        dmr = [p[DMR] for p in got]
+        for source, frames in (("PCM", None), ("DMR", dmr)):
+            for target, codec in (("DMR", C_DMR), ("M17", C_M17), ("PCM", USRP)):
+                got = t.stream("P1", frames, codec)[1]
+                check(f"{source} to {target} alone", len(got) == FRAMES and coded(got) == {source, target},
+                      f"{len(got)} frames, {sorted(coded(got))}")
+
+
 one_vocoder()
 if len(sys.argv) > 1 and sys.argv[1]:
+    one_codec(sys.argv[1])
     balance(sys.argv[1])
 else:
     print("no codec plugin: balance left out")

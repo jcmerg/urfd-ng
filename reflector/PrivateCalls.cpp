@@ -73,6 +73,17 @@ static std::string BaseName(const std::string &name)
 	return name.substr(0, name.find_first_of("-/."));
 }
 
+// the codec of a station's side: DMR's where it has an ID, else M17's
+static ECodecType CodecOf(const SStationId &id)
+{
+	return id.dmrid ? ECodecType::dmr : ECodecType::c2_3200;
+}
+
+static const char *CodecName(ECodecType codec)
+{
+	return ECodecType::dmr == codec ? "DMR" : "M17";
+}
+
 static bool IsM17(const CClient &client)
 {
 	return EProtocol::m17 == client.GetProtocol();
@@ -594,7 +605,8 @@ std::shared_ptr<CPacketStream> CPrivateCalls::Open(std::unique_ptr<CDvHeaderPack
 	if (!route)
 		return nullptr;
 
-	const bool sameCodec = !from.dmrid == !route->to.dmrid;
+	const ECodecType sourceCodec = CodecOf(from), targetCodec = CodecOf(route->to);
+	const bool sameCodec = sourceCodec == targetCodec;
 	const int n = PickStream(from.dmrid || route->to.dmrid, sameCodec);
 	if (n < 0)
 		return log.Drop("no transcoder channel free");
@@ -603,7 +615,7 @@ std::shared_ptr<CPacketStream> CPrivateCalls::Open(std::unique_ptr<CDvHeaderPack
 	auto &ch = m_Channel[n];
 	header->SetPacketModule(code);
 	header->SetMyCallsign(route->fromCs);
-	if (!ch.stream->OpenPacketStream(*header, source))
+	if (!ch.stream->OpenPacketStream(*header, source, false, targetCodec))
 		return log.Drop("its channel is in use");
 	// the slots last, so that only a call that runs has them. Nothing was pushed until
 	// then: closed again, the stream is as it was before
@@ -635,7 +647,13 @@ std::shared_ptr<CPacketStream> CPrivateCalls::Open(std::unique_ptr<CDvHeaderPack
 		ch.opened = PrivateClock::now();
 		Reached(*route, from, to, false);
 	}
-	std::cout << begin << " started, " << (ch.stream->IsTranscoding() ? "transcoded" : "without transcoder") << std::endl;
+	std::cout << begin << " started, ";
+	if (!ch.stream->IsTranscoding())
+		std::cout << "without transcoder" << std::endl;
+	else if (sameCodec)
+		std::cout << "through tcd, level only" << std::endl;
+	else
+		std::cout << "transcoded " << CodecName(sourceCodec) << " to " << CodecName(targetCodec) << std::endl;
 	ch.stream->Push(std::move(header));
 	return ch.stream;
 }

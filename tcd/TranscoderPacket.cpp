@@ -19,13 +19,20 @@
 
 #include "TranscoderPacket.h"
 
-CTranscoderPacket::CTranscoderPacket(const STCPacket &tcp) : dstar_set(false), dmr_set(false), p25_set(false), m17_set(false), usrp_set(false), not_sent(true)
+CTranscoderPacket::CTranscoderPacket(const STCPacket &tcp) : tcpacket{}, not_sent(true)
 {
 	tcpacket.module = tcp.module;
 	tcpacket.is_last = tcp.is_last;
 	tcpacket.streamid = tcp.streamid;
 	tcpacket.codec_in = tcp.codec_in;
+	tcpacket.codec_out = tcp.codec_out;
 	tcpacket.sequence = tcp.sequence;
+	// nothing to wait for from the codecs nobody takes
+	dstar_set = !IsWanted(ECodecType::dstar);
+	dmr_set = !IsWanted(ECodecType::dmr);
+	p25_set = !IsWanted(ECodecType::p25);
+	m17_set = !IsWanted(ECodecType::c2_3200);
+	usrp_set = !IsWanted(ECodecType::usrp);
 	switch (tcp.codec_in)
 	{
 	case ECodecType::dstar:
@@ -132,6 +139,11 @@ const int16_t *CTranscoderPacket::GetAudioSamples() const
 ECodecType CTranscoderPacket::GetCodecIn() const
 {
 	return tcpacket.codec_in;
+}
+
+bool CTranscoderPacket::IsWanted(ECodecType codec) const
+{
+	return ECodecType::none == tcpacket.codec_out || codec == tcpacket.codec_out || codec == tcpacket.codec_in;
 }
 
 uint16_t CTranscoderPacket::GetStreamId() const

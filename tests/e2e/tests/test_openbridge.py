@@ -913,7 +913,7 @@ def test_private_out(private_link):
         if air.link.dialect == FREEDMR:
             assert {(r[5]["source_rptr"], r[5]["source_server"], r[5]["hops"]) for r in voice} == {(ALICE, NETWORK_ID, 1)}
         started, ended = air.private_log()
-        assert "MMDVM -> OpenBridge from DL1AAA (1234001) to DL1NNN (1234014) started, transcoded" in started, started
+        assert "MMDVM -> OpenBridge from DL1AAA (1234001) to DL1NNN (1234014) started, through tcd, level only" in started, started
         assert " ended after " in ended, ended
         assert_speech(pcm, air.pcm(air.link))
 
