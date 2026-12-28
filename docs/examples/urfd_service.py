@@ -24,10 +24,14 @@ Over the internet use wss:// and a proxy with TLS in front of urfd, or a VPN.
 import argparse
 import json
 import os
+import struct
 import time
 
 from websockets.exceptions import ConnectionClosed, InvalidHandshake
 from websockets.sync.client import connect
+
+FRAME = 320             # bytes of 20 ms: 160 samples, 8 kHz, 16 bit, little endian, mono
+AHEAD = 1.0             # seconds of audio sent ahead of time, urfd takes up to 2
 
 
 class Service:
@@ -38,6 +42,7 @@ class Service:
         self.ws = None
         self.ref = 0            # counts what we send, a result names it
         self.welcome = {}       # what urfd says at the login: numbers, allow, ...
+        self.playing = {}       # call: [audio, bytes of it sent, time it began]
 
     # ---- for your own service
 
@@ -54,6 +59,31 @@ class Service:
         the radio), "unconfirmed" or "failed", the last two with a reason."""
         if message["result"] in ("unconfirmed", "failed"):
             print(f"text {message.get('ref')}: {message['result']}, {message.get('reason')}", flush=True)
+
+    def on_call(self, message):
+        """A station calls our number message["to"] and talks. message["call"] is the number of the
+        call in all that follows, message["from"] as in on_text. The two take turns: talk after
+        on_talk_end, not while the station talks."""
+
+    def on_audio(self, call, pcm):
+        """20 ms of what the station says, FRAME bytes."""
+
+    def on_talk_start(self, message):
+        """The station talks again in message["call"]. What we were playing ends."""
+
+    def on_talk_end(self, message):
+        """The station has released its key."""
+
+    def on_played(self, call):
+        """All of play() is on its way, the last second of it is still to be heard."""
+
+    def on_call_state(self, message):
+        """What became of call() message["ref"]: message["state"] is "up" (message["call"] is its
+        number, now play() works; nobody has answered yet), "busy" or "unreachable" with a reason."""
+
+    def on_call_end(self, message):
+        """message["call"] is over: message["reason"] is "timeout" (20 s without talk), "hangup",
+        "rejected" or "gone" (the station's hotspot or client)."""
 
     def on_access(self, message):
         """Allow = access: may message["from"] do message["ask"] ("listen" or "talk") on
@@ -88,6 +118,28 @@ class Service:
         station = message["from"]
         return self.send_text(station["id"] if station["mode"] == "DMR" else station["call"], text, message["to"])
 
+    def call(self, to, sender=None):
+        """Calls a station as send_text writes to it. Gives the ref for on_call_state."""
+        self.ref += 1
+        self.ws.send(json.dumps({"type": "call", "ref": self.ref, "from": sender or self.welcome["numbers"][0], "to": to}))
+        return self.ref
+
+    def play(self, call, pcm):
+        """Talks: pcm (bytes, as in on_audio) goes out in real time while other messages come in."""
+        pcm += bytes(-len(pcm) % FRAME)
+        self.ws.send(json.dumps({"type": "talk_start", "call": call}))
+        self.playing[call] = [pcm, 0, time.monotonic()]
+
+    def hangup(self, call):
+        """Ends the call at once, also what is still to be heard."""
+        self.playing.pop(call, None)
+        self.ws.send(json.dumps({"type": "hangup", "call": call}))
+
+    def reject(self, call):
+        """Does not take the call: what the station still says goes nowhere."""
+        self.playing.pop(call, None)
+        self.ws.send(json.dumps({"type": "reject", "call": call}))
+
     def access_result(self, ref, decision, ttl=86400):
         """decision: "allow", "deny" or "wait". urfd asks again after ttl seconds (10 to 86400)."""
         self.ws.send(json.dumps({"type": "access_result", "ref": ref, "decision": decision, "ttl": ttl}))
@@ -107,15 +159,16 @@ class Service:
         """For ever: a lost connection comes back after some seconds."""
         while True:
             try:
-                self.welcome = {}
+                self.welcome, self.playing = {}, {}
                 with connect(self.url) as self.ws:
                     self.ws.send(json.dumps({"type": "hello", "version": 1, "service": self.name, "token": self.token}))
                     ticked = time.monotonic()
                     while True:
                         try:
-                            self._message(self.ws.recv(timeout=1))
+                            self._message(self.ws.recv(timeout=0.1 if self.playing else 1))
                         except TimeoutError:
                             pass
+                        self._play()
                         if self.welcome and time.monotonic() - ticked >= 1:
                             ticked = time.monotonic()
                             self.on_tick()
@@ -126,8 +179,21 @@ class Service:
             print(f"{self.name}: {why}, next try in 5 s", flush=True)
             time.sleep(5)
 
+    def _play(self):
+        for call, playing in list(self.playing.items()):
+            pcm, sent, began = playing
+            while sent < len(pcm) and sent / FRAME * 0.02 < time.monotonic() - began + AHEAD:
+                self.ws.send(struct.pack("<I", call) + pcm[sent:sent + FRAME])
+                sent += FRAME
+            playing[1] = sent
+            if sent >= len(pcm):
+                del self.playing[call]
+                self.ws.send(json.dumps({"type": "talk_end", "call": call}))
+                self.on_played(call)
+
     def _message(self, data):
         if isinstance(data, bytes):
+            self.on_audio(struct.unpack("<I", data[:4])[0], data[4:])
             return
         message = json.loads(data)
         kind = message["type"]
@@ -139,12 +205,29 @@ class Service:
             self.on_text(message)
         elif kind == "text_result":
             self.on_text_result(message)
+        elif kind == "call_start":
+            self.on_call(message)
+        elif kind == "talk_start":
+            self.playing.pop(message["call"], None)
+            self.on_talk_start(message)
+        elif kind == "talk_end":
+            self.on_talk_end(message)
+        elif kind == "call_state":
+            self.on_call_state(message)
+        elif kind == "call_end":
+            self.playing.pop(message["call"], None)
+            self.on_call_end(message)
         elif kind == "access":
             self.on_access(message)
         elif kind == "credential":
             self.on_credential(message)
         elif kind == "error":
-            print(f"error on {message.get('ref')}: {message['reason']}", flush=True)
+            if "call" in message:       # of what we say there, which is over
+                if message["reason"] != "too fast":
+                    self.playing.pop(message["call"], None)
+                print(f"error on call {message['call']}: {message['reason']}", flush=True)
+            else:
+                print(f"error on {message.get('ref')}: {message['reason']}", flush=True)
         # anything else is of a newer urfd
 
 

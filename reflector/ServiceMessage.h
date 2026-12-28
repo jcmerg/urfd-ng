@@ -71,14 +71,15 @@ bool ParseServiceText(const std::string &text, nlohmann::json &message);
 // false when it does not have the one length
 bool ParseServiceAudio(const std::string &data, uint32_t &call, int16_t (&pcm)[kServiceSamples]);
 
-// a text the program sends
+// a text or call of the program
 struct SServiceText
 {
 	SStationId from, to;	// from: one of the service's numbers or its name
-	std::string text;
+	std::string text;		// of a text
 };
 // What is wrong with it, empty when nothing is. A field of another type than it has to be is
 // an exception of nlohmann::json
+std::string ParseParties(const nlohmann::json &message, const SService &service, SServiceText &out);
 std::string ParseSendText(const nlohmann::json &message, const SService &service, SServiceText &out);
 
 // Rate: at most so many within a minute

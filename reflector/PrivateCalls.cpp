@@ -88,15 +88,20 @@ static std::string BaseName(const std::string &name)
 	return name.substr(0, name.find_first_of("-/."));
 }
 
-// the codec of a station's side: DMR's where it has an ID, else M17's
-static ECodecType CodecOf(const SStationId &id)
+static const SService *ServiceOf(const CClient &client)
 {
-	return id.dmrid ? ECodecType::dmr : ECodecType::c2_3200;
+	return EProtocol::service == client.GetProtocol() ? &static_cast<const CServiceClient &>(client).GetService() : nullptr;
+}
+
+// the codec of one side: PCM for a service, a station's is DMR's where it has an ID, else M17's
+static ECodecType CodecOf(const CClient &client, const SStationId &id)
+{
+	return ServiceOf(client) ? ECodecType::usrp : id.dmrid ? ECodecType::dmr : ECodecType::c2_3200;
 }
 
 static const char *CodecName(ECodecType codec)
 {
-	return ECodecType::dmr == codec ? "DMR" : "M17";
+	return ECodecType::usrp == codec ? "PCM" : ECodecType::dmr == codec ? "DMR" : "M17";
 }
 
 static bool IsM17(const CClient &client)
@@ -440,11 +445,6 @@ std::vector<uint32_t> CPrivateCalls::HeardIdsOf(const CCallsign &cs, uint32_t cl
 	return own;
 }
 
-static const SService *ServiceOf(const CClient &client)
-{
-	return EProtocol::service == client.GetProtocol() ? &static_cast<const CServiceClient &>(client).GetService() : nullptr;
-}
-
 // of the two stations in either order, by DMR ID where there is one: the answer
 // comes from the other side, which may know them by callsign
 void CPrivateCalls::SetPair(SPrivateRoute &route)
@@ -473,6 +473,9 @@ std::shared_ptr<SPrivateRoute> CPrivateCalls::FindService(SPrivateLog &log, cons
 	if (!route->target)
 		return log.Drop("not reachable: " + name + " is not connected");
 	route->to = to;
+	// by name or its first number: the same one, as for what it sends
+	if (!to.dmrid)
+		route->toCs.SetDmrid(service.numbers.front(), false);
 	SetPair(*route);
 	return route;
 }
@@ -489,6 +492,12 @@ std::shared_ptr<SPrivateRoute> CPrivateCalls::FindRoute(SPrivateLog &log, const 
 	if (const auto service = to.dmrid ? g_Services.Find(to.dmrid) : g_Services.Find(to.callsign))
 		return FindService(log, *service, route, to);
 	const SService *sender = ServiceOf(*source);	// nullptr: a station
+	if (sender)
+	{
+		// not what the ID database has for its number
+		route->fromCs.SetM17(sender->name);
+		route->fromCs.SetDmrid(from.dmrid ? from.dmrid : sender->numbers.front(), false);
+	}
 	const CCallsign dialled = CallsignOf(to);
 	const std::string name = StationName(dialled);	// empty: a DMR ID without a callsign
 
@@ -535,6 +544,8 @@ std::shared_ptr<SPrivateRoute> CPrivateCalls::FindRoute(SPrivateLog &log, const 
 		route->from = { 0, sender ? sender->name : StationName(route->fromCs) };
 		if (route->from.callsign.empty())
 			return log.Drop(sender ? "the service has no Name, which M17 needs" : "the caller's ID has no callsign");
+		if (sender)	// the answer goes to the name, which is its first number (FindService)
+			route->fromCs.SetDmrid(sender->numbers.front(), false);
 		// its client's callsign (N0CALL-P when N0CALL was dialled), unless the station
 		// was heard with a suffix of its own or behind another one's client
 		const std::string own = StationName(route->target->GetCallsign());
@@ -544,7 +555,7 @@ std::shared_ptr<SPrivateRoute> CPrivateCalls::FindRoute(SPrivateLog &log, const 
 	}
 	else
 	{
-		route->from = { sender && !from.dmrid ? sender->numbers.front() : route->fromCs.GetDmrid(), "" };
+		route->from = { route->fromCs.GetDmrid(), "" };
 		if (!route->from.dmrid)
 			return log.Drop("the caller has no DMR ID");
 		route->fromCs.CutSuffix();
@@ -678,34 +689,64 @@ int CPrivateCalls::PickStream(bool dmr, bool sameCodec, uint64_t pair) const
 	return PickPrivateStream(pool, sameCodec, own);
 }
 
-std::shared_ptr<CPacketStream> CPrivateCalls::Open(std::unique_ptr<CDvHeaderPacket> &header, const SStationId &from, const SStationId &to, std::shared_ptr<CClient> source, uint8_t slot)
+// what Open and FindCallTarget ask alike: the route, both codecs and the channel to take
+std::shared_ptr<SPrivateRoute> CPrivateCalls::FindCallRoute(SPrivateLog &log, const SStationId &from, const SStationId &to, const std::shared_ptr<CClient> &source, uint8_t slot, ECodecType &sourceCodec, ECodecType &targetCodec, int &channel)
 {
-	SPrivateLog log { "Private call", SideName(*source), from, to };
 	if (!m_Enabled)
 		return log.Drop("private calls were switched off");
-	const uint16_t sid = header->GetStreamId();
-	if (0 == sid || g_Reflector.IsStreamIdOpen(sid))
-		return log.Drop("its stream id is zero or in use (a loop?)");
 	if (const char *why = MayNotTalk(from, *source))
 		return log.Drop(why);
-	const auto route = FindRoute(log, from, to, source, slot);
+	auto route = FindRoute(log, from, to, source, slot);
 	if (!route)
 		return nullptr;
-	if (const auto *service = ServiceOf(*route->target))
+	if (const auto *service = ServiceOf(*route->target); service && !service->voice)
 		return log.Drop("service " + service->id + " takes no calls");
-
-	const ECodecType sourceCodec = CodecOf(from), targetCodec = CodecOf(route->to);
-	const bool sameCodec = sourceCodec == targetCodec;
-	const int n = PickStream(from.dmrid || route->to.dmrid, sameCodec, route->pair);
-	if (n < 0)
+	sourceCodec = CodecOf(*source, from);
+	targetCodec = CodecOf(*route->target, route->to);
+	channel = PickStream(ECodecType::dmr == sourceCodec || ECodecType::dmr == targetCodec, sourceCodec == targetCodec, route->pair);
+	if (channel < 0)
 		return log.Drop("no transcoder channel free");
+	return route;
+}
+
+std::shared_ptr<const SPrivateRoute> CPrivateCalls::FindCallTarget(SPrivateLog &log, const SStationId &from, const SStationId &to, std::shared_ptr<CClient> source, uint8_t slot)
+{
+	ECodecType sourceCodec, targetCodec;
+	int channel;
+	const auto route = FindCallRoute(log, from, to, source, slot, sourceCodec, targetCodec, channel);
+	if (route && !route->protocol->IsPrivateSlotFree(*route->target, route->targetSlot, route->pair))
+		return log.Drop("busy");
+	return route;
+}
+
+std::shared_ptr<CPacketStream> CPrivateCalls::Open(std::unique_ptr<CDvHeaderPacket> &header, const SStationId &from, const SStationId &to, std::shared_ptr<CClient> source, uint8_t slot, std::string *dropped)
+{
+	SPrivateLog log { "Private call", SideName(*source), from, to };
+	const auto drop = [&](const std::string &why) -> std::nullptr_t
+	{
+		log.Drop(why);
+		if (dropped)
+			*dropped = why;
+		return nullptr;
+	};
+	const uint16_t sid = header->GetStreamId();
+	if (0 == sid || g_Reflector.IsStreamIdOpen(sid))
+		return drop("its stream id is zero or in use (a loop?)");
+	ECodecType sourceCodec, targetCodec;
+	int n;
+	const auto route = FindCallRoute(log, from, to, source, slot, sourceCodec, targetCodec, n);
+	if (!route && dropped)
+		*dropped = log.dropped;
+	if (!route)
+		return nullptr;
+	const bool sameCodec = sourceCodec == targetCodec;
 	const char code = PrivateCode(n);
 
 	auto &ch = m_Channel[n];
 	header->SetPacketModule(code);
 	header->SetMyCallsign(route->fromCs);
 	if (!ch.stream->OpenPacketStream(*header, source, false, targetCodec))
-		return log.Drop("its channel is in use");
+		return drop("its channel is in use");
 	// the slots last, so that only a call that runs has them. Nothing was pushed until
 	// then: closed again, the stream is as it was before
 	const char *why = nullptr;
@@ -716,7 +757,7 @@ std::shared_ptr<CPacketStream> CPrivateCalls::Open(std::unique_ptr<CDvHeaderPack
 	if (why)
 	{
 		ch.stream->ClosePacketStream();
-		return log.Drop(why);
+		return drop(why);
 	}
 	ProtocolOf(*source)->TakePrivateSlot(*source, slot, code, route->pair, true);
 	source->AddPrivateCall(1);

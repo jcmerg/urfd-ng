@@ -12,17 +12,20 @@ import subprocess
 import sys
 import time
 
+import numpy as np
 import pytest
 import websockets
 
+import audio
+import floors
 from base import Admin, ConnectError, env_host
-from clients.dmr import MMDVMClient
+from clients.dmr import MMDVMClient, encode_pcm
 from clients.dmr_master import DmrMaster
 from clients.dmr_text import ACK, NACK_FINAL, Radio, motorola, standard
 from clients.m17 import M17Client
 from clients.service import ServiceClient
 from reload import Reload
-from test_private import m17_packets
+from test_private import assert_call, background, m17_packets, speech
 
 HOST = env_host("URFD_A")
 LOCAL = 10112       # urfd takes a connection to this port for one from its own host
@@ -65,7 +68,7 @@ def test_login():
             {"name": "echo", "connected": False, "allow": ["text", "voice"]},
             {"name": "few", "connected": False, "allow": ["text"]},
             {"name": "gate", "connected": False, "allow": ["access", "credentials"]},
-            {"name": "links", "connected": False, "allow": ["text"]},
+            {"name": "links", "connected": False, "allow": ["text", "voice"]},
             {"name": "status", "connected": True, "allow": ["text"]}]
         # what nobody knows, and a second hello, is nothing
         s.send({"type": "foo", "bar": 1})
@@ -477,6 +480,287 @@ def test_example_echo(no_text_logged):
         log.seek(0)
         out = log.read()
     assert "SECRETTEXT7" not in out and "Traceback" not in out and "failed" not in out, out
+
+
+# ------------------------------------------------------------------ calls
+
+ambe = pytest.mark.needs_ambe
+
+
+def radio_call(h, to, pcm, **kw):
+    return h.send_pcm(pcm, tg=to, private=True, **kw)
+
+
+def m17_call(c, pcm, to="TEXTBOT"):
+    return c.send_pcm(pcm, dst=to)
+
+
+def call_from(s, to, dmrid=ALICE, call="DL1AAA", mode="DMR", via="hotspot", auth="login"):
+    """a station's call_start, its number"""
+    m = s.wait("call_start")
+    assert m and m == {"type": "call_start", "call": m["call"], "to": to,
+                       "from": {"id": dmrid, "call": call, "mode": mode, "via": via, "auth": auth}}, m
+    return m["call"]
+
+
+def calls(s, to, frm=4713, ref=1):
+    """the program calls: what became of it"""
+    s.send({"type": "call", "ref": ref, "from": frm, "to": to})
+    return s.wait("call_state", ref=ref)
+
+
+def up(s, to, frm=4713, ref=1):
+    m = calls(s, to, frm, ref)
+    assert m and m["state"] == "up" and "reason" not in m, m
+    return m["call"]
+
+
+def heard(client, n=1):
+    """the transmissions it got, all of them ended"""
+    client.wait_quiet(1.0, timeout=20)
+    got = client.stop_capture()
+    assert len(got.streams) == n and all(x.ended for x in got.streams), got.summary()
+    client.start_capture()
+    return got
+
+
+def tone(seconds):
+    """without a vocoder of the runner"""
+    n = int(seconds * 8000) // 160 * 160
+    return (8000 * np.sin(np.arange(n) * 2 * np.pi * 700 / 8000)).astype(np.int16)
+
+
+@ambe
+def test_call_both_ways():
+    """Two stations call at once and the service answers both in the same calls, a third finds it busy."""
+    pcm = speech(8)
+    with hotspot() as h, hotspot(BOB) as third, m17() as c, service("echo") as s:
+        c.start_capture()
+        talk = [background(radio_call, h, 4713, pcm)]
+        a = call_from(s, 4713)
+        talk.append(background(m17_call, c, pcm))
+        b = call_from(s, "TEXTBOT", GRACE, "DL1GGG", "M17", "m17", "none")
+        radio_call(third, 4713, speech(0.5))
+        assert wait_for(lambda: log_lines("from DL1BBB (1234002) to 4713 dropped: busy"))
+        s.send({"type": "talk_start", "call": a})       # it has to wait for the end
+        assert s.wait("error") == {"type": "error", "call": a, "reason": "busy"}
+        for t in talk:
+            t.join()
+        for call in (a, b):
+            assert s.wait("talk_end", call=call)
+        came_dmr, came_m17 = s.pcm(a), s.pcm(b)
+        dmr_floor = audio.quality(pcm, audio.decode("dmr", encode_pcm(pcm)))["pesq"] - floors.get("dmr_loopback_margin")
+        m17_floor = audio.quality(pcm, audio.decode("c2_3200", audio.encode("c2_3200", pcm)))["pesq"] - 0.5
+
+        talk = [background(s.talk, call, pcm) for call in (a, b)]
+        for t in talk:
+            t.join()
+        got_dmr, got_m17 = heard(h), heard(c)
+        assert_call(got_dmr.streams[0], 4713, ALICE)
+        assert (got_m17.streams[0].src, got_m17.streams[0].dst) == ("TEXTBOT", "DL1GGG"), got_m17.summary()
+        q = {"DMR to PCM": (audio.quality(pcm, came_dmr), dmr_floor), "M17 to PCM": (audio.quality(pcm, came_m17), m17_floor),
+             "PCM to DMR": (audio.quality(pcm, got_dmr.pcm(0)), dmr_floor), "PCM to M17": (audio.quality(pcm, got_m17.pcm(0)), m17_floor)}
+        print({k: (v["pesq"], round(floor, 2), v["level_deg"]) for k, (v, floor) in q.items()})
+        assert all(v["pesq"] and v["pesq"] >= floor for v, floor in q.values()), q
+
+        # the station once more: the same call, until the program hangs up in the middle
+        t = background(radio_call, h, 4713, speech(2))
+        assert s.wait("talk_start", call=a)
+        s.send({"type": "hangup", "call": a})
+        assert s.wait("call_end") == {"type": "call_end", "call": a, "reason": "hangup"}
+        t.join()
+        time.sleep(0.5)
+        assert not s.messages
+        assert log_lines("Private call P1 MMDVM -> Service echo from DL1AAA (1234001) to 4713")
+        assert log_lines("transcoded DMR to PCM") and log_lines("transcoded PCM to M17") and log_lines("cut: the service has ended the call")
+
+
+@ambe
+def test_call_made():
+    """The program calls: who can be reached, and what is wrong with it."""
+    with hotspot() as h, hotspot(BOB) as other, m17() as c, service("echo") as s, service("status") as text:
+        c.start_capture()
+        for ref, (to, why) in enumerate(((NOBODY, "not reachable"), ("STATUS", "a service")), 10):
+            m = calls(s, to, ref=ref)
+            assert m["state"] == "unreachable" and m["reason"].startswith(why) and "call" not in m, m
+        s.send({"type": "call", "ref": 1, "from": 4711, "to": ALICE})
+        assert s.wait("error", ref=1)["reason"] == "from: a number or the name of this service"
+        s.send({"type": "talk_start", "ref": 2, "call": 4000000})
+        assert s.wait("error") == {"type": "error", "ref": 2, "call": 4000000, "reason": "there is no such call"}
+        s.send_audio(4000000, tone(0.02))
+        s.send({"type": "hangup", "call": "x"})
+        assert "wrong type" in s.wait("error")["reason"]
+        text.send({"type": "call", "ref": 3, "from": 4711, "to": ALICE})
+        assert text.wait("error", ref=3)["reason"] == "not allowed (Allow = voice)"
+        radio_call(h, 4711, speech(0.5))
+        assert wait_for(lambda: log_lines("dropped: service status takes no calls"))
+
+        # another call has her slot
+        t = background(radio_call, other, ALICE, speech(2))
+        time.sleep(1.0)
+        assert calls(s, ALICE)["state"] == "busy"
+        t.join()
+        heard(h)
+        time.sleep(4.5)     # the hang time
+
+        a, b = up(s, "DL1AAA"), up(s, "DL1GGG", ref=2)      # from the number, which is the name for M17
+        for to in (ALICE, BOB):
+            assert calls(s, to, ref=3)["state"] == "busy"   # in a call with her, and Calls = 2
+        for call in (a, b):
+            s.talk(call, tone(1))
+        got = heard(h)
+        assert_call(got.streams[0], 4713, ALICE)
+        assert heard(c).streams[0].src == "TEXTBOT"
+        # she answers in the same call
+        radio_call(h, 4713, speech(1))
+        m17_call(c, speech(1))
+        for call in (a, b):
+            assert s.wait("talk_start", call=call) and s.wait("talk_end", call=call)
+            assert len(s.pcm(call)) >= 7000
+            s.send({"type": "hangup", "call": call})
+            assert s.wait("call_end", call=call)["reason"] == "hangup"
+        assert not s.messages, s.messages
+
+
+@ambe
+def test_call_audio_rules():
+    """Too much, a gap, none at all, and the station that talks over the program."""
+    with hotspot() as h, service("echo") as s:
+        call = up(s, ALICE)
+        s.send({"type": "talk_start", "call": call})
+        pcm = tone(3)
+        for n in range(150):    # 3 s at once: two are kept
+            s.send_audio(call, pcm[n * 160:(n + 1) * 160])
+        assert s.wait("error") == {"type": "error", "call": call, "reason": "too fast"}
+        time.sleep(2.7)         # they are over, silence goes out
+        s.send_audio(call, pcm[:160])
+        assert s.wait("error", 4) == {"type": "error", "call": call, "reason": "no audio"}
+        got = heard(h).streams[0]
+        assert 4.0 < got.t_end - got.t_start < 5.6 and 200 <= len(got.frames) <= 280, (got.t_end - got.t_start, len(got.frames))
+
+        t = background(s.talk, call, tone(4))
+        time.sleep(1.5)
+        radio_call(h, 4713, speech(2))
+        t.join()
+        assert s.wait("talk_start", call=call) and s.wait("talk_end", call=call)
+        assert len(s.pcm(call)) >= 15000
+        # a hotspot that talks itself gets no end
+        h.wait_quiet(1.0)
+        got, = h.stop_capture().streams
+        h.start_capture()
+        assert got.t_end - got.t_start < 2.5
+        s.talk(call, tone(0.5))     # and on it goes
+        heard(h)
+        assert not s.messages, s.messages
+
+
+@ambe
+def test_call_program_gone():
+    """The program is killed while it talks to one station and another talks to it: all is free afterwards."""
+    with hotspot() as h, m17() as c:
+        c.start_capture()
+        s = service("echo")
+        s.connect()
+        t = background(radio_call, h, 4713, speech(3))
+        call_from(s, 4713)
+        call = up(s, "DL1GGG", "TEXTBOT")
+        s.send({"type": "talk_start", "call": call})
+        for n in range(50):     # it goes in the middle of this
+            s.send_audio(call, tone(0.02))
+        time.sleep(0.4)
+        s.ws.socket.shutdown(socket.SHUT_RDWR)
+        assert wait_for(lambda: not connected()["echo"])
+        heard(c)        # with an end
+        t.join()
+        with service("echo") as s:
+            time.sleep(0.5)
+            assert not s.messages and not s.audio
+            a, b = up(s, ALICE), up(s, "DL1GGG", ref=2)
+            for call in (a, b):
+                s.talk(call, tone(0.5))
+            heard(h), heard(c)
+            assert not s.messages, s.messages
+        assert wait_for(lambda: len(log_lines("removed with protocol Service echo", 2000)) >= len(log_lines("added with protocol Service echo", 2000)))
+
+
+@ambe
+def test_call_ends():
+    """20 s without talk, the station's client gone, rejected."""
+    with hotspot() as h, service("echo") as s:
+        with m17() as c:
+            m17_call(c, speech(0.5))
+            t0 = time.monotonic()
+            b = call_from(s, "TEXTBOT", GRACE, "DL1GGG", "M17", "m17", "none")
+            a = up(s, ALICE)
+            c.disconnect()
+            assert s.wait("call_end", call=b)["reason"] == "gone"
+        assert s.wait("call_end", 25, call=a)["reason"] == "timeout"
+        assert 19 < time.monotonic() - t0 < 24
+        s.wait("talk_end")
+        t = background(radio_call, h, 4713, speech(1))
+        a = call_from(s, 4713)
+        s.send({"type": "reject", "call": a})
+        assert s.wait("call_end", call=a)["reason"] == "rejected"
+        t.join()
+        assert not s.messages, s.messages
+
+
+@ambe
+def test_call_link(network):
+    """A station of a DMR network calls and is called, with Links = true only."""
+    with service("echo") as s, service("links") as l:
+        radio_call(network, 4713, speech(0.5))
+        assert wait_for(lambda: log_lines("dropped: not reachable: service echo is not for stations on a link (Links)"))
+        network.start_capture()
+        t = background(radio_call, network, 4714, speech(2))
+        call = call_from(l, 4714, NINA, "DL1NNN", via="link", auth="none")
+        t.join()
+        assert l.wait("talk_end", call=call)
+        l.talk(call, tone(1))
+        assert_call(heard(network).streams[0], 4714, NINA)
+        assert not s.messages and not l.messages
+
+
+@ambe
+def test_call_example_echo():
+    """docs/examples/echo.py plays what was said."""
+    log = open("/tmp/echo_call.log", "w+")
+    echo = subprocess.Popen([sys.executable, "/examples/echo.py", f"ws://{HOST}:10102/service", "echo"],
+                            env={**os.environ, "URFD_TOKEN": TOKENS["echo"]}, stdout=log, stderr=log)
+    try:
+        assert wait_for(lambda: connected()["echo"])
+        time.sleep(0.5)
+        with hotspot() as h, m17() as c:
+            c.start_capture()
+            pcm = speech(3)
+            t = background(radio_call, h, 4713, pcm)
+            m17_call(c, pcm)
+            t.join()
+            for client in (h, c):
+                got = heard(client)
+                q = audio.quality(pcm, got.pcm(0))
+                assert q["coverage"] > 0.9 and q["env_corr"] > 0.8, q
+        assert echo.poll() is None
+    finally:
+        echo.terminate()
+        echo.wait(5)
+        log.seek(0)
+        out = log.read()
+    assert "Traceback" not in out and "error" not in out, out
+
+
+@ambe
+def test_call_no_tcd():
+    """Without tcd there is no voice, either way; texts go on (last of the calls: tcd starts again)."""
+    try:
+        RELOAD.ask("stop tcd-a-1")
+        with hotspot() as h, service("echo") as s:
+            radio_call(h, 4713, speech(0.5))
+            assert wait_for(lambda: log_lines("to 4713 dropped: no transcoder channel free"))
+            assert calls(s, ALICE) == {"type": "call_state", "ref": 1, "state": "unreachable", "reason": "no transcoder channel free"}
+            assert not s.messages
+    finally:
+        RELOAD.ask("start tcd-a-1")
 
 
 def test_first_service_by_reload(no_text_logged):

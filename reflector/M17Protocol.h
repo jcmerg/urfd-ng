@@ -59,6 +59,7 @@ public:
 	// private calls (Protocol.h)
 	bool CarriesPrivate(void) const { return true; }
 	bool TakePrivateSlot(CClient &, uint8_t slot, char code, uint64_t pair, bool own);
+	bool IsPrivateSlotFree(CClient &, uint8_t slot, uint64_t pair) const;
 	bool CarriesTexts(void) const { return true; }
 
 protected:

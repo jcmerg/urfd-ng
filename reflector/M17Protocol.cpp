@@ -480,6 +480,11 @@ bool CM17Protocol::TakePrivateSlot(CClient &client, uint8_t, char code, uint64_t
 	return static_cast<CM17Client &>(client).Slot().TakePrivate(code, pair, own);
 }
 
+bool CM17Protocol::IsPrivateSlotFree(CClient &client, uint8_t, uint64_t pair) const
+{
+	return SSlotOwner(static_cast<CM17Client &>(client).Slot()).TakePrivate(PrivateCode(0), pair, false);
+}
+
 void CM17Protocol::HandlePrivatePacket(const CPacket &packet)
 {
 	const char code = packet.GetPacketModule();

@@ -117,8 +117,12 @@ public:
 	void Heard(const SStationId &, const CClient &, uint8_t slot);
 	// Finds the target, takes both slots, opens the stream and takes the header; call
 	// with the clients locked. nullptr: dropped and logged; the caller drops the rest
-	// of that transmission, it opens nothing else
-	std::shared_ptr<CPacketStream> Open(std::unique_ptr<CDvHeaderPacket> &, const SStationId &from, const SStationId &to, std::shared_ptr<CClient> source, uint8_t slot);
+	// of that transmission, it opens nothing else. dropped: gets the reason
+	std::shared_ptr<CPacketStream> Open(std::unique_ptr<CDvHeaderPacket> &, const SStationId &from, const SStationId &to, std::shared_ptr<CClient> source, uint8_t slot, std::string *dropped = nullptr);
+	// whether a call would get through now, nothing is taken for it: its route, nullptr when
+	// not (logged, the reason is in the log's dropped, "busy" for the target's slot). Call
+	// with the clients locked
+	std::shared_ptr<const SPrivateRoute> FindCallTarget(SPrivateLog &, const SStationId &from, const SStationId &to, std::shared_ptr<CClient> source, uint8_t slot);
 	// from CReflector::CloseStream, after the end of the stream went out; without the clients lock
 	void Close(std::shared_ptr<CPacketStream>);
 	// of the call with this stream ID on this channel, also for the packets of it still queued
@@ -183,6 +187,7 @@ private:
 	void RouterThread(int n);
 	void CutChannel(SChannel &, const std::string &how);	// under m_Mutex
 	std::shared_ptr<SPrivateRoute> FindRoute(SPrivateLog &, const SStationId &from, const SStationId &to, const std::shared_ptr<CClient> &source, uint8_t slot);
+	std::shared_ptr<SPrivateRoute> FindCallRoute(SPrivateLog &, const SStationId &from, const SStationId &to, const std::shared_ptr<CClient> &source, uint8_t slot, ECodecType &sourceCodec, ECodecType &targetCodec, int &channel);
 	std::shared_ptr<SPrivateRoute> FindService(SPrivateLog &, const SService &, std::shared_ptr<SPrivateRoute>, const SStationId &to) const;
 	static void SetPair(SPrivateRoute &);
 	// each of these puts the client and slot it found into the route

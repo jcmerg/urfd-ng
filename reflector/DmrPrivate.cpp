@@ -779,6 +779,12 @@ bool CDmrPrivateProtocol::TakePrivateSlot(CClient &client, uint8_t slot, char co
 	return owner->TakePrivate(code, pair, own);
 }
 
+bool CDmrPrivateProtocol::IsPrivateSlotFree(CClient &client, uint8_t slot, uint64_t pair) const
+{
+	const auto *owner = SlotOwner(client, slot);
+	return owner ? SSlotOwner(*owner).TakePrivate(PrivateCode(0), pair, false) : 0 == slot && !SlotOwner(client, DMR_SLOT1);
+}
+
 bool CDmrPrivateProtocol::WaitsForSlot(const CClient &client, uint8_t slot, uint64_t pair) const
 {
 	const auto *owner = SlotOwner(const_cast<CClient &>(client), slot);

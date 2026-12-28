@@ -114,6 +114,7 @@ public:
 	// private calls (Protocol.h)
 	bool CarriesPrivate(void) const override { return true; }
 	bool TakePrivateSlot(CClient &, uint8_t slot, char code, uint64_t pair, bool own) override;
+	bool IsPrivateSlotFree(CClient &, uint8_t slot, uint64_t pair) const override;
 	bool CarriesTexts(void) const override { return true; }
 	bool WaitsForSlot(const CClient &, uint8_t slot, uint64_t pair) const override;
 	// a burst for a client of this protocol, from the thread of the caller's; false: too many wait

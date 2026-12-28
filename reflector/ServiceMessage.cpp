@@ -248,13 +248,21 @@ static bool ParseStation(const nlohmann::json &message, const char *key, SStatio
 	return true;
 }
 
-std::string ParseSendText(const nlohmann::json &message, const SService &service, SServiceText &out)
+std::string ParseParties(const nlohmann::json &message, const SService &service, SServiceText &out)
 {
 	const auto &n = service.numbers;
 	if (!ParseStation(message, "from", out.from) || (out.from.dmrid ? n.end() == std::find(n.begin(), n.end(), out.from.dmrid) : out.from.callsign != service.name))
 		return "from: a number or the name of this service";
 	if (!ParseStation(message, "to", out.to))
 		return "to: a DMR ID or a callsign";
+	return "";
+}
+
+std::string ParseSendText(const nlohmann::json &message, const SService &service, SServiceText &out)
+{
+	const std::string wrong = ParseParties(message, service, out);
+	if (!wrong.empty())
+		return wrong;
 	out.text = message.value("text", "");
 	return out.text.empty() ? "text: there is none" : "";
 }

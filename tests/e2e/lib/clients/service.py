@@ -9,6 +9,8 @@ import struct
 import threading
 import time
 
+import numpy as np
+
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect
 
@@ -74,6 +76,20 @@ class ServiceClient:
     def send_audio(self, call, pcm):
         """20 ms: 160 samples, 16 bit."""
         self.ws.send(struct.pack("<I", call) + pcm.astype("<i2").tobytes())
+
+    def talk(self, call, pcm, ahead=1.0):
+        """A whole transmission in real time, up to `ahead` seconds early."""
+        self.send({"type": "talk_start", "call": call})
+        t0 = time.monotonic()
+        for n in range(len(pcm) // 160):
+            time.sleep(max(0.0, t0 + n * 0.02 - ahead - time.monotonic()))
+            self.send_audio(call, pcm[n * 160:(n + 1) * 160])
+        self.send({"type": "talk_end", "call": call})
+
+    def pcm(self, call):
+        """All audio of the call so far."""
+        with self.cv:
+            return np.frombuffer(b"".join(data for _, c, data in self.audio if c == call), dtype="<i2")
 
     def wait(self, kind, timeout=5.0, **fields):
         """The first message of that type with those fields, taken out of messages; None without one."""
