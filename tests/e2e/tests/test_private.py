@@ -28,7 +28,8 @@ import floors
 from base import Admin, env_host, last_heard_list
 from clients.dmr import (DT_CSBK, MMDVMClient, control_burst, csbk, data_burst, data_message, data_response, encode_pcm,
                          load_dmrid, SYNC_MS_DATA)
-from clients.m17 import M17Client, encode_callsign
+from clients.dmr_text import NACK_CRC, NACK_FINAL, Radio, confirmed, motorola, standard, tms, udp
+from clients.m17 import M17Client, crc16, encode_callsign
 from reload import Reload
 from test_ambe import api, stick, Module
 
@@ -48,7 +49,8 @@ pytestmark = [pytest.mark.phase("voice"), pytest.mark.needs_ambe]
 
 # a log line about a private call or message: channel, protocols, both stations, what happened
 PRIVATE_LINE = re.compile(r"Private (?:call(?: P\d+)?|message) (\S+) -> (\S+) from (.+?) to (.+?)(?:,.*,)? "
-                          r"(started, |ended after |dropped: |cut[: ]|delivered$|goes on without)")
+                          r"(started, |ended after |dropped: |cut[: ]|delivered(?:$|, the radio confirmed it$)|"
+                          r"sent 3 times, the radio did not confirm it$|goes on without)")
 # others that name a hotspot, an M17 client or a group call's talker
 PUBLIC_LINES = re.compile(
     r"MMDVM: (connect|auth|login|disconnect|config|options) |"
@@ -274,7 +276,9 @@ def assert_private(air, parties, private=None, group=(), talked=()):
     for line in calls:
         m = PRIVATE_LINE.search(line)
         assert m and all(any(n in who for n in names) for who in (m[3], m[4])), line
-    assert not [line for line in log if TEXT in line or TEXT.encode().hex() in line.replace(" ", "").lower()], log
+    # a message's text, nor bytes of it
+    secret = [TEXT.lower().replace(" ", "")] + [TEXT.encode(code).hex() for code in ("utf-8", "utf-16-le", "utf-16-be")]
+    assert not [line for line in log if any(s in line.replace(" ", "").lower() for s in secret)], log
     bad = [line for line in log if line not in calls and any(n in line for n in names) and not PUBLIC_LINES.search(line)]
     assert not bad, bad
     # the rest of a call that was refused or cut
@@ -782,13 +786,13 @@ def test_dmr_message_reply():
 
 
 def test_dmr_message_reply_dropped():
-    """An acknowledgement that goes nowhere has its line."""
+    """An acknowledgement that goes nowhere has its line, and so has the same once more."""
     with Air("dmr_message_reply_dropped") as air:
-        air.alice.send_data(DAVE, data_response(ALICE, DAVE))
+        air.alice.send_data(DAVE, data_response(ALICE, DAVE) * 2)
         time.sleep(HOLD)
         assert_private(air, (ALICE, DAVE))
         assert_silent(air)
-        assert_message_log(air, (ALICE, DAVE, " dropped: not reachable"))
+        assert_message_log(air, *[(ALICE, DAVE, " dropped: not reachable")] * 2)
 
 
 def test_dmr_message_stream_ids():
@@ -891,17 +895,328 @@ def test_dmr_message_unknown():
         assert_message_log(air, (ALICE, DAVE, " dropped: not reachable"))
 
 
+# ------------------------------------------------------------------ DMR text messages to and from M17
+
+SMILE = f"{TEXT} Gr\u00fc\u00dfe \U0001f600"      # umlauts and an emoji
+CONFIRMED, UNCONFIRMED = "delivered, the radio confirmed it", "sent 3 times, the radio did not confirm it"
+
+
+def m17_packets(src, dst, *texts):
+    """the texts as an M17 client gets them: SMS packets from src, by callsign"""
+    setup = encode_callsign(dst) + encode_callsign(src) + b"\0\2" + bytes(14)
+    bodies = [b"\5" + t.encode() + b"\0" for t in texts]
+    return [b"M17P" + setup + crc16(setup).to_bytes(2, "big") + b + crc16(b).to_bytes(2, "big") for b in bodies]
+
+
+class Texts:
+    """Grace by M17 and the radios of Air: all that a test on texts between them looks at."""
+
+    def __init__(self, test):
+        self.grace = Air.station(DL1GGG)
+        self.air = Air(test, self.grace)
+
+    def __enter__(self):
+        self.air.start()
+        for c in self.air.m17s:
+            c.packets.clear()
+        return self
+
+    def __exit__(self, *a):
+        self.air.__exit__(*a)
+
+    def check(self, texts, *lines, but=(), sender=ALICE):
+        """what Grace got, nobody else anything (but: hotspots a radio got something at), and the log lines' ends"""
+        got = got_packets(self.air)
+        assert got.pop(self.grace, []) == m17_packets(CALLSIGNS[sender], DL1GGG, *texts), got
+        assert not got
+        assert_silent(self.air, *but)
+        assert_private(self.air, (ALICE, BOB, GRACE))
+        log = [line[line.index("Private message"):] for line in message_log(self.air)]
+        assert log == ["Private message " + line for line in lines], log
+
+
+def to_m17(end, frm=ALICE):
+    """end: with the length in front, unless the text was not read"""
+    return f"MMDVM -> M17 from {CALLSIGNS[frm]} ({frm}) to {DL1GGG}" + ("" if end.startswith("dropped") else ",") + f" {end}"
+
+
+def to_dmr(end, to=BOB, n=len(TEXT)):
+    return f"M17 -> MMDVM from {DL1GGG} to {CALLSIGNS[to]} ({to}), {n} characters, {end}"
+
+
+def assert_paced(p):
+    """one preamble, a hotspot makes the others, and the bursts not faster than the slot"""
+    assert p["preambles"] == 1, p
+    assert p["end"] - p["begin"] >= 0.06 * len(p["gaps"]) - 0.015 and min(p["gaps"]) > 0.03 and max(p["gaps"]) < 0.15, p["gaps"]
+
+
 def test_dmr_message_to_m17():
-    """Not yet: one line for all its bursts."""
-    grace = Air.station(DL1GGG)
-    with Air("dmr_message_to_m17", grace) as air:
-        air.alice.send_data(GRACE, message(ALICE, GRACE))
+    """A text in the DMR standard reaches the M17 station, umlauts and all, and the radio gets the
+    response it waits for, nothing else."""
+    with Texts("dmr_message_to_m17") as t:
+        radio = Radio(t.air.alice, GRACE)
+        radio.ns = 5
+        radio.write(SMILE, standard)
+        sent = time.monotonic()
+        p = radio.wait()
+        assert p and (p["response"], p["ns"], p["sap"]) == (0x08, 5, 4), p
+        assert_paced(p)
+        assert p["begin"] - sent < 1.0
+        assert not radio.wait(5)
+        t.check([SMILE], to_m17(f"{len(SMILE)} characters, delivered"), but=[t.air.alice])
+
+
+def test_dmr_message_to_m17_motorola():
+    """Motorola's: also its own acknowledgement, 1.5 s after the response. A text that comes again, with
+    the same or another number, is acknowledged again and delivered once."""
+    with Texts("dmr_message_to_m17_motorola") as t:
+        radio = Radio(t.air.alice, GRACE)
+        for number in (99, 99, 100):
+            radio.write(SMILE, number=number)
+            p, ack = radio.wait(), radio.wait()
+            assert p and p["response"] == 0x08 and p["ns"] == (radio.ns - 1) % 8, p
+            assert ack and ack.get("tms_ack") and ack["number"] == number, ack
+            # from the end on the air, 14 preambles of the hotspot later
+            assert 1.5 <= ack["begin"] - p["end"] - 14 * 0.06 < 1.8, ack["begin"] - p["end"]
+            assert_paced(p)
+            assert_paced(ack)
+            radio.respond(ack)
+        radio.write("other", number=101)
+        assert radio.wait() and radio.wait()
         time.sleep(HOLD)
-        assert not got_packets(air)
-        assert_silent(air)
-        assert_private(air, (ALICE, GRACE))
-        assert [line for line in message_log(air) if line.endswith("dropped: only between stations of the same kind so far")] == message_log(air), air.private_log()
-        assert len(message_log(air)) == 1, air.private_log()
+        assert len(radio.got()) == 8
+        t.check([SMILE, "other"], to_m17(f"{len(SMILE)} characters, delivered"), to_m17("5 characters, delivered"), but=[t.air.alice])
+
+
+def test_dmr_message_to_m17_lost_block():
+    """A block is lost, once in the middle and once at the end: nothing is delivered and the radio is asked
+    for the packet again. Then it is; one line for all."""
+    with Texts("dmr_message_to_m17_lost_block") as t:
+        radio = Radio(t.air.alice, GRACE)
+        bursts = motorola(ALICE, GRACE, SMILE)
+        for lost in (18, len(bursts) - 1):
+            radio.send(bursts[:lost] + bursts[lost + 1:])
+            p = radio.wait()
+            assert p and p["response"] == NACK_CRC, p
+        assert not got_packets(t.air) and not message_log(t.air)
+        radio.send(bursts)
+        assert radio.wait()["response"] == 0x08 and radio.wait()["tms_ack"]
+        t.check([SMILE], to_m17(f"{len(SMILE)} characters, delivered"), but=[t.air.alice])
+
+
+def test_dmr_message_to_m17_damaged():
+    """The radio gives it up: one line once it does not come again. A damaged header behind its
+    preambles is no message of its own."""
+    with Texts("dmr_message_to_m17_damaged") as t:
+        radio = Radio(t.air.alice, GRACE)
+        bursts = motorola(ALICE, GRACE, SMILE)
+        radio.send(bursts[:18] + bursts[19:])
+        assert radio.wait()["response"] == NACK_CRC
+        zeros = (6, data_burst(bytes(12), 1, 6, SYNC_MS_DATA))
+        radio.send(bursts[:16] + [zeros] + bursts[17:])
+        time.sleep(3)
+        assert not message_log(t.air) and len(radio.got()) == 1
+        time.sleep(6)
+        t.check([], to_m17("dropped: damaged"), but=[t.air.alice])
+
+
+def test_dmr_message_to_m17_unknown_format():
+    """What is no text urfd reads: a line with what it was, not its bytes. No acknowledgement, and not
+    for encrypted data either."""
+    with Texts("dmr_message_to_m17_unknown_format") as t:
+        radio = Radio(t.air.alice, GRACE)
+        for ns in (0, 1):
+            radio.send(confirmed(ALICE, GRACE, udp(ALICE, GRACE, 4005, tms(SMILE, 1)), ns))
+        time.sleep(9)
+        radio.send(confirmed(ALICE, GRACE, udp(ALICE, GRACE, 4007, tms(SMILE, 1)), 2, sap=9))
+        time.sleep(HOLD)
+        assert not radio.got()
+        t.check([], to_m17("dropped: unknown format (SAP 4, DPF 3, port 4005)"), to_m17("dropped: encrypted"))
+
+
+def test_dmr_message_to_m17_split():
+    """Longer than an M17 packet takes: in several."""
+    with Texts("dmr_message_to_m17_split") as t:
+        radio = Radio(t.air.alice, GRACE)
+        text = TEXT + " \u00fc" * 300
+        radio.write(text, standard)
+        assert radio.wait()["response"] == 0x08
+        packets = [p for _, p in t.grace.packets]
+        parts = [p[35:-3].decode() for p in packets]
+        assert len(parts) > 1 and "".join(parts) == text and max(map(len, packets)) <= 859
+        t.check(parts, to_m17(f"{len(text)} characters, delivered"), but=[t.air.alice])
+
+
+def test_dmr_message_to_m17_gone():
+    """The M17 station has left: a line, no acknowledgement."""
+    with Texts("dmr_message_to_m17_gone") as t:
+        radio = Radio(t.air.alice, GRACE)
+        t.grace.disconnect()
+        radio.write(SMILE)
+        time.sleep(HOLD)
+        assert not radio.got()
+        assert [line.split(", ")[-1].split(" ", 2)[-1] for line in message_log(t.air)][0].endswith("dropped: not reachable")
+        assert len(message_log(t.air)) == 1
+        assert_private(t.air, (ALICE, GRACE))
+
+
+def test_m17_message_to_dmr():
+    """A text to a radio, in Motorola's format as MessageFormat has it: once, confirmed by the radio's
+    response; its own acknowledgement gets a response. The radio's answer goes back to M17."""
+    with Texts("m17_message_to_dmr") as t:
+        radio = Radio(t.air.bob, GRACE)
+        key_up(t.air.carol, src=GRACE)        # Grace's radio, at Carol's hotspot
+        time.sleep(0.2)
+        sms(t.grace, DL1BBB, SMILE)
+        p = radio.wait()
+        assert p and p["text"] == SMILE and p["port"] == 4007, p
+        assert_paced(p)
+        assert not message_log(t.air)
+        radio.respond(p)
+        time.sleep(0.3)
+        assert len(message_log(t.air)) == 1
+        time.sleep(1.2)
+        radio.ack_text(p)
+        ack = radio.wait()
+        assert ack and ack["response"] == 0x08 and ack["ns"] == 0, ack
+        assert_paced(ack)
+        radio.write("answer", number=7)
+        assert radio.wait()["response"] == 0x08 and radio.wait()["number"] == 7
+        time.sleep(6)
+        assert len(radio.got()) == 4
+        t.check(["answer"], to_dmr(CONFIRMED, n=len(SMILE)), to_m17("6 characters, delivered", BOB), but=[t.air.bob], sender=BOB)
+
+
+def test_m17_message_to_dmr_format_follows_radio():
+    """In the format the radio wrote in last, one that wrote none (Carol's) in MessageFormat, also after a reload."""
+    with Texts("m17_message_to_dmr_format_follows_radio") as t:
+        alice, carol = Radio(t.air.alice, GRACE), Radio(t.air.carol, GRACE)
+        for fmt, port in ((standard, 5016), (motorola, 4007), (standard, 5016)):
+            alice.write(f"in {port} {time.monotonic()}", fmt)
+            assert alice.wait()["response"] == 0x08
+            if fmt == motorola:
+                assert alice.wait()["tms_ack"]
+            sms(t.grace, DL1AAA, SMILE)
+            p = alice.wait()
+            assert p and (p["port"], p["text"]) == (port, SMILE), p
+            alice.respond(p)
+            time.sleep(1.0)
+            if fmt == motorola:
+                alice.ack_text(p)
+                assert alice.wait()["response"] == 0x08
+        for value, port in (("Standard", 5016), ("MOTOROLA", 4007)):
+            with RELOAD.ini_changed(f"[Private]\nMessageFormat = {value}\n"):
+                sms(t.grace, CALLSIGNS[CAROL], SMILE)
+                p = carol.wait()
+                assert p and (p["port"], p["text"]) == (port, SMILE), p
+                carol.respond(p)
+                time.sleep(1.0)
+        log = message_log(t.air)
+        assert len([line for line in log if line.endswith(CONFIRMED)]) == 5 and len(log) == 8, log
+        assert_silent(t.air, t.air.alice, t.air.carol)
+        assert_private(t.air, (ALICE, CAROL, GRACE))
+
+
+def test_m17_message_to_dmr_busy():
+    """The radio's slot has a call, or another station's text: dropped with a line, what is there is whole."""
+    with Texts("m17_message_to_dmr_busy") as t:
+        c = background(call, t.air.carol, BOB, speech(2))
+        t.air.on_air(t.air.bob, 0.5)
+        sms(t.grace, DL1BBB)
+        c.join()
+        t.air.quiet(t.air.bob)
+        assert not t.air.bob.data_packets()
+        assert [line[line.index("Private message"):] for line in message_log(t.air)] == ["Private message " + to_dmr("dropped: busy")]
+        time.sleep(HANG)
+        # a text, and one of another station while the radio's response is waited for
+        radio = Radio(t.air.bob, GRACE)
+        sms(t.grace, DL1BBB)
+        p = radio.wait()
+        t.air.carol.send_data(BOB, message(CAROL, BOB))
+        time.sleep(0.5)
+        radio.respond(p)
+        time.sleep(HOLD)
+        ends = [line.split(f"({BOB})")[1].lstrip(",") for line in message_log(t.air)]
+        assert ends == [f" {len(TEXT)} characters, dropped: busy", " dropped: busy", f" {len(TEXT)} characters, {CONFIRMED}"], ends
+        assert len(radio.got()) == 1
+        assert_call(t.air.heard(t.air.bob)[0], CAROL, BOB, len(encode_pcm(speech(2))))
+        assert_private(t.air, (BOB, CAROL, GRACE), {t.air.bob: 1})
+
+
+def test_m17_message_to_dmr_unconfirmed():
+    """The radio does not answer: three packets with the same number, 5 s after each other, one line."""
+    with Texts("m17_message_to_dmr_unconfirmed") as t:
+        radio = Radio(t.air.bob, GRACE)
+        sms(t.grace, DL1BBB)
+        tries = [radio.wait() for _ in range(3)]
+        assert all(tries) and [p["text"] for p in tries] == [TEXT] * 3 and len({p["number"] for p in tries}) == 1, tries
+        assert [(p["ns"] - tries[0]["ns"]) % 8 for p in tries] == [0, 1, 2]
+        for p, after in zip(tries, tries[1:]):
+            assert_paced(after)
+            assert 5.0 <= after["begin"] - p["end"] - 14 * 0.06 < 5.3, after["begin"] - p["end"]
+        assert not message_log(t.air)
+        assert not radio.wait(7)
+        t.check([], to_dmr(UNCONFIRMED), but=[t.air.bob])
+
+
+def test_m17_message_to_dmr_refused():
+    """The radio answers that it cannot be delivered: no other try. That a block was damaged: another one."""
+    with Texts("m17_message_to_dmr_refused") as t:
+        radio = Radio(t.air.bob, GRACE)
+        sms(t.grace, DL1BBB)
+        radio.respond(radio.wait(), NACK_CRC)
+        p = radio.wait()
+        assert p and p["text"] == TEXT, p
+        radio.respond(p, NACK_FINAL)
+        assert not radio.wait(7)
+        t.check([], to_dmr("dropped: the radio refused it"), but=[t.air.bob])
+
+
+def test_m17_message_to_dmr_split():
+    """Over 140 characters: in parts, one after another, and a second text behind them; a line for each."""
+    with Texts("m17_message_to_dmr_split") as t:
+        radio = Radio(t.air.bob, GRACE)
+        text = f"{TEXT} \U0001f600 " * 15
+        sms(t.grace, DL1BBB, text)
+        sms(t.grace, DL1BBB)
+        got, last = [], None
+        while len("".join(got)) < len(text) + len(TEXT):
+            p = radio.wait()
+            assert p and len(p["text"].encode("utf-16-le")) <= 280, p
+            assert_paced(p)
+            # not into the radio's acknowledgement of the one before
+            assert last is None or p["begin"] - last > 1.5
+            got.append(p["text"])
+            radio.respond(p)
+            time.sleep(1.0)
+            radio.ack_text(p)
+            last = radio.wait()["end"]
+        assert len(got) == 3 and "".join(got[:-1]) == text and got[-1] == TEXT, got
+        t.check([], to_dmr(CONFIRMED, n=len(text)), to_dmr(CONFIRMED), but=[t.air.bob])
+
+
+def test_m17_message_to_dmr_cut():
+    """The radio's hotspot leaves, or messages are switched off: the rest does not go out, one line."""
+    with Texts("m17_message_to_dmr_cut") as t:
+        radio = Radio(t.air.bob, GRACE)
+        sms(t.grace, DL1BBB)
+        assert radio.wait()
+        with RELOAD.ini_changed("[Private]\nMessages = false\n"):
+            assert not radio.wait(6)
+        sms(t.grace, DL1BBB, TEXT * 10)
+        time.sleep(0.5)
+        t.air.bob.send(b"RPTCL" + t.air.bob._id())
+        time.sleep(HOLD)
+        assert len(radio.got()) == 1 and 5 <= len(t.air.bob.data_packets()) < 25
+        t.check([], to_dmr("dropped: messages were switched off"), to_dmr("dropped: the called station's client is gone", n=10 * len(TEXT)), but=[t.air.bob])
+
+
+def test_m17_message_to_dmr_no_text():
+    """Only texts go to a radio, no other packets."""
+    with Texts("m17_message_to_dmr_no_text") as t:
+        t.grace.send_packet(b"abcdefghij", ptype=0x07, dst=DL1BBB)
+        time.sleep(HOLD)
+        t.check([], to_dmr("", n=0).split(", ")[0] + ", type 7, 47 bytes, dropped: no text message, only those go to another protocol")
 
 
 def test_dmr_message_control_block():
@@ -970,6 +1285,9 @@ def test_dmr_message_damaged():
         air.alice.send_data(BOB, zeros)
         time.sleep(HOLD)
         air.alice.send_data(BOB, zeros[1:] * 3)
+        time.sleep(HOLD)
+        # what a hotspot makes of noise: no stations, no line
+        air.alice.send_data(0, zeros[:1], src=0)
         time.sleep(HOLD)
         assert_private(air, (ALICE, BOB))
         assert_silent(air)
@@ -1524,27 +1842,6 @@ def test_m17_message_unknown():
         assert not got_packets(air)
         assert_private(air, (GRACE, "DL9ZZZ"))
         assert len([line for line in message_log(air) if "dropped: not reachable" in line]) == 1, air.private_log()
-
-
-def test_m17_message_to_dmr():
-    """Not yet: a message to a DMR station is dropped, and it does not make a conversation."""
-    grace = Air.station(DL1GGG)
-    with Air("m17_message_to_dmr", grace) as air:
-        for c in air.m17s:
-            c.packets.clear()
-        key_up(air.alice)
-        key_up(air.carol, src=GRACE)        # Grace's radio, at Carol's hotspot
-        time.sleep(0.2)
-        sms(grace, DL1AAA)
-        time.sleep(1.0)
-        assert not got_packets(air)
-        assert len([line for line in message_log(air) if "M17 -> MMDVM from DL1GGG to DL1AAA (1234001), 11 characters, dropped: only between stations of the same kind" in line]) == 1, air.private_log()
-        # Alice's call goes to where Grace was heard by DMR; the answer in a conversation
-        # would go to the M17 client the message came from
-        n = len(call(air.alice, GRACE, speech(1))["sent_frames"])
-        air.quiet(air.carol)
-        assert_private(air, (ALICE, GRACE), {air.carol: 1})
-        assert_call(air.heard(air.carol)[0], ALICE, GRACE, n)
 
 
 def test_m17_message_long_callsign():

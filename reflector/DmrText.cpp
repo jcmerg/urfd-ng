@@ -217,7 +217,8 @@ static bool DecodeTms(SSpan s, SDmrText &text)
 
 // ETSI has UTF-16BE. Anytone radios, set to the DMR standard, send CR LF like that and then the
 // text as UTF-16LE. So behind a CR LF the order is told by the high bytes: a text's characters
-// have fewer different ones than low bytes. Where both have as many it is Anytone's
+// have far fewer different ones than low bytes. In a short one in Chinese, say, the difference
+// is small in either order: then it is Anytone's, the only ones known to send this CR LF
 static std::string DecodeIpText(SSpan s)
 {
 	bool bigEndian = true;
@@ -227,7 +228,7 @@ static std::string DecodeIpText(SSpan s)
 		std::set<uint8_t> values[2];
 		for (size_t i = 0; i < s.n; i++)	// surrogates, D8 to DF, count as one
 			values[i % 2].insert(0xD8 == (s.p[i] & 0xF8) ? 0xD8 : s.p[i]);
-		bigEndian = values[0].size() < values[1].size();
+		bigEndian = 2 * values[0].size() <= values[1].size();
 	}
 	return FromUtf16(s, bigEndian);
 }

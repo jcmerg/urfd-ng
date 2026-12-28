@@ -67,6 +67,38 @@ void CProtocol::Wake(void)
 	m_QueueWake.Signal();
 }
 
+bool CProtocol::PushText(const SPrivateText &text)
+{
+	{
+		std::lock_guard<std::mutex> lock(m_TextMutex);
+		if (m_Texts.size() >= kMaxTexts)
+			return false;
+		m_Texts.push_back(text);
+	}
+	Wake();
+	return true;
+}
+
+void CProtocol::HandleTexts(void)
+{
+	std::deque<SPrivateText> texts;
+	{
+		std::lock_guard<std::mutex> lock(m_TextMutex);
+		texts.swap(m_Texts);
+	}
+	for (const auto &text : texts)
+	{
+		const bool there = g_Reflector.GetClients()->IsClient(text.route->target);
+		g_Reflector.ReleaseClients();
+		if (!g_Private.CarriesMessages())
+			text.Drop("messages were switched off");
+		else if (!there)
+			text.Drop("the called station's client is gone");
+		else
+			DeliverText(text);
+	}
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////
 // initialization
 

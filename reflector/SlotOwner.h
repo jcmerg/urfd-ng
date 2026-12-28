@@ -37,6 +37,12 @@ struct SSlotOwner
 		time.start();
 	}
 
+	// another call than this private one or message has it, or its hang time
+	bool IsOfAnother(char code, uint64_t stations) const
+	{
+		return mod != ' ' && time.time() < MMDVM_SLOT_HANGTIME && (mod != code || pair != stations);
+	}
+
 	// CProtocol::TakePrivateSlot
 	bool TakePrivate(char code, uint64_t stations, bool own)
 	{

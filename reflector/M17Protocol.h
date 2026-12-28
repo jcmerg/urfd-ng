@@ -31,6 +31,9 @@
 ////////////////////////////////////////////////////////////////////////////////////////
 // define
 
+// the type of a packet with a text message
+#define M17_PACKET_SMS 0x05U
+
 ////////////////////////////////////////////////////////////////////////////////////////
 // class
 
@@ -56,6 +59,7 @@ public:
 	// private calls (Protocol.h)
 	bool CarriesPrivate(void) const { return true; }
 	bool TakePrivateSlot(CClient &, uint8_t slot, char code, uint64_t pair, bool own);
+	bool CarriesTexts(void) const { return true; }
 
 protected:
 	// queue helper
@@ -96,6 +100,7 @@ protected:
 	static void DropNotLinked(const SPrivateLog &, const CIp &);
 	void LogRefusedFrame(const CBuffer &, const CIp &);
 	static std::string SmsText(const CBuffer &);
+	void DeliverText(const SPrivateText &);
 	void OnPrivateMessage(const CBuffer &, const CIp &, const CCallsign &src, const std::shared_ptr<CClient> &sender);
 
 	// client helpers

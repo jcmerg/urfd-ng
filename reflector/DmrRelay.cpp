@@ -3,13 +3,9 @@
 // Copyright (C) 2026
 // Licensed under the GNU General Public License v3 or later
 
-#include "BPTC19696.h"
-#include "CRC.h"
+#include "DmrBurst.h"
 #include "DmrRelay.h"
 #include "Golay2087.h"
-
-// as in Protocol.h, which pulls in the whole reflector
-enum : uint8_t { DT_CSBK = 3, DT_DATA_HEADER = 6, DT_RATE_12 = 7, DT_RATE_34 = 8, DT_RATE_1 = 10 };
 
 // the data type in the burst itself (its slot type, Golay(20,8))
 static uint8_t SlotDataType(const uint8_t *b)
@@ -20,18 +16,6 @@ static uint8_t SlotDataType(const uint8_t *b)
 		uint8_t((b[20] << 2) & 0xF0) };
 	return CGolay2087::decode(st) & 0x0F;
 }
-
-// the 12 bytes of a control block or header, false when their CRC is wrong. The mask of its
-// data type: ETSI TS 102 361-1 V2.5.1, table B.21
-static bool Decode(const uint8_t *burst, uint8_t mask, uint8_t *block)
-{
-	CBPTC19696().decode(burst, block);
-	block[10] ^= mask;
-	block[11] ^= mask;
-	return CCRC::checkCCITT162(block, 12);
-}
-
-static uint32_t Id(const uint8_t *p) { return (uint32_t(p[0]) << 16) | (uint32_t(p[1]) << 8) | p[2]; }
 
 // A header of a manufacturer (data packet format 15) is the second header of a packet: SAP
 // and format, then the manufacturer (ETSI TS 102 361-1, 8.2.1.4). What is in it is not
@@ -72,7 +56,7 @@ bool RelayedData(const uint8_t *burst, uint8_t dataType, std::string &why, SData
 	{
 		// The preamble alone, which goes ahead of a message and wakes the radio: opcode 0x3D,
 		// feature set 0 (ETSI TS 102 361-2 V2.4.1, 7.1.2.5). Others disable a radio, for one
-		if (!Decode(burst, 0xA5, block))
+		if (!DecodeDmrControl(burst, dataType, block))
 			why = "damaged";
 		else if (0x3D != (block[0] & 0x3F) || 0 != block[1])
 			why = "a control block that is not carried";
@@ -81,13 +65,13 @@ bool RelayedData(const uint8_t *burst, uint8_t dataType, std::string &why, SData
 			found.kind = EDataBurst::preamble;
 			if (block[2] & 0x40)
 				why = "addressed to a talkgroup";
-			found.dst = Id(block + 4);
+			found.dst = GetDmrId(block + 4);
 		}
 	}
 	else if (DT_DATA_HEADER == dataType)
 	{
 		// ETSI TS 102 361-1, 8.2.1 and 9.3.17: the low four bits are the data packet format
-		if (!Decode(burst, 0xCC, block))
+		if (!DecodeDmrControl(burst, dataType, block))
 			why = "damaged";
 		else if (0x0F == (block[0] & 0x0F))
 		{
@@ -100,7 +84,7 @@ bool RelayedData(const uint8_t *burst, uint8_t dataType, std::string &why, SData
 			found.kind = EDataBurst::header;
 			if (block[0] & 0x80)
 				why = "addressed to a talkgroup";
-			found.dst = Id(block + 2);
+			found.dst = GetDmrId(block + 2);
 			found.response = (0x01 == (block[0] & 0x0F));
 			// SAP 9, proprietary packet data; a response has the SAP of what it answers
 			found.secondFollows = (!found.response && 9 == (block[1] >> 4));

@@ -174,8 +174,24 @@ static void Codes()
 	CHECK(ModuleLabel('B') == "B");
 }
 
+// the format a radio wrote its last text in
+static void Formats()
+{
+	CStationTable t;
+	CHECK(t.TextFormat(1234001, t0) == EDmrTextFormat::unknown);
+	t.Wrote(1234001, EDmrTextFormat::standard, t0);
+	CHECK(t.TextFormat(1234001, t0 + min(1439)) == EDmrTextFormat::standard);
+	CHECK(t.TextFormat(1234002, t0) == EDmrTextFormat::unknown);
+	t.Wrote(1234001, EDmrTextFormat::motorola, t0 + min(10));
+	t.ClientGone(1);
+	t.Purge(t0 + min(1445));
+	CHECK(t.TextFormat(1234001, t0 + min(1445)) == EDmrTextFormat::motorola);
+	CHECK(t.TextFormat(1234001, t0 + min(1450)) == EDmrTextFormat::unknown);
+}
+
 int main()
 {
+	Formats();
 	Moves();
 	LinkNeverReplacesLocal();
 	Expires();

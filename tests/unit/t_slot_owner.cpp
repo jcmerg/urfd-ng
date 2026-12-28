@@ -83,6 +83,8 @@ static void Messages()
 	CHECK(!s.TakePrivate(kPrivateData, PAIR, false));
 	std::this_thread::sleep_for(std::chrono::milliseconds(200));
 	CHECK(!s.TakePrivate(kPrivateData, OTHER, false));
+	CHECK(!s.IsOfAnother(kPrivateData, PAIR) && s.IsOfAnother(kPrivateData, OTHER) && s.IsOfAnother('A', PAIR));
+	CHECK(!SSlotOwner().IsOfAnother(kPrivateData, PAIR));
 	CHECK(s.TakePrivate(kPrivateData, PAIR, false));
 }
 

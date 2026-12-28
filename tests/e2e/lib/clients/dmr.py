@@ -883,8 +883,8 @@ class MMDVMClient(UdpClient):
         """the data packets this slot got while capturing (raw_rx), in their order"""
         return [{"dt": d[15] & 0x0F, "burst": d[20:53], "seq": d[4], "src": int.from_bytes(d[5:8], "big"),
                  "dst": int.from_bytes(d[8:11], "big"), "rptr": int.from_bytes(d[11:15], "big"), "private": bool(d[15] & 0x40),
-                 "sid": d[16:20].hex()}
-                for _, d in self.raw_rx if (d[15] >> 4) & 3 == FT_DATASYNC and d[15] & 0x0F > DT_TERMINATOR_WITH_LC
+                 "sid": d[16:20].hex(), "t": t}
+                for t, d in self.raw_rx if (d[15] >> 4) & 3 == FT_DATASYNC and d[15] & 0x0F > DT_TERMINATOR_WITH_LC
                 and (d[15] & 0x80 != 0) == (slot == 2)]
 
     # -- receive ----------------------------------------------------------------

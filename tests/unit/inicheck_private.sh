@@ -42,6 +42,7 @@ expect omitted '"privMaxTx": 0' "$out"
 expect omitted '"privLocationTimeout": 1440' "$out"
 expect omitted '"privReplyTimeout": 10' "$out"
 expect omitted '"privMessages": true' "$out"
+expect omitted '"privMessageFormat": "motorola"' "$out"
 
 # the ends of the ranges are in, one beyond is not
 for pair in "Channels 0 26 27" "MaxTx 0 3600 3601" "LocationTimeout 1 10080 0" "LocationTimeout 1 10080 10081" "ReplyTimeout 0 1440 1441"; do
@@ -54,9 +55,15 @@ done
 
 out=$(run "Foo = 1")
 expect unknown "Unexpected parameter: 'Foo'" "$out"
-# MessageFormat comes with the DMR messages
-out=$(run "MessageFormat = standard")
-expect messageformat "Unexpected parameter: 'MessageFormat'" "$out"
+# one of two words in any case
+for f in Motorola:motorola STANDARD:standard; do
+	out=$(run "MessageFormat = ${f%:*}")
+	expect_not messageformat "ERROR" "$out"
+	expect messageformat "\"privMessageFormat\": \"${f#*:}\"" "$out"
+done
+out=$(run "MessageFormat = hytera")
+expect messageformat "MessageFormat = hytera: only motorola or standard is known" "$out"
+expect messageformat '"privMessageFormat": "motorola"' "$out"
 
 # the example is untouched by a section that is not there
 sed -e 's/^Callsign = URF???/Callsign = URF001/' -e 's/^IPv4Binding = .*/&\nIPv4External = 192.0.2.1/' "$EXAMPLE" > "$TMP/urfd.ini"

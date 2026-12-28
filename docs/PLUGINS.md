@@ -103,6 +103,8 @@ A protocol can carry [private calls](CONFIGURATION.md#private-calls) between two
 | `CarriesPrivate()` | `true`: the protocol takes part |
 | `TakePrivateSlot(client, slot, code, pair, own)` | whether the slot (1 or 2, 0 without slots) of the client takes a private call of this pair now, and takes it; `own`: the client itself talks there, which always wins |
 | `FindStation(id, slot)` | the client a DMR ID or callsign could have without having been heard, and its slot; `nullptr` for none |
+| `CarriesTexts()` | `true`: the protocol reads its text messages and takes those of other protocols |
+| `DeliverText(text)` | a text (UTF-8) for a client of the protocol, on its own thread: `Task()` has to call `HandleTexts()`. Ends with `text.Deliver(how)` or `text.Drop(why)`, the line in the log; the text itself never goes there |
 
 A protocol that carries them:
 

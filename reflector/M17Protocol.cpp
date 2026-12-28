@@ -250,6 +250,7 @@ void CM17Protocol::Task(void)
 
 	// handle queue from reflector
 	HandleQueue();
+	HandleTexts();
 
 	// keep client alive
 	if ( m_LastKeepaliveTime.time() > M17_KEEPALIVE_PERIOD )
@@ -962,7 +963,7 @@ void CM17Protocol::OnPacketModePacketIn(const CBuffer &Buffer, const CIp &Ip, ch
 
 			std::cout << "M17 packet mode data (type " << unsigned(Buffer.data()[34]) << ") on module " << module << " from " << src;
 			// SMS: print the text, up to the terminating zero
-			if ( 0x05U == Buffer.data()[34] )
+			if ( M17_PACKET_SMS == Buffer.data()[34] )
 			{
 				std::string text;
 				for ( const char c : SmsText(Buffer) )
@@ -1037,7 +1038,7 @@ void CM17Protocol::LogDamagedPacket(CBuffer &Buffer, const CIp &Ip)
 		std::cout << line.str() << std::endl;
 }
 
-// the text of an SMS (type 5), up to the terminating zero
+// the text of an SMS, up to the terminating zero
 std::string CM17Protocol::SmsText(const CBuffer &Buffer)
 {
 	const auto begin = Buffer.data() + 35, end = Buffer.data() + Buffer.size() - 2;
@@ -1050,12 +1051,9 @@ void CM17Protocol::OnPrivateMessage(const CBuffer &Buffer, const CIp &Ip, const 
 {
 	auto log = PrivateLog("Private message", Buffer.data() + 10, Buffer.data() + 4);
 	const uint8_t type = Buffer.data()[34];
-	if ( 0x05U == type )
-	{
-		// UTF-8: all but the bytes that continue a character
-		const auto text = SmsText(Buffer);
-		log.size = std::to_string(std::count_if(text.begin(), text.end(), [](char c) { return 0x80 != (c & 0xC0); })) + " characters";
-	}
+	const auto text = (M17_PACKET_SMS == type) ? SmsText(Buffer) : std::string();
+	if ( M17_PACKET_SMS == type )
+		log.SetCharacters(text);
 	else
 		log.size = "type " + std::to_string(type) + ", " + std::to_string(Buffer.size()) + " bytes";
 
@@ -1079,11 +1077,51 @@ void CM17Protocol::OnPrivateMessage(const CBuffer &Buffer, const CIp &Ip, const 
 	PrivateDestination(Buffer.data() + 4, to);
 	if ( to.empty() )
 		log.Drop("not reachable");
-	else if ( const auto route = g_Private.FindMessageTarget(log, from, { 0, to }, sender, 0) )
+	else if ( const auto route = g_Private.FindMessageTarget(log, from, { 0, to }, sender, 0, !text.empty()) )
 	{
+		if ( route->protocol != this )
+		{
+			if ( !route->protocol->PushText({ route, log, text }) )
+				log.Drop("too many messages wait");
+			return;
+		}
 		Send(Buffer, route->target->GetIp());
 		log.Write("delivered");
 	}
+}
+
+// a text from a station of another protocol, as SMS
+void CM17Protocol::DeliverText(const SPrivateText &text)
+{
+	// what a packet takes, without type, closing zero and CRC. A longer text in parts that fit
+	// whatever is in them: a UTF-16 unit is at most three bytes of UTF-8
+	constexpr size_t room = 825 - 4;
+	const auto &utf8 = text.utf8;
+	const auto parts = (utf8.size() <= room) ? std::vector<std::string>{ utf8 } : SplitDmrText(utf8, room / 3);
+
+	uint8_t setup[28] = {};
+	text.route->toCs.CodeOut(setup);
+	CCallsign from;
+	from.SetM17(text.route->from.callsign);
+	from.CodeOut(setup + 6);
+	setup[13] = 0x02U;	// TYPE: a packet with data
+	for ( const auto &part : parts )
+	{
+		std::vector<uint8_t> payload { M17_PACKET_SMS };
+		payload.insert(payload.end(), part.begin(), part.end());
+		payload.push_back(0);
+		CBuffer packet;
+		packet.Append((const uint8_t *)"M17P", 4);
+		for ( const auto &[data, size] : { std::make_pair((const uint8_t *)setup, sizeof(setup)), std::make_pair((const uint8_t *)payload.data(), payload.size()) } )
+		{
+			const uint16_t crc = m17crc.CalcCRC(data, size);
+			packet.Append(data, int(size));
+			packet.Append(uint8_t(crc >> 8));
+			packet.Append(uint8_t(crc));
+		}
+		Send(packet, text.route->target->GetIp());
+	}
+	text.Deliver("delivered");
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////

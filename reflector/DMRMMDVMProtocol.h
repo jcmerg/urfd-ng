@@ -18,12 +18,15 @@
 
 #pragma once
 
+#include <deque>
 #include <mutex>
 #include <random>
 #include <set>
 #include <unordered_map>
 
 #include "DMREmbeddedLC.h"
+#include "DmrExchange.h"
+#include "DmrRelay.h"
 #include "Defines.h"
 #include "Timer.h"
 #include "Protocol.h"
@@ -48,6 +51,11 @@ class CDmrmmdvmClient;
 
 // DMRMMDVM Module ID (legacy, used as default CSModule for client callsigns)
 
+
+// a packet of a text message that is read has ended when no burst came for so long (seconds)
+#define DMR_PACKET_PAUSE            0.5
+// a radio sends one again that was not confirmed within about 6 s
+#define DMR_REPEAT_WAIT             8
 
 // pending auth timeout
 #define MMDVM_AUTH_TIMEOUT          30
@@ -121,6 +129,7 @@ public:
 	bool CarriesPrivate(void) const { return true; }
 	bool TakePrivateSlot(CClient &, uint8_t slot, char code, uint64_t pair, bool own);
 	std::shared_ptr<CClient> FindStation(const SStationId &, uint8_t &slot);
+	bool CarriesTexts(void) const { return true; }
 
 protected:
 	// queue helper
@@ -160,12 +169,22 @@ protected:
 	static void DropNotLoggedIn(const SPrivateLog &, const CIp &);
 	void NoteLoneBurst(const CBuffer &, const CIp &, uint8_t slot, uint32_t id);
 	void CheckLoneBursts(void);
-	// a data burst of a private message
+	// a data burst of a private message: relayed to another hotspot, or read for another protocol
 	void OnPrivateData(const CBuffer &, const CIp &, uint8_t slot);
 	std::shared_ptr<const SPrivateRoute> RelayMessage(const CBuffer &, const std::shared_ptr<CClient> &, uint8_t slot, CBuffer &out);
 	struct SMessage;
 	std::shared_ptr<const SPrivateRoute> OpenMessage(SMessage &, const CBuffer &);
 	void CheckMessages(void);
+	void ReadBurst(SMessage &, const SDataBurst &, const CBuffer &);
+	void ReadPacket(SMessage &, const CBuffer *);
+	// texts between a radio and a station of another protocol
+	void DeliverText(const SPrivateText &);
+	struct SExchange;
+	SExchange *FindExchange(const std::shared_ptr<CClient> &, uint8_t slot, uint32_t radio, uint32_t station);
+	SExchange &GetExchange(const std::shared_ptr<CClient> &, uint8_t slot, uint32_t radio, uint32_t station, uint64_t pair);
+	void CheckExchanges(void);
+	void RunExchange(SExchange &, std::vector<std::pair<CBuffer, CIp>> &out);
+	int WaitTime(void) const;
 	// where a station is, for the calls to it; with the clients locked
 	static void Heard(const CDvHeaderPacket &, CDmrmmdvmClient &, uint8_t slot);
 
@@ -295,8 +314,28 @@ protected:
 		unsigned blocks = 0;	// that went out after it
 		uint32_t streamId = 0;	// as it goes out
 		uint8_t seq = 0;
+		// for a station of another protocol nothing goes out, it is read
+		bool read = false;
+		uint64_t pair = 0;	// SPrivateRoute::pair
+		CDmrDataAssembler data {};
+		bool open = false;	// a packet's header came, its end not yet
+		bool again = false;	// the radio will send the packet again: why has what was wrong
+		bool quiet = false;	// so far all were responses and the like, which have no log line
 	};
 	std::vector<SMessage> m_Messages;
+	// what goes on between a radio and a station of another protocol, and for a while what was said
+	struct SExchange {
+		std::shared_ptr<CClient> client;
+		uint8_t slot;
+		uint32_t radio, station;
+		uint64_t pair;
+		CDmrExchange x;
+		std::deque<SPrivateText> texts {};	// to the radio; the first is with x
+		std::shared_ptr<std::atomic<SPrivateText::EState>> handed {};	// the radio's, on its way to the other protocol
+		uint32_t streamId = 0;	// of the packet going out
+		uint8_t seq = 0;
+	};
+	std::deque<SExchange> m_Exchanges;
 	// of the private calls going out, by their code, until their terminator
 	std::unordered_map<char, CDmrmmdvmStreamCacheItem> m_PrivateCache;
 

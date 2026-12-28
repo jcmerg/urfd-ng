@@ -23,7 +23,9 @@
 #include "DVHeaderPacket.h"
 #include "DVFramePacket.h"
 #include "StationTable.h"
+#include "PrivateCalls.h"
 #include <poll.h>
+#include <deque>
 #include <set>
 #include <unordered_set>
 #include <string>
@@ -163,6 +165,13 @@ public:
 	// a client this id could have without having been heard, and its slot; nullptr for none
 	virtual std::shared_ptr<CClient> FindStation(const SStationId &, uint8_t & /*slot*/) { return nullptr; }
 
+	// text messages from and to other protocols: one that reads its own and has DeliverText,
+	// with HandleTexts in its task
+	virtual bool CarriesTexts(void) const { return false; }
+	// a text for a client of this protocol, from the thread of the caller's; false: too many
+	// wait already, nothing is logged
+	bool PushText(const SPrivateText &);
+
 protected:
 	// stream helpers
 	virtual void OnDvFramePacketIn(std::unique_ptr<CDvFramePacket> &, const CIp * = nullptr);
@@ -223,6 +232,11 @@ protected:
 
 	// queue helper
 	virtual void HandleQueue(void) = 0;
+	// the texts of PushText on this protocol's thread. One that cannot go any more is dropped,
+	// each of the others goes to DeliverText, without the clients lock
+	void HandleTexts(void);
+	virtual void DeliverText(const SPrivateText &) {}
+	static constexpr size_t kMaxTexts = 8;
 
 	// keepalive helpers
 	virtual void HandleKeepalives(void) = 0;
@@ -288,6 +302,8 @@ protected:
 	// queue, and what wakes the receive wait when it got a packet
 	CSafePacketQueue<std::unique_ptr<CPacket>> m_Queue;
 	CWakeFd m_QueueWake;
+	std::mutex m_TextMutex;	// held alone
+	std::deque<SPrivateText> m_Texts;	// under m_TextMutex
 
 	// thread
 	std::atomic<bool> keep_running;

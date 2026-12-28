@@ -133,6 +133,10 @@ static void Standard()
 	CHECK(Is(Compressed(1, Hex("000d000a3dd800de")), standard, "\xF0\x9F\x98\x80"));
 	CHECK(Is(Compressed(1, Hex("000d000ad83dde00")), standard, "\xF0\x9F\x98\x80"));
 	CHECK(Is(Compressed(1, Hex("000d000a004e8c4e094e")), standard, "\xE4\xB8\x80\xE4\xBA\x8C\xE4\xB8\x89"));
+	// short ones: two of three characters with the same low byte, two of four
+	CHECK(Is(Compressed(1, Hex("000d000a004e00527d59")), standard, "\xE4\xB8\x80\xE5\x88\x80\xE5\xA5\xBD"));
+	CHECK(Is(Compressed(1, Hex("000d000a604f7d5917540100")), standard, "\xE4\xBD\xA0\xE5\xA5\xBD\xE5\x90\x97\x01"));
+	CHECK(Is(Compressed(1, Hex("000d000a604f7d59")), standard, "\xE4\xBD\xA0\xE5\xA5\xBD"));
 	CHECK(Is(Compressed(1, Hex("000d000a041f04400438043204350442")), standard, "\xD0\x9F\xD1\x80\xD0\xB8\xD0\xB2\xD0\xB5\xD1\x82"));
 	// halves of a surrogate pair, an odd byte at the end
 	CHECK(Is(Compressed(1, Hex("d83d0041de00")), standard, "\xEF\xBF\xBD" "A\xEF\xBF\xBD"));

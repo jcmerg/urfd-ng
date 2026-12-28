@@ -12,13 +12,10 @@
 #include <algorithm>
 #include <cstring>
 
-#include "BPTC19696.h"
-#include "CRC.h"
+#include "DmrBurst.h"
 #include "DmrData.h"
 #include "Golay2087.h"
 
-// as in Protocol.h, which pulls in the whole reflector
-enum : uint8_t { DT_CSBK = 3, DT_DATA_HEADER = 6, DT_RATE_12 = 7, DT_RATE_34 = 8, DT_RATE_1 = 10 };
 enum : uint8_t { DPF_RESPONSE = 1, DPF_UNCONFIRMED = 2, DPF_CONFIRMED = 3, DPF_DEFINED_SHORT = 13, DPF_PROPRIETARY = 15 };
 
 // a manufacturer's second header follows
@@ -43,8 +40,6 @@ static uint16_t Crc9Mask(uint8_t rate)
 {
 	return DT_RATE_12 == rate ? 0x0F0 : DT_RATE_34 == rate ? 0x1FF : 0x10F;
 }
-
-static uint32_t GetId(const uint8_t *p) { return (uint32_t(p[0]) << 16) | (uint32_t(p[1]) << 8) | p[2]; }
 
 static void PutId(uint8_t *p, uint32_t id)
 {
@@ -213,7 +208,7 @@ static SDmrBurst Burst(uint8_t dataType, const uint8_t *block, uint8_t colourCod
 // a header or control block: ten bytes and their CRC with the mask of its data type
 static SDmrBurst ControlBurst(uint8_t dataType, uint8_t *block, uint8_t colourCode)
 {
-	const uint8_t mask = DT_CSBK == dataType ? 0xA5 : 0xCC;
+	const uint8_t mask = DmrCrcMask(dataType);
 	CCRC::addCCITT162(block, 12);
 	block[10] ^= mask;
 	block[11] ^= mask;
@@ -257,10 +252,7 @@ bool CDmrDataAssembler::Add(uint8_t dataType, const uint8_t burst[33])
 bool CDmrDataAssembler::Header(const uint8_t *burst)
 {
 	uint8_t h[12];
-	CBPTC19696().decode(burst, h);
-	h[10] ^= 0xCC;
-	h[11] ^= 0xCC;
-	if (!CCRC::checkCCITT162(h, 12))
+	if (!DecodeDmrControl(burst, DT_DATA_HEADER, h))
 	{
 		if (!m_Collecting)
 			m_Msg = SDmrMessage();
@@ -276,8 +268,8 @@ bool CDmrDataAssembler::Header(const uint8_t *burst)
 	m_Msg.dpf = dpf;
 	m_Msg.wantsAck = h[0] & 0x40;
 	m_Msg.sap = h[1] >> 4;
-	m_Msg.dst = GetId(h + 2);
-	m_Msg.src = GetId(h + 5);
+	m_Msg.dst = GetDmrId(h + 2);
+	m_Msg.src = GetDmrId(h + 5);
 	m_Total = h[8] & 0x7F;
 	m_Pad = 0;
 	switch (dpf)

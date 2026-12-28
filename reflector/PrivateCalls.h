@@ -29,6 +29,7 @@
 #include <string>
 
 #include "Callsign.h"
+#include "DmrText.h"
 #include "PacketStream.h"
 #include "PrivateCode.h"
 #include "StationTable.h"
@@ -60,6 +61,21 @@ struct SPrivateLog
 	std::string Begin(void) const;
 	void Write(const std::string &end) const;
 	std::nullptr_t Drop(const std::string &why) const;	// it goes nowhere
+	void SetCharacters(const std::string &utf8);	// size, of a text
+};
+
+// A text on its way from one protocol to another (CProtocol::PushText). The target's protocol
+// writes its log line and tells the source's how it went
+struct SPrivateText
+{
+	enum EState { waiting, delivered, dropped };
+	std::shared_ptr<const SPrivateRoute> route;
+	SPrivateLog log;
+	std::string utf8;
+	std::shared_ptr<std::atomic<EState>> state = std::make_shared<std::atomic<EState>>(waiting);
+
+	void Deliver(const std::string &how) const { log.Write(how); *state = delivered; }
+	void Drop(const std::string &why) const { log.Drop(why); *state = dropped; }
 };
 
 class CPrivateCalls
@@ -84,13 +100,17 @@ public:
 	// of the call on this channel, also for the packets of it still queued when it
 	// closed; nullptr when its target is gone. From any thread
 	std::shared_ptr<const SPrivateRoute> GetRoute(char code) const;
-	// the target of a message, nullptr: none (logged); no stream. Only between stations of the
-	// same protocol so far, and with [Private] Messages on. The target's timeslot is taken for
+	// the target of a message, nullptr: none (logged); no stream. With [Private] Messages on;
+	// to another protocol (the route has it) only between two that read texts (CarriesTexts), and
+	// not without text (false: it is known to have none). The target's timeslot is taken for
 	// it with kPrivateData (not an M17 client: its message is a single packet). A message that
 	// is dropped is not remembered as a conversation. Call with the clients locked. The log
 	// gets what is found out about the target, for the caller's line on the delivery
-	std::shared_ptr<const SPrivateRoute> FindMessageTarget(SPrivateLog &, const SStationId &from, const SStationId &to, std::shared_ptr<CClient> source, uint8_t slot);
+	std::shared_ptr<const SPrivateRoute> FindMessageTarget(SPrivateLog &, const SStationId &from, const SStationId &to, std::shared_ptr<CClient> source, uint8_t slot, bool text = true);
 	bool CarriesMessages(void) const { return m_Enabled && m_Messages; }
+	// a radio wrote a text in this format; the one for a text to it: that, else MessageFormat
+	void Wrote(uint32_t dmrid, EDmrTextFormat);
+	EDmrTextFormat TextFormatFor(uint32_t dmrid) const;
 	// ends the call on this channel at its protocol's next CheckStreamsTimeout; how is the
 	// end of the log line ("cut: encrypted"), none for one that has ended or is cut already
 	void Cut(char code, const std::string &how);
@@ -143,5 +163,6 @@ private:
 	std::atomic<int> m_Channels { 0 };	// [Private] Channels as they were made
 	mutable std::mutex m_Mutex;
 	CStationTable m_Table;	// under m_Mutex
+	EDmrTextFormat m_MessageFormat = EDmrTextFormat::motorola;	// [Private] MessageFormat, under m_Mutex
 	PrivateClock::time_point m_Purged;	// under m_Mutex
 };

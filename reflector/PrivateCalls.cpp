@@ -46,6 +46,13 @@ std::nullptr_t SPrivateLog::Drop(const std::string &why) const
 	return nullptr;
 }
 
+void SPrivateLog::SetCharacters(const std::string &utf8)
+{
+	// all but the bytes that continue a character
+	const auto n = std::count_if(utf8.begin(), utf8.end(), [](char c) { return 0x80 != (c & 0xC0); });
+	size = std::to_string(n) + (1 == n ? " character" : " characters");
+}
+
 std::string CPrivateCalls::StationName(const CCallsign &cs)
 {
 	const std::string s = cs.GetLogString();
@@ -96,6 +103,7 @@ bool CPrivateCalls::Enable(void)
 	{
 		std::lock_guard<std::mutex> lock(m_Mutex);
 		m_Table.SetTimeouts(g_Configure.GetUnsigned(g_Keys.priv.locationtimeout), g_Configure.GetUnsigned(g_Keys.priv.replytimeout));
+		m_MessageFormat = g_Configure.GetString(g_Keys.priv.messageformat) == "standard" ? EDmrTextFormat::standard : EDmrTextFormat::motorola;
 	}
 	m_Messages = g_Configure.GetBoolean(g_Keys.priv.messages);
 	if (!m_Made)
@@ -409,20 +417,39 @@ void CPrivateCalls::Reached(const SPrivateRoute &route, const SStationId &from, 
 		(m_Table.*note)(from, source, to, target, now);
 }
 
-std::shared_ptr<const SPrivateRoute> CPrivateCalls::FindMessageTarget(SPrivateLog &log, const SStationId &from, const SStationId &to, std::shared_ptr<CClient> source, uint8_t slot)
+std::shared_ptr<const SPrivateRoute> CPrivateCalls::FindMessageTarget(SPrivateLog &log, const SStationId &from, const SStationId &to, std::shared_ptr<CClient> source, uint8_t slot, bool text)
 {
 	if (!CarriesMessages())
 		return log.Drop("messages are off");
 	auto route = FindRoute(log, from, to, source, slot);
 	if (!route)
 		return nullptr;
-	if (route->protocol != ProtocolOf(*source))
-		return log.Drop("only between stations of the same kind so far");
+	const CProtocol *own = ProtocolOf(*source);
+	if (route->protocol != own)
+	{
+		if (!route->protocol->CarriesTexts() || !own->CarriesTexts())
+			return log.Drop("no messages between their protocols");
+		if (!text)
+			return log.Drop("no text message, only those go to another protocol");
+	}
 	if (route->targetSlot && !route->protocol->TakePrivateSlot(*route->target, route->targetSlot, kPrivateData, route->pair, false))
 		return log.Drop("busy");
 	std::lock_guard<std::mutex> lock(m_Mutex);
 	Reached(*route, from, to, false);
 	return route;
+}
+
+void CPrivateCalls::Wrote(uint32_t dmrid, EDmrTextFormat format)
+{
+	std::lock_guard<std::mutex> lock(m_Mutex);
+	m_Table.Wrote(dmrid, format, PrivateClock::now());
+}
+
+EDmrTextFormat CPrivateCalls::TextFormatFor(uint32_t dmrid) const
+{
+	std::lock_guard<std::mutex> lock(m_Mutex);
+	const auto format = m_Table.TextFormat(dmrid, PrivateClock::now());
+	return EDmrTextFormat::unknown == format ? m_MessageFormat : format;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////

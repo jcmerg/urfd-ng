@@ -91,6 +91,7 @@ public:
 	void SetSlotOwner(uint8_t slot, char mod)    { if (ValidSlot(slot)) m_Slot[slot-1].owner.Set(mod); }
 	// a private call takes the slot, if it is free for it
 	bool TakeSlotPrivate(uint8_t slot, char code, uint64_t pair, bool own) { return ValidSlot(slot) && m_Slot[slot-1].owner.TakePrivate(code, pair, own); }
+	bool IsSlotOfAnother(uint8_t slot, char code, uint64_t pair) const { return ValidSlot(slot) && m_Slot[slot-1].owner.IsOfAnother(code, pair); }
 	// the client's own private transmission has ended
 	void EndSlotTalking(uint8_t slot)            { if (ValidSlot(slot)) m_Slot[slot-1].owner.talking = false; }
 

@@ -70,6 +70,17 @@ std::vector<uint32_t> CStationTable::HeardIds(uint32_t client, PrivateClock::tim
 	return ids;
 }
 
+void CStationTable::Wrote(uint32_t dmrid, EDmrTextFormat format, PrivateClock::time_point now)
+{
+	m_Format[dmrid] = SFormat{format, now};
+}
+
+EDmrTextFormat CStationTable::TextFormat(uint32_t dmrid, PrivateClock::time_point now) const
+{
+	const auto it = m_Format.find(dmrid);
+	return it != m_Format.end() && Valid(it->second, now) ? it->second.format : EDmrTextFormat::unknown;
+}
+
 void CStationTable::ClientGone(uint32_t client)
 {
 	for (auto it = m_Location.begin(); it != m_Location.end();)
@@ -84,6 +95,8 @@ void CStationTable::Purge(PrivateClock::time_point now)
 		it = Valid(it->second, now) ? std::next(it) : m_Location.erase(it);
 	for (auto it = m_Conversation.begin(); it != m_Conversation.end();)
 		it = Valid(it->second, now) ? std::next(it) : m_Conversation.erase(it);
+	for (auto it = m_Format.begin(); it != m_Format.end();)
+		it = Valid(it->second, now) ? std::next(it) : m_Format.erase(it);
 }
 
 int PickPrivateStream(const std::vector<SPoolEntry> &pool, bool sameCodec, PrivateClock::time_point now)
