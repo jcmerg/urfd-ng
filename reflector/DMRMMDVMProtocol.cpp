@@ -202,7 +202,8 @@ void CDmrmmdvmProtocol::Task(void)
 			std::cout << "MMDVM: auth from " << Callsign << " at " << Ip << std::endl;
 
 			// verify authentication
-			bool authOk = m_RequireAuth ? VerifyAuthHash(rawDmrId, Ip, Buffer.data() + 8) : true;
+			auto login = CDmrmmdvmClient::ELogin::open;
+			bool authOk = m_RequireAuth ? VerifyAuthHash(rawDmrId, Ip, Buffer.data() + 8, login) : true;
 
 			if (authOk && g_GateKeeper.MayLink(Callsign, Ip, EProtocol::dmrmmdvm))
 			{
@@ -236,6 +237,7 @@ void CDmrmmdvmProtocol::Task(void)
 					std::cout << "MMDVM: login " << Callsign << " at " << Ip << std::endl;
 					auto newClient = std::make_shared<CDmrmmdvmClient>(Callsign, Ip);
 					newClient->SetRawDmrId(rawDmrId);
+					newClient->SetLogin(login);
 					if ( stale )
 					{
 						std::cout << "MMDVM: replacing stale " << stale->GetCallsign() << " at " << stale->GetIp() << " with " << Ip << std::endl;
@@ -247,6 +249,7 @@ void CDmrmmdvmProtocol::Task(void)
 				else
 				{
 					client->Alive();
+					static_cast<CDmrmmdvmClient *>(client.get())->SetLogin(login);
 				}
 				g_Reflector.ReleaseClients();
 			}
@@ -1468,7 +1471,7 @@ std::string CDmrmmdvmProtocol::PendingAuthKey(uint32_t rawDmrId, const CIp &Ip)
 	return std::to_string(rawDmrId) + "@" + Ip.GetAddress() + ":" + std::to_string(Ip.GetPort());
 }
 
-bool CDmrmmdvmProtocol::VerifyAuthHash(uint32_t rawDmrId, const CIp &Ip, const uint8_t *clientHash)
+bool CDmrmmdvmProtocol::VerifyAuthHash(uint32_t rawDmrId, const CIp &Ip, const uint8_t *clientHash, CDmrmmdvmClient::ELogin &login)
 {
 	// find the pending auth salt for this DMR ID and address
 	auto it = m_PendingAuth.find(PendingAuthKey(rawDmrId, Ip));
@@ -1508,6 +1511,7 @@ bool CDmrmmdvmProtocol::VerifyAuthHash(uint32_t rawDmrId, const CIp &Ip, const u
 	}
 
 	// empty password = DMR ID is whitelisted, accept any hash
+	login = password.empty() ? CDmrmmdvmClient::ELogin::shared : CDmrmmdvmClient::ELogin::own;
 	if (password.empty())
 		return true;
 

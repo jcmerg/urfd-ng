@@ -11,8 +11,8 @@
 // the first time those and Default count, and when it cannot be read any more its last rules
 // stay. While a query waits (at most Timeout for each of connecting, creating the table and
 // reading) a change is applied to the ones already linked only after it.
-// Links to other reflectors and networks (CClient::IsPeer, IsLink) are not asked. A refusal has
-// a log line, a yes has none.
+// Links to other reflectors and networks (CClient::IsPeer, IsLink) and services are not asked.
+// A refusal has a log line, a yes has none.
 //
 // Copyright (C) 2026
 // Licensed under the GNU General Public License v3 or later

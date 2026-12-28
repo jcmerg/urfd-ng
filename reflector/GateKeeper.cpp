@@ -287,6 +287,8 @@ const std::string CGateKeeper::ProtocolName(const EProtocol p) const
 			return "DPlusClient";
 		case EProtocol::ysfclient:
 			return "YSFClient";
+		case EProtocol::service:
+			return "Service";
 		default:
 			return IsPluginProtocol(p) && !g_Plugins.GetName(p).empty() ? g_Plugins.GetName(p) : "NONE";
 	}

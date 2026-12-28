@@ -361,12 +361,16 @@ void CM17Protocol::HoldSlot(const CIp &Ip, char mod, bool last)
 // private calls ([Private], PrivateCalls.h). Every one that goes nowhere leaves one log line
 
 // A station's name goes to the station or nowhere, whether it could link or not. Not one:
-// @ALL, a # address, a word without a digit (PARROT, ECHO) and a reflector (URF..., M17-...)
+// @ALL, a # address, a word without a digit (PARROT, ECHO) that is no service's name and a
+// reflector (URF..., M17-...)
 bool CM17Protocol::PrivateDestination(const uint8_t *addr, std::string &callsign) const
 {
 	const std::string name(M17Address(addr));
 	if ( !std::regex_match(name, m_StationRegEx) || std::regex_match(name, m_ReflectorRegEx) )
-		return false;
+	{
+		callsign = name.substr(0, name.find(' '));
+		return nullptr != g_Services.Find(callsign);
+	}
 	callsign.clear();
 	// CCallsign takes the 8th character for a module: DL100ABC would be DL100AB, another station
 	if ( name.size() >= CALLSIGN_LEN && std::string::npos == name.find_first_of(" -/.") )

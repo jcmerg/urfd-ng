@@ -846,11 +846,11 @@ void CDmrPrivateProtocol::EndText(SExchange &e, DmrClock::time_point now)
 	// the parts behind one that is not confirmed do not go out
 	const auto part = (e.x.Parts() > 1) ? "part " + std::to_string(e.x.Part()) + " of " + std::to_string(e.x.Parts()) : std::string();
 	if ( EDmrEnd::confirmed == *end )
-		text.Deliver("delivered, the radio confirmed it");
+		text.Deliver("delivered, the radio confirmed it", ETextResult::confirmed);
 	else if ( EDmrEnd::refused == *end )
 		text.Drop("the radio refused " + (part.empty() ? "it" : part));
 	else
-		text.Deliver(part + (part.empty() ? "" : " ") + "sent " + std::to_string(kDmrTries) + " times, the radio did not confirm it");
+		text.Deliver(part + (part.empty() ? "" : " ") + "sent " + std::to_string(kDmrTries) + " times, the radio did not confirm it", ETextResult::unconfirmed);
 	e.texts.pop_front();
 }
 

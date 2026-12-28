@@ -29,6 +29,7 @@ for f in $files; do
         done
     done
     case "$f" in
+        docs/examples/*) add service ;;
         *.md|docs/*|config/*|*/config/*|dashboard/*) ;;
         reflector/DStar*|reflector/DCS*|reflector/DExtra*|reflector/DPlus*|reflector/G3*) add dstar ;;
         reflector/OpenBridge*) add obp ;;

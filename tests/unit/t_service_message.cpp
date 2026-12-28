@@ -123,6 +123,54 @@ static void Input()
 	CHECK(E::toolong == in.Add(true, big.data(), 325, true));
 }
 
+// "from>to:text", or what is wrong
+static std::string SendText(const char *text)
+{
+	SService service;
+	service.numbers = { 4711, 4712 };
+	service.name = "STATUS";
+	nlohmann::json message;
+	CHECK(ParseServiceText(text, message));
+	SServiceText t;
+	const std::string wrong = ParseSendText(message, service, t);
+	const auto name = [](const SStationId &id) { return id.dmrid ? std::to_string(id.dmrid) : id.callsign; };
+	return wrong.empty() ? name(t.from) + ">" + name(t.to) + ":" + t.text : wrong;
+}
+
+static void Texts()
+{
+	CHECK(SendText(R"({"type":"send_text","from":4712,"to":1234567,"text":"a"})") == "4712>1234567:a");
+	CHECK(SendText(R"({"type":"send_text","from":"4711","to":"1234567","text":"a"})") == "4711>1234567:a");
+	CHECK(SendText(R"({"type":"send_text","from":"Status","to":"n0call-p","text":" "})") == "STATUS>N0CALL-P: ");
+	for (const char *from : { "4713", "\"OTHER\"", "\"\"", "0" })
+		CHECK(SendText((std::string(R"({"type":"send_text","to":1234567,"text":"a","from":)") + from + "}").c_str()).substr(0, 5) == "from:");
+	CHECK(SendText(R"({"type":"send_text","to":1234567,"text":"a"})").substr(0, 5) == "from:");
+	for (const char *to : { "0", "16777216", "\"\"", "\"@ALL\"", "\"N0CALL S\"", "\"N0CALLXY\"", "\"N0CALL-PPP\"" })
+		CHECK(SendText((std::string(R"({"type":"send_text","from":4711,"text":"a","to":)") + to + "}").c_str()).substr(0, 3) == "to:");
+	CHECK(SendText(R"({"type":"send_text","from":4711,"to":1234567})").substr(0, 5) == "text:");
+	CHECK(SendText(R"({"type":"send_text","from":4711,"to":1234567,"text":""})").substr(0, 5) == "text:");
+	for (const char *bad : { R"({"type":"send_text","from":[4711],"to":1234567,"text":"a"})", R"({"type":"send_text","from":4711,"to":-1,"text":"a"})",
+			R"({"type":"send_text","from":4711,"to":1234567,"text":5})" })
+	{
+		bool thrown = false;
+		try { SendText(bad); } catch (const nlohmann::json::exception &) { thrown = true; }
+		CHECK(thrown);
+	}
+}
+
+static void Rate()
+{
+	using namespace std::chrono;
+	CServiceRate rate;
+	const auto t0 = steady_clock::now();
+	for (int i = 0; i < 3; i++)
+		CHECK(rate.Take(3, t0 + seconds(10 * i)));
+	// what is refused does not count
+	CHECK(!rate.Take(3, t0 + seconds(30)) && !rate.Take(3, t0 + seconds(59)));
+	CHECK(rate.Take(3, t0 + seconds(60)) && !rate.Take(3, t0 + seconds(61)));
+	CHECK(rate.Take(3, t0 + seconds(70)));
+}
+
 int main()
 {
 	Section();
@@ -130,5 +178,7 @@ int main()
 	Text();
 	Audio();
 	Input();
+	Texts();
+	Rate();
 	return g_Failures;
 }

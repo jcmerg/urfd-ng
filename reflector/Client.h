@@ -85,6 +85,10 @@ public:
 	virtual bool IsDextraDongle(void) const              { return false; }
 	virtual void SetDextraDongle(void)                   { }
 
+	// what stands behind a station's DMR ID, for a service: "login" (this client logged in with that
+	// ID and a password of its own), "shared" (with one that others use too, or any) or "none"
+	virtual const char *GetAuth(uint32_t /*dmrid*/) const { return "none"; }
+
 	// status
 	virtual void Alive(void);
 	virtual bool IsAlive(void) const                    { return false; }

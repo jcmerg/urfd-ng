@@ -231,6 +231,44 @@ bool ParseServiceAudio(const std::string &data, uint32_t &call, int16_t (&pcm)[k
 	return true;
 }
 
+// a DMR ID, as a number or in digits, or a callsign or name; false when it is neither
+static bool ParseStation(const nlohmann::json &message, const char *key, SStationId &id)
+{
+	const auto it = message.find(key);
+	if (it == message.end())
+		return false;
+	id = SStationId();
+	const std::string s = it->is_number_unsigned() ? std::to_string(it->get<uint64_t>()) : Upper(it->get<std::string>());
+	if (std::string::npos == s.find_first_not_of("0123456789"))
+		return 0 != (id.dmrid = Number(s, 0xffffff));
+	// a callsign of more than 7 characters only with a suffix (CCallsign)
+	if (s.size() > 9 || std::string::npos != s.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/.") || (s.size() > 7 && std::string::npos == s.find_first_of("-/.")))
+		return false;
+	id.callsign = s;
+	return true;
+}
+
+std::string ParseSendText(const nlohmann::json &message, const SService &service, SServiceText &out)
+{
+	const auto &n = service.numbers;
+	if (!ParseStation(message, "from", out.from) || (out.from.dmrid ? n.end() == std::find(n.begin(), n.end(), out.from.dmrid) : out.from.callsign != service.name))
+		return "from: a number or the name of this service";
+	if (!ParseStation(message, "to", out.to))
+		return "to: a DMR ID or a callsign";
+	out.text = message.value("text", "");
+	return out.text.empty() ? "text: there is none" : "";
+}
+
+bool CServiceRate::Take(unsigned rate, std::chrono::steady_clock::time_point now)
+{
+	while (!m_Taken.empty() && now - m_Taken.front() >= std::chrono::minutes(1))
+		m_Taken.pop_front();
+	if (m_Taken.size() >= rate)
+		return false;
+	m_Taken.push_back(now);
+	return true;
+}
+
 std::string ServiceText(const nlohmann::json &message)
 {
 	return message.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);

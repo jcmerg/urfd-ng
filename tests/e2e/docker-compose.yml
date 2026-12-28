@@ -94,6 +94,7 @@ services:
     volumes:
       - .:/e2e
       - ${E2E_FIXTURES:-./fixtures}:/e2e/fixtures:ro
+      - ../../docs/examples:/examples:ro
     working_dir: /e2e
     command: ["sleep", "infinity"]
     environment:

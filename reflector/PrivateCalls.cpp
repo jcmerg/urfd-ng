@@ -12,6 +12,7 @@
 #include "Protocol.h"
 #include "PrivateIds.h"
 #include "MMDVMClientProtocol.h"
+#include "ServiceClient.h"
 #include "ThreadName.h"
 
 static CCallsign CallsignOf(const SStationId &id)
@@ -51,6 +52,7 @@ void SPrivateLog::Write(const std::string &end) const
 
 std::nullptr_t SPrivateLog::Drop(const std::string &why) const
 {
+	dropped = why;
 	Write("dropped: " + why);
 	return nullptr;
 }
@@ -412,6 +414,43 @@ std::vector<uint32_t> CPrivateCalls::HeardIdsOf(const CCallsign &cs, uint32_t cl
 	return own;
 }
 
+static const SService *ServiceOf(const CClient &client)
+{
+	return EProtocol::service == client.GetProtocol() ? &static_cast<const CServiceClient &>(client).GetService() : nullptr;
+}
+
+// of the two stations in either order, by DMR ID where there is one: the answer
+// comes from the other side, which may know them by callsign
+void CPrivateCalls::SetPair(SPrivateRoute &route)
+{
+	const auto key = [](const SStationId &id, const CCallsign &cs)
+	{
+		const uint32_t dmrid = id.dmrid ? id.dmrid : cs.GetDmrid();
+		return dmrid ? std::to_string(dmrid) : id.callsign;
+	};
+	const auto pair = std::minmax({ key(route.from, route.fromCs), key(route.to, route.toCs) });
+	route.pair = std::max<uint64_t>(1, std::hash<std::string>()(pair.first + '>' + pair.second));
+}
+
+// a service's number or name was dialled. nullptr: dropped and logged
+std::shared_ptr<SPrivateRoute> CPrivateCalls::FindService(SPrivateLog &log, const SService &service, std::shared_ptr<SPrivateRoute> route, const SStationId &to) const
+{
+	const std::string name = "service " + service.id;
+	log.target = "Service " + service.id;
+	// two programs that answer each other would never stop
+	if (ServiceOf(*route->source))
+		return log.Drop("a service");
+	if (route->source->IsLink() && !service.links)
+		return log.Drop("not reachable: " + name + " is not for stations on a link (Links)");
+	route->protocol = g_Reflector.GetProtocols().FindByType(EProtocol::service);
+	route->target = route->protocol->FindStation(to, route->targetSlot);
+	if (!route->target)
+		return log.Drop("not reachable: " + name + " is not connected");
+	route->to = to;
+	SetPair(*route);
+	return route;
+}
+
 // The target of a call or message and all the route tells about it; nullptr: dropped
 // and logged. The log gets the target as far as it is found
 std::shared_ptr<SPrivateRoute> CPrivateCalls::FindRoute(SPrivateLog &log, const SStationId &from, const SStationId &to, const std::shared_ptr<CClient> &source, uint8_t slot)
@@ -419,7 +458,11 @@ std::shared_ptr<SPrivateRoute> CPrivateCalls::FindRoute(SPrivateLog &log, const 
 	auto route = std::make_shared<SPrivateRoute>();
 	route->source = source;
 	route->sourceSlot = slot;
+	route->from = from;
 	route->fromCs = CallsignOf(from);
+	if (const auto service = to.dmrid ? g_Services.Find(to.dmrid) : g_Services.Find(to.callsign))
+		return FindService(log, *service, route, to);
+	const SService *sender = ServiceOf(*source);	// nullptr: a station
 	const CCallsign dialled = CallsignOf(to);
 	const std::string name = StationName(dialled);	// empty: a DMR ID without a callsign
 
@@ -457,13 +500,15 @@ std::shared_ptr<SPrivateRoute> CPrivateCalls::FindRoute(SPrivateLog &log, const 
 		return log.Drop("not reachable");
 	if (source->IsLink() && route->target->IsLink())
 		return log.Drop("not reachable: it came in on a link and does not go out on one");
+	if (sender && route->target->IsLink() && !sender->links)
+		return log.Drop("not reachable: service " + sender->id + " is not for stations on a link (Links)");
 
 	// both as the target's side knows them
 	if (IsM17(*route->target))
 	{
-		route->from.callsign = StationName(route->fromCs);
+		route->from = { 0, sender ? sender->name : StationName(route->fromCs) };
 		if (route->from.callsign.empty())
-			return log.Drop("the caller's ID has no callsign");
+			return log.Drop(sender ? "the service has no Name, which M17 needs" : "the caller's ID has no callsign");
 		// its client's callsign (N0CALL-P when N0CALL was dialled), unless the station
 		// was heard with a suffix of its own or behind another one's client
 		const std::string own = StationName(route->target->GetCallsign());
@@ -473,7 +518,7 @@ std::shared_ptr<SPrivateRoute> CPrivateCalls::FindRoute(SPrivateLog &log, const 
 	}
 	else
 	{
-		route->from.dmrid = route->fromCs.GetDmrid();
+		route->from = { sender && !from.dmrid ? sender->numbers.front() : route->fromCs.GetDmrid(), "" };
 		if (!route->from.dmrid)
 			return log.Drop("the caller has no DMR ID");
 		route->fromCs.CutSuffix();
@@ -497,15 +542,7 @@ std::shared_ptr<SPrivateRoute> CPrivateCalls::FindRoute(SPrivateLog &log, const 
 	if (!src || route->protocol->IsSourceBlocked(src->GetProtocolType()) || route->protocol->IsSourceClientBlocked(*source) || src->BlocksTarget(*route->protocol))
 		return log.Drop("blocked between their protocols (BlockProtocols)");
 
-	// of the two stations in either order, by DMR ID where there is one: the answer
-	// comes from the other side, which may know them by callsign
-	const auto key = [](const SStationId &id, const CCallsign &cs)
-	{
-		const uint32_t dmrid = id.dmrid ? id.dmrid : cs.GetDmrid();
-		return dmrid ? std::to_string(dmrid) : id.callsign;
-	};
-	const auto pair = std::minmax({ key(route->from, route->fromCs), key(route->to, route->toCs) });
-	route->pair = std::max<uint64_t>(1, std::hash<std::string>()(pair.first + '>' + pair.second));
+	SetPair(*route);
 	return route;
 }
 
@@ -530,6 +567,8 @@ std::shared_ptr<const SPrivateRoute> CPrivateCalls::FindMessageTarget(SPrivateLo
 	auto route = FindRoute(log, from, to, source, slot);
 	if (!route)
 		return nullptr;
+	if (const auto *service = ServiceOf(*route->target); service && !service->text)
+		return log.Drop("service " + service->id + " takes no texts");
 	const CProtocol *own = ProtocolOf(*source);
 	if (route->protocol != own)
 	{
@@ -604,6 +643,8 @@ std::shared_ptr<CPacketStream> CPrivateCalls::Open(std::unique_ptr<CDvHeaderPack
 	const auto route = FindRoute(log, from, to, source, slot);
 	if (!route)
 		return nullptr;
+	if (const auto *service = ServiceOf(*route->target))
+		return log.Drop("service " + service->id + " takes no calls");
 
 	const ECodecType sourceCodec = CodecOf(from), targetCodec = CodecOf(route->to);
 	const bool sameCodec = sourceCodec == targetCodec;

@@ -180,6 +180,7 @@ void CProtocol::Thread()
 		case EProtocol::ysfclient:    name = "ysf-cl";    break;
 		case EProtocol::mmdvmclient:  name = "mmdvm-cl";  break;
 		case EProtocol::svxreflector: name = "svx-cl";    break;
+		case EProtocol::service:      name = "svc-proto"; break;	// the hub's is urfd-services
 		default:
 			// a plugin's protocol, too: its name, cut at 15 characters
 			name = "proto";

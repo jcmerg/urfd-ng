@@ -307,7 +307,7 @@ CAccess::EAnswer CAccess::MayTalk(const CCallsign &callsign, EProtocol protocol,
 
 CAccess::EAnswer CAccess::MayTalk(const CCallsign &callsign, const CClient &client, char module)
 {
-	if (!m_Enabled || client.IsPeer() || client.IsLink())
+	if (!m_Enabled || client.IsPeer() || client.IsLink() || EProtocol::service == client.GetProtocol())
 		return EAnswer::yes;
 	if (module != '-')
 	{

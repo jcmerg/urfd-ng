@@ -53,6 +53,14 @@ bool CDmrmmdvmClient::IsAlive(void) const
 	return (m_LastKeepaliveTime.time() < DMRMMDVM_KEEPALIVE_TIMEOUT);
 }
 
+const char *CDmrmmdvmClient::GetAuth(uint32_t dmrid) const
+{
+	// without the hotspot suffix
+	if (ELogin::open == m_Login || dmrid != (m_uiRawDmrId > 9999999 ? m_uiRawDmrId / 100 : m_uiRawDmrId))
+		return "none";
+	return ELogin::own == m_Login ? "login" : "shared";
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////
 // slots
 

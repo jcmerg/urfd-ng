@@ -11,12 +11,16 @@
 // Licensed under the GNU General Public License v3 or later
 
 #include <cstddef>
+#include <chrono>
 #include <cstdint>
+#include <deque>
 #include <map>
 #include <string>
 #include <utility>
 #include <vector>
 #include <nlohmann/json.hpp>
+
+#include "StationTable.h"
 
 struct SService
 {
@@ -66,6 +70,26 @@ private:
 bool ParseServiceText(const std::string &text, nlohmann::json &message);
 // false when it does not have the one length
 bool ParseServiceAudio(const std::string &data, uint32_t &call, int16_t (&pcm)[kServiceSamples]);
+
+// a text the program sends
+struct SServiceText
+{
+	SStationId from, to;	// from: one of the service's numbers or its name
+	std::string text;
+};
+// What is wrong with it, empty when nothing is. A field of another type than it has to be is
+// an exception of nlohmann::json
+std::string ParseSendText(const nlohmann::json &message, const SService &service, SServiceText &out);
+
+// Rate: at most so many within a minute
+class CServiceRate
+{
+public:
+	bool Take(unsigned rate, std::chrono::steady_clock::time_point now);
+
+private:
+	std::deque<std::chrono::steady_clock::time_point> m_Taken;
+};
 
 // callsigns and texts come from the air: invalid UTF-8 is replaced
 std::string ServiceText(const nlohmann::json &message);

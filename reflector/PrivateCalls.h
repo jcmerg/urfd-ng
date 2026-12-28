@@ -22,6 +22,7 @@
 #include <array>
 #include <atomic>
 #include <cstddef>
+#include <functional>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -36,11 +37,13 @@
 #include "StationTable.h"
 
 class CProtocol;
+struct SService;
 
 // Where a call goes; it does not change while the call lasts
 struct SPrivateRoute
 {
-	// as the target's side knows them: DMR IDs for a DMR target, callsigns for an M17 one
+	// as the target's side knows them: DMR IDs for a DMR target, callsigns for an M17 one, for a
+	// service as they came in
 	SStationId from, to;
 	CCallsign fromCs, toCs;		// the caller's callsign and ID; toCs for M17 targets
 	std::shared_ptr<CClient> source, target;
@@ -58,6 +61,7 @@ struct SPrivateLog
 	SStationId from, to;
 	std::string size = "";	// of a message: "24 characters", "position, 5 blocks"
 	std::string target = "?";	// the called station's, once it is found
+	mutable std::string dropped = "";	// why, once Drop was called
 
 	std::string Begin(void) const;
 	void Write(const std::string &end) const;
@@ -67,6 +71,7 @@ struct SPrivateLog
 
 // A text on its way from one protocol to another (CProtocol::PushText). The target's protocol
 // writes its log line and tells the source's how it went
+enum class ETextResult { delivered, confirmed, unconfirmed, failed };	// confirmed: by the radio
 struct SPrivateText
 {
 	enum EState { waiting, delivered, dropped };
@@ -74,9 +79,24 @@ struct SPrivateText
 	SPrivateLog log;
 	std::string utf8;
 	std::shared_ptr<std::atomic<EState>> state = std::make_shared<std::atomic<EState>>(waiting);
+	// of a service's text, else empty: called once, from the target's thread, perhaps with the
+	// clients locked. reason: of failed and unconfirmed, else empty
+	std::function<void(ETextResult, const std::string &reason)> result {};
 
-	void Deliver(const std::string &how) const { log.Write(how); *state = delivered; }
-	void Drop(const std::string &why) const { log.Drop(why); *state = dropped; }
+	void Deliver(const std::string &how, ETextResult r = ETextResult::delivered) const
+	{
+		log.Write(how);
+		*state = delivered;
+		if (result)
+			result(r, ETextResult::unconfirmed == r ? how : "");
+	}
+	void Drop(const std::string &why) const
+	{
+		log.Drop(why);
+		*state = dropped;
+		if (result)
+			result(ETextResult::failed, why);
+	}
 };
 
 class CPrivateCalls
@@ -152,6 +172,8 @@ private:
 	void RouterThread(int n);
 	void CutChannel(SChannel &, const std::string &how);	// under m_Mutex
 	std::shared_ptr<SPrivateRoute> FindRoute(SPrivateLog &, const SStationId &from, const SStationId &to, const std::shared_ptr<CClient> &source, uint8_t slot);
+	std::shared_ptr<SPrivateRoute> FindService(SPrivateLog &, const SService &, std::shared_ptr<SPrivateRoute>, const SStationId &to) const;
+	static void SetPair(SPrivateRoute &);
 	// each of these puts the client and slot it found into the route
 	bool FindHeard(const SStationId &from, const SStationId &to, SPrivateRoute &route, bool links) const;
 	static bool FindHotspot(const SStationId &to, SPrivateRoute &route);

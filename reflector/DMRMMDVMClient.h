@@ -51,6 +51,11 @@ public:
 	void SetRawDmrId(uint32_t id)               { m_uiRawDmrId = id; }
 	uint32_t GetRawDmrId(void) const             { return m_uiRawDmrId; }
 
+	// how it logged in; from any thread
+	enum class ELogin { open, shared, own };	// without a password, with an empty one, with its own
+	void SetLogin(ELogin login)                 { m_Login = login; }
+	const char *GetAuth(uint32_t dmrid) const override;
+
 	// dual-slot module linking (TS1 and TS2 independently): each slot carries the
 	// static modules of the hotspot's options (RPTO) and at most one dynamic module,
 	// the last one keyed up there; one call at a time per slot (the owner)
@@ -114,6 +119,7 @@ protected:
 		SSlotOwner owner;
 	};
 	uint32_t m_uiRawDmrId = 0;
+	std::atomic<ELogin> m_Login { ELogin::open };
 	SSlot m_Slot[2];	// index 0=TS1, index 1=TS2
 	uint8_t m_LastSlot = 2;
 	std::string m_RefusedModules;	// of statics and dynamic

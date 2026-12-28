@@ -44,7 +44,7 @@ t_private_ids : t_private_ids.cpp ../../reflector/PrivateIds.h check.h
 t_access_rules : t_access_rules.cpp ../../reflector/AccessRules.cpp ../../reflector/AccessRules.h check.h
 	$(CXX) $(CXXFLAGS) -o $@ t_access_rules.cpp ../../reflector/AccessRules.cpp
 
-t_service_message : t_service_message.cpp ../../reflector/ServiceMessage.cpp ../../reflector/ServiceMessage.h check.h
+t_service_message : t_service_message.cpp ../../reflector/ServiceMessage.cpp ../../reflector/ServiceMessage.h ../../reflector/StationTable.h check.h
 	$(CXX) $(CXXFLAGS) -o $@ t_service_message.cpp ../../reflector/ServiceMessage.cpp
 
 t_login_pause : t_login_pause.cpp ../../reflector/LoginPause.h check.h

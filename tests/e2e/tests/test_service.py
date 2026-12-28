@@ -4,24 +4,31 @@ Stack: E2E_VARIANT=service (config-variants/service). tools/service_run.sh runs 
 urfd-a the SIGHUP a test asks for (SERVICE_CTL) and passes port 10112 of urfd-a on from loopback.
 """
 import asyncio
+import contextlib
 import json
 import os
 import socket
+import subprocess
+import sys
 import time
 
 import pytest
 import websockets
 
 from base import Admin, ConnectError, env_host
+from clients.dmr import MMDVMClient
+from clients.dmr_master import DmrMaster
+from clients.dmr_text import ACK, NACK_FINAL, Radio, motorola, standard
 from clients.m17 import M17Client
 from clients.service import ServiceClient
 from reload import Reload
+from test_private import m17_packets
 
 HOST = env_host("URFD_A")
 LOCAL = 10112       # urfd takes a connection to this port for one from its own host
 RELOAD = Reload(os.environ.get("SERVICE_CTL", ""))
 TOKENS = {"status": "e2e-status-0123456789", "echo": "e2e-echo-0123456789", "gate": "e2e-gate-0123456789",
-          "changing": "e2e-changing-0123456789"}
+          "changing": "e2e-changing-0123456789", "links": "e2e-links-0123456789", "few": "e2e-few-0123456789"}
 
 
 def service(name, **kw):
@@ -56,7 +63,9 @@ def test_login():
         assert st["services"] == [
             {"name": "changing", "connected": False, "allow": ["position"]},
             {"name": "echo", "connected": False, "allow": ["text", "voice"]},
+            {"name": "few", "connected": False, "allow": ["text"]},
             {"name": "gate", "connected": False, "allow": ["access", "credentials"]},
+            {"name": "links", "connected": False, "allow": ["text"]},
             {"name": "status", "connected": True, "allow": ["text"]}]
         # what nobody knows, and a second hello, is nothing
         s.send({"type": "foo", "bar": 1})
@@ -182,3 +191,294 @@ def test_dashboard():
         c.disconnect()
         time.sleep(0.5)
         assert not s.messages and s.closed is None
+
+
+# ------------------------------------------------------------------ texts
+
+ALICE, BOB, EVE, GRACE, NINA, NOBODY = 1234001, 1234002, 1234005, 1234007, 1234014, 1234567
+SECRET = "Gr\u00fc\u00dfe SECRETTEXT7"      # in every text
+
+
+@pytest.fixture
+def no_text_logged():
+    yield
+    assert not log_lines("SECRETTEXT7", 2000)
+
+
+@contextlib.contextmanager
+def hotspot(dmrid=ALICE, repeater_id=None, password="secret"):
+    c = MMDVMClient(HOST, dmrid=dmrid, repeater_id=repeater_id, password=password, autolink=False)
+    c.connect()
+    c.start_capture()
+    try:
+        yield c
+    finally:
+        c.disconnect()
+
+
+@contextlib.contextmanager
+def m17(callsign="DL1GGG"):
+    c = M17Client(HOST, callsign=callsign, module="S")
+    c.connect()
+    try:
+        yield c
+    finally:
+        c.disconnect()
+
+
+@pytest.fixture(scope="module")
+def network():
+    """NET1 with Nina's radio"""
+    net = DmrMaster(62041, NINA, 9101)
+    assert net.login(30) == "ok"
+    net.start_capture()
+    yield net
+    net.close()
+
+
+def came(s, to, text, dmrid=ALICE, call="DL1AAA", mode="DMR", via="hotspot", auth="login"):
+    m = s.wait("text")
+    assert m == {"type": "text", "to": to, "text": text,
+                 "from": {"id": dmrid, "call": call, "mode": mode, "via": via, "auth": auth}}, m
+
+
+def write(s, frm, to, text, ref=1):
+    s.send({"type": "send_text", "ref": ref, "from": frm, "to": to, "text": text})
+
+
+def result(s, ref=1, timeout=10.0):
+    """(result, reason or None) of the text"""
+    m = s.wait("text_result", timeout, ref=ref)
+    return m and (m["result"], m.get("reason"))
+
+
+def confirm(radio, text):
+    """the radio gets this text and says so as Motorola's do"""
+    p = radio.wait()
+    assert p and p.get("text", "").strip() == text, p
+    radio.respond(p)
+    if "number" in p:
+        radio.ack_text(p)
+
+
+def packets(client, *want):
+    wait_for(lambda: len(client.packets) >= len(want), 5)
+    assert [p for _, p in client.packets] == list(want)
+
+
+@pytest.mark.parametrize("fmt", [motorola, standard])
+def test_text_radio(fmt, no_text_logged):
+    """A radio writes to a service and gets its answer, in its format."""
+    text = f"{SECRET} {fmt.__name__}"
+    with hotspot() as h, service("status") as s:
+        radio = Radio(h, 4711)
+        radio.write(text, fmt)
+        came(s, 4711, text)
+        p = radio.wait()
+        assert p and p["response"] == ACK, p
+        if fmt is motorola:
+            ack = radio.wait()
+            assert ack and ack.get("tms_ack"), ack
+            radio.respond(ack)
+        write(s, 4711, ALICE, "answer " + text)
+        confirm(radio, "answer " + text)
+        assert result(s) == ("confirmed", None)
+        assert not s.messages
+        assert log_lines(f"Private message MMDVM -> Service status from DL1AAA ({ALICE}) to 4711, {len(text)} characters, delivered")
+        assert log_lines(f"Private message Service status -> MMDVM from 4711 to DL1AAA ({ALICE}), {len(text) + 7} characters, delivered")
+
+
+def test_text_m17(no_text_logged):
+    """An M17 station writes to the name, in any module's packet mode, and gets its answer."""
+    text = SECRET + " m17"
+    with m17() as c, service("status") as s:
+        c.send_packet(text.encode() + b"\0", dst="STATUS")
+        came(s, "STATUS", text, GRACE, "DL1GGG", "M17", "m17", "none")
+        write(s, "STATUS", "DL1GGG", "answer " + text)
+        assert result(s) == ("delivered", None)
+        write(s, 4712, "dl1ggg", "again " + text, ref="b")      # a number goes out as the name
+        assert result(s, "b") == ("delivered", None)
+        packets(c, *[p for t in ("answer ", "again ") for p in m17_packets("STATUS", "DL1GGG", t + text)])
+
+
+def test_text_first(no_text_logged):
+    """The service writes first, by ID, callsign and from its name."""
+    with hotspot() as h, service("status") as s:
+        radio = Radio(h, 4711)
+        for ref, (frm, to) in enumerate(((4711, ALICE), ("status", "DL1AAA"))):
+            write(s, frm, to, f"{SECRET} {ref}", ref)
+            confirm(radio, f"{SECRET} {ref}")
+            assert result(s, ref) == ("confirmed", None)
+
+
+def test_text_results(no_text_logged):
+    with hotspot() as h, service("status") as s:
+        radio = Radio(h, 4711)
+        write(s, 4711, ALICE, SECRET)
+        radio.respond(radio.wait(), NACK_FINAL)
+        r = result(s)
+        assert r and r[0] == "failed" and "refused" in r[1], r
+        write(s, 4711, ALICE, SECRET + " 2", 2)
+        assert result(s, 2, 40) == ("unconfirmed", "sent 3 times, the radio did not confirm it")
+        for ref, (to, why) in enumerate(((NOBODY, "not reachable"), ("N0CALL", "not reachable"), (4713, "a service"),
+                                         ("TEXTBOT", "a service"), (4712, "a service")), 10):
+            write(s, 4711, to, SECRET, ref)
+            r = result(s, ref)
+            assert r and r[0] == "failed" and r[1].startswith(why), (to, r)
+        assert not s.messages
+
+
+def test_text_no_name(no_text_logged):
+    with m17() as c, service("links") as s:
+        write(s, 4714, "DL1GGG", SECRET)
+        assert result(s) == ("failed", "the service has no Name, which M17 needs")
+        packets(c)
+
+
+def test_text_errors(no_text_logged):
+    """What cannot be sent gets an error with its ref, and no result."""
+    def error(s, ref):
+        m = s.wait("error", ref=ref)
+        return m and m["reason"]
+
+    with service("status") as s, service("changing") as c:
+        write(s, 4713, ALICE, SECRET, 1)
+        assert error(s, 1) == "from: a number or the name of this service"
+        write(s, 4711, "@ALL", SECRET, 2)
+        assert error(s, 2) == "to: a DMR ID or a callsign"
+        write(s, 4711, ALICE, "", 3)
+        assert error(s, 3) == "text: there is none"
+        write(s, [4711], ALICE, SECRET, 4)
+        assert error(s, 4)
+        write(c, 4711, ALICE, SECRET, 5)
+        assert error(c, 5) == "not allowed (Allow = text)"
+        assert not s.wait("text_result", 1) and not s.messages and not c.messages
+
+
+def test_text_rate(no_text_logged):
+    """Rate = 3 within a minute, a new connection does not start again."""
+    for refs in ((1, 2), (3, 4)):
+        with service("few") as s:
+            for ref in refs:
+                write(s, 4715, NOBODY, SECRET, ref)
+                if ref == 4:
+                    assert s.wait("error") == {"type": "error", "ref": 4, "reason": "rate"}
+                else:
+                    assert result(s, ref) == ("failed", "not reachable")
+
+
+def test_text_auth(no_text_logged):
+    """What stands behind the station's ID."""
+    for dmrid, call, login, auth in ((ALICE, "DL1AAA", dict(repeater_id=123400102), "login"),
+                                     (BOB, "DL1BBB", dict(repeater_id=ALICE), "none"),
+                                     (EVE, "DL1EEE", dict(password="any"), "shared")):
+        with hotspot(dmrid, **login) as h, service("status") as s:
+            Radio(h, 4712).write(f"{SECRET} {auth}")
+            came(s, 4712, f"{SECRET} {auth}", dmrid, call, auth=auth)
+
+
+def test_text_not_connected(no_text_logged):
+    with hotspot() as h, m17() as c:
+        Radio(h, 4711).write(SECRET + " nobody there")
+        c.send_packet(SECRET.encode() + b"\0", dst="STATUS")
+        why = "dropped: not reachable: service status is not connected"
+        assert wait_for(lambda: any("DL1AAA" in line for line in log_lines(why)) and any("DL1GGG" in line for line in log_lines(why)))
+
+
+def test_text_link(network, no_text_logged):
+    """A station of a DMR network, only with Links = true, both ways."""
+    with service("status") as s, service("links") as l:
+        Radio(network, 4711).write(SECRET + " link")
+        assert wait_for(lambda: log_lines("dropped: not reachable: service status is not for stations on a link (Links)"))
+        write(s, 4711, NINA, SECRET)
+        r = result(s)
+        assert r and r[0] == "failed" and "(Links)" in r[1], r
+        radio = Radio(network, 4714)
+        radio.write(SECRET + " link")
+        came(l, 4714, SECRET + " link", NINA, "DL1NNN", via="link", auth="none")
+        assert radio.wait()["response"] == ACK
+        ack = radio.wait()
+        assert ack and ack.get("tms_ack"), ack
+        radio.respond(ack)
+        write(l, 4714, NINA, "answer " + SECRET)
+        confirm(radio, "answer " + SECRET)
+        assert result(l) == ("confirmed", None)
+        assert not s.messages
+
+
+def test_text_earlier_life(no_text_logged):
+    """A program that starts again and counts its refs from 1 gets no result of what it sent before."""
+    with hotspot() as h:
+        radio = Radio(h, 4711)
+        with service("status") as s:
+            write(s, 4711, ALICE, SECRET + " before")
+            p = radio.wait()
+        assert wait_for(lambda: not connected()["status"])
+        with service("status") as s:
+            radio.respond(p)
+            radio.ack_text(p)
+            assert wait_for(lambda: log_lines("Service status -> MMDVM"))
+            assert not s.wait("text_result", 3) and not s.messages
+
+
+def test_example_echo(no_text_logged):
+    """docs/examples/echo.py as its comments say how to run it"""
+    log = open("/tmp/echo.log", "w+")
+    echo = subprocess.Popen([sys.executable, "/examples/echo.py", f"ws://{HOST}:10102/service", "echo"],
+                            env={**os.environ, "URFD_TOKEN": TOKENS["echo"]}, stdout=log, stderr=log)
+    try:
+        assert wait_for(lambda: connected()["echo"])
+        time.sleep(0.5)
+        with hotspot() as h, m17() as c:
+            radio = Radio(h, 4713)
+            for text, answer in (("Ping", "pong"), (SECRET, f"Echo: {SECRET} (DL1AAA, DMR)"), ("help", None), ("time", None),
+                                 (f"Echo: {SECRET}", "")):
+                radio.write(text)
+                assert radio.wait()["response"] == ACK
+                ack = radio.wait()
+                assert ack and ack.get("tms_ack"), ack
+                radio.respond(ack)
+                if answer == "":        # its own answer: none
+                    assert not radio.wait(5)
+                    break
+                p = radio.wait()
+                assert p and (p["text"].strip() == answer if answer else p["text"]), p
+                radio.respond(p)
+                radio.ack_text(p)
+            c.send_packet(SECRET.encode() + b"\0", dst="TEXTBOT")
+            packets(c, *m17_packets("TEXTBOT", "DL1GGG", f"Echo: {SECRET} (DL1GGG, M17)"))
+        assert echo.poll() is None
+    finally:
+        echo.terminate()
+        echo.wait(5)
+        log.seek(0)
+        out = log.read()
+    assert "SECRETTEXT7" not in out and "Traceback" not in out and "failed" not in out, out
+
+
+def test_first_service_by_reload(no_text_logged):
+    """urfd started without a service: the reload that brings the first one is enough."""
+    path = RELOAD.ini()
+    with open(path) as f:
+        orig = f.read()
+    head, _, rest = orig.partition("[Service.status]")
+    try:
+        with open(path, "w") as f:
+            f.write(head + rest[rest.index("[MMDVMClient.NET1]"):])
+        RELOAD.ask("term")
+        time.sleep(2)
+
+        def started():
+            try:
+                return Admin(HOST).cmd("services_status")["services"] == []
+            except (OSError, KeyError, ValueError):
+                return False
+        assert wait_for(started, 20)
+    finally:
+        with open(path, "w") as f:
+            f.write(orig)
+        RELOAD.sighup()
+    assert wait_for(lambda: "status" in connected())
+    with hotspot() as h, service("status") as s:
+        Radio(h, 4711).write(SECRET + " first")
+        came(s, 4711, SECRET + " first")

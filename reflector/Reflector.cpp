@@ -35,6 +35,7 @@
 #include "DPlusClientProtocol.h"
 #include "YSFClientProtocol.h"
 #include "NXDNProtocol.h"
+#include "ServiceProtocol.h"
 #include "Notifier.h"
 #include "Plugins.h"
 #include "ProtocolNames.h"
@@ -390,6 +391,8 @@ void CReflector::ReloadConfig(const std::string &configPath)
 
 		g_Private.Reload();
 		g_Services.Reload();
+		if (auto *proto = m_Protocols.FindByType(EProtocol::service))
+			static_cast<CServiceProtocol *>(proto)->Reload();
 		g_Access.Reload();
 
 		std::cout << "Configuration reloaded successfully" << std::endl;
@@ -987,6 +990,8 @@ void CReflector::RouterThread(const char ThisModule)
 		{
 			// bidirectional block: skip if target blocks source or vice versa
 			EProtocol dstProto = (*it)->GetProtocolType();
+			if (EProtocol::service == dstProto)
+				continue;	// it is on no module
 			if ((*it)->IsSourceBlocked(srcProto))
 			{
 				if (packet->IsDvHeader() && srcProto != dstProto)
