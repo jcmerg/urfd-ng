@@ -112,7 +112,6 @@ public:
 	// start and by a reload (from the thread of that)
 	virtual void LoadPrivateCalls(void);
 	bool CarriesPrivate(void) const override { return m_PrivateCalls; }
-	bool CarriesTexts(void) const override   { return false; }
 	std::shared_ptr<CClient> LinkClient(uint8_t &slot) override;
 
 protected:
@@ -187,7 +186,8 @@ protected:
 	std::string LogName(void) const override { return m_Name; }
 	std::shared_ptr<CClient> ClientAt(const CIp &) const override { return m_LinkClient; }
 	bool IsCommand(uint32_t) const override { return false; }	// 4000 to 4026 reach nobody
-	uint32_t PrivateStreamId(const SPrivateRoute &, uint16_t) override { return NextStreamId(); }
+	uint32_t PrivateStreamId(const CClient *, uint32_t) override { return NextStreamId(); }
+	bool TakesAllPreambles(void) const override { return true; }	// as a hotspot sends them up
 	virtual bool IsLinkUp(void) const { return m_State == EHBState::RUNNING; }
 	void CheckLinkClient(void);
 	void RemoveLinkClient(void);

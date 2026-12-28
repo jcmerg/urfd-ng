@@ -102,8 +102,8 @@ public:
 	// closed; nullptr when its target is gone. From any thread
 	std::shared_ptr<const SPrivateRoute> GetRoute(char code) const;
 	// the target of a message, nullptr: none (logged); no stream. With [Private] Messages on;
-	// to another protocol (the route has it) only between two that read texts (CarriesTexts), and
-	// not without text (false: it is known to have none). The target's timeslot is taken for
+	// to another protocol (the route has it) only between two with CarriesTexts, and not without
+	// text (false: it is known to have none). The target's timeslot is taken for
 	// it with kPrivateData (not an M17 client: its message is a single packet), unless the text
 	// waits for it (WaitsForSlot). A message that
 	// is dropped is not remembered as a conversation. Call with the clients locked. The log

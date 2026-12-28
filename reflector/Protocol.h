@@ -169,7 +169,7 @@ public:
 	virtual std::shared_ptr<CClient> LinkClient(uint8_t & /*slot*/) { return nullptr; }
 
 	// text messages from and to other protocols: one that reads its own and has DeliverText,
-	// with HandleTexts in its task
+	// with HandleTexts in its task. Two CDmrPrivateProtocol do not read them for each other
 	virtual bool CarriesTexts(void) const { return false; }
 	// whether a text waits for the slot while a message between the same two (pair) has it, in
 	// either direction; with the clients locked, as TakePrivateSlot

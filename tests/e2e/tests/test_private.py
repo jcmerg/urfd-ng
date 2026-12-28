@@ -700,10 +700,11 @@ def carried(bursts):
     return [b for before, b in zip([None] + bursts, bursts) if not (before and before[0] == b[0] == DT_CSBK)]
 
 
-def assert_message(client, src, dst, sent, slot=2, rptr=None):
-    """the client got these bursts (carried) on the slot, one message, and nothing on the other slot"""
+def assert_message(client, src, dst, sent, slot=2, rptr=None, network=False):
+    """the client got these bursts on the slot, one message, and nothing on the other slot. A network
+    gets every preamble, a hotspot what carried() has"""
     got = client.data_packets(slot)
-    sent = carried(sent)
+    sent = sent if network else carried(sent)
     assert [(p["dt"], p["burst"]) for p in got] == sent, [(p["dt"], p["burst"].hex()) for p in got]
     assert {(p["src"], p["dst"], p["rptr"], p["private"]) for p in got} == {(src, dst, rptr or client.repeater_id, True)}, got
     assert [p["seq"] for p in got] == list(range(len(sent))) and len({p["sid"] for p in got}) == 1, got
@@ -720,6 +721,15 @@ def assert_message_log(air, *ends):
     names = {i: f"{CALLSIGNS[i]} ({i})" for i in (ALICE, BOB, CAROL, DAVE)}
     lines = [line[line.index("Private message MMDVM -> "):].split(" from ", 1)[1] for line in message_log(air)]
     assert lines == [f"{names[a]} to {names[b]}{end}" for a, b, end in ends], air.private_log()
+
+
+def assert_lines(air, *ends):
+    """the lines on messages, in their order: (the two sides, caller, called, how it ended). A station is
+    an ID, or the callsign of one that is called by it"""
+    def name(i):
+        return i if isinstance(i, str) else f"{CALLSIGNS[i]} ({i})" if i in CALLSIGNS else str(i)
+    lines = [line[line.index("Private message"):] for line in message_log(air)]
+    assert lines == [f"Private message {sides} from {name(a)} to {name(b)}{end}" for sides, a, b, end in ends], lines
 
 
 def test_dmr_message():
@@ -928,9 +938,11 @@ def m17_packets(src, dst, *texts):
 class Texts:
     """Grace by M17 and the radios of Air: all that a test on texts between them looks at."""
 
-    def __init__(self, test):
+    def __init__(self, test, air=Air, parties=(ALICE, BOB, GRACE)):
+        """air: makes the Air of the test"""
         self.grace = Air.station(DL1GGG)
-        self.air = Air(test, self.grace)
+        self.air = air(test, self.grace)
+        self.parties = parties
 
     def __enter__(self):
         self.air.start()
@@ -947,18 +959,18 @@ class Texts:
         assert got.pop(self.grace, []) == m17_packets(CALLSIGNS[sender], DL1GGG, *texts), got
         assert not got
         assert_silent(self.air, *but)
-        assert_private(self.air, (ALICE, BOB, GRACE))
+        assert_private(self.air, self.parties)
         log = [line[line.index("Private message"):] for line in message_log(self.air)]
         assert log == ["Private message " + line for line in lines], log
 
 
-def to_m17(end, frm=ALICE):
+def to_m17(end, frm=ALICE, side="MMDVM"):
     """end: with the length in front, unless the text was not read"""
-    return f"MMDVM -> M17 from {CALLSIGNS[frm]} ({frm}) to {DL1GGG}" + ("" if end.startswith("dropped") else ",") + f" {end}"
+    return f"{side} -> M17 from {CALLSIGNS[frm]} ({frm}) to {DL1GGG}" + ("" if end.startswith("dropped") else ",") + f" {end}"
 
 
-def to_dmr(end, to=BOB, n=len(TEXT)):
-    return f"M17 -> MMDVM from {DL1GGG} to {CALLSIGNS[to]} ({to}), {n} characters, {end}"
+def to_dmr(end, to=BOB, n=len(TEXT), side="MMDVM"):
+    return f"M17 -> {side} from {DL1GGG} to {CALLSIGNS[to]} ({to}), {n} characters, {end}"
 
 
 def assert_paced(p):
@@ -1003,6 +1015,20 @@ def test_dmr_message_to_m17_motorola():
         time.sleep(HOLD)
         assert len(radio.got()) == 8
         t.check([SMILE, "other"], to_m17(f"{len(SMILE)} characters, delivered"), *[to_m17(f"{len(SMILE)} characters, {AGAIN}")] * 2, to_m17("5 characters, delivered"), but=[t.air.alice])
+
+
+def test_dmr_message_to_m17_repeated_at_once():
+    """It comes again ahead of urfd's own acknowledgement: that line names both sides as well."""
+    with Texts("dmr_message_to_m17_repeated_at_once") as t:
+        radio = Radio(t.air.alice, GRACE)
+        radio.write(SMILE, number=5)
+        assert radio.wait()["response"] == 0x08
+        radio.write(SMILE, number=5, preambles=3)
+        assert radio.wait()["response"] == 0x08 and radio.wait()["tms_ack"]
+        time.sleep(HOLD)
+        # it is not looked up again: named as the radio dialled it
+        again = to_m17(f"{len(SMILE)} characters, {AGAIN}").replace(DL1GGG, f"{DL1GGG} ({GRACE})")
+        t.check([SMILE], to_m17(f"{len(SMILE)} characters, delivered"), again, but=[t.air.alice])
 
 
 def test_dmr_message_to_m17_lost_block():

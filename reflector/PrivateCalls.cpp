@@ -469,7 +469,9 @@ std::shared_ptr<const SPrivateRoute> CPrivateCalls::FindMessageTarget(SPrivateLo
 		if (!text)
 			return log.Drop("no text message, only those go to another protocol");
 	}
-	const bool waits = route->protocol != own && route->protocol->WaitsForSlot(*route->target, route->targetSlot, route->pair);
+	// between two DMR sides its bursts go on as they come in, they cannot wait
+	const bool relayed = dynamic_cast<const CDmrPrivateProtocol *>(own) && dynamic_cast<const CDmrPrivateProtocol *>(route->protocol);
+	const bool waits = !relayed && route->protocol != own && route->protocol->WaitsForSlot(*route->target, route->targetSlot, route->pair);
 	if (route->targetSlot && !waits && !route->protocol->TakePrivateSlot(*route->target, route->targetSlot, kPrivateData, route->pair, false))
 		return log.Drop("busy");
 	std::lock_guard<std::mutex> lock(m_Mutex);

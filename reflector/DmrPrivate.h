@@ -6,7 +6,8 @@
 // packets of 55 bytes ("DMRD", as MMDVMHost has them; a protocol with frames of its own converts
 // them). It opens the private calls that come in, encodes those that go out, relays messages
 // between two DMR stations and reads and writes the texts to and from other protocols. What a
-// protocol does its own way are the hooks below.
+// protocol does its own way are the hooks below. The bursts of a message to a station of another
+// protocol of this class go there with PushData.
 //
 // The protocol calls, all of it on its own thread and without the clients lock:
 // - RefreshOwnCall, then OnPrivatePacketIn, for each DMRD packet that came in, before it looks
@@ -30,8 +31,10 @@
 // Licensed under the GNU General Public License v3 or later
 
 #include <array>
+#include <atomic>
 #include <deque>
 #include <memory>
+#include <mutex>
 #include <random>
 #include <string>
 #include <unordered_map>
@@ -69,6 +72,17 @@
 ////////////////////////////////////////////////////////////////////////////////////////
 // class
 
+// A burst of a private message on its way to the called station's protocol
+struct SPrivateData
+{
+	std::shared_ptr<const SPrivateRoute> route;	// of its message, one object for all its bursts
+	uint8_t dataType = 0;	// DMR_DT_*
+	std::array<uint8_t, 33> burst {};	// as it came in
+	// why the called side wants no more of the message, nullptr while it goes on: that side sets it
+	// (a string literal), the caller's stops and writes the log line
+	std::shared_ptr<std::atomic<const char *>> refused;
+};
+
 class CDmrmmdvmStreamCacheItem
 {
 public:
@@ -102,6 +116,9 @@ public:
 	bool TakePrivateSlot(CClient &, uint8_t slot, char code, uint64_t pair, bool own) override;
 	bool CarriesTexts(void) const override { return true; }
 	bool WaitsForSlot(const CClient &, uint8_t slot, uint64_t pair) const override;
+	// a burst for a client of this protocol, from the thread of the caller's; false: too many wait
+	// already, nothing is logged. Without the clients lock
+	bool PushData(const SPrivateData &);
 
 protected:
 	////////////////////////////////////////////////////////////////////////////////////////
@@ -125,9 +142,13 @@ protected:
 	// A transmission of the client was accepted, group or private: tells g_Private where its
 	// station is. On its own thread, with the clients locked
 	virtual void Heard(const CDvHeaderPacket &, CClient &, uint8_t slot);
-	// A call begins to go out: its stream ID in the packets, by default the one it has in urfd.
-	// On its own thread, without the clients lock
-	virtual uint32_t PrivateStreamId(const SPrivateRoute &, uint16_t streamId) { return streamId; }
+	// A call or message begins to go out: its stream ID in the packets, by default the one urfd has
+	// for it. source: the client it comes from, nullptr for a text that urfd wrote itself. On its own
+	// thread, with or without the clients lock
+	virtual uint32_t PrivateStreamId(const CClient * /*source*/, uint32_t streamId) { return streamId; }
+	// Whether a message goes out with all its preambles. false: with the first of several in a row,
+	// MMDVMHost makes 15 of each. A constant, from any thread
+	virtual bool TakesAllPreambles(void) const { return false; }
 
 	////////////////////////////////////////////////////////////////////////////////////////
 	// for the protocol's task
@@ -142,11 +163,14 @@ protected:
 	// what ended or is due of the calls, messages and texts
 	void CheckPrivate(void);
 	// ends the private calls from and to a client: those going out get their terminators now, what
-	// is still queued of them goes nowhere. how: the end of their log lines ("cut: ..."). Without
-	// the clients lock
-	void EndPrivateCalls(const CClient &, const std::string &how);
-	// ends the call that goes out with this stream ID (PrivateStreamId), nothing for one that is over
-	void CutPrivateCall(uint32_t wireId, const std::string &how);
+	// is still queued of them goes nowhere. So do the messages coming in from it. why: for their
+	// log lines. Without the clients lock
+	void EndPrivateCalls(const CClient &, const std::string &why);
+	// ends the call or message that goes out with this stream ID (PrivateStreamId), nothing for one
+	// that is over. why: a string literal
+	void CutPrivateCall(uint32_t wireId, const char *why);
+	// after OnPrivatePacketIn: whether the packet is of a message that goes nowhere
+	bool IsMessageRefused(const CBuffer &, const CClient &, uint8_t slot) const;
 	bool IsPrivateOn(void) const;	// [Private] and the protocol's own switch
 	// a log line on a private packet: its two stations
 	SPrivateLog PrivateLog(const char *what, const CBuffer &) const;
@@ -203,12 +227,17 @@ private:
 	void DropNotLoggedIn(const SPrivateLog &, const CIp &) const;
 	void NoteLoneBurst(const CBuffer &, const CIp &, uint8_t slot, uint32_t id);
 	void CheckLoneBursts(void);
-	// a data burst of a private message: relayed to another hotspot, or read for another protocol
+	// a data burst of a private message: relayed to another DMR station, or read for another protocol
 	void OnPrivateData(const CBuffer &, const CIp &, uint8_t slot);
-	std::shared_ptr<const SPrivateRoute> RelayMessage(const CBuffer &, const std::shared_ptr<CClient> &, uint8_t slot, CBuffer &out);
+	bool RelayMessage(const CBuffer &, const std::shared_ptr<CClient> &, uint8_t slot, SPrivateData &out);
 	struct SMessage;
 	std::shared_ptr<const SPrivateRoute> OpenMessage(SMessage &, const CBuffer &);
+	static void CutMessage(SMessage &, const std::string &why);
 	void CheckMessages(void);
+	// and its way out: the bursts of PushData on this protocol's thread
+	void HandleData(void);
+	void SendData(const SPrivateData &);
+	static CBuffer DataPacket(uint32_t src, uint32_t dst, uint8_t slot, uint32_t streamId, uint8_t seq, uint8_t dataType, const uint8_t *burst);
 	void ReadBurst(SMessage &, const SDataBurst &, const CBuffer &);
 	void ReadPacket(SMessage &, const CBuffer *);
 	// texts between a radio and a station of another protocol
@@ -245,18 +274,30 @@ private:
 		bool header = false;	// one went out
 		bool response = false;	// they are all of responses
 		unsigned blocks = 0;	// that went out after it
-		uint32_t streamId = 0;	// as it goes out
-		uint8_t seq = 0;
-		// for a station of another protocol nothing goes out, it is read
+		std::shared_ptr<std::atomic<const char *>> refused {};	// SPrivateData::refused
+		// for a station that is not on DMR nothing goes out, it is read
 		bool read = false;
 		uint64_t pair = 0;	// SPrivateRoute::pair
 		CDmrDataAssembler data {};
 		bool open = false;	// a packet's header came, its end not yet
+		bool handed = false;	// over, as its text went to the other protocol
 		bool again = false;	// the radio will send the packet again: why has what was wrong
 		enum class EFailed { none, damaged, unknown } failed = EFailed::none;	// a packet that was not read, why has it
 		bool quiet = false;	// so far all were responses and the like, which have no log line
 	};
 	std::vector<SMessage> m_Messages;
+	// the messages going out, until some time after their last burst
+	struct SMessageOut {
+		std::shared_ptr<const SPrivateRoute> route;
+		std::shared_ptr<std::atomic<const char *>> refused;
+		uint32_t streamId;
+		uint8_t seq = 0;
+		CTimer time {};
+	};
+	std::vector<SMessageOut> m_MessagesOut;
+	static constexpr size_t kMaxData = 256;	// some whole messages
+	std::mutex m_DataMutex;	// held alone
+	std::deque<SPrivateData> m_Data;	// PushData, under m_DataMutex
 	// what goes on between a radio and a station of another protocol, and for a while what was said
 	struct SExchange {
 		std::shared_ptr<CClient> client;
@@ -264,6 +305,7 @@ private:
 		uint32_t radio, station;
 		uint64_t pair;
 		CDmrExchange x;
+		std::string side {};	// the station's, for the log
 		std::deque<SPrivateText> texts {};	// to the radio; the first is with x
 		std::shared_ptr<std::atomic<SPrivateText::EState>> handed {};	// the radio's, on its way to the other protocol
 		uint32_t streamId = 0;	// of the packet going out

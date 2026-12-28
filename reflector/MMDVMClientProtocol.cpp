@@ -740,8 +740,11 @@ void CMMDVMClientProtocol::OnDMRDPacketIn(const CBuffer &Buffer)
 	if (flags & 0x40)
 	{
 		CheckLinkClient();	// the login may have ended just now
-		RefreshOwnCall(Buffer, m_LinkIp);
-		OnPrivatePacketIn(Buffer, m_LinkIp);
+		if (m_LinkClient)
+		{
+			RefreshOwnCall(Buffer, m_LinkIp);
+			OnPrivatePacketIn(Buffer, m_LinkIp);
+		}
 		return;
 	}
 
@@ -1232,7 +1235,7 @@ void CMMDVMClientProtocol::RemoveLinkClient(void)
 {
 	if (!m_LinkClient)
 		return;
-	EndPrivateCalls(*m_LinkClient, (m_PrivateCalls && g_Private.IsEnabled()) ? "cut: the connection to the network went down" : "cut: private calls were switched off");
+	EndPrivateCalls(*m_LinkClient, (m_PrivateCalls && g_Private.IsEnabled()) ? "the connection to the network went down" : "private calls were switched off");
 	CClients *clients = g_Reflector.GetClients();
 	clients->RemoveClient(m_LinkClient);
 	m_LinkClient = nullptr;

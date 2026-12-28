@@ -60,14 +60,14 @@ cd tests/e2e
 | `lost` | short gaps in D-Star and DMR streams filled by urfd |
 | `ambe`, `ambemany`, `ambe3000` | tcd's AMBE device handling against pretend DV3003/DV3000 sticks (`tools/fake_ambe.py`, `tools/ambe_stack.sh`), no hardware needed; `ambemany` also runs tcd against a reflector that is a script (`tools/tcd_link.py`: private channels, a vocoder for only one of D-Star and DMR) |
 | `report` | tcd's stream report in the last heard entries |
-| `obp` | urfd-a's OpenBridge against HBlink3, HBlink4, FreeDMR and a Python peer, with the Python peer also private calls (`tools/obp_run.sh`) |
+| `obp` | urfd-a's OpenBridge against HBlink3, HBlink4, FreeDMR and a Python peer, with the Python peer also private calls and messages (`tools/obp_run.sh`) |
 | `dcszero` | a DCS reflector that sends only stream id 0 (`tools/dcszero_run.sh`) |
 | `standby` | a standby tcd taking over from tcd-a (`tools/standby_run.sh`) |
 | `multiref` | one tcd for both reflectors (`tools/multiref_run.sh`) |
 | `tcdcodecs` | P25 and M17 on tcd's built-in vocoders, per tcd-a configuration `op25`, `nop25`, `nobuiltin` (`tools/tcdcodecs_run.sh`) |
 | `modaccess` | per-module protocol access and `HideUnlisted` |
 | `aprs` | the `[APRS]` upload to a pretend APRS-IS server in the runner (`tools/fake_aprsis.py`, `tools/aprs_run.sh`) |
-| `private` | private calls (`[Private]`) between hotspots and M17 clients, and over MMDVMClient connections to two simulated masters: who hears them, the slots, late entry, logouts, and that nothing about them shows; without tcd, with a frozen one, a standby one, one for both reflectors and one with a pretend AMBE device (`tools/private_run.sh`, in phases) |
+| `private` | private calls and messages (`[Private]`) between hotspots and M17 clients, and over MMDVMClient connections to two simulated masters: who hears them, the slots, late entry, logouts, and that nothing about them shows; without tcd, with a frozen one, a standby one, one for both reflectors and one with a pretend AMBE device (`tools/private_run.sh`, in phases) |
 | `ipv6` | every protocol over IPv6, audio between IPv4 and IPv6 clients |
 | `ipv4only` | both reflectors without IPv6 |
 | `matrix`, `matrix6` | the cross-protocol matrix: every protocol to every other (`tests/matrix.py`), over IPv4 or IPv6 |

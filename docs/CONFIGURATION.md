@@ -374,7 +374,7 @@ TxFreq = 439812500
 # FallbackDmrId = 1234567           # DMR ID for talkers without one (0 or omit = drop)
 # BlockProtocols = SvxReflector,YSF # block protocols bidirectionally
 # Network = brandmeister.network    # default: brandmeister.network for BM masters, else the host
-# PrivateCalls = false              # private calls to and from the network, needs [Private] Enable
+# PrivateCalls = false              # private calls and messages to and from the network, needs [Private] Enable
 # BrandMeisterApiKey = eyJ0eXAiOiJKV1Qi...   # optional, see below
 #
 # TG mapping: TG<number> = <Module>[,TS<1|2>]
@@ -388,7 +388,7 @@ TG91 = A,TS2                        # Worldwide -> module A (primary)
 
 **FallbackDmrId**: used for a talker whose callsign has no DMR ID. Without it (or 0) the stream is not sent to the master.
 
-**PrivateCalls**: `true` carries [private calls](#over-a-dmr-network) between the stations of this reflector and those of the network. Without it a private call from the master is dropped.
+**PrivateCalls**: `true` carries [private calls and text messages](#over-a-dmr-network) between the stations of this reflector and those of the network. Without it a private call from the master is dropped.
 
 **BrandMeisterApiKey** (optional; BrandMeister SelfCare → Profile → Security → API Keys): with it, urfd syncs the static TGs at startup (removes those not in the config, adds missing ones), registers a dynamic TG as static on BrandMeister and removes it there again when it is removed or expires. Without it urfd activates a TG by a short transmission (kerchunk).
 
@@ -449,7 +449,7 @@ TG26363 = F                    # and more TGs
 - **IDs**: `NetworkId` goes into every packet, as the `NETWORK_ID` the other end has for urfd. FreeDMR takes it as the source server of urfd's calls too (`SourceServer` sets another) and checks it: a server ID of its list (4 or 5 digits) or a DMR ID it knows (6 or 7 digits), else it drops the calls; use a DMR ID registered to you. `PeerId` makes urfd take packets with that repeater ID only (HBlink's `NETWORK_ID`, FreeDMR's `SERVER_ID`). `PreserveSourcePeer = true` (classic only) puts the ID of the hotspot a call comes from there instead, as HBlink4's `preserve_source_peer`; BrandMeister and FreeDMR expect `NetworkId`. HBlink4 does that by default: with a `PeerId` for an HBlink4 end set its `preserve_source_peer = false`, else urfd drops its calls.
 - **Passphrase**: HBlink3 and FreeDMR use its first 20 characters only, HBlink4 all of it: keep it at 20 or fewer. urfd warns about a longer one.
 - **Talkgroups**: `TG<number> = <Module>`, `TGs = auto` for every module with a talkgroup in `[Modules]`, or `Modules = <modules>` for some of them; TG lines win. A talkgroup on a module without transcoding carries DMR, YSF and NXDN only. Talkgroups the link does not map are dropped both ways. FreeDMR drops TGs up to 79 and some ranges above on its own.
-- **Private calls**: `PrivateCalls = true` carries [private calls](#over-a-dmr-network) between the stations of this reflector and those of the network, when `[Private]` is on. Whether the other server carries private calls over OpenBridge depends on it. Without the key they are dropped both ways.
+- **Private calls**: `PrivateCalls = true` carries [private calls and text messages](#over-a-dmr-network) between the stations of this reflector and those of the network, when `[Private]` is on. Whether the other server carries private calls over OpenBridge depends on it. Without the key they are dropped both ways.
 - **Network**: the link belongs to a network like an MMDVMClient connection: its target's host, `brandmeister.network` for a BrandMeister host, or `Network`, which a target given by its IP address needs. It shares no TG with a connection in that network, and calls never go between them; between networks a module both map is bridged, `BlockProtocols` switches that off.
 - **Checks**: packets come from the target's address only (any port) and must pass their HMAC or BLAKE2b. FreeDMR packets older than 5 s or with more than 20 hops are dropped and quenched: the clocks need NTP. A call urfd sent that comes back, or a stream that ended, is dropped. A target that does not resolve is looked up again every 10 s.
 - **Firewall**: the other end sends to `LocalPort` (default 62035), open it for UDP. IPv4 only.
@@ -789,8 +789,8 @@ Enable = true
 | DMR (`[MMDVM]`) | M17 | yes | yes |
 | M17 | DMR (`[MMDVM]`) | yes | yes |
 | M17 | M17 | yes | yes |
-| DMR (`[MMDVM]`), M17 | DMR network (`[MMDVMClient]` or `[OpenBridge]` with `PrivateCalls`) | yes | no |
-| DMR network (`[MMDVMClient]` or `[OpenBridge]` with `PrivateCalls`) | DMR (`[MMDVM]`), M17 | yes | no |
+| DMR (`[MMDVM]`), M17 | DMR network (`[MMDVMClient]` or `[OpenBridge]` with `PrivateCalls`) | yes | yes |
+| DMR network (`[MMDVMClient]` or `[OpenBridge]` with `PrivateCalls`) | DMR (`[MMDVM]`), M17 | yes | yes |
 
 Stations on other protocols and connections (D-Star, YSF, interlinks, plugins) neither call nor are called. A DMR station keys a private call to the ID of the other station (talkgroups and the commands 4000 to 4026 work as before); an M17 station sends to its callsign, with or without suffix (`N0CALL` reaches `N0CALL-P`).
 
@@ -808,13 +808,13 @@ Stations on other protocols and connections (D-Star, YSF, interlinks, plugins) n
 
 ### Over a DMR network
 
-With `PrivateCalls = true` an [`[MMDVMClient]`](#mmdvmclient) connection or the [`[OpenBridge]`](#openbridge) link carries private calls to and from its network. A named section takes the key from `[MMDVMClient]`. The network decides whether it routes private calls to and from a hotspot or over an OpenBridge link; when the other server carries none, a call goes out and nobody hears it.
+With `PrivateCalls = true` an [`[MMDVMClient]`](#mmdvmclient) connection or the [`[OpenBridge]`](#openbridge) link carries private calls and text messages to and from its network. A named section takes the key from `[MMDVMClient]`. The network decides whether it routes private calls to and from a hotspot or over an OpenBridge link; when the other server carries none, a call goes out and nobody hears it.
 
 - **Out**: a station that is not found on this reflector is called through the connection it was heard on last (in a group call as well), on that timeslot. One heard on none is called through the first connection that is up and has `PrivateCalls`: the MMDVMClient connections in the order of the sections, on TS2, then OpenBridge. The called station needs a DMR ID: the one dialled, or the one the ID database gives for the callsign. The log cannot tell whether the network knows the station.
 - **In**: a private call from the network goes to a station of this reflector, found as above, or nowhere (`not reachable`). It never gets on a module, whatever the ID: a mapped talkgroup's number and the commands 4000 to 4026 do nothing. One that is not carried is quenched on a FreeDMR link. It never goes on to a network either, not even another one.
 - **Timeslot** (MMDVMClient): a call going out has its timeslot of the connection until 5 s after its end. Meanwhile no group call goes out on that slot, one still on the air follows afterwards. While a group call goes out there, or in the 5 s after it, a private call is dropped as busy. A call from the master takes its slot at any time and ends the private call going out there; a private call from the master that is dropped (`not reachable`) does not. OpenBridge has no timeslots: any number of private calls run at once, beside the group calls.
 - **Connection lost**: when it goes down, or a reload switches `PrivateCalls` off, the calls over it end. Every reload logs the MMDVMClient connections in again and so ends their calls too, those over OpenBridge go on. A FreeDMR link is down when nothing came for 60 s or the other end stunned it, a classic one has no sign of life and counts as up. A FreeDMR server can end a single call with its source quench.
-- **Text messages** do not go over a connection or link.
+- **Text messages** go over a connection or link by the rules above, with `[Private] Messages` on: between a hotspot and the network unchanged (to the network with all its preambles, to a hotspot with one), between the network and an M17 station as text, with the acknowledgements and up to three tries as for a radio at a hotspot. `delivered` alone means handed to the network. On an MMDVMClient connection a message takes the timeslot as a call does; a text from M17 keeps it until the radio has confirmed it or its three tries are over (about 20 s for one that nobody answers), and no group call goes out on that slot meanwhile. On OpenBridge any number of messages run at once. A message that is not carried is quenched on a FreeDMR link, and one the FreeDMR server quenches ends with a line. When the connection goes down, a message under way is dropped with a line.
 
 ## Blocking protocols
 

@@ -186,7 +186,10 @@ void COpenBridgeProtocol::Task(void)
 		Expire(m_Ours, OBP_ENDED_WINDOW);
 		for (auto it = m_PrivateRptr.begin(); it != m_PrivateRptr.end();)
 			it = m_Ours.count(it->first) ? std::next(it) : m_PrivateRptr.erase(it);
+		for (auto it = m_Dropped.begin(); it != m_Dropped.end();)
+			it = (it->second.time() < STREAM_TIMEOUT) ? std::next(it) : m_Dropped.erase(it);
 		Expire(m_Ended, OBP_ENDED_WINDOW);
+		Expire(m_Refused, OBP_ENDED_WINDOW);
 		Expire(m_Quenched, OBP_QUENCH_WINDOW);	// else gone with the call's end
 		// streams of the other end that went quiet without their terminator
 		for (auto it = m_Heard.begin(); it != m_Heard.end();)
@@ -343,7 +346,7 @@ void COpenBridgeProtocol::HandleOpenBridge(const CBuffer &Buffer, const CIp &Ip)
 			{
 				const char *why = hops > OBP_MAX_HOPS ? "too many hops" : "its packets are more than 5 s old (is the clock synchronised?)";
 				if ((d[15] & 0x40) && IsPrivateOn())
-					PrivateLog(IsPrivateData(d[15]) ? "Private message" : "Private call", Buffer).Drop(why);
+					DropPrivate(Buffer, why);
 				else
 					std::cout << m_Name << ": call on TG" << ((unsigned(d[8]) << 16) | (unsigned(d[9]) << 8) | d[10]) << " dropped, " << why << std::endl;
 				SendQuench(d + 8, d + 16);
@@ -373,7 +376,7 @@ void COpenBridgeProtocol::HandleOpenBridge(const CBuffer &Buffer, const CIp &Ip)
 			uint32_t sid;
 			memcpy(&sid, d + 7, 4);
 			if (m_PrivateRptr.count(sid))
-				CutPrivateCall(sid, "cut: the other end wants no more of it (source quench)");
+				CutPrivateCall(sid, "the other end wants no more of it (source quench)");
 			else if (!m_Quenched.count(sid))
 				std::cout << m_Name << ": the other end wants no more of our call on TG" << ((unsigned(d[4]) << 16) | (unsigned(d[5]) << 8) | d[6]) << " (source quench)" << std::endl;
 			m_Quenched[sid].start();
@@ -424,22 +427,46 @@ void COpenBridgeProtocol::TakePrivate(const uint8_t *dmrd, uint32_t streamId)
 	if (IsPrivateOn())
 	{
 		const CBuffer buffer = MmdvmDMRD(dmrd);
-		const bool data = IsPrivateData(dmrd[15]);
 		CheckLinkClient();	// the link may have come up just now
 		if (!m_LinkClient)
-			PrivateLog(data ? "Private message" : "Private call", buffer).Drop("the other end stunned the link");
+			DropPrivate(buffer, "the other end stunned the link");
 		else
 		{
 			OnPrivatePacketIn(buffer, m_LinkIp, false);
-			// a call is refused or cut when it was opened and has no stream; no message is carried
+			if (IsPrivateData(dmrd[15]))
+			{
+				if (IsMessageRefused(buffer, *m_LinkClient, 0))
+				{
+					if (!m_Refused.count(streamId))
+						SendQuench(dmrd + 8, dmrd + 16);
+					m_Refused[streamId].start();
+				}
+				return;
+			}
+			// a call is refused or cut when it was opened and has no stream
 			const auto stream = GetStream(DmrdStreamId(buffer, 0), &m_LinkIp);
-			refused = data || (IsPrivateIn(m_LinkIp, 0, streamId) && !(stream && stream->IsPrivate()));
+			refused = IsPrivateIn(m_LinkIp, 0, streamId) && !(stream && stream->IsPrivate());
 		}
 	}
 	if (refused)
 		SendQuench(dmrd + 8, dmrd + 16);
 	if (refused || IsTerminator(dmrd[15]))
 		m_Ended[streamId].start();
+}
+
+void COpenBridgeProtocol::DropPrivate(const CBuffer &dmrd, const char *why)
+{
+	const uint8_t *d = dmrd.data();
+	if (IsPrivateData(d[15]))
+	{
+		const uint64_t stations = (uint64_t(Be32(d + 4) & 0x00FFFFFF) << 32) | (Be32(d + 7) & 0x00FFFFFF);
+		const auto last = m_Dropped.find(stations);
+		const bool same = last != m_Dropped.end() && last->second.time() < STREAM_TIMEOUT;
+		m_Dropped[stations].start();
+		if (same)
+			return;
+	}
+	PrivateLog(IsPrivateData(d[15]) ? "Private message" : "Private call", dmrd).Drop(why);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////
@@ -462,10 +489,10 @@ bool COpenBridgeProtocol::IsLinkUp(void) const
 	return !m_Stunned && !m_MasterIp.AddressIsZero() && (!m_FreeDmr || (m_HeardFrom && m_AliveTimer.time() < OBP_ALIVE_TIMEOUT));
 }
 
-uint32_t COpenBridgeProtocol::PrivateStreamId(const SPrivateRoute &route, uint16_t)
+uint32_t COpenBridgeProtocol::PrivateStreamId(const CClient *source, uint32_t)
 {
 	const uint32_t id = NextStreamId();
-	const auto *dmr = dynamic_cast<const CDmrmmdvmClient *>(route.source.get());
+	const auto *dmr = dynamic_cast<const CDmrmmdvmClient *>(source);
 	m_PrivateRptr[id] = dmr ? dmr->GetRawDmrId() : 0;
 	return id;
 }

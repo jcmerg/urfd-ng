@@ -374,7 +374,7 @@ TxFreq = 439812500
 # FallbackDmrId = 1234567           # DMR ID for talkers without one (0 or omit = drop)
 # BlockProtocols = SvxReflector,YSF # block protocols bidirectionally
 # Network = brandmeister.network    # default: brandmeister.network for BM masters, else the host
-# PrivateCalls = false              # private calls to and from the network, needs [Private] Enable
+# PrivateCalls = false              # private calls and messages to and from the network, needs [Private] Enable
 # BrandMeisterApiKey = eyJ0eXAiOiJKV1Qi...   # optional, see below
 #
 # TG mapping: TG<number> = <Module>[,TS<1|2>]
@@ -388,7 +388,7 @@ TG91 = A,TS2                        # Worldwide -> module A (primary)
 
 **FallbackDmrId**: gilt für einen Sprecher, dessen Rufzeichen keine DMR-ID hat. Ohne sie (oder 0) geht der Stream nicht an den Master.
 
-**PrivateCalls**: `true` trägt [private Rufe](#über-ein-dmr-netz) zwischen den Stationen dieses Reflektors und denen des Netzes. Ohne den Schlüssel wird ein privater Ruf vom Master verworfen.
+**PrivateCalls**: `true` trägt [private Rufe und Textnachrichten](#über-ein-dmr-netz) zwischen den Stationen dieses Reflektors und denen des Netzes. Ohne den Schlüssel wird ein privater Ruf vom Master verworfen.
 
 **BrandMeisterApiKey** (optional; BrandMeister SelfCare → Profile → Security → API Keys): Damit gleicht urfd beim Start die statischen TGs ab (entfernt die, die nicht in der Konfiguration stehen, ergänzt fehlende), meldet eine dynamische TG bei BrandMeister als statisch an und entfernt sie dort wieder, wenn sie entfernt wird oder abläuft. Ohne ihn aktiviert urfd eine TG durch eine kurze Aussendung (Kerchunk).
 
@@ -449,7 +449,7 @@ TG26363 = F                    # and more TGs
 - **IDs**: `NetworkId` steht in jedem Paket, als die `NETWORK_ID`, die die andere Seite für urfd hat. FreeDMR nimmt sie auch als Quellserver von urfds Rufen (`SourceServer` setzt einen anderen) und prüft sie: eine Server-ID seiner Liste (4 oder 5 Ziffern) oder eine DMR-ID, die es kennt (6 oder 7 Ziffern), sonst verwirft es die Rufe; eine auf dich registrierte DMR-ID nehmen. `PeerId` lässt urfd nur Pakete mit dieser Repeater-ID annehmen (HBlinks `NETWORK_ID`, FreeDMRs `SERVER_ID`). `PreserveSourcePeer = true` (nur classic) setzt stattdessen die ID des Hotspots ein, von dem ein Ruf kommt, wie HBlink4s `preserve_source_peer`; BrandMeister und FreeDMR erwarten `NetworkId`. HBlink4 macht das standardmäßig: Mit `PeerId` für eine HBlink4-Gegenstelle dort `preserve_source_peer = false` setzen, sonst verwirft urfd ihre Rufe.
 - **Passphrase**: HBlink3 und FreeDMR nutzen nur ihre ersten 20 Zeichen, HBlink4 alle: höchstens 20 nehmen. urfd warnt bei einer längeren.
 - **Sprechgruppen**: `TG<Nummer> = <Modul>`, `TGs = auto` für jedes Modul mit einer Sprechgruppe in `[Modules]` oder `Modules = <Module>` für einige davon; TG-Zeilen haben Vorrang. Eine Sprechgruppe auf einem Modul ohne Transcodierung trägt nur DMR, YSF und NXDN. Sprechgruppen, die die Verbindung nicht zuordnet, werden in beide Richtungen verworfen. FreeDMR verwirft TGs bis 79 und einige Bereiche darüber von sich aus.
-- **Private Rufe**: `PrivateCalls = true` trägt [private Rufe](#über-ein-dmr-netz) zwischen den Stationen dieses Reflektors und denen des Netzes, wenn `[Private]` an ist. Ob der andere Server private Rufe über OpenBridge überträgt, hängt von ihm ab. Ohne den Schlüssel werden sie in beide Richtungen verworfen.
+- **Private Rufe**: `PrivateCalls = true` trägt [private Rufe und Textnachrichten](#über-ein-dmr-netz) zwischen den Stationen dieses Reflektors und denen des Netzes, wenn `[Private]` an ist. Ob der andere Server private Rufe über OpenBridge überträgt, hängt von ihm ab. Ohne den Schlüssel werden sie in beide Richtungen verworfen.
 - **Netz**: Die Verbindung gehört zu einem Netz wie eine MMDVMClient-Verbindung: der Host ihres Ziels, `brandmeister.network` für einen BrandMeister-Host, oder `Network`, das ein per IP-Adresse angegebenes Ziel braucht. Sie teilt keine TG mit einer Verbindung in diesem Netz, und Rufe gehen nie zwischen ihnen; zwischen Netzen wird ein Modul, das beide zuordnen, verbunden, `BlockProtocols` schaltet das ab.
 - **Prüfungen**: Pakete kommen nur von der Adresse des Ziels (jeder Port) und müssen ihren HMAC oder BLAKE2b bestehen. FreeDMR-Pakete, die älter als 5 s sind oder mehr als 20 Hops haben, werden verworfen und gequencht: Die Uhren brauchen NTP. Ein von urfd gesendeter Ruf, der zurückkommt, oder ein beendeter Stream wird verworfen. Ein Ziel, das sich nicht auflösen lässt, wird alle 10 s neu nachgeschlagen.
 - **Firewall**: Die andere Seite sendet an `LocalPort` (Standard 62035), für UDP öffnen. Nur IPv4.
@@ -789,8 +789,8 @@ Enable = true
 | DMR (`[MMDVM]`) | M17 | ja | ja |
 | M17 | DMR (`[MMDVM]`) | ja | ja |
 | M17 | M17 | ja | ja |
-| DMR (`[MMDVM]`), M17 | DMR-Netz (`[MMDVMClient]` oder `[OpenBridge]` mit `PrivateCalls`) | ja | nein |
-| DMR-Netz (`[MMDVMClient]` oder `[OpenBridge]` mit `PrivateCalls`) | DMR (`[MMDVM]`), M17 | ja | nein |
+| DMR (`[MMDVM]`), M17 | DMR-Netz (`[MMDVMClient]` oder `[OpenBridge]` mit `PrivateCalls`) | ja | ja |
+| DMR-Netz (`[MMDVMClient]` oder `[OpenBridge]` mit `PrivateCalls`) | DMR (`[MMDVM]`), M17 | ja | ja |
 
 Stationen an anderen Protokollen und Anbindungen (D-Star, YSF, Kopplungen, Plugins) rufen nicht und werden nicht gerufen. Eine DMR-Station tastet einen privaten Ruf an die ID der anderen Station (Sprechgruppen und die Kommandos 4000 bis 4026 gelten wie sonst); eine M17-Station sendet an ihr Rufzeichen, mit oder ohne Zusatz (`N0CALL` erreicht `N0CALL-P`).
 
@@ -808,13 +808,13 @@ Stationen an anderen Protokollen und Anbindungen (D-Star, YSF, Kopplungen, Plugi
 
 ### Über ein DMR-Netz
 
-Mit `PrivateCalls = true` trägt eine [`[MMDVMClient]`](#mmdvmclient)-Verbindung oder die [`[OpenBridge]`](#openbridge)-Verbindung private Rufe in ihr Netz und von dort. Ein benannter Abschnitt nimmt den Schlüssel aus `[MMDVMClient]`. Ob das Netz private Rufe zu und von einem Hotspot oder über eine OpenBridge-Verbindung weiterleitet, entscheidet das Netz; trägt der andere Server keine, geht ein Ruf hinaus und niemand hört ihn.
+Mit `PrivateCalls = true` trägt eine [`[MMDVMClient]`](#mmdvmclient)-Verbindung oder die [`[OpenBridge]`](#openbridge)-Verbindung private Rufe und Textnachrichten in ihr Netz und von dort. Ein benannter Abschnitt nimmt den Schlüssel aus `[MMDVMClient]`. Ob das Netz private Rufe zu und von einem Hotspot oder über eine OpenBridge-Verbindung weiterleitet, entscheidet das Netz; trägt der andere Server keine, geht ein Ruf hinaus und niemand hört ihn.
 
 - **Hinaus**: Eine Station, die auf diesem Reflektor nicht gefunden wird, wird über die Verbindung gerufen, auf der sie zuletzt gehört wurde (auch in einem Gruppenruf), auf diesem Zeitschlitz. Eine auf keiner gehörte wird über die erste Verbindung gerufen, die steht und `PrivateCalls` hat: die MMDVMClient-Verbindungen in der Reihenfolge der Abschnitte, auf TS2, dann OpenBridge. Die gerufene Station braucht eine DMR-ID: die gewählte oder die, die die ID-Datenbank zum Rufzeichen nennt. Ob das Netz die Station kennt, kann das Log nicht sagen.
 - **Herein**: Ein privater Ruf aus dem Netz geht an eine Station dieses Reflektors, gefunden wie oben, oder nirgendwohin (`not reachable`). Er kommt nie auf ein Modul, egal an welche ID: Die Nummer einer zugeordneten Sprechgruppe und die Kommandos 4000 bis 4026 bewirken nichts. Einer, der nicht übertragen wird, wird auf einer FreeDMR-Verbindung gequencht. Er geht auch nie weiter in ein Netz, auch nicht in ein anderes.
 - **Zeitschlitz** (MMDVMClient): Ein hinausgehender Ruf hat seinen Zeitschlitz der Verbindung bis 5 s nach seinem Ende. So lange geht kein Gruppenruf auf diesem Slot hinaus, ein dann noch laufender folgt danach. Während ein Gruppenruf dort hinausgeht und 5 s danach wird ein privater Ruf als besetzt verworfen. Ein Ruf vom Master bekommt seinen Slot jederzeit und beendet den privaten Ruf, der dort hinausgeht; ein privater Ruf vom Master, der verworfen wird (`not reachable`), nicht. OpenBridge hat keine Zeitschlitze: Beliebig viele private Rufe laufen gleichzeitig, neben den Gruppenrufen.
 - **Verbindung weg**: Fällt sie aus oder schaltet ein Neuladen `PrivateCalls` ab, enden die Rufe darüber. Jedes Neuladen meldet die MMDVMClient-Verbindungen neu an und beendet damit auch ihre Rufe, die über OpenBridge laufen weiter. Eine FreeDMR-Verbindung ist weg, wenn 60 s nichts kam oder die andere Seite sie gestunnt hat, eine klassische hat kein Lebenszeichen und gilt als stehend. Ein FreeDMR-Server kann einen einzelnen Ruf mit seinem Source Quench beenden.
-- **Textnachrichten** gehen über keine dieser Verbindungen.
+- **Textnachrichten** gehen nach den Regeln oben über eine solche Verbindung, wenn `[Private] Messages` an ist: zwischen einem Hotspot und dem Netz unverändert (ins Netz mit allen Präambeln, zu einem Hotspot mit einer), zwischen dem Netz und einer M17-Station als Text, mit den Bestätigungen und bis zu drei Versuchen wie bei einem Funkgerät am Hotspot. `delivered` allein heißt an das Netz übergeben. Auf einer MMDVMClient-Verbindung belegt eine Nachricht den Zeitschlitz wie ein Ruf; ein Text von M17 behält ihn, bis das Funkgerät ihn bestätigt hat oder die drei Versuche vorbei sind (etwa 20 s, wenn niemand antwortet), und so lange geht kein Gruppenruf auf diesem Slot hinaus. Über OpenBridge laufen beliebig viele Nachrichten gleichzeitig. Eine Nachricht, die nicht übertragen wird, wird auf einer FreeDMR-Verbindung gequencht, und eine, die der FreeDMR-Server quencht, endet mit einer Zeile. Fällt die Verbindung aus, wird eine laufende Nachricht mit einer Zeile verworfen.
 
 ## Protokolle sperren
 

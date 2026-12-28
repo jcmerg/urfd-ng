@@ -36,12 +36,14 @@ import pytest
 import audio
 import floors
 from base import Admin, env_host
-from clients.dmr import MMDVMClient, data_message, encode_pcm, split_voice_burst
+from clients.dmr import MMDVMClient, data_response, encode_pcm, split_voice_burst
 from clients.dmr_master import DmrMaster
+from clients.dmr_text import Radio
 from clients.dstar import DExtraClient
 from clients.openbridge import OBPPeer, CLASSIC, FREEDMR, key20, sha1
-from test_private import (ALICE, BOB, CAROL, HANG, RELOAD, Air, assert_call, assert_private, background, call, cut,
-                          dropped, speech, terminators)
+from test_private import (ALICE, BOB, CALLSIGNS, CAROL, CONFIRMED, DL1GGG, GRACE, HANG, RELOAD, SMILE, TEXT, UNCONFIRMED, Air,
+                          Texts, assert_call, assert_lines, assert_message, assert_paced, assert_private, assert_silent, background,
+                          call, cut, dropped, got_packets, m17_packets, message, message_log, sms, speech, terminators, to_dmr, to_m17)
 
 A = env_host("URFD_A")
 NET = A.rsplit(".", 1)[0]
@@ -1105,6 +1107,10 @@ def test_private_off(private_link):
             assert_private(air, (ALICE, NINA, PAUL, BOB))
             assert len(dropped(air, "not reachable")) == 1 == len(air.private_log()), air.private_log()
             air.refused(BOB, 9001)
+            air.link.send_data(BOB, message(PAUL, BOB), src=PAUL)
+            air.refused(BOB, 9001, BOB)
+            assert_silent(air)
+            assert not message_log(air), air.private_log()
             # group calls as ever
             air.again()
             air.link.send_pcm(speech(1), src=PAUL, tg=9001)
@@ -1136,18 +1142,193 @@ def test_private_reload_in_call(private_link, way):
         air.refused(*([] if way == "out" else [to]))
 
 
+TO_LINK, FROM_LINK = "MMDVM -> OpenBridge", "OpenBridge -> MMDVM"
+
+
+def link_texts(test, link):
+    """Grace by M17 and the radios behind the link"""
+    return Texts(test, lambda name, *more: LinkAir(name, link, *more), (NINA, PAUL, GRACE))
+
+
 @private_phase
 @pytest.mark.needs_ambe
 def test_private_message(private_link):
-    """A text message goes neither to the network nor from it, one line each."""
+    """A message to the network with every preamble and the hotspot as the source repeater, and the
+    acknowledgement back; one from the network, of which the hotspot gets one preamble. No quench."""
     with LinkAir("message", private_link) as air:
-        air.alice.send_data(NINA, data_message(ALICE, NINA, bytes(48)))
-        air.link.send_data(BOB, data_message(PAUL, BOB, bytes(48)), src=PAUL)
-        time.sleep(HOLD + 1)
-        assert_private(air, (ALICE, NINA, PAUL, BOB))
-        assert not [c for c in air.hotspots for s in (1, 2) if c.data_packets(s)]
-        assert len([line for line in air.private_log() if "dropped: " in line]) == 2 == len(air.private_log()), air.private_log()
-        air.refused(BOB)
+        sent, ack, answer = message(ALICE, NINA, 5, preambles=16), data_response(NINA, ALICE), message(NINA, ALICE, 3, "3/4", preambles=16)
+        air.alice.send_data(NINA, sent)
+        time.sleep(0.15)
+        air.link.send_data(ALICE, ack, src=NINA)
+        time.sleep(0.3)
+        fd = air.link.dialect == FREEDMR
+        assert_message(air.link, ALICE, NINA, sent, slot=1, rptr=NETWORK_ID if fd else ALICE, network=True)
+        if fd:
+            assert {(r[5]["source_rptr"], r[5]["source_server"]) for r in air.link.received("DMRE", since=air.link.since)} == {(ALICE, NETWORK_ID)}
+        assert_message(air.alice, NINA, ALICE, ack)
+        time.sleep(HOLD)
+        air.alice.raw_rx = []
+        air.link.send_data(ALICE, answer, src=NINA, new_stream_ids=True)
+        time.sleep(HOLD)
+        assert_message(air.alice, NINA, ALICE, answer)
+        assert_private(air, (ALICE, NINA))
+        assert_silent(air, air.alice, air.link)
+        assert_lines(air, (TO_LINK, ALICE, NINA, ", 5 blocks, delivered"), (FROM_LINK, NINA, ALICE, ", 3 blocks, delivered"))
+        air.refused()
+
+
+@private_phase
+@pytest.mark.needs_ambe
+def test_private_message_refused(private_link):
+    """To nobody, to the number of a mapped TG and encrypted: a line for each message and a quench for
+    its stream."""
+    with LinkAir("message_refused", private_link) as air:
+        for to in (NOBODY, 9001):
+            air.link.send_data(to, message(PAUL, to), src=PAUL)
+        # another one of the same stream, right behind it
+        air.link.send_data(BOB, message(PAUL, BOB, sap=9) * 2, src=PAUL)
+        time.sleep(HOLD)
+        assert_private(air, (PAUL, BOB, NOBODY, 9001))
+        assert_silent(air, air.bob)
+        assert_lines(air, *[("OpenBridge -> ?", PAUL, to, " dropped: not reachable") for to in (NOBODY, 9001)], *[(FROM_LINK, PAUL, BOB, " dropped: encrypted")] * 2)
+        air.refused(NOBODY, 9001, BOB)
+
+
+@private_phase
+@pytest.mark.needs_ambe
+def test_private_message_at_once(private_link):
+    """The link has no timeslots: two messages out to one station, beside a call to it, and one in."""
+    with LinkAir("message_at_once", private_link) as air:
+        sent = {a: message(a, b, 25) for a, b in ((ALICE, NINA), (CAROL, NINA), (PAUL, BOB))}
+        c = background(call, air.alice, NINA, speech(1), slot=1)
+        jobs = [background(air.alice.send_data, NINA, sent[ALICE]), background(air.carol.send_data, NINA, sent[CAROL]),
+                background(air.link.send_data, BOB, sent[PAUL], src=PAUL)]
+        for t in jobs + [c]:
+            t.join()
+        time.sleep(HOLD)
+        got = {}
+        for p in air.link.data_packets(1):
+            got.setdefault(p["sid"], []).append(p)
+        assert sorted((p[0]["src"], [(b["dt"], b["burst"]) for b in p], [b["seq"] for b in p]) for p in got.values()) == [
+            (a, sent[a], list(range(len(sent[a])))) for a in (ALICE, CAROL)]
+        assert_message(air.bob, PAUL, BOB, sent[PAUL])
+        assert_private(air, (ALICE, CAROL, PAUL, BOB, NINA), {air.link: 1})
+        assert sorted(line.split("Private message ")[1] for line in message_log(air)) == sorted(
+            f"{sides} from {CALLSIGNS[a]} ({a}) to {CALLSIGNS[b]} ({b}), 25 blocks, delivered"
+            for sides, a, b in ((TO_LINK, ALICE, NINA), (TO_LINK, CAROL, NINA), (FROM_LINK, PAUL, BOB)))
+        air.refused()
+
+
+@private_phase
+@pytest.mark.needs_ambe
+def test_private_message_m17(private_link):
+    """Texts of the network's radio to an M17 station and back, with the acknowledgements; to two radios
+    at once; one that nobody confirms."""
+    with link_texts("message_m17", private_link) as t:
+        nina, paul = Radio(t.air.link, GRACE, slot=1), Radio(t.air.link, GRACE, slot=1)
+        nina.me, paul.me = NINA, PAUL
+        nina.send = lambda bursts: t.air.link.send_data(GRACE, bursts, src=NINA)
+        paul.send = lambda bursts: t.air.link.send_data(GRACE, bursts, src=PAUL)
+        nina.write(SMILE, number=9)
+        p, ack = nina.wait(), nina.wait()
+        assert p and p["response"] == 0x08 and ack and ack.get("tms_ack") and ack["number"] == 9, (p, ack)
+        assert_paced(p)
+        nina.respond(ack)
+        time.sleep(HOLD)
+        for radio in (nina, paul):
+            sms(t.grace, CALLSIGNS[radio.me], SMILE)
+        for radio in (nina, paul):
+            p = radio.wait()
+            assert p and p["text"] == SMILE and p["port"] == 4007, p
+            assert_paced(p)
+            radio.respond(p)
+        time.sleep(HOLD)
+        sms(t.grace, CALLSIGNS[PAUL])
+        tries = [paul.wait() for _ in range(3)]
+        assert all(tries) and [p["text"] for p in tries] == [TEXT] * 3, tries
+        assert not paul.wait(7)
+        t.air.refused()
+        n = len(SMILE)
+        t.check([SMILE], to_m17(f"{n} characters, delivered", NINA, "OpenBridge"), to_dmr(CONFIRMED, NINA, n, "OpenBridge"),
+                to_dmr(CONFIRMED, PAUL, n, "OpenBridge"), to_dmr(UNCONFIRMED, PAUL, side="OpenBridge"), but=[t.air.link], sender=NINA)
+
+
+@phase("py-private-freedmr")
+@pytest.mark.needs_ambe
+def test_private_message_quenched(private_link):
+    """The other end wants no more of a message, and of a text: nothing follows, one line for each."""
+    with link_texts("message_quenched", private_link) as t:
+        air = t.air
+        def quench():
+            time.sleep(1.0)
+            air.link.bcsq(NINA, bytes.fromhex(air.link.data_packets(1)[-1]["sid"]))
+            time.sleep(0.2)
+            return len(air.link.data_packets(1))
+        job = background(air.alice.send_data, NINA, message(ALICE, NINA, 40))
+        n = quench()
+        job.join()
+        assert 10 < n == len(air.link.data_packets(1)), n
+        time.sleep(HOLD)
+        sms(t.grace, CALLSIGNS[NINA], TEXT * 12)
+        n = quench()
+        time.sleep(7)
+        assert n == len(air.link.data_packets(1)), n
+        assert got_packets(air) == {}
+        assert_private(air, (ALICE, NINA, GRACE))
+        why = "dropped: the other end wants no more of it (source quench)"
+        assert_lines(air, (TO_LINK, ALICE, NINA, " " + why), ("M17 -> OpenBridge", DL1GGG, NINA, f", {12 * len(TEXT)} characters, {why}"))
+        assert not [line for line in air.log() if "quench" in line and "essage" not in line], air.log()
+
+
+@phase("py-private-freedmr")
+@pytest.mark.needs_ambe
+def test_private_message_hops(private_link):
+    """Too many hops, a stream ID in every packet: one line."""
+    with LinkAir("message_hops", private_link) as air:
+        air.link.hops = 20
+        try:
+            sent = message(PAUL, BOB)
+            air.link.send_data(BOB, sent, src=PAUL, new_stream_ids=True)
+        finally:
+            air.link.hops = 0
+        time.sleep(HOLD)
+        assert_private(air, (PAUL, BOB))
+        assert_silent(air)
+        assert_lines(air, ("OpenBridge -> ?", PAUL, BOB, " dropped: too many hops"))
+        air.refused(*[BOB] * len(sent))
+
+
+@private_phase
+@pytest.mark.needs_ambe
+@pytest.mark.parametrize("sid", ["same", "new"])
+def test_private_message_no_loop(private_link, sid):
+    """The network sends a message, a text and our acknowledgements back: nothing is delivered or answered again."""
+    with link_texts(f"message_no_loop_{sid}", private_link) as t:
+        air = t.air
+        radio = Radio(air.link, GRACE, slot=1)
+        radio.me = NINA
+        radio.send = lambda bursts: air.link.send_data(GRACE, bursts, src=NINA)
+        air.link.echo = sid
+        try:
+            sent = message(ALICE, NINA)
+            air.alice.send_data(NINA, sent)
+            time.sleep(HOLD)
+            text = f"Echo {sid}"    # the same one again within 30 s would be a repeat
+            radio.write(text)
+            assert radio.wait()["response"] == 0x08 and radio.wait()["tms_ack"]
+            time.sleep(HOLD)
+            sms(t.grace, CALLSIGNS[NINA])
+            p = radio.wait()
+            assert p and p["text"] == TEXT, p
+            radio.respond(p)
+            assert not radio.wait(7)
+        finally:
+            air.link.echo = None
+        assert got_packets(air) == {t.grace: m17_packets(CALLSIGNS[NINA], DL1GGG, text)}
+        assert_silent(air, air.link)
+        assert_private(air, (ALICE, NINA, GRACE))
+        back = [line for line in message_log(air) if "OpenBridge -> OpenBridge" in line]
+        assert (3 <= len(back) <= 4 if sid == "new" else not back) and len(message_log(air)) == 3 + len(back), message_log(air)
 
 
 @phase("py-private-freedmr")
@@ -1191,6 +1372,9 @@ def test_private_zz_stun(private_link):
         time.sleep(HOLD)
         assert_private(air, (ALICE, NINA, PAUL, BOB), {air.link: 1})
         assert len(dropped(air, "not reachable")) == 1 == len(dropped(air, "the other end stunned the link")), air.private_log()
+        air.link.send_data(BOB, message(PAUL, BOB), src=PAUL, new_stream_ids=True)
+        time.sleep(HOLD)
+        assert_lines(air, ("OpenBridge -> ?", PAUL, BOB, " dropped: the other end stunned the link"))
         assert not air.link.received(since=since), air.link.received(since=since)
 
 

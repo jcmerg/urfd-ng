@@ -15,12 +15,14 @@ import pytest
 import audio
 import floors
 from base import last_heard_list
-from clients.dmr import data_message, encode_pcm
+from clients.dmr import data_response, encode_pcm
 from clients.dmr_master import DmrMaster
+from clients.dmr_text import Radio
 from clients.ysf import YSFClient
-from test_private import (ALICE, BOB, CALLSIGNS, CAROL, DL1AAA, DL1GGG, DL1HHH, GRACE, HANG, HEIDI, HOLD, HOST, RELOAD,
-                          Air, assert_call, assert_m17, assert_private, background, call, cut, dropped, key_up, m17_call,
-                          speech, terminators)
+from test_private import (ALICE, BOB, CALLSIGNS, CAROL, CONFIRMED, DL1AAA, DL1GGG, DL1HHH, GRACE, HANG, HEIDI, HOLD, HOST,
+                          RELOAD, SMILE, TEXT, UNCONFIRMED, Air, Texts, assert_call, assert_lines, assert_m17, assert_message,
+                          assert_paced, assert_private, assert_silent, background, call, carried, cut, dropped, got_packets, key_up,
+                          m17_call, m17_packets, message, message_log, sms, speech, terminators, to_dmr, to_m17)
 
 NINA, OTTO, PAUL = 1234014, 1234015, 1234016
 NOBODY = 1234567
@@ -350,16 +352,245 @@ def test_link_reload_off_during_call(masters, way):
         assert_private(air, (ALICE, NINA, src, to), {air.net1: 1})
 
 
-def test_link_message(masters):
-    """A text message goes neither to a network nor from it, one line each."""
-    with Net("message", masters) as air:
-        air.alice.send_data(NINA, data_message(ALICE, NINA, bytes(48)))
-        air.net1.send_data(BOB, data_message(PAUL, BOB, bytes(48)), src=PAUL)
-        time.sleep(HOLD + 1)
-        assert_private(air, (ALICE, NINA, PAUL, BOB))
-        assert not [c for c in air.clients() for s in (1, 2) if hasattr(c, "data_packets") and c.data_packets(s)]
-        assert len([line for line in air.private_log() if "dropped: " in line]) == 2 == len(air.private_log()), air.private_log()
+# ------------------------------------------------------------------ text messages
 
+OUT, IN = "MMDVM -> MMDVMClient.NET1", "MMDVMClient.NET1 -> MMDVM"
+NOT_ON = " dropped: not reachable: it came in on a link and does not go out on one"
+
+
+def link_texts(test, masters):
+    """Grace by M17 and the radios of the networks"""
+    return Texts("link_" + test, lambda name, *more: Net(name.removeprefix("link_"), masters, *more), (NINA, PAUL, GRACE))
+
+
+def test_link_message(masters):
+    """A message of a radio to a station of the network, with every preamble, and the network's
+    acknowledgement back; then one from the network, of which a hotspot gets one preamble."""
+    with Net("message", masters) as air:
+        sent, ack, answer = message(ALICE, NINA, 5, preambles=16), data_response(NINA, ALICE), message(NINA, ALICE, 3, "3/4", preambles=16)
+        air.alice.send_data(NINA, sent)
+        time.sleep(0.15)
+        air.net1.send_data(ALICE, ack)
+        time.sleep(0.3)
+        assert_message(air.net1, ALICE, NINA, sent, network=True)
+        assert_message(air.alice, NINA, ALICE, ack)
+        time.sleep(HOLD)
+        assert_lines(air, (OUT, ALICE, NINA, ", 5 blocks, delivered"))
+        air.alice.raw_rx = []
+        air.net1.send_data(ALICE, answer)
+        time.sleep(HOLD)
+        assert_message(air.alice, NINA, ALICE, answer)
+        assert_private(air, (ALICE, NINA))
+        assert_silent(air, air.alice, air.net1)
+        assert_lines(air, (OUT, ALICE, NINA, ", 5 blocks, delivered"), (IN, NINA, ALICE, ", 3 blocks, delivered"))
+
+
+def test_link_message_in(masters):
+    """On the other timeslot, with a stream ID in each packet. To nobody here, to the number of a mapped
+    TG or to a hotspot command: nowhere, one line."""
+    with Net("message_in", masters) as air:
+        sent = message(PAUL, BOB, 4)
+        air.net1.send_data(BOB, sent, src=PAUL, slot=1, new_stream_ids=True)
+        time.sleep(HOLD)
+        assert_message(air.bob, PAUL, BOB, sent)
+        for to in (NOBODY, TG1, 4000):
+            air.net1.send_data(to, message(PAUL, to), src=PAUL)
+        time.sleep(HOLD)
+        assert_private(air, (PAUL, BOB, NOBODY, TG1, 4000))
+        assert_silent(air, air.bob)
+        assert_lines(air, (IN, PAUL, BOB, ", 4 blocks, delivered"),
+                     *[("MMDVMClient.NET1 -> ?", PAUL, to, " dropped: not reachable") for to in (NOBODY, TG1, 4000)])
+
+
+@pytest.mark.parametrize("sid", ["same", "new"])
+def test_link_message_no_loop(masters, sid):
+    """The network sends all that goes to it back: nothing of it is delivered or answered."""
+    with link_texts(f"message_no_loop_{sid}", masters) as t:
+        air = t.air
+        air.net1.echo = sid
+        try:
+            sent = message(ALICE, NINA)
+            air.alice.send_data(NINA, sent)
+            time.sleep(HOLD)
+            assert_message(air.net1, ALICE, NINA, sent, network=True)
+            radio = Radio(air.net1, GRACE)
+            text = f"Echo {sid}"    # the same one again within 30 s would be a repeat
+            radio.write(text)
+            assert radio.wait()["response"] == 0x08 and radio.wait()["tms_ack"]
+            time.sleep(HANG + 1)
+            sms(t.grace, CALLSIGNS[NINA])
+            p = radio.wait()
+            assert p and p["text"] == TEXT, p
+            radio.respond(p)
+            assert not radio.wait(HANG + 2)
+        finally:
+            air.net1.echo = None
+        assert got_packets(air) == {t.grace: m17_packets(CALLSIGNS[NINA], DL1GGG, text)}
+        assert_silent(air, air.net1)
+        assert_private(air, (ALICE, NINA, GRACE))
+        back = [line for line in message_log(air) if NOT_ON in line]
+        assert 3 <= len(back) <= 4 and len(message_log(air)) == 3 + len(back), message_log(air)
+
+
+def test_link_message_to_link(masters):
+    """Never from one network to the other, also when the station was heard there."""
+    with Net("message_to_link", masters) as air:
+        air.net2.send_data(NOBODY, message(OTTO, NOBODY), src=OTTO)
+        air.net1.send_data(OTTO, message(PAUL, OTTO), src=PAUL)
+        time.sleep(HOLD)
+        assert_private(air, (OTTO, PAUL, NOBODY))
+        assert_silent(air)
+        assert_lines(air, ("MMDVMClient.NET2 -> ?", OTTO, NOBODY, " dropped: not reachable"),
+                     ("MMDVMClient.NET1 -> MMDVMClient.NET2", PAUL, OTTO, NOT_ON))
+
+
+def test_link_message_to_m17(masters):
+    """A text of a network's radio reaches the M17 station, the radio gets what it waits for."""
+    with link_texts("message_to_m17", masters) as t:
+        radio = Radio(t.air.net1, GRACE)
+        radio.write(SMILE, number=9)
+        p, ack = radio.wait(), radio.wait()
+        assert p and (p["response"], p["ns"]) == (0x08, 0), p
+        assert ack and ack.get("tms_ack") and ack["number"] == 9, ack
+        assert_paced(p)
+        assert_paced(ack)
+        radio.respond(ack)
+        time.sleep(HOLD)
+        t.check([SMILE], to_m17(f"{len(SMILE)} characters, delivered", NINA, "MMDVMClient.NET1"), but=[t.air.net1], sender=NINA)
+
+
+def test_link_message_from_m17(masters):
+    """A text to a radio on the network, which confirms it, and a second one behind it that waits for
+    that; then one that nobody confirms: three tries, one line."""
+    with link_texts("message_from_m17", masters) as t:
+        radio = Radio(t.air.net1, GRACE)
+        for text in (SMILE, TEXT):
+            sms(t.grace, CALLSIGNS[NINA], text)
+        for text in (SMILE, TEXT):
+            p = radio.wait()
+            assert p and p["text"] == text and p["port"] == 4007, p
+            assert_paced(p)
+            radio.respond(p)
+            time.sleep(1.0)
+            radio.ack_text(p)
+            assert radio.wait()["response"] == 0x08
+        time.sleep(HOLD)
+        assert {g["rptr"] for g in t.air.net1.data_packets()} == {NET1_ID}
+        sms(t.grace, CALLSIGNS[NINA])
+        tries = [radio.wait() for _ in range(3)]
+        assert all(tries) and [p["text"] for p in tries] == [TEXT] * 3, tries
+        assert not radio.wait(7)
+        t.check([], *[to_dmr(end, NINA, n, "MMDVMClient.NET1") for end, n in ((CONFIRMED, len(SMILE)), (CONFIRMED, len(TEXT)), (UNCONFIRMED, len(TEXT)))],
+                but=[t.air.net1])
+
+
+def test_link_message_busy(masters):
+    """A group call has the timeslot: a message and a text are dropped. A message has it: neither a group
+    call nor a call of the same station goes out, and the message is whole."""
+    with link_texts("message_busy", masters) as t:
+        air, hear = t.air, [t.air.alice, t.air.bob, t.air.bob2, t.air.m17, t.grace, t.air.net1]
+        c = background(air.carol.send_pcm, speech(4))
+        air.on_air(air.net1, 0.5)
+        air.alice.send_data(NINA, message(ALICE, NINA))
+        sms(t.grace, CALLSIGNS[NINA])
+        c.join()
+        air.quiet(air.net1)
+        assert not air.net1.data_packets()
+        assert_lines(air, (OUT, ALICE, NINA, " dropped: busy"), ("M17 -> MMDVMClient.NET1", DL1GGG, NINA, f", {len(TEXT)} characters, dropped: busy"))
+        time.sleep(HANG + 1)
+        assert_private(air, (ALICE, NINA, GRACE), group=hear)
+        air.again()
+        sent = message(ALICE, NINA, 40)
+        c = background(air.alice.send_data, NINA, sent)
+        time.sleep(0.5)
+        call(air.alice, NINA, speech(0.4), slot=1)
+        air.carol.send_pcm(speech(1))
+        c.join()
+        time.sleep(HOLD)
+        assert_message(air.net1, ALICE, NINA, sent, network=True)
+        assert not air.heard(air.net1), air.caps[air.net1].summary()
+        assert len(dropped(air, "busy")) == 3 and message_log(air)[-1].endswith(", 40 blocks, delivered"), air.private_log()
+
+
+def test_link_message_master_wins(masters):
+    """A group call from the master takes the timeslot: the rest of the message does not go out."""
+    with Net("message_master_wins", masters) as air:
+        sent = message(ALICE, NINA, 30)
+        t = background(air.alice.send_data, NINA, sent)
+        time.sleep(0.6)
+        air.net1.send_pcm(speech(1), src=PAUL)
+        t.join()
+        time.sleep(HOLD)
+        got = [(p["dt"], p["burst"]) for p in air.net1.data_packets()]
+        assert 5 <= len(got) < 30 and got == sent[:len(got)], len(got)
+        assert_lines(air, (OUT, ALICE, NINA, " dropped: the called station talks itself"))
+
+
+@pytest.mark.parametrize("way", ["out", "in"])
+def test_link_message_encrypted(masters, way):
+    with Net(f"message_encrypted_{way}", masters) as air:
+        src, dst, caller, called, sides = ((ALICE, NINA, air.alice, air.net1, OUT) if way == "out" else (PAUL, BOB, air.net1, air.bob, IN))
+        sent = message(src, dst, sap=9)
+        caller.send_data(dst, sent, src=src)
+        time.sleep(HOLD)
+        # as far as the header, which announces the one that is missing
+        assert_message(called, src, dst, sent[:4], network=way == "out")
+        assert_private(air, (src, dst))
+        assert_lines(air, (sides, src, dst, " dropped: encrypted"))
+
+
+@pytest.mark.parametrize("way", ["out", "in"])
+def test_link_message_cut(masters, way):
+    """The connection goes down, and private calls are switched off, in the middle of a message: one line each."""
+    with Net(f"message_cut_{way}", masters) as air:
+        src, dst, caller, called, sides = ((ALICE, NINA, air.alice, air.net1, OUT) if way == "out" else (PAUL, BOB, air.net1, air.bob, IN))
+        sent = message(src, dst, 100)
+
+        def assert_cut():
+            got = [(p["dt"], p["burst"]) for p in called.data_packets()]
+            assert 5 <= len(got) < 80 and got == (sent if way == "out" else carried(sent))[:len(got)], len(got)
+            called.raw_rx = []
+        t = background(caller.send_data, dst, sent, src=src)
+        time.sleep(1.0)
+        air.net1.go_down()
+        t.join()
+        air.net1.come_up()
+        assert_cut()
+        assert air.net1.login() == "ok"
+        time.sleep(HANG)
+        t = background(caller.send_data, dst, sent, src=src)
+        time.sleep(1.0)
+        with private_calls_off():
+            t.join()
+            time.sleep(HOLD)
+            assert_cut()
+            # off: what goes out is not reachable, what comes in has no line
+            assert air.net1.login() == "ok"
+            air.alice.send_data(NINA, message(ALICE, NINA))
+            air.net1.send_data(BOB, message(PAUL, BOB), src=PAUL)
+            time.sleep(HOLD)
+        assert_private(air, (ALICE, NINA, PAUL, BOB))
+        assert_silent(air)
+        ends = ((" dropped: the called station's client is gone",) * 2 if way == "out" else
+                (" dropped: the connection to the network went down", " dropped: private calls were switched off"))
+        assert_lines(air, *[(sides, src, dst, end) for end in ends], ("MMDVM -> ?", ALICE, NINA, " dropped: not reachable"))
+
+
+def test_link_message_off(masters):
+    """Messages = false: one line, both ways."""
+    with RELOAD.ini_changed("[Private]\nMessages = false\n"):
+        time.sleep(1.0)     # the login of before is gone
+        with Net("message_off", masters) as air:
+            air.alice.send_data(NINA, message(ALICE, NINA))
+            air.net1.send_data(BOB, message(PAUL, BOB), src=PAUL)
+            time.sleep(HOLD)
+            assert_private(air, (ALICE, NINA, PAUL, BOB))
+            assert_silent(air)
+            assert_lines(air, ("MMDVM -> ?", ALICE, NINA, " dropped: messages are off"), ("MMDVMClient.NET1 -> ?", PAUL, BOB, " dropped: messages are off"))
+    time.sleep(1.0)
+
+
+# ------------------------------------------------------------------ not shown
 
 def test_link_not_listed(masters):
     """The connection's client for private calls shows in no list."""
