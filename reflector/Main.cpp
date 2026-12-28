@@ -41,6 +41,7 @@ CTCServer    g_TCServer;
 CAdminSocket g_AdminSocket;
 CCredentialStore g_Credentials;
 CPrivateCalls g_Private;
+CAccess      g_Access;
 
 ////////////////////////////////////////////////////////////////////////////////////////
 

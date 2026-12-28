@@ -166,6 +166,10 @@ bool CReflector::Start(void)
 			return true;
 	}
 
+	// who may listen and talk, before the protocols that ask
+	if (g_Access.Start())
+		return true;
+
 	// echo module
 	if (g_Configure.Contains(g_Keys.echo.module)
 		&& (!g_Configure.Contains(g_Keys.echo.enable) || g_Configure.GetBoolean(g_Keys.echo.enable)))
@@ -385,6 +389,7 @@ void CReflector::ReloadConfig(const std::string &configPath)
 				}
 
 		g_Private.Reload();
+		g_Access.Reload();
 
 		std::cout << "Configuration reloaded successfully" << std::endl;
 	}
@@ -401,6 +406,7 @@ void CReflector::Stop(void)
 	// stop admin socket and WebSocket
 	g_AdminSocket.Stop();
 	CNotifierManager::Instance().Stop();
+	g_Access.Stop();
 
 	// stop & delete all threads
 	keep_running = false;
@@ -613,6 +619,17 @@ std::shared_ptr<CPacketStream> CReflector::OpenStream(std::unique_ptr<CDvHeaderP
 				std::cout << "Module " << target << " is closed to " << g_GateKeeper.ProtocolName(client->GetProtocol()) << ", rejecting stream from " << client->GetCallsign() << std::endl;
 			return nullptr;
 		}
+
+		// the rules of [Access]: the client on the module, and the station that talks
+		if (' ' == target && client->IsRefused())
+			return nullptr;
+		const auto may = g_Access.MayTalk(DvHeader->GetMyCallsign(), *client, target);
+		if (CAccess::EAnswer::yes != may)
+		{
+			if (CAccess::EAnswer::no == may && logReject())
+				std::cout << "Access: " << DvHeader->GetMyCallsign() << " may not talk on module " << target << ", rejecting stream from " << client->GetCallsign() << std::endl;
+			return nullptr;
+		}
 	}
 
 	// check if module needs a transcoder and if it's connected; with Modules = auto
@@ -799,6 +816,16 @@ bool CReflector::IsModuleOpenTo(char module, EProtocol p) const
 	std::shared_lock<std::shared_mutex> lock(m_ModuleProtocolsMutex);
 	const auto it = m_ModuleProtocols.find(module);
 	return it == m_ModuleProtocols.end() || it->second.count(p) > 0;
+}
+
+bool CReflector::ShowsHeard(char module, const std::shared_ptr<CClient> &client, const CCallsign &my) const
+{
+	if (!client)
+		return true;
+	if (module == ' ')
+		module = client->GetReflectorModule();
+	return IsModuleOpenTo(module, client->GetProtocol()) && (module != ' ' || !client->IsRefused())
+		&& CAccess::EAnswer::yes == g_Access.MayTalk(my, *client, module);
 }
 
 bool CReflector::MayLinkModule(char module, EProtocol p) const

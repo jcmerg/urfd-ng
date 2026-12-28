@@ -295,6 +295,24 @@ void CG3Protocol::ConfigTask(void)
 				Buffer.data()[3] = 0x01; // reject
 			}
 
+			// the terminal at this address on the module
+			if (Buffer.data()[3] == 0x00)
+			{
+				auto may = CAccess::EAnswer::yes;
+				CClients *clients = g_Reflector.GetClients();
+				for (const auto &client : clients->OfProtocol(EProtocol::g3))
+					if (client->GetIp().GetAddr() == Ip.GetAddr())
+					{
+						may = g_Access.MayListen(client->GetCallsign(), EProtocol::g3, module, Ip);
+						break;
+					}
+				g_Reflector.ReleaseClients();
+				if (CAccess::EAnswer::pending == may)
+					return;
+				if (CAccess::EAnswer::no == may)
+					Buffer.data()[3] = 0x01; // reject
+			}
+
 			// UR
 			Buffer.resize(8);
 			Buffer.Append((uint8_t *)(const char *)Call, CALLSIGN_LEN - 1);
@@ -554,7 +572,7 @@ void CG3Protocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header, c
 				if (client->GetReflectorModule() != rpt2.GetCSModule())
 				{
 					auto new_module = rpt2.GetCSModule();
-					if (m_Options.ModuleAllowed(new_module))
+					if (m_Options.ModuleAllowed(new_module) && CAccess::EAnswer::yes == g_Access.MayListen(client->GetCallsign(), EProtocol::g3, new_module, Ip))
 					{
 						client->SetReflectorModule(new_module);
 					}
@@ -576,7 +594,7 @@ void CG3Protocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header, c
 				}
 
 				// update last heard
-				if ( stream || g_Reflector.ShowsHeard(rpt2.GetCSModule(), client) )
+				if ( stream || g_Reflector.ShowsHeard(rpt2.GetCSModule(), client, my) )
 				{
 					g_Reflector.GetUsers()->Hearing(my, rpt1, rpt2, "G3");
 					g_Reflector.ReleaseUsers();

@@ -121,6 +121,8 @@ public:
 	// the client is about to be removed (CClients::RemoveClient calls it): the calls to
 	// it end at once, those from it at its protocol's next CheckStreamsTimeout
 	void ClientGone(const CClient &);
+	// cuts the calls whose caller may not talk any more ([Access], module '-')
+	void CheckAccess(void);
 	// whether a tcd may connect for this channel: enabled and below [Private] Channels
 	bool AcceptsChannel(char code) const { return m_Enabled && IsPrivateCode(code) && PrivateIndex(code) < m_Channels; }
 	bool IsStreamIdOpen(uint16_t) const;

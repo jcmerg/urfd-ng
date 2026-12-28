@@ -44,12 +44,13 @@ t_private_ids : t_private_ids.cpp ../../reflector/PrivateIds.h check.h
 t_access_rules : t_access_rules.cpp ../../reflector/AccessRules.cpp ../../reflector/AccessRules.h check.h
 	$(CXX) $(CXXFLAGS) -o $@ t_access_rules.cpp ../../reflector/AccessRules.cpp
 
-# the [Private] section needs reflector/inicheck, built beforehand
+# the [Private] and [Access] sections need reflector/inicheck, built beforehand
 INICHECK = ../../reflector/inicheck
 
 check : $(TESTS)
 	@for t in $(TESTS); do ./$$t || exit 1; done
 	@./inicheck_private.sh $(INICHECK)
+	@./inicheck_access.sh $(INICHECK)
 	@echo all checks passed
 
 clean :

@@ -1,0 +1,290 @@
+"""Group access: [Access] of urfd-a, who may listen and talk (rules in urfd.ini).
+
+Stack: E2E_VARIANT=access (config-variants/access). tools/access_run.sh runs this file and sends
+urfd-a the SIGHUP a test asks for (ACCESS_CTL). S and T are not transcoded; the tests on A and
+those with DMR audio need an AMBE codec plugin. Results: /e2e/out/results/access/<test>.json.
+"""
+import json
+import os
+import threading
+import time
+
+import numpy as np
+import pytest
+
+import audio
+from base import Admin, ConnectError, env_host
+from clients.dmr import DMRPlusClient, MMDVMClient
+from clients.dstar import DCSClient, DExtraClient, DPlusClient
+from clients.m17 import M17Client
+from clients.nxdn import NXDNClient
+from clients.p25 import P25Client
+from clients.svx import SvxClient
+from clients.ysf import YSFClient
+from reload import Reload
+
+HOST = env_host("URFD_A")
+OUT = "/e2e/out/results/access"
+RELOAD = Reload(os.environ.get("ACCESS_CTL", ""))
+TG_S, TG_T = 4019, 4020
+
+
+def save(name, res):
+    os.makedirs(OUT, exist_ok=True)
+    with open(f"{OUT}/{name}.json", "w") as f:
+        json.dump(res, f, indent=1, default=str)
+
+
+def speech(seconds=2.0):
+    n = int(seconds * audio.FS)
+    pcm = audio.load_fixture("en_male")
+    pcm = np.tile(pcm, n // len(pcm) + 1)
+    pcm = np.asarray(pcm[:n], dtype="int16")
+    return pcm[: n - n % (6 * audio.FRAME)]
+
+
+def log_lines(text, n=300):
+    return [line for line in Admin(HOST).cmd("log", lines=n).get("lines", []) if text in line]
+
+
+class Links:
+    """The clients of a test, linked, and all of them gone at its end."""
+
+    def __init__(self):
+        self.clients = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        for c in self.clients:
+            try:
+                c.disconnect()
+            except Exception:
+                pass
+        time.sleep(0.3)
+
+    def add(self, client):
+        self.clients.append(client)
+        client.connect()
+        return client
+
+    def m17(self, callsign, module, listen=False):
+        return self.add(M17Client(HOST, callsign=callsign, module=module, listen=listen))
+
+    def hotspot(self, dmrid, callsign, module, **kw):
+        kw.setdefault("autolink", False)
+        return self.add(MMDVMClient(HOST, dmrid=dmrid, callsign=callsign, module=module, password="secret", **kw))
+
+
+def heard(talk, *listeners):
+    """What each of the listeners hears of a transmission: seconds of it, 0 for none."""
+    time.sleep(0.3)
+    for c in listeners:
+        c.start_capture()
+    talk()
+    time.sleep(2.0)
+    caps = [c.stop_capture() for c in listeners]
+    return [round(sum(s.t_end - s.t_start for s in c.streams), 1) if any(len(s.frames) > 5 for s in c.streams) else 0
+            for c in caps]
+
+
+def test_m17_link():
+    with Links() as on:
+        with pytest.raises(ConnectError, match="NACK"):
+            on.m17("DL1BBB", "S")
+        on.m17("DL1BBB", "T")
+    assert log_lines("DL1BBB") and log_lines("may not listen on module S")
+    assert Admin(HOST).cmd("access_status")["rules"] == 7
+
+
+@pytest.mark.parametrize("cls,kw", [(DExtraClient, {"gw_module": "E"}), (DCSClient, {"gw_module": "E"}),
+                                    (DMRPlusClient, {"dmrid": 1234005})])
+def test_other_links(cls, kw):
+    with Links() as on:
+        with pytest.raises(ConnectError):
+            on.add(cls(HOST, module="S", callsign="DL1EEE", **kw))
+        on.add(cls(HOST, module="T", callsign="DL1EEE", **kw))
+
+
+def test_listener_does_not_talk():
+    with Links() as on:
+        listener, other = on.m17("DL1CCC", "T"), on.m17("DL1AAA", "T")
+        hears = heard(lambda: other.send_pcm(speech()), listener)
+        talks = heard(lambda: listener.send_pcm(speech()), other)
+        other.packets.clear()
+        listener.send_packet(b"hello\0")
+        time.sleep(0.5)
+        packets = len(other.packets)
+        other.send_packet(b"hello\0")
+        time.sleep(0.5)
+        got = len(listener.packets)
+    lines = log_lines("may not talk on module T")
+    save("listener", {"hears": hears, "talks": talks, "packets": packets, "got": got, "log": lines})
+    assert hears[0] > 1 and talks == [0] and packets == 0 and got == 1
+    assert len(lines) == 1, lines
+
+
+def test_private_message():
+    with Links() as on:
+        refused, allowed, to = on.m17("DL1GGG", "T"), on.m17("DL1AAA", "T"), on.m17("DL1HHH", "T")
+        refused.send_packet(b"hello\0", dst="DL1HHH")
+        time.sleep(0.5)
+        none = len(to.packets)
+        allowed.send_packet(b"hello\0", dst="DL1HHH")
+        time.sleep(0.5)
+        one = len(to.packets)
+    assert (none, one) == (0, 1)
+    assert log_lines("the station may not talk (Access)")
+
+
+@pytest.mark.needs_ambe
+@pytest.mark.parametrize("static", [True, False])
+def test_hotspot_loses_one_module(static):
+    """TGs on S and T: the rule against S takes S alone, and it hears S again once the rule is gone."""
+    options = f"TS1={TG_S};TS2={TG_T}" if static else None
+    with Links() as on:
+        dave = on.hotspot(1234004, "DL1DDD", "T", send_options=options)
+        bob = on.hotspot(1234002, "DL1BBB", "T")
+        alice = on.hotspot(1234001, "DL1AAA", "S")
+        if not static:
+            dave.link(TG_S, 1)
+            dave.link(TG_T, 2)
+        s = heard(lambda: alice.send_pcm(speech(), tg=TG_S), dave)
+        t = heard(lambda: bob.send_pcm(speech(), tg=TG_T), dave)
+        # its call to S is dropped, it does not go out on T
+        back = heard(lambda: dave.send_pcm(speech(), tg=TG_S, slot=2), alice, bob)
+        res = {"s": s, "t": t, "back": back}
+        if static:
+            with RELOAD.ini_changed("[Access]\nRule3 = -\n"):
+                time.sleep(2)
+                res["without"] = heard(lambda: alice.send_pcm(speech(), tg=TG_S), dave)
+            time.sleep(2)
+            res["with"] = heard(lambda: alice.send_pcm(speech(), tg=TG_S), dave)
+            res["t again"] = heard(lambda: bob.send_pcm(speech(), tg=TG_T), dave)
+        save(f"hotspot_{'static' if static else 'dynamic'}", res)
+        assert s == [0] and t[0] > 1 and back == [0, 0], res
+        if static:
+            assert res["without"][0] > 1 and res["with"] == [0] and res["t again"][0] > 1, res
+
+
+def utc(seconds):
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() + seconds))
+
+
+def test_until_cuts_the_talker():
+    """Default = listen and a rule that lets the station talk until in the middle of its transmission."""
+    with Links() as on:
+        talker, listener = on.m17("DL1AAA", "T"), on.m17("DL1HHH", "T", listen=True)
+        frames = speech(9.0)
+        audio.encode("c2_3200", frames)
+        with RELOAD.ini_changed(f"[Access]\nDefault = listen\n+Rule20 = DL1AAA; until={utc(6)}\n"):
+            first = heard(lambda: talker.send_pcm(frames), listener)
+            again = heard(lambda: talker.send_pcm(speech()), listener)
+        time.sleep(1.5)
+        after = heard(lambda: talker.send_pcm(speech()), listener)
+    lines = log_lines("cut, not allowed any more (Access)")
+    save("until", {"first": first, "again": again, "after": after, "log": lines})
+    assert 2 < first[0] < 7.5 and again == [0] and after[0] > 1 and lines
+
+
+def test_reload_unlinks():
+    """A reload with a rule against linked stations: they are told, and a talker is cut."""
+    with Links() as on:
+        stations = [on.m17("DL1AAA", "T"),
+                    on.add(DExtraClient(HOST, module="T", callsign="DL1FFF", gw_module="F")),
+                    on.add(DCSClient(HOST, module="T", callsign="DL1FFF", gw_module="F"))]
+        other = on.m17("DL1HHH", "T")
+        with RELOAD.ini_changed("[Access]\n+Rule20 = DL1AAA; modules=T; listen=no\n+Rule21 = DL1FFF; modules=T; listen=no\n"):
+            end = time.monotonic() + 12
+            while time.monotonic() < end and (stations[0].linked or len(log_lines("DL1FFF")) == 0
+                                              or len(log_lines("is no longer allowed to link")) < 3):
+                time.sleep(0.3)
+            gone = log_lines("is no longer allowed to link")
+            assert not stations[0].linked and len(gone) >= 3, gone
+            assert other.linked
+            with pytest.raises(ConnectError, match="NACK"):
+                on.m17("DL1AAA", "T")
+        time.sleep(1.5)
+        on.m17("DL1AAA", "T")
+
+
+def test_bad_reload_keeps_the_rules():
+    with RELOAD.ini_changed("[Access]\n+Rule20 = DL1AAA; talk=ask\n"):
+        assert Admin(HOST).cmd("access_status")["rules"] == 7
+        with Links() as on, pytest.raises(ConnectError):
+            on.m17("DL1BBB", "S")
+
+
+LISTENERS = {
+    "ysf": lambda cs: YSFClient(HOST, callsign=cs),
+    "nxdn": lambda cs: NXDNClient(HOST, callsign=cs),
+    "p25": lambda cs: P25Client(HOST, callsign=cs),
+    "dplus": lambda cs: DPlusClient(HOST, callsign=cs, module="A", gw_module="I", filter_module=False),
+    "svx": lambda cs: SvxClient(HOST, callsign=cs, tg=9001),
+}
+
+
+@pytest.mark.needs_ambe
+@pytest.mark.parametrize("mode", LISTENERS)
+def test_autolinked_does_not_hear(mode):
+    """The ones that have no link request to refuse: silent on A, and heard again without the rule."""
+    refused, allowed = ("DL1CCC", "DL1AAA") if mode == "svx" else ("DL1III", "DL1JJJ")
+    rule = 6 if mode == "svx" else 7
+    with Links() as on:
+        clients = [on.add(LISTENERS[mode](cs)) for cs in (refused, allowed)]
+        talker = on.m17("DL1HHH", "A")
+        time.sleep(1)
+        res = {"rule": heard(lambda: talker.send_pcm(speech()), *clients)}
+        with RELOAD.ini_changed(f"[Access]\nRule{rule} = -\n"):
+            time.sleep(2)
+            res["without"] = heard(lambda: talker.send_pcm(speech()), *clients)
+        time.sleep(2)
+        res["again"] = heard(lambda: talker.send_pcm(speech()), *clients)
+    save(f"autolink_{mode}", res)
+    for when in ("rule", "again"):
+        assert res[when][0] == 0 and res[when][1] > 1, res
+    assert min(res["without"]) > 1, res
+
+
+@pytest.mark.needs_ambe
+def test_svx_node_does_not_talk():
+    """A node that may not talk reaches neither the module nor the other nodes on the TG."""
+    with Links() as on:
+        node, other = (on.add(SvxClient(HOST, callsign=cs, tg=9001)) for cs in ("DL1CCC", "DL1AAA"))
+        m17 = on.m17("DL1HHH", "A", listen=True)
+        time.sleep(0.5)
+        res = heard(lambda: node.send_pcm(speech()), other, m17)
+    assert res == [0, 0], res
+
+
+@pytest.mark.needs_ambe
+def test_svx_talker_is_cut():
+    """A reload that forbids it in the middle of its transmission: the other nodes lose it, too."""
+    with Links() as on:
+        node, other = (on.add(SvxClient(HOST, callsign=cs, tg=9001)) for cs in ("DL1BBB", "DL1AAA"))
+        m17 = on.m17("DL1HHH", "A", listen=True)
+        pcm = speech(12.0)
+        time.sleep(0.5)
+        for c in (other, m17):
+            c.start_capture()
+        talk = threading.Thread(target=node.send_pcm, args=(pcm,))
+        talk.start()
+        time.sleep(3)
+        with RELOAD.ini_changed("[Access]\n+Rule20 = DL1BBB; mode=SVXServer; modules=A; talk=no\n"):
+            talk.join()
+            time.sleep(2)
+            res = [round(sum(s.t_end - s.t_start for s in c.stop_capture().streams), 1) for c in (other, m17)]
+    save("svx_cut", {"seconds": res})
+    assert all(2 < r < 8 for r in res), res
+
+
+def test_dplus_login():
+    """It names no module: refused only when the station may listen on none."""
+    def login():
+        with Links() as on:
+            on.add(DPlusClient(HOST, callsign="DL1FFF", module="T", gw_module="F"))
+    login()
+    with RELOAD.ini_changed("[Access]\n+Rule20 = DL1FFF; mode=DPlus; listen=no\n"):
+        with pytest.raises(ConnectError, match="login refused"):
+            login()

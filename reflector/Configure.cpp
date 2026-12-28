@@ -42,6 +42,7 @@
 #include "MmdvmClientConfig.h"
 #include "ProtocolNames.h"
 #include "PrivateIds.h"
+#include "AccessRules.h"
 
 // ini file keywords
 #define JAUTOLINKMODULE          "AutoLinkModule"
@@ -108,6 +109,7 @@
 #define JDHT                     "DHT"
 #define JAPRS                    "APRS"
 #define JPRIVATE                 "Private"
+#define JACCESS                  "Access"
 #define JWHITELISTPATH           "WhitelistPath"
 #define JXMLPATH                 "XmlPath"
 #define JYSF                     "YSF"
@@ -218,6 +220,7 @@ bool CConfigure::ReadData(const std::string &path)
 	unsigned cliInstance = 1;	// [MMDVMClient<n>] being read
 	unsigned cliNamed = 0;		// [MMDVMClient.<name>] sections so far, instances 2, 3, ...
 	bool cliNumbered = false;	// an [MMDVMClient2] ... [MMDVMClient9] seen
+	std::map<unsigned, std::pair<unsigned, std::string>> accessRules;	// [Access] Rule<n>: line, text
 	CIniSections extra;			// the sections urfd does not know, for the plugins
 	std::string extraName;
 
@@ -356,6 +359,11 @@ bool CConfigure::ReadData(const std::string &path)
 				section = ESection::aprs;
 			else if (0 == hname.compare(JPRIVATE))
 				section = ESection::priv;
+			else if (0 == hname.compare(JACCESS))
+			{
+				section = ESection::access;
+				data[g_Keys.access.enable] = true;
+			}
 			else if (0 == hname.compare(JDCSCLIENT))
 				section = ESection::dcsclient;
 			else if (0 == hname.compare(JOPENBRIDGE))
@@ -1219,6 +1227,40 @@ bool CConfigure::ReadData(const std::string &path)
 						data[g_Keys.priv.messageformat] = f;
 					else
 						std::cerr << "ERROR: line #" << counter << ": [" << JPRIVATE << "] MessageFormat = " << value << ": only motorola or standard is known, motorola it is" << std::endl;
+				}
+				else
+					badParam(key);
+				break;
+			case ESection::access:
+				if (0 == key.compare("Backend"))
+				{
+					std::string b(value);
+					for (auto &c : b) c = char(std::tolower((unsigned char)c));
+					if (b != "ini")
+					{
+						std::cerr << "ERROR: line #" << counter << ": [" << JACCESS << "] Backend = " << value << ": only ini is known" << std::endl;
+						rval = true;
+					}
+					data[g_Keys.access.backend] = b;
+				}
+				else if (0 == key.compare("Default"))
+				{
+					std::string d(value);
+					for (auto &c : d) c = char(std::tolower((unsigned char)c));
+					if (d != "allow" && d != "listen" && d != "deny")
+					{
+						std::cerr << "ERROR: line #" << counter << ": [" << JACCESS << "] Default = " << value << ": allow, listen or deny" << std::endl;
+						rval = true;
+					}
+					data[g_Keys.access.fallback] = d;
+				}
+				else if (key.size() > 4 && key.size() <= 10 && 0 == key.compare(0, 4, "Rule") && std::all_of(key.begin() + 4, key.end(), [](unsigned char c) { return std::isdigit(c); }))
+				{
+					if (!accessRules.emplace(unsigned(std::stoul(key.substr(4))), std::make_pair(counter, value)).second)
+					{
+						std::cerr << "ERROR: line #" << counter << ": [" << JACCESS << "] " << key << " is there twice" << std::endl;
+						rval = true;
+					}
 				}
 				else
 					badParam(key);
@@ -2289,6 +2331,9 @@ bool CConfigure::ReadData(const std::string &path)
 			std::cout << "NOTE: [" << sec.first << "] is no section of urfd, perhaps one of a plugin: not checked here" << std::endl;
 	}
 
+	// [Access]: after the plugins, whose protocol names count too
+	checkAccess(accessRules, rval);
+
 	// [Modules] Protocols<M>: after the plugins, whose names count too
 	if (data.contains(g_Keys.modules.modules))
 	{
@@ -2570,6 +2615,43 @@ void CConfigure::checkPrivate()
 		if (!data.contains(key))
 			data[key] = def;
 	}
+}
+
+void CConfigure::checkAccess(const std::map<unsigned, std::pair<unsigned, std::string>> &rules, bool &rval)
+{
+	const auto &k = g_Keys.access;
+	const std::pair<const std::string &, nlohmann::json> defaults[] = { { k.enable, false }, { k.backend, "ini" }, { k.fallback, "allow" } };
+	for (const auto &[key, def] : defaults)
+	{
+		if (!data.contains(key))
+			data[key] = def;
+	}
+	std::string list;
+	for (const auto &[number, line] : rules)
+	{
+		const std::string where = "line #" + std::to_string(line.first) + ": [" + JACCESS + "] Rule" + std::to_string(number) + ": ";
+		SAccessRule rule;
+		std::string err;
+		const bool parsed = ParseAccessRule(line.second, rule, err);
+		if (parsed && (EAccess::ask == rule.listen || EAccess::ask == rule.talk))
+			err = "ask needs Service";
+		else if (parsed && rule.mode != "*" && EProtocol::none == FindProtocolName(rule.mode))
+		{
+			// inicheck loads no plugin
+			if (PluginHook)
+				err = "unknown protocol " + rule.mode;
+			else
+				std::cout << "NOTE: " << where << rule.mode << " is no protocol of urfd, perhaps one of a plugin: not checked here" << std::endl;
+		}
+		if (!err.empty())
+		{
+			std::cerr << "ERROR: " << where << err << std::endl;
+			rval = true;
+			continue;
+		}
+		list += line.second + '\n';
+	}
+	data[k.rules] = list;
 }
 
 // "host:port", "[v6]:port": true when it is one

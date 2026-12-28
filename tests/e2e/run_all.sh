@@ -3,7 +3,7 @@
 # cross-protocol matrix and the reflector link tests. Results: out/results/.
 #
 #   ./run_all.sh            all groups, one after the other
-#   ./run_all.sh dmr svx    only these groups (dstar dmr ysfnxdn ysfvw p25m17usrp svx lost ambe ambemany ambe3000 report obp dcszero standby multiref tcdcodecs modaccess aprs private matrix matrix6 links links6 ipv6 ipv4only asan)
+#   ./run_all.sh dmr svx    only these groups (dstar dmr ysfnxdn ysfvw p25m17usrp svx lost ambe ambemany ambe3000 report obp dcszero standby multiref tcdcodecs modaccess access aprs private matrix matrix6 links links6 ipv6 ipv4only asan)
 #   ./run_all.sh -p ...     the groups at once, each in its stack (output in out/logs/<group>.log, a summary at the end),
 #                           at most E2E_MAX_PARALLEL stacks at a time (default 4, 0: all): each has two tcd
 #                           coding in software and a runner rating with PESQ, more starve each other's timing
@@ -33,6 +33,8 @@
 # configuration op25, nop25, nobuiltin (tools/tcdcodecs_run.sh, tests/test_tcdcodecs.py).
 # modaccess: module P open to M17 only ([Modules] ProtocolsP) and HideUnlisted = P
 # (config-variants/modaccess, tests/test_module_access.py).
+# access: [Access], who may listen and talk, on modules S, T and A, with reloads
+# (config-variants/access, tools/access_run.sh, tests/test_access.py).
 # aprs: urfd-a's [APRS] upload to a pretend APRS-IS server in the runner, a SIGHUP of urfd-a
 # from the host when a test asks (config-variants/aprs, tools/aprs_run.sh, tests/test_aprs.py).
 # private: private calls ([Private]) between hotspots and M17 clients, a listener on every side, in phases
@@ -61,7 +63,7 @@ done
 shift $((OPTIND - 1))
 groups=("$@")
 if [ ${#groups[@]} -eq 0 ]; then
-    groups=(dstar dmr ysfnxdn ysfvw p25m17usrp svx lost ambe ambemany ambe3000 report obp dcszero standby multiref tcdcodecs modaccess aprs private ipv6
+    groups=(dstar dmr ysfnxdn ysfvw p25m17usrp svx lost ambe ambemany ambe3000 report obp dcszero standby multiref tcdcodecs modaccess access aprs private ipv6
             ${E2E_PLUGIN_GROUPS[@]+"${E2E_PLUGIN_GROUPS[@]}"})
     [ -n "$quick" ] || groups+=(matrix links)
 fi
@@ -95,7 +97,7 @@ run_group() {
     # asan: the sanitizer images for every ./stack.sh of this group (an environment of its own)
     local E2E_ASAN=""; [ "$g" = asan ] && E2E_ASAN=1 && rm -rf "out/e2e-$g"
     export E2E_ASAN
-    case "$g" in ipv4only|modaccess|aprs|private) E2E_VARIANT=$g ./stack.sh up "$g" $octet >/dev/null;; *) ./stack.sh up "$g" $octet >/dev/null;; esac
+    case "$g" in ipv4only|modaccess|access|aprs|private) E2E_VARIANT=$g ./stack.sh up "$g" $octet >/dev/null;; *) ./stack.sh up "$g" $octet >/dev/null;; esac
     tools/wait_ready.sh "$g"
     # a plugin group's host helper, for as long as the group runs (TERM then reaches only the
     # script itself: a watcher that starts children traps TERM and stops them)
@@ -145,6 +147,7 @@ run_group() {
         standby) tools/standby_run.sh "$g" || rc=1 ;;
         multiref) tools/multiref_run.sh "$g" || rc=1 ;;
         tcdcodecs) tools/tcdcodecs_run.sh "$g" || rc=1 ;;
+        access) tools/access_run.sh "$g" || rc=1 ;;
         aprs)   tools/aprs_run.sh "$g" || rc=1 ;;
         private) tools/private_run.sh "$g" || rc=1 ;;
         ambe3000) AMBE_DEVICES=6 AMBE_KIND=3000 ./stack.sh exec "$g" pytest -q "tests/$(testfile "$g")" -p no:cacheprovider || rc=1 ;;

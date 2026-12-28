@@ -84,6 +84,7 @@ private:
 	nlohmann::json CmdSvxsPeerList(void);
 	nlohmann::json CmdCredentialsFlush(const nlohmann::json &cmd);
 	nlohmann::json CmdCredentialsStatus(void);
+	nlohmann::json CmdAccessStatus(void);
 
 	// MMDVM Server user management
 	nlohmann::json CmdMmdvmUserAdd(const nlohmann::json &cmd);

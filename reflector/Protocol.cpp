@@ -415,8 +415,13 @@ void CProtocol::CheckStreamsTimeout(void)
 				g_Private.Cut(it->second->GetModule(), "cut after " + std::to_string(it->second->GetMaxTx()) + " s (MaxTx)");
 			}
 			else
-				std::cout << "Stream of " << it->second->GetUserCallsign() << " on module " << it->second->GetModule()
-						  << " cut after " << it->second->GetMaxTx() << " s (MaxTx)" << std::endl;
+			{
+				std::cout << "Stream of " << it->second->GetUserCallsign() << " on module " << it->second->GetModule();
+				if ( it->second->IsCut() )
+					std::cout << " cut, not allowed any more (Access)" << std::endl;
+				else
+					std::cout << " cut after " << it->second->GetMaxTx() << " s (MaxTx)" << std::endl;
+			}
 			// a station waits for its PTT release; a peer or a connector carries others
 			// too, its next stream is taken (an AllStar node is one station)
 			if ( owner && !it->second->IsPrivate() && !owner->IsPeer() && (!owner->IsLink() || owner->GetProtocol() == EProtocol::usrp) )

@@ -59,7 +59,8 @@ void CClients::AddClient(std::shared_ptr<CClient> client)
 		}
 	}
 
-	// and append
+	// and append, with the modules it may listen on
+	client->CheckAccess(true);
 	m_Clients.push_back(client);
 	m_ByProtocol[client->GetProtocol()].push_back(client);
 	std::cout << "New client " << client->GetCallsign() << " at " << client->GetIp() << " added with protocol " << client->GetProtocolName();

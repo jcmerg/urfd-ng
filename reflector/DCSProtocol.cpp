@@ -104,8 +104,8 @@ void CDcsProtocol::Task(void)
 			// callsign authorized?
 			else if ( g_GateKeeper.MayLink(Callsign, Ip, EProtocol::dcs) && g_Reflector.MayLinkModule(ToLinkModule, EProtocol::dcs) )
 			{
-				// valid module ?
-				if ( g_Reflector.MayLinkModule(ToLinkModule, EProtocol::dcs) )
+				const auto may = g_Access.MayListen(Callsign, EProtocol::dcs, ToLinkModule, Ip);
+				if ( CAccess::EAnswer::yes == may )
 				{
 					// acknowledge the request
 					EncodeConnectAckPacket(Callsign, ToLinkModule, &Buffer);
@@ -115,10 +115,8 @@ void CDcsProtocol::Task(void)
 					g_Reflector.GetClients()->AddClient(std::make_shared<CDcsClient>(Callsign, Ip, ToLinkModule));
 					g_Reflector.ReleaseClients();
 				}
-				else
+				else if ( CAccess::EAnswer::no == may )
 				{
-					std::cout << "DCS node " << Callsign << " connect attempt on non-existing module" << std::endl;
-
 					// deny the request
 					EncodeConnectNackPacket(Callsign, ToLinkModule, &Buffer);
 					Send(Buffer, Ip);
@@ -292,7 +290,7 @@ void CDcsProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header, 
 		g_Reflector.ReleaseClients();
 
 		// update last heard
-		if ( stream || g_Reflector.ShowsHeard(rpt2.GetCSModule(), client) )
+		if ( stream || g_Reflector.ShowsHeard(rpt2.GetCSModule(), client, my) )
 		{
 			g_Reflector.GetUsers()->Hearing(my, rpt1, rpt2, "DCS");
 			g_Reflector.ReleaseUsers();
@@ -380,15 +378,15 @@ void CDcsProtocol::HandleKeepalives(void)
 			client->Alive();
 		}
 		// check it's still with us
-		else if ( !client->IsAlive() )
+		else if ( !client->IsAlive() || client->IsRefused() )
 		{
-			// no, disconnect
+			// no, or it may not listen there any more: disconnect
 			CBuffer disconnect;
 			EncodeDisconnectPacket(&disconnect, client);
 			Send(disconnect, client->GetIp());
 
 			// remove it
-			std::cout << "DCS client " << client->GetCallsign() << " keepalive timeout" << std::endl;
+			std::cout << "DCS client " << client->GetCallsign() << (client->IsRefused() ? " is no longer allowed to link" : " keepalive timeout") << std::endl;
 			clients->RemoveClient(client);
 		}
 

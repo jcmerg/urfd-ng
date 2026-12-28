@@ -50,15 +50,23 @@ public:
 	const CIp &GetIp(void) const                        { return m_Ip; }
 	bool HasModule(void) const                          { return m_Callsign.HasModule(); }
 	char GetCSModule(void) const                        { return m_Callsign.GetCSModule(); }
-	virtual bool HasReflectorModule(void) const          { return m_ReflectorModule != ' '; }
-	virtual char GetReflectorModule(void) const         { return m_ReflectorModule; }
-	virtual bool IsLinkedTo(char mod) const              { return m_ReflectorModule == mod; }
+	virtual bool HasReflectorModule(void) const          { return GetReflectorModule() != ' '; }
+	virtual char GetReflectorModule(void) const         { return m_Refused ? ' ' : m_ReflectorModule; }
+	virtual bool IsLinkedTo(char mod) const              { return GetReflectorModule() == mod; }
 	std::time_t GetConnectTime(void) const              { return m_ConnectTime; }
 	std::time_t GetLastHeardTime(void) const            { return m_LastHeardTime; }
 
 	// set
 	void SetCSModule(char c)                             { m_Callsign.SetCSModule(c); }
-	void SetReflectorModule(char c)                      { m_ReflectorModule = c; }
+	void SetReflectorModule(char c);
+	char GetSetModule(void) const                        { return m_ReflectorModule; }	// also one it is refused
+
+	// [Access] (g_Access), under the clients lock: a module the client may not listen on is not
+	// linked, whatever set it. It is kept, and linked again once the rules allow it.
+	// Asks for its modules again, true when what is linked has changed; fresh: also a module that
+	// is not known yet is not linked, else it stays as it is
+	virtual bool CheckAccess(bool fresh = false);
+	bool IsRefused(void) const                           { return m_Refused; }	// it has a module, and none it may listen on
 
 	// identity
 	virtual EProtocol GetProtocol(void) const            { return EProtocol::none; }
@@ -92,6 +100,10 @@ private:
 	std::atomic<int> m_PrivateCalls { 0 };	// not copied with the client
 
 protected:
+	// whether the client may not be linked to the module; linked: it is, which an answer not known yet leaves
+	bool Refuses(char module, bool linked) const;
+	std::atomic<bool> m_Refused { false };	// read by the protocols' threads, too
+
 	// data
 	CCallsign   m_Callsign;
 	CIp         m_Ip;

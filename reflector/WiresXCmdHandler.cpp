@@ -177,6 +177,8 @@ void CWiresxCmdHandler::Task(void)
 			cModule = 'A' + (char)(Cmd.GetArg() - 1);
 			if (g_Reflector.MayLinkModule(cModule, EProtocol::ysf))
 			{
+				if (CAccess::EAnswer::yes != g_Access.MayListen(Cmd.GetCallsign(), EProtocol::ysf, cModule, Cmd.GetIp()))
+					break;	// no answer: the radio shows an error and tries again
 				std::cout << "Wires-X CONN_REQ command to link on module " << cModule << " from " << Cmd.GetCallsign() << " at " << Cmd.GetIp() << std::endl;
 				// acknowledge
 				ReplyToWiresxConnReqPacket(Cmd.GetIp(), Info, cModule);

@@ -43,7 +43,12 @@ public:
 	bool IsAlive(void) const;
 	void SetMasterOfModule(char);
 
+	// it gets every module's streams, but those of the ones it may not listen on ([Access])
+	bool CheckAccess(bool fresh = false);
+	bool Hears(char module) const               { return m_RefusedModules.npos == m_RefusedModules.find(module); }
+
 protected:
 	// data
 	bool m_bDextraDongle;
+	std::string m_RefusedModules;
 };

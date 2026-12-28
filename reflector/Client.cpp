@@ -18,6 +18,7 @@
 
 
 #include <string.h>
+#include "Global.h"
 #include "Client.h"
 #include "Utils.h"
 
@@ -64,6 +65,30 @@ CClient::CClient(const CClient &client)
 void CClient::Alive(void)
 {
 	m_LastKeepaliveTime.start();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////
+// module
+
+void CClient::SetReflectorModule(char c)
+{
+	const bool other = (c != m_ReflectorModule);
+	m_ReflectorModule = c;
+	CheckAccess(other);
+}
+
+bool CClient::CheckAccess(bool fresh)
+{
+	const bool refused = Refuses(m_ReflectorModule, !fresh && !m_Refused);
+	return m_Refused.exchange(refused) != refused;
+}
+
+bool CClient::Refuses(char module, bool linked) const
+{
+	if ( ' ' == module || IsPeer() || IsLink() )
+		return false;
+	const auto answer = g_Access.MayListen(m_Callsign, GetProtocol(), module, m_Ip, !linked);
+	return CAccess::EAnswer::no == answer || (CAccess::EAnswer::pending == answer && !linked);
 }
 
 

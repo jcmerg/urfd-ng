@@ -435,6 +435,11 @@ void CDmrmmdvmProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Hea
 				closedTarget = true;
 				g_Reflector.MayLinkModule(targetMod, EProtocol::dmrmmdvm);	// logs the refusal
 			}
+			else if ( targetMod != ' ' && g_Reflector.IsValidModule(targetMod) && CAccess::EAnswer::yes != g_Access.MayListen(cs, EProtocol::dmrmmdvm, targetMod, Ip) )
+			{
+				// the same for one the hotspot may not listen on ([Access])
+				closedTarget = true;
+			}
 			else if ( targetMod != ' ' )
 			{
 				const uint8_t onSlot = mmdvm->SlotOfModule(targetMod);

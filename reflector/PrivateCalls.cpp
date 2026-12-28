@@ -246,6 +246,29 @@ void CPrivateCalls::Cut(char code, const std::string &how)
 	CutChannel(m_Channel[PrivateIndex(code)], how);
 }
 
+void CPrivateCalls::CheckAccess(void)
+{
+	if (!m_Made)
+		return;
+	for (auto &ch : m_Channel)
+	{
+		std::shared_ptr<const SPrivateRoute> route;
+		SStationId from;
+		{
+			std::lock_guard<std::mutex> lock(m_Mutex);
+			if (!ch.open || !ch.route)
+				continue;
+			route = ch.route;
+			from = ch.from;
+		}
+		if (CAccess::EAnswer::no != g_Access.MayTalk(CallsignOf(from), *route->source, '-'))
+			continue;
+		std::lock_guard<std::mutex> lock(m_Mutex);
+		if (ch.route == route)
+			CutChannel(ch, "cut: the station may not talk any more (Access)");
+	}
+}
+
 void CPrivateCalls::TargetTalks(char code)
 {
 	auto &ch = m_Channel[PrivateIndex(code)];
@@ -491,6 +514,8 @@ std::shared_ptr<const SPrivateRoute> CPrivateCalls::FindMessageTarget(SPrivateLo
 {
 	if (!CarriesMessages())
 		return log.Drop("messages are off");
+	if (CAccess::EAnswer::yes != g_Access.MayTalk(CallsignOf(from), *source, '-'))
+		return log.Drop("the station may not talk (Access)");
 	auto route = FindRoute(log, from, to, source, slot);
 	if (!route)
 		return nullptr;
@@ -563,6 +588,8 @@ std::shared_ptr<CPacketStream> CPrivateCalls::Open(std::unique_ptr<CDvHeaderPack
 	const uint16_t sid = header->GetStreamId();
 	if (0 == sid || g_Reflector.IsStreamIdOpen(sid))
 		return log.Drop("its stream id is zero or in use (a loop?)");
+	if (CAccess::EAnswer::yes != g_Access.MayTalk(CallsignOf(from), *source, '-'))
+		return log.Drop("the station may not talk (Access)");
 	const auto route = FindRoute(log, from, to, source, slot);
 	if (!route)
 		return nullptr;

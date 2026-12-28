@@ -120,8 +120,8 @@ void CM17Protocol::Task(void)
 			// callsign authorized?
 			if ( g_GateKeeper.MayLink(Callsign, Ip, EProtocol::m17) && g_Reflector.MayLinkModule(ToLinkModule, EProtocol::m17) )
 			{
-				// valid module ?
-				if ( g_Reflector.MayLinkModule(ToLinkModule, EProtocol::m17) )
+				const auto may = g_Access.MayListen(Callsign, EProtocol::m17, ToLinkModule, Ip);
+				if ( CAccess::EAnswer::yes == may )
 				{
 					// acknowledge the request
 					Send("ACKN", Ip);
@@ -142,10 +142,8 @@ void CM17Protocol::Task(void)
 					clients->AddClient(std::make_shared<CM17Client>(Callsign, Ip, ToLinkModule, isListen ? EM17ClientType::listenonly : EM17ClientType::simple));
 					g_Reflector.ReleaseClients();
 				}
-				else
+				else if ( CAccess::EAnswer::no == may )
 				{
-					std::cout << "M17 node " << Callsign << " connect attempt on non-existing module" << std::endl;
-
 					// deny the request
 					Send("NACK", Ip);
 				}
@@ -317,7 +315,7 @@ void CM17Protocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header, 
 		g_Reflector.ReleaseClients();
 
 		// update last heard
-		if ( stream || g_Reflector.ShowsHeard(rpt2.GetCSModule(), client) )
+		if ( stream || g_Reflector.ShowsHeard(rpt2.GetCSModule(), client, my) )
 		{
 			g_Reflector.GetUsers()->Hearing(my, rpt1, rpt2, "M17");
 			g_Reflector.ReleaseUsers();
@@ -935,7 +933,8 @@ void CM17Protocol::OnPacketModePacketIn(const CBuffer &Buffer, const CIp &Ip, ch
 	else if ( sender != nullptr )
 	{
 		const char module = sender->GetReflectorModule();
-		const bool allowed = g_GateKeeper.MayTransmit(src, Ip, EProtocol::m17, module);
+		const bool allowed = !sender->IsRefused() && g_GateKeeper.MayTransmit(src, Ip, EProtocol::m17, module)
+			&& (CAccess::EAnswer::yes == g_Access.MayTalk(src, *sender, module));
 		if ( allowed && (' ' == peerModule) )
 			g_Private.Heard({ 0, CPrivateCalls::StationName(src) }, *sender, 0);
 		if ( !allowed )
@@ -1165,8 +1164,8 @@ void CM17Protocol::HandleKeepalives(void)
 			std::cout << "M17 client " << client->GetCallsign() << " keepalive timeout" << std::endl;
 			clients->RemoveClient(client);
 		}
-		// blacklisted since it linked? as the mrefd packet description says, DISC with our callsign
-		else if ( !g_GateKeeper.MayLink(client->GetCallsign(), client->GetIp(), EProtocol::m17) )
+		// blacklisted or refused by [Access] since it linked? as the mrefd packet description says, DISC with our callsign
+		else if ( client->IsRefused() || !g_GateKeeper.MayLink(client->GetCallsign(), client->GetIp(), EProtocol::m17) )
 		{
 			CBuffer disconnect;
 			disconnect.Set("DISC");

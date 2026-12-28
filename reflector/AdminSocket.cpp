@@ -412,6 +412,8 @@ nlohmann::json CAdminSocket::HandleCommand(const nlohmann::json &cmd, const std:
 		return CmdCredentialsFlush(cmd);
 	else if (command == "credentials_status")
 		return CmdCredentialsStatus();
+	else if (command == "access_status")
+		return CmdAccessStatus();
 	else if (command == "clear_users")
 	{
 		auto *users = g_Reflector.GetUsers();
@@ -2214,5 +2216,12 @@ nlohmann::json CAdminSocket::CmdCredentialsStatus(void)
 	const auto st = g_Credentials.GetStatus();
 	return {{"status", "ok"}, {"backend", st.backend}, {"connected", st.connected}, {"cached", st.cached},
 		{"hits", st.hits}, {"misses", st.misses}, {"errors", st.errors}, {"built", CCredentialStore::BuiltBackends()}};
+}
+
+// how the rules of [Access] are read, never whom they are about
+nlohmann::json CAdminSocket::CmdAccessStatus(void)
+{
+	const auto st = g_Access.GetStatus();
+	return {{"status", "ok"}, {"enabled", st.enabled}, {"backend", st.backend}, {"connected", st.connected}, {"rules", st.rules}, {"last_read", st.read}};
 }
 

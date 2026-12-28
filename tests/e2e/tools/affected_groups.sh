@@ -16,7 +16,7 @@ src=$(cd "${2:-${URFD_NG:-$(pwd)/../..}}" && pwd)
 . lib/discover.sh
 URFD_NG=$src e2e_discover
 set -f   # the paths and globs below are patterns, not files here
-all="dstar dmr ysfnxdn ysfvw p25m17usrp svx lost ambe ambemany obp ipv6 modaccess aprs private"
+all="dstar dmr ysfnxdn ysfvw p25m17usrp svx lost ambe ambemany obp ipv6 modaccess access aprs private"
 out=""
 add() { for g in "$@"; do case " $out " in *" $g "*) ;; *) out="$out $g";; esac; done; }
 files=$(git -C "$src" diff --name-only "$base"...HEAD; git -C "$src" diff --name-only)
@@ -35,6 +35,7 @@ for f in $files; do
         reflector/MMDVMClient*) add dmr obp ;;
         reflector/Configure*) add $all ;;
         reflector/DMR*|reflector/MMDVM*|reflector/BrandMeister*|reflector/BPTC*|reflector/Golay*) add dmr private ;;
+        reflector/Access*) add access ;;
         reflector/Private*|reflector/StationTable*) add private ;;
         reflector/YSFVW*) add ysfvw ;;
         reflector/YSF*|reflector/NXDN*) add ysfnxdn ysfvw ;;

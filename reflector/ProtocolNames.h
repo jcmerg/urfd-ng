@@ -7,6 +7,8 @@
 // Copyright (C) 2026
 // Licensed under the GNU General Public License v3 or later
 
+#include <algorithm>
+#include <cctype>
 #include <map>
 #include <string>
 #include <vector>
@@ -54,6 +56,16 @@ inline std::vector<std::string> SplitProtocolList(const std::string &list)
 			cur += c;
 	}
 	return out;
+}
+
+// the protocol of a name in any case, none when there is no such name
+inline EProtocol FindProtocolName(const std::string &name)
+{
+	const auto same = [](unsigned char a, unsigned char b) { return std::tolower(a) == std::tolower(b); };
+	for (const auto &[n, p] : ProtocolNames())
+		if (n.size() == name.size() && std::equal(n.begin(), n.end(), name.begin(), same))
+			return p;
+	return EProtocol::none;
 }
 
 inline void RegisterProtocolName(const std::string &name, EProtocol p)

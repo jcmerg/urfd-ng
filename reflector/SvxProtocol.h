@@ -177,6 +177,10 @@ protected:
 
 	// CClient entry of a peer for the module of its selected TG
 	char PeerModule(const SSvxPeer &peer) const;
+	// [Access]: whether the node hears the TG it has selected, which is on this module (' ':
+	// on none, the nodes among themselves), and whether it may talk there
+	bool Hears(const SSvxPeer &peer, char module) const;
+	bool MayTalk(const SSvxPeer &peer, char module) const;
 	void UpdatePeerClient(SSvxPeer &peer, bool remove = false);
 
 	// stream helpers

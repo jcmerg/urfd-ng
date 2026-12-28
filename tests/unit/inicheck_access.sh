@@ -1,0 +1,72 @@
+#!/bin/sh
+# The [Access] section as inicheck reads it: the keys, the rules with their lines, the defaults.
+# usage: inicheck_access.sh [path of inicheck]
+INICHECK=${1:-../../reflector/inicheck}
+EXAMPLE=../../config/urfd.ini
+TMP=$(mktemp -d) || exit 1
+trap 'rm -rf "$TMP"' EXIT
+fails=0
+
+sed -e 's/^Callsign = URF???/Callsign = URF001/' -e 's/^IPv4Binding = .*/&\nIPv4External = 192.0.2.1/' "$EXAMPLE" > "$TMP/base.ini"
+lines=$(wc -l < "$TMP/base.ini")
+
+# the example as build.yml prepares it, plus an [Access] section with the lines given here;
+# the first of them is line $((lines + 2)). Sets out and rc
+run() {
+	{ cat "$TMP/base.ini"; echo "[Access]"; for l in "$@"; do echo "$l"; done; } > "$TMP/urfd.ini"
+	out=$("$INICHECK" -v "$TMP/urfd.ini" 2>&1); rc=$?
+}
+fail() { echo "FAIL $1"; fails=$((fails + 1)); }
+expect() { printf '%s\n' "$out" | grep -q -- "$2" || fail "$1: no '$2'"; }
+expect_not() { if printf '%s\n' "$out" | grep -q -- "$2"; then fail "$1: found '$2'"; fi; }
+good() { [ $rc -eq 0 ] || fail "$1: refused"; expect_not "$1" "ERROR"; }
+bad() { [ $rc -ne 0 ] || fail "$1: accepted"; expect "$1" "$2"; }
+
+# good rules, stored in the order of their numbers
+run "Backend = ini" "Default = Listen" "Rule10 = 12345*; modules=-; talk=no" "Rule2 = N0CALL; mode=m17; modules=ST; talk=no; until=2030-01-10T18:00"
+good rules
+expect_not rules "Unexpected parameter"
+expect rules '"accessEnable": true'
+expect rules '"accessBackend": "ini"'
+expect rules '"accessDefault": "listen"'
+expect rules '"accessRules": "N0CALL; mode=m17.*12345'
+
+# the section alone, and none
+run
+good empty
+expect empty '"accessEnable": true'
+expect empty '"accessBackend": "ini"'
+expect empty '"accessDefault": "allow"'
+out=$("$INICHECK" -v "$TMP/base.ini" 2>&1); rc=$?
+good none
+expect none '"accessEnable": false'
+
+# a bad rule is named with its line
+run "Rule1 = N0CALL" "Rule2 = N0CALL; talk=maybe"
+bad answer "line #$((lines + 3)): \[Access\] Rule2: talk \"maybe\""
+run "Rule1 = N0*CALL"
+bad who "line #$((lines + 2)): \[Access\] Rule1: who"
+run "Rule1 = N0CALL; until=tomorrow"
+bad time "Rule1: until \"tomorrow\" is no time"
+run "Rule1 = N0CALL" "Rule01 = 1234567"
+bad twice "line #$((lines + 3)): \[Access\] Rule01 is there twice"
+
+run "Backend = redis"
+bad backend "line #$((lines + 2)): \[Access\] Backend = redis"
+run "Default = maybe"
+bad default "line #$((lines + 2)): \[Access\] Default = maybe: allow, listen or deny"
+for a in listen talk; do
+	run "Rule1 = *; $a=ask"
+	bad ask "Rule1: ask needs Service"
+done
+
+# a protocol of no built-in name may be a plugin's
+run "Rule1 = *; mode=Foo; talk=no"
+good mode
+expect mode "NOTE: line #$((lines + 2)): \[Access\] Rule1: Foo is no protocol of urfd"
+run "Foo = 1" "Rule = N0CALL"
+expect unknown "Unexpected parameter: 'Foo'"
+expect unknown "Unexpected parameter: 'Rule'"
+
+[ $fails -eq 0 ] && echo "inicheck_access: ok"
+exit $fails

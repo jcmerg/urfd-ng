@@ -78,7 +78,10 @@ public:
 	bool HasReflectorModule(void) const override { return !m_Slot[0].modules.empty() || !m_Slot[1].modules.empty(); }
 	char GetReflectorModule(void) const override;
 	bool IsLinkedTo(char mod) const override     { return SlotOfModule(mod) != 0; }
-	void CopySlots(const CDmrmmdvmClient &client) { m_Slot[0] = client.m_Slot[0]; m_Slot[1] = client.m_Slot[1]; m_LastSlot = client.m_LastSlot; }
+	void CopySlots(const CDmrmmdvmClient &client) { m_Slot[0] = client.m_Slot[0]; m_Slot[1] = client.m_Slot[1]; m_LastSlot = client.m_LastSlot; m_RefusedModules = client.m_RefusedModules; }
+	// [Access] per module: one the client may not listen on is on no slot; a static one comes
+	// back when the rules allow it, a dynamic one is dropped
+	bool CheckAccess(bool fresh = false) override;
 
 	// per-module TG on a slot (the TG it was linked with, for outbound DstId)
 	void SetSlotTG(uint8_t slot, char mod, uint32_t tg);
@@ -106,11 +109,12 @@ protected:
 		char dynamic = ' ';
 		CTimer dynamicTime;	// since it was linked or the hotspot's last call on it
 		bool dynamicTalking = false;
-		std::string modules;	// statics + dynamic
+		std::string modules;	// statics + dynamic, without m_RefusedModules
 		std::map<char, uint32_t> tg;
 		SSlotOwner owner;
 	};
 	uint32_t m_uiRawDmrId = 0;
 	SSlot m_Slot[2];	// index 0=TS1, index 1=TS2
 	uint8_t m_LastSlot = 2;
+	std::string m_RefusedModules;	// of statics and dynamic
 };

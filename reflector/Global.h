@@ -26,6 +26,7 @@
 #include "AdminSocket.h"
 #include "CredentialStore.h"
 #include "PrivateCalls.h"
+#include "Access.h"
 
 extern CReflector   g_Reflector;
 extern CGateKeeper  g_GateKeeper;
@@ -39,3 +40,4 @@ extern CTCServer    g_TCServer;
 extern CAdminSocket g_AdminSocket;
 extern CCredentialStore g_Credentials;
 extern CPrivateCalls g_Private;
+extern CAccess g_Access;
