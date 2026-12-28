@@ -820,6 +820,8 @@ bool CConfigure::ReadData(const std::string &path)
 					data[ck.bmapikey] = value;
 				else if (0 == key.compare("Network"))
 					data[ck.network] = value;
+				else if (0 == key.compare("PrivateCalls"))
+					data[ck.privatecalls] = IS_TRUE(value[0]);
 				else if (0 == key.compare("TS1") || 0 == key.compare("TS2"))
 					data[MmdvmClientPrefix(cliInstance) + key] = value;	// the modules' talkgroups on this timeslot, resolved below
 				else if (0 == key.compare(0, 2, "TG"))
@@ -1917,7 +1919,7 @@ bool CConfigure::ReadData(const std::string &path)
 				data[ck.network] = data[base.network];
 			for (const auto &[own, shared] : { std::pair<std::string, std::string>{ ck.address, base.address }, { ck.port, base.port },
 					{ ck.password, base.password }, { ck.callsign, base.callsign }, { ck.fallbackdmrid, base.fallbackdmrid },
-					{ ck.software, base.software }, { ck.firmware, base.firmware } })
+					{ ck.software, base.software }, { ck.firmware, base.firmware }, { ck.privatecalls, base.privatecalls } })
 				if (!data.contains(own) && data.contains(shared))
 					data[own] = data[shared];
 			const std::string suffixKey = MmdvmClientPrefix(n) + "DmrIdSuffix";

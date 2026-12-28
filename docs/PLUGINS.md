@@ -103,6 +103,7 @@ A protocol can carry [private calls](CONFIGURATION.md#private-calls) between two
 | `CarriesPrivate()` | `true`: the protocol takes part |
 | `TakePrivateSlot(client, slot, code, pair, own)` | whether the slot (1 or 2, 0 without slots) of the client takes a private call of this pair now, and takes it; `own`: the client itself talks there, which always wins |
 | `FindStation(id, slot)` | the client a DMR ID or callsign could have without having been heard, and its slot; `nullptr` for none |
+| `LinkClient(slot)` | for a link to another network: the client through which a station known nowhere is called, and the slot; `nullptr` for a protocol that is none, or whose link is down or carries no private calls. What comes in through a client with `IsLink()` never goes out through another |
 | `CarriesTexts()` | `true`: the protocol reads its text messages and takes those of other protocols |
 | `WaitsForSlot(client, slot, pair)` | `true`: a text for this slot is taken and waits, since a message between the same two stations has it (in either direction); the clients are locked |
 | `DeliverText(text)` | a text (UTF-8) for a client of the protocol, on its own thread: `Task()` has to call `HandleTexts()`. Ends with `text.Deliver(how)` or `text.Drop(why)`, the line in the log; the text itself never goes there |
@@ -114,7 +115,7 @@ A protocol that carries them:
 - logs a call it refuses itself with `SPrivateLog{...}.Drop(reason)`, and ends a running one with `g_Private.Cut(code, how)`: one line with both stations for every call that is not delivered
 - sends the packets whose module is a private code (`IsPrivateCode`) to the target of `g_Private.GetRoute(code)` alone, the route names the target and the stations as its side knows them; a private call never goes to a module
 
-Locks: the clients first, then `g_Private`'s own mutex, never the other way round. `TakePrivateSlot` and `FindStation` run on the caller's protocol thread with the clients locked: they may use `g_Reflector.GetLockedClients()` (never `GetClients()`), constants, atomics and data under a lock of their own that is never held while waiting for the clients, and of `g_Private` only `GetRoute`, `IsOpen` and `IsEnabled`. They must not wait, all protocols wait for the clients meanwhile; they touch neither `m_Streams` nor sockets.
+Locks: the clients first, then `g_Private`'s own mutex, never the other way round. `TakePrivateSlot`, `FindStation` and `LinkClient` run on the caller's protocol thread with the clients locked: they may use `g_Reflector.GetLockedClients()` (never `GetClients()`), constants, atomics and data under a lock of their own that is never held while waiting for the clients, and of `g_Private` only `GetRoute`, `IsOpen` and `IsEnabled`. They must not wait, all protocols wait for the clients meanwhile; they touch neither `m_Streams` nor sockets.
 
 A protocol whose clients send and take DMR bursts derives from `CDmrPrivateProtocol` (`reflector/DmrPrivate.h`) instead of `CProtocol` and gets all of this for calls and messages, as `[MMDVM]` has it: it hands over the packets that came in and those of its queue as DMRD packets of 55 bytes, and overrides these hooks. The code is in the urfd executable, a plugin includes only the header. A plugin that carries no private calls stays with `CProtocol`.
 

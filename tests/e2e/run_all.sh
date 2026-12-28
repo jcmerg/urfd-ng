@@ -36,7 +36,7 @@
 # aprs: urfd-a's [APRS] upload to a pretend APRS-IS server in the runner, a SIGHUP of urfd-a
 # from the host when a test asks (config-variants/aprs, tools/aprs_run.sh, tests/test_aprs.py).
 # private: private calls ([Private]) between hotspots and M17 clients, a listener on every side, in phases
-# (config-variants/private, tools/private_run.sh, tests/test_private.py).
+# (config-variants/private, tools/private_run.sh, tests/test_private.py, test_private_links.py).
 # Without a codec plugin for AMBE (tcd/plugins/<dir>/tests/e2e/e2e.conf, E2E_CODEC_AMBE=1) the
 # tests marked needs_ambe are skipped (lib/e2e_pytest.py), the rest runs. The groups of a codec
 # plugin that E2E_CODEC leaves out are left out too (one "skip" line each).

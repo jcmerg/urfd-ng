@@ -534,7 +534,11 @@ void CDmrPrivateProtocol::HandlePrivatePacket(const CPacket &packet)
 	// a network waits for the end of a call, unlike a hotspot that talks itself
 	const bool ends = !holds && route->target->IsLink();
 	if ( ends && !packet.IsDvHeader() )
-		SendTerminator(m_PrivateCache[code], *route);
+	{
+		auto &cache = m_PrivateCache[code];
+		cache.m_uiSeqId -= out.size() - (last ? 1 : 0);	// the burst that does not go out
+		SendTerminator(cache, *route);
+	}
 	if ( last || ends )
 		m_PrivateCache.erase(code);
 }

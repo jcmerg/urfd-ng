@@ -27,6 +27,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "Callsign.h"
 #include "DmrText.h"
@@ -150,10 +151,11 @@ private:
 	void CutChannel(SChannel &, const std::string &how);	// under m_Mutex
 	std::shared_ptr<SPrivateRoute> FindRoute(SPrivateLog &, const SStationId &from, const SStationId &to, const std::shared_ptr<CClient> &source, uint8_t slot);
 	// each of these puts the client and slot it found into the route
-	bool FindHeard(const SStationId &from, const SStationId &to, SPrivateRoute &route) const;
+	bool FindHeard(const SStationId &from, const SStationId &to, SPrivateRoute &route, bool links) const;
 	static bool FindHotspot(const SStationId &to, SPrivateRoute &route);
 	static bool FindM17Client(const std::string &name, SPrivateRoute &route);
-	uint32_t HeardIdOf(const CCallsign &, uint32_t client) const;
+	bool FindOnLink(const SStationId &from, const SStationId &to, const CCallsign &dialled, SPrivateRoute &route) const;
+	std::vector<uint32_t> HeardIdsOf(const CCallsign &, uint32_t client) const;
 	int PickStream(bool dmr, bool sameCodec) const;
 	void Reached(const SPrivateRoute &, const SStationId &from, const SStationId &to, bool ended);	// under m_Mutex
 

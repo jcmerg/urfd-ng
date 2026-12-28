@@ -374,6 +374,7 @@ TxFreq = 439812500
 # FallbackDmrId = 1234567           # DMR ID for talkers without one (0 or omit = drop)
 # BlockProtocols = SvxReflector,YSF # block protocols bidirectionally
 # Network = brandmeister.network    # default: brandmeister.network for BM masters, else the host
+# PrivateCalls = false              # private calls to and from the network, needs [Private] Enable
 # BrandMeisterApiKey = eyJ0eXAiOiJKV1Qi...   # optional, see below
 #
 # TG mapping: TG<number> = <Module>[,TS<1|2>]
@@ -386,6 +387,8 @@ TG91 = A,TS2                        # Worldwide -> module A (primary)
 **Mehrere TGs je Modul**: Die erste TG eines Moduls ist die primäre und trägt, was auf dem Modul gesprochen wird, zum Master hinaus (Senden). Weitere TGs auf demselben Modul sind sekundär und bringen nur Verkehr herein (Empfang). Auf der Admin-Seite hinzugefügte dynamische TGs sind sekundär, außer das Modul hat noch keine primäre.
 
 **FallbackDmrId**: gilt für einen Sprecher, dessen Rufzeichen keine DMR-ID hat. Ohne sie (oder 0) geht der Stream nicht an den Master.
+
+**PrivateCalls**: `true` trägt [private Rufe](#über-eine-mmdvmclient-verbindung) zwischen den Stationen dieses Reflektors und denen des Netzes. Ohne den Schlüssel wird ein privater Ruf vom Master verworfen.
 
 **BrandMeisterApiKey** (optional; BrandMeister SelfCare → Profile → Security → API Keys): Damit gleicht urfd beim Start die statischen TGs ab (entfernt die, die nicht in der Konfiguration stehen, ergänzt fehlende), meldet eine dynamische TG bei BrandMeister als statisch an und entfernt sie dort wieder, wenn sie entfernt wird oder abläuft. Ohne ihn aktiviert urfd eine TG durch eine kurze Aussendung (Kerchunk).
 
@@ -417,7 +420,7 @@ DmrId = 123456790
 TG31665 = T,TS2
 ```
 
-- **Namen**: `[MMDVMClient.<Name>]`, der Name aus Buchstaben, Ziffern, `-` und `_`. Eine benannte Verbindung nimmt, was sie weglässt, aus `[MMDVMClient]`: Master, Port, Passwort, Rufzeichen, `FallbackDmrId`, `Software`, `Firmware`, die Orts- und Frequenzschlüssel, `Network` mit dem Master und in diesem Netz den `BrandMeisterApiKey` (er gilt für alle Hotspots des Kontos; BrandMeister ignoriert die TGs der Anmeldeoptionen, nur die API macht sie statisch). `LocalPort`, `BlockProtocols` und `Enable` gelten je Verbindung. Eine `DmrId` mit ein oder zwei Ziffern ist eine Endung zur `DmrId` von `[MMDVMClient]`, eine längere die ganze ID; ohne `DmrId` ist ein Name aus Ziffern die Endung (`[MMDVMClient.50]` ist Hotspot `<DmrId>50`). `[MMDVMClient]` mit eigenen TGs ist ebenfalls eine Verbindung. Die nummerierten `[MMDVMClient2]` bis `[MMDVMClient9]` gehen auch; eine Datei nutzt benannte oder nummerierte Abschnitte, nicht beides. Verbindungen hinzufügen, entfernen oder umordnen braucht einen Neustart.
+- **Namen**: `[MMDVMClient.<Name>]`, der Name aus Buchstaben, Ziffern, `-` und `_`. Eine benannte Verbindung nimmt, was sie weglässt, aus `[MMDVMClient]`: Master, Port, Passwort, Rufzeichen, `FallbackDmrId`, `PrivateCalls`, `Software`, `Firmware`, die Orts- und Frequenzschlüssel, `Network` mit dem Master und in diesem Netz den `BrandMeisterApiKey` (er gilt für alle Hotspots des Kontos; BrandMeister ignoriert die TGs der Anmeldeoptionen, nur die API macht sie statisch). `LocalPort`, `BlockProtocols` und `Enable` gelten je Verbindung. Eine `DmrId` mit ein oder zwei Ziffern ist eine Endung zur `DmrId` von `[MMDVMClient]`, eine längere die ganze ID; ohne `DmrId` ist ein Name aus Ziffern die Endung (`[MMDVMClient.50]` ist Hotspot `<DmrId>50`). `[MMDVMClient]` mit eigenen TGs ist ebenfalls eine Verbindung. Die nummerierten `[MMDVMClient2]` bis `[MMDVMClient9]` gehen auch; eine Datei nutzt benannte oder nummerierte Abschnitte, nicht beides. Verbindungen hinzufügen, entfernen oder umordnen braucht einen Neustart.
 - **Netz**: Jede Verbindung gehört zum Netz in ihrem Schlüssel `Network`. Ohne ihn ist jeder BrandMeister-Master (`*.brandmeister.network`) `brandmeister.network`, jeder andere Master ein eigenes Netz (sein Host). `Network` setzen für zwei Master eines anderen Netzes oder für einen BrandMeister-Master, der per IP-Adresse angegeben ist.
 - **Brücken**: Ein Ruf geht nie zurück an die Verbindung, von der er kam, noch an eine andere Verbindung im selben Netz. Zwischen Netzen wird ein Modul, das beide zuordnen, verbunden; `BlockProtocols = MMDVMClient.TGIF` schaltet das für dieses Paar ab.
 - **Protokollnamen**: In `BlockProtocols` und den Admin-Befehlen `block`/`unblock` meint `MMDVMClient` jede Verbindung, der Name einer Verbindung (`MMDVMClient.TGIF`, oder `MMDVMClient1` bis `MMDVMClient9` für nummerierte; `MMDVMClient1` ist `[MMDVMClient]`) eine davon.
@@ -785,10 +788,12 @@ Enable = true
 | DMR (`[MMDVM]`) | M17 | ja | ja |
 | M17 | DMR (`[MMDVM]`) | ja | ja |
 | M17 | M17 | ja | ja |
+| DMR (`[MMDVM]`), M17 | DMR-Netz (`[MMDVMClient]` mit `PrivateCalls`) | ja | nein |
+| DMR-Netz (`[MMDVMClient]` mit `PrivateCalls`) | DMR (`[MMDVM]`), M17 | ja | nein |
 
-Stationen an anderen Protokollen und Anbindungen (MMDVMClient, OpenBridge, D-Star, YSF, Kopplungen, Plugins) rufen nicht und werden nicht gerufen. Eine DMR-Station tastet einen privaten Ruf an die ID der anderen Station (Sprechgruppen und die Kommandos 4000 bis 4026 gelten wie sonst); eine M17-Station sendet an ihr Rufzeichen, mit oder ohne Zusatz (`N0CALL` erreicht `N0CALL-P`).
+Stationen an anderen Protokollen und Anbindungen (OpenBridge, D-Star, YSF, Kopplungen, Plugins) rufen nicht und werden nicht gerufen. Eine DMR-Station tastet einen privaten Ruf an die ID der anderen Station (Sprechgruppen und die Kommandos 4000 bis 4026 gelten wie sonst); eine M17-Station sendet an ihr Rufzeichen, mit oder ohne Zusatz (`N0CALL` erreicht `N0CALL-P`).
 
-- **Station finden**: Jede angenommene Aussendung eines Hotspots oder M17-Clients dieses Reflektors (auch ein Gruppenruf oder ein Kommando) merkt sich für `LocationTimeout` Minuten, wo die Station ist. Ein Hotspot, der sich mit der ID (oder der ID und zwei Ziffern mehr; Repeater mit 6-stelliger ID nicht) angemeldet hat, wird auch ohne gehört worden zu sein gefunden. Die Suche geht in dieser Reihenfolge. Eine ID: ein laufendes Gespräch oder wo diese ID zuletzt gehört wurde, dann ein darunter angemeldeter Hotspot, dann der M17-Client, dessen Rufzeichen die ID-Datenbank dazu nennt. Ein Rufzeichen: ein laufendes Gespräch oder wo es zuletzt gehört wurde, dann der M17-Client dieses Namens (sonst dasselbe Rufzeichen mit anderem Zusatz), dann die zuletzt darunter gehörte DMR-ID, dann der Hotspot der ID, die die Datenbank dazu nennt. Ohne Treffer wird der Ruf verworfen.
+- **Station finden**: Jede angenommene Aussendung eines Hotspots oder M17-Clients dieses Reflektors (auch ein Gruppenruf oder ein Kommando) merkt sich für `LocationTimeout` Minuten, wo die Station ist. Ein Hotspot, der sich mit der ID (oder der ID und zwei Ziffern mehr; Repeater mit 6-stelliger ID nicht) angemeldet hat, wird auch ohne gehört worden zu sein gefunden. Die Suche geht in dieser Reihenfolge. Eine ID: ein laufendes Gespräch oder wo diese ID zuletzt gehört wurde, dann ein darunter angemeldeter Hotspot, dann der M17-Client, dessen Rufzeichen die ID-Datenbank dazu nennt. Ein Rufzeichen: ein laufendes Gespräch oder wo es zuletzt gehört wurde, dann der M17-Client dieses Namens (sonst dasselbe Rufzeichen mit anderem Zusatz), dann die zuletzt darunter gehörte DMR-ID, dann der Hotspot der ID, die die Datenbank dazu nennt. Eine so nicht gefundene Station wird auf den MMDVMClient-Verbindungen mit `PrivateCalls` gesucht, siehe [unten](#über-eine-mmdvmclient-verbindung). Ohne Treffer wird der Ruf verworfen.
 - **Anrufer**: DMR zu M17 braucht das Rufzeichen des Anrufers in der ID-Datenbank, M17 zu DMR seine DMR-ID dort. `FallbackDmrId` wird nicht benutzt. Eine Station auf der Blacklist oder ein M17-Client im Nur-Hören-Modus ruft nicht, `BlockProtocols` gilt zwischen den Protokollen.
 - **Antworten**: `ReplyTimeout` Minuten nach einem Ruf geht die Antwort der anderen Station den Weg des Rufs zurück (derselbe Client und Slot), egal wo sie seitdem gehört wurden. Weitere Rufe des Anrufers gehen bis `ReplyTimeout` Minuten nach der letzten Antwort der anderen Station (ohne Antwort: nach dem ersten Ruf) an dieselbe Stelle, danach dorthin, wo sie zuletzt gehört wurde.
 - **Besetzt**: Ein Zeitschlitz eines Hotspots oder ein M17-Client als Ganzes trägt einen Ruf zur Zeit. Ein Ruf auf einen Slot, auf dem ein anderer Ruf läuft oder vor weniger als 5 s endete, wird verworfen, nicht eingereiht. Die Antwort des Gesprächspartners wartet diese 5 s nicht ab, nur bis das eigene Senden des gerufenen Clients beendet ist. Das eigene Tasten des Anrufers bekommt seinen Slot immer.
@@ -799,6 +804,16 @@ Stationen an anderen Protokollen und Anbindungen (MMDVMClient, OpenBridge, D-Sta
 - **Verschlüsselung**: Verschlüsselte DMR-Rufe und -Nachrichten werden nicht übertragen. Bei einem Ruf wird es nicht bemerkt, wenn dem Header das Privacy-Bit fehlt und der PI-Header verloren geht; ein Ruf, dessen Header verloren ging, beginnt 60 ms später. Eine verschlüsselte Nachricht wird nicht bemerkt, wenn ihr erster Header den zweiten, in dem es steht, nicht ankündigt: MMDVMHost gibt diesen zweiten Header nicht weiter.
 - **Nur im Log zu sehen**: Es nennt beide Stationen jedes privaten Rufs und jeder privaten Nachricht, mit Beginn, Ende, Kanal (`P1`), Protokollen, der Länge einer Nachricht und dem Grund eines Verwerfens (`delivered` allein heißt an den Hotspot oder Client übergeben, nicht von der Station gelesen), und zeigt damit jedem mit Zugang zum Log oder zur Admin-Seite, wer wen gerufen hat. Was von einem nicht verbundenen oder angemeldeten Client kommt, bekommt einmal pro Stunde eine Zeile. Der Text einer privaten Nachricht steht nie darin, der Text einer Nachricht an `@ALL` schon. Keine Last-Heard-Liste, kein Dashboard, kein WebSocket und kein Admin-Status zeigt private Rufe und Nachrichten.
 - **Neu laden**: Ein SIGHUP setzt alles außer `Channels` ein; das wird gelesen, wenn private Rufe zum ersten Mal eingeschaltet werden (Start oder Reload), und bleibt dann; Ausschalten beendet laufende Rufe und vergisst, wo die Stationen waren.
+
+### Über eine MMDVMClient-Verbindung
+
+Mit `PrivateCalls = true` trägt eine [`[MMDVMClient]`](#mmdvmclient)-Verbindung private Rufe in ihr Netz und von dort. Ein benannter Abschnitt nimmt den Schlüssel aus `[MMDVMClient]`. Ob das Netz private Rufe zu und von einem Hotspot weiterleitet, entscheidet das Netz.
+
+- **Hinaus**: Eine Station, die auf diesem Reflektor nicht gefunden wird, wird über die Verbindung gerufen, auf der sie zuletzt gehört wurde (auch in einem Gruppenruf), auf diesem Zeitschlitz. Eine auf keiner gehörte wird über die erste Verbindung gerufen, die angemeldet ist und `PrivateCalls` hat, in der Reihenfolge der Abschnitte, auf TS2. Die gerufene Station braucht eine DMR-ID: die gewählte oder die, die die ID-Datenbank zum Rufzeichen nennt. Ob das Netz die Station kennt, kann das Log nicht sagen.
+- **Herein**: Ein privater Ruf aus dem Netz geht an eine Station dieses Reflektors, gefunden wie oben, oder nirgendwohin (`not reachable`). Er kommt nie auf ein Modul, egal an welche ID: Die Nummer einer zugeordneten Sprechgruppe und die Kommandos 4000 bis 4026 bewirken nichts. Er geht auch nie weiter in ein Netz, auch nicht in ein anderes.
+- **Zeitschlitz**: Ein hinausgehender Ruf hat seinen Zeitschlitz der Verbindung bis 5 s nach seinem Ende. So lange geht kein Gruppenruf auf diesem Slot hinaus, ein dann noch laufender folgt danach. Während ein Gruppenruf dort hinausgeht und 5 s danach wird ein privater Ruf als besetzt verworfen. Ein Ruf vom Master bekommt seinen Slot jederzeit und beendet den privaten Ruf, der dort hinausgeht.
+- **Verbindung weg**: Fällt sie aus oder schaltet ein Neuladen `PrivateCalls` ab, enden die Rufe darüber. Jedes Neuladen meldet die Verbindungen neu an und beendet sie damit ebenso.
+- **Textnachrichten** gehen nicht über eine Verbindung.
 
 ## Protokolle sperren
 
@@ -995,7 +1010,7 @@ sudo pkill -HUP -x urfd
 - Whitelist, Blacklist und Interlink-Datei
 - Transcodierte Module (`[Transcoder] Modules`, auch von und zu `auto`); eine tcd-Verbindung für ein nicht mehr genanntes Modul wird geschlossen
 - Modulzugang je Protokoll und verborgene Sprecher (`[Modules] Protocols<M>`, `HideUnlisted`)
-- `[Private]` außer `Channels`, siehe [Private Rufe](#private-rufe)
+- `[Private]` außer `Channels`, siehe [Private Rufe](#private-rufe), und `PrivateCalls` der MMDVMClient-Verbindungen
 - Die Begrenzung der Sendezeit (`[Modules] MaxTx`, `MaxTx<M>`), ab dem nächsten Durchgang
 - `[APRS]`, siehe [APRS-IS](#aprs-is)
 - Die Abschnitte der Plugins und in der Zugangsdatenbank geänderte Logins (ihr Zwischenspeicher wird geleert; `[Credentials]` selbst braucht einen Neustart)

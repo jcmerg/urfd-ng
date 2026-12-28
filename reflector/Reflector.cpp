@@ -337,6 +337,7 @@ void CReflector::ReloadConfig(const std::string &configPath)
 		for (auto *mmdvm : m_Protocols.MmdvmClients())
 		{
 			mmdvm->GetTGMap().ReloadStaticFromConfig(MmdvmClientPrefix(mmdvm->GetInstance()), mmdvm->GetName());
+			mmdvm->LoadPrivateCalls();
 			mmdvm->RequestReconnect();
 		}
 		if (auto *obp = m_Protocols.FindByType(EProtocol::openbridge))

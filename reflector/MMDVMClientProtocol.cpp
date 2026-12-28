@@ -79,6 +79,8 @@ bool CMMDVMClientProtocol::Initialize(const char *type, const EProtocol ptype, c
 	// never our own back to the master (that confuses BrandMeister and blocks
 	// the other TS), never one from the same network
 
+	LoadPrivateCalls();
+
 	// Save config defaults for runtime reset
 	SaveBlockDefaults();
 
@@ -247,12 +249,16 @@ void CMMDVMClientProtocol::Task(void)
 		uint32_t none = 0;
 		if (kerchunkTG != 0 && m_ReconnectRequested)
 			m_PendingKerchunk.compare_exchange_strong(none, kerchunkTG);	// a newer one stays
+		else if (kerchunkTG != 0 && !TakeSlot(m_TGMap.TGToTimeslot(kerchunkTG) == 1 ? MMDVMCLI_FLAG_SLOT1 : MMDVMCLI_FLAG_SLOT2, m_TGMap.TGToModule(kerchunkTG)))
+			m_PendingKerchunk.compare_exchange_strong(none, kerchunkTG);	// after the private call
 		else if (kerchunkTG != 0)
 			SendKerchunk(kerchunkTG);
 	}
 
 	HandleStateMachine();
 	CheckStreamsTimeout();
+	CheckLinkClient();
+	CheckPrivate();
 
 	if (m_State == EHBState::RUNNING)
 	{
@@ -730,15 +736,32 @@ void CMMDVMClientProtocol::OnDMRDPacketIn(const CBuffer &Buffer)
 	uint8_t flags = Buffer.data()[15];
 	uint8_t slot = (flags & MMDVMCLI_FLAG_SLOT2) ? 2 : 1;
 
+	// a private call or message, never one to a module, also without PrivateCalls
+	if (flags & 0x40)
+	{
+		CheckLinkClient();	// the login may have ended just now
+		RefreshOwnCall(Buffer, m_LinkIp);
+		OnPrivatePacketIn(Buffer, m_LinkIp);
+		return;
+	}
+
+	bool isDataSync = (flags & MMDVMCLI_FLAG_DATA_SYNC) != 0;
+	uint8_t dataType = flags & 0x0F;
+
+	// a call from the master has the timeslot, whatever its TG: a private one going out ends
+	if (m_LinkClient && (!isDataSync || dataType == DMR_DT_VOICE_LC_HEADER || dataType == DMR_DT_TERMINATOR_WITH_LC))
+	{
+		g_Reflector.GetClients();
+		SlotOwner(*m_LinkClient, slot)->Set(m_TGMap.IsTGMapped(dstId) ? m_TGMap.TGToModule(dstId) : '?');
+		g_Reflector.ReleaseClients();
+	}
+
 	if (!m_TGMap.IsTGMapped(dstId))
 		return;
 
 	// Combine streamId with slot to allow parallel streams on different timeslots
 	// Master may reuse the same streamId for both slots simultaneously
 	uint32_t slotStreamId = (streamId & 0x00FFFFFF) | ((uint32_t)slot << 24);
-
-	bool isDataSync = (flags & MMDVMCLI_FLAG_DATA_SYNC) != 0;
-	uint8_t dataType = flags & 0x0F;
 
 	if (isDataSync)
 	{
@@ -786,7 +809,7 @@ void CMMDVMClientProtocol::OnDMRDVoiceHeaderIn(const CBuffer &/*Buffer*/, uint32
 		else
 		{
 			// Already mapped - tickle the stream if it still exists
-			auto stream = GetStream(existing->second, &m_MasterIp);
+			auto stream = GetGroupStream(existing->second);
 			if (stream)
 			{
 				stream->Tickle();
@@ -847,12 +870,18 @@ void CMMDVMClientProtocol::OnDMRDVoiceHeaderIn(const CBuffer &/*Buffer*/, uint32
 	OnDvHeaderPacketIn(header, m_MasterIp);
 
 	// Check if stream was actually opened, mark as rejected if not
-	auto stream = GetStream(urfStreamId, &m_MasterIp);
+	auto stream = GetGroupStream(urfStreamId);
 	if (!stream)
 		m_IncomingStreams[streamId] = STREAM_REJECTED;
 	else
 	{
 		stream->SetSourceTG(dstId);
+		if (m_LinkClient)
+		{
+			g_Reflector.GetClients();
+			g_Private.Heard({ ResolveBaseId(srcId), "" }, *m_LinkClient, uint8_t(streamId >> 24));
+			g_Reflector.ReleaseClients();
+		}
 		// calls out of the window are of no use any more
 		for (auto it = m_RecentCalls.begin(); it != m_RecentCalls.end();)
 			it = it->second.last.time() >= MMDVMCLI_ECHO_WINDOW ? m_RecentCalls.erase(it) : std::next(it);
@@ -1008,7 +1037,7 @@ void CMMDVMClientProtocol::OnDMRDVoiceFrameIn(const CBuffer &Buffer, uint32_t sr
 		pid = 0;
 
 	// Push frames directly to the stream
-	auto stream = GetStream(urfStreamId, &m_MasterIp);
+	auto stream = GetGroupStream(urfStreamId);
 	if (!stream)
 		return;
 
@@ -1075,7 +1104,7 @@ void CMMDVMClientProtocol::OnDMRDTerminatorIn(const CBuffer &/*Buffer*/, uint32_
 	uint16_t urfStreamId = it->second;
 	m_IncomingStreams.erase(it);
 
-	auto stream = GetStream(urfStreamId, &m_MasterIp);
+	auto stream = GetGroupStream(urfStreamId);
 	if (!stream)
 		return;
 
@@ -1089,6 +1118,13 @@ void CMMDVMClientProtocol::OnDMRDTerminatorIn(const CBuffer &/*Buffer*/, uint32_
 
 ////////////////////////////////////////////////////////////////////////////////////////
 // stream helper for incoming
+
+std::shared_ptr<CPacketStream> CMMDVMClientProtocol::GetGroupStream(uint16_t id)
+{
+	// a private call may have got the id of one that has closed
+	auto stream = GetStream(id, &m_MasterIp);
+	return (stream && !stream->IsPrivate()) ? stream : nullptr;
+}
 
 void CMMDVMClientProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header, const CIp &Ip)
 {
@@ -1142,6 +1178,80 @@ std::shared_ptr<CClient> CMMDVMClientProtocol::MakeModuleClient(const CCallsign 
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////
+// private calls (DmrPrivate.h)
+
+void CMMDVMClientProtocol::LoadPrivateCalls(void)
+{
+	m_PrivateCalls = g_Configure.Contains(m_Keys.privatecalls) && g_Configure.GetBoolean(m_Keys.privatecalls);
+}
+
+std::shared_ptr<CClient> CMMDVMClientProtocol::LinkClient(uint8_t &slot)
+{
+	slot = DMR_SLOT2;
+	return m_PrivateCalls ? m_LinkClient : nullptr;
+}
+
+SSlotOwner *CMMDVMClientProtocol::SlotOwner(CClient &client, uint8_t slot) const
+{
+	return static_cast<CMMDVMClientPeer &>(client).SlotOwner(slot);
+}
+
+void CMMDVMClientProtocol::SendPrivate(CBuffer &dmrd, CClient &)
+{
+	SetRepeaterId(dmrd, m_uiDmrId);
+	if (m_State == EHBState::RUNNING)
+		Send(dmrd, m_MasterIp);
+}
+
+// the client for private calls comes with the login and goes with it
+void CMMDVMClientProtocol::CheckLinkClient(void)
+{
+	const bool wanted = m_State == EHBState::RUNNING && m_PrivateCalls && g_Private.IsEnabled();
+	if (wanted == bool(m_LinkClient))
+		return;
+	if (!wanted)
+	{
+		RemoveLinkClient();
+		return;
+	}
+	CCallsign cs;
+	cs.SetCallsign(m_Callsign, false);
+	// two connections to one master with one callsign: no two equal clients (CClients::AddClient)
+	cs.SetDmrid(m_uiDmrId, false);
+	m_LinkIp = m_MasterIp;
+	CClients *clients = g_Reflector.GetClients();
+	m_LinkClient = std::make_shared<CMMDVMClientPeer>(cs, m_LinkIp, ' ', this);
+	clients->AddClient(m_LinkClient);
+	g_Reflector.ReleaseClients();
+}
+
+// before the connection goes down (their terminators still reach the master) or after it did
+void CMMDVMClientProtocol::RemoveLinkClient(void)
+{
+	if (!m_LinkClient)
+		return;
+	EndPrivateCalls(*m_LinkClient, (m_PrivateCalls && g_Private.IsEnabled()) ? "cut: the connection to the network went down" : "cut: private calls were switched off");
+	CClients *clients = g_Reflector.GetClients();
+	clients->RemoveClient(m_LinkClient);
+	m_LinkClient = nullptr;
+	g_Reflector.ReleaseClients();
+}
+
+bool CMMDVMClientProtocol::TakeSlot(uint8_t slotFlag, char module)
+{
+	if (!m_LinkClient)
+		return true;
+	g_Reflector.GetClients();
+	auto *owner = SlotOwner(*m_LinkClient, slotFlag == MMDVMCLI_FLAG_SLOT2 ? DMR_SLOT2 : DMR_SLOT1);
+	// group calls share it with each other, whatever their modules
+	const bool isFree = !owner->pair || owner->time.time() >= MMDVM_SLOT_HANGTIME;
+	if (isFree)
+		owner->Set(module);
+	g_Reflector.ReleaseClients();
+	return isFree;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////
 // outbound queue: Reflector -> Master
 
 uint8_t CMMDVMClientProtocol::SlotFlag(char module) const
@@ -1154,6 +1264,11 @@ void CMMDVMClientProtocol::HandleQueue(void)
 	while (!m_Queue.IsEmpty())
 	{
 		auto packet = m_Queue.Pop();
+		if (IsPrivateCode(packet->GetPacketModule()))
+		{
+			HandlePrivatePacket(*packet);
+			continue;
+		}
 
 		if (packet->IsDvHeader())
 		{
@@ -1187,6 +1302,14 @@ void CMMDVMClientProtocol::HandleQueue(void)
 				}
 			}
 
+			// a private call has the timeslot: this one goes on by late entry when it is free
+			const bool held = !Transcoded(module);
+			if (!held && !TakeSlot(SlotFlag(module), module))
+			{
+				m_EndedStream.erase(module);
+				continue;
+			}
+
 			SMMDVMClientStreamCache cache;
 			cache.header = header;
 			cache.frameCount = 0;
@@ -1198,7 +1321,7 @@ void CMMDVMClientProtocol::HandleQueue(void)
 			cache.slotFlag = SlotFlag(module);
 			// without tcd the module carries the source's codec: only AMBE+2 (DMR, YSF,
 			// NXDN) may go to the master, and only the first frame tells
-			cache.held = !Transcoded(module);
+			cache.held = held;
 			cache.routerStreamId = header.GetStreamId();
 			m_OutboundCache[module] = cache;
 			// a new call: stream ids come round (YSF takes the node's address),
@@ -1253,6 +1376,8 @@ void CMMDVMClientProtocol::HandleQueue(void)
 						std::cout << m_Name << ": dropping late-entry frames on module " << module << " - no DMR ID" << std::endl;
 					continue;
 				}
+				if (!TakeSlot(SlotFlag(module), module))
+					continue;
 
 				SMMDVMClientStreamCache cache;
 				cache.frameCount = 0;
@@ -1286,6 +1411,12 @@ void CMMDVMClientProtocol::HandleQueue(void)
 
 			auto &c = it->second;
 			c.lastFrame.start();
+			// (one that stays local has no timeslot)
+			if (!c.local && !(c.held && frame.GetCodecIn() != ECodecType::dmr) && !TakeSlot(c.slotFlag, module))
+			{
+				EndOutboundCall(module, frame.IsLastPacket());
+				continue;
+			}
 
 			if (c.held && !c.local)
 			{
@@ -1446,6 +1577,7 @@ void CMMDVMClientProtocol::EndOutboundCall(char module, bool over)
 
 void CMMDVMClientProtocol::EndOutboundCalls(void)
 {
+	RemoveLinkClient();
 	while (!m_OutboundCache.empty())
 		EndOutboundCall(m_OutboundCache.begin()->first);
 }
@@ -1675,7 +1807,7 @@ void CMMDVMClientProtocol::LearnTalkerAlias(uint32_t streamId, unsigned burst, c
 	auto incoming = m_IncomingStreams.find(streamId);
 	if (incoming == m_IncomingStreams.end() || incoming->second == 0)
 		return;
-	auto stream = GetStream(incoming->second, &m_MasterIp);
+	auto stream = GetGroupStream(incoming->second);
 	if (!stream)
 		return;
 	const CCallsign was = stream->GetUserCallsign();

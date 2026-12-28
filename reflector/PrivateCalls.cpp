@@ -247,13 +247,13 @@ void CPrivateCalls::TargetTalks(char code)
 	std::cout << ch.log << " goes on without the called station, it talks itself" << std::endl;
 }
 
-// a conversation or where it was heard last
-bool CPrivateCalls::FindHeard(const SStationId &from, const SStationId &to, SPrivateRoute &route) const
+// a conversation or where it was heard last (links: also when that was on a link)
+bool CPrivateCalls::FindHeard(const SStationId &from, const SStationId &to, SPrivateRoute &route, bool links) const
 {
 	std::optional<SStationPlace> place;
 	{
 		std::lock_guard<std::mutex> lock(m_Mutex);
-		place = m_Table.Find(from, to, PrivateClock::now());
+		place = m_Table.Find(from, to, PrivateClock::now(), links);
 	}
 	if (!place)
 		return false;
@@ -305,10 +305,32 @@ bool CPrivateCalls::FindM17Client(const std::string &name, SPrivateRoute &route)
 	return false;
 }
 
-// the DMR ID of a callsign heard last (at this client, 0: anywhere), 0 for none
-uint32_t CPrivateCalls::HeardIdOf(const CCallsign &cs, uint32_t client) const
+// on a link to another network: the one it was heard on, else the first that is up. An own
+// caller only, except to say why a call from a link goes nowhere
+bool CPrivateCalls::FindOnLink(const SStationId &from, const SStationId &to, const CCallsign &dialled, SPrivateRoute &route) const
 {
-	std::vector<uint32_t> ids;
+	for (const uint32_t id : to.dmrid ? std::vector<uint32_t>{ to.dmrid } : HeardIdsOf(dialled, 0))
+		if (FindHeard(from, { id, "" }, route, true))
+			return true;
+	if (route.source->IsLink() || (!to.dmrid && !dialled.GetDmrid()))
+		return false;
+	for (auto &p : g_Reflector.GetProtocols())
+	{
+		uint8_t slot = 0;
+		if (auto client = p->LinkClient(slot))
+		{
+			route.target = client;
+			route.targetSlot = slot;
+			return true;
+		}
+	}
+	return false;
+}
+
+// the DMR IDs of a callsign (at this client, 0: anywhere), the one heard last first
+std::vector<uint32_t> CPrivateCalls::HeardIdsOf(const CCallsign &cs, uint32_t client) const
+{
+	std::vector<uint32_t> ids, own;
 	{
 		std::lock_guard<std::mutex> lock(m_Mutex);
 		ids = m_Table.HeardIds(client, PrivateClock::now());
@@ -316,8 +338,8 @@ uint32_t CPrivateCalls::HeardIdOf(const CCallsign &cs, uint32_t client) const
 	const auto key = cs.GetKey();
 	for (const uint32_t id : ids)
 		if (CCallsign("", id).GetKey().l == key.l)
-			return id;
-	return 0;
+			own.push_back(id);
+	return own;
 }
 
 // The target of a call or message and all the route tells about it; nullptr: dropped
@@ -333,29 +355,33 @@ std::shared_ptr<SPrivateRoute> CPrivateCalls::FindRoute(SPrivateLog &log, const 
 
 	// the conversation or the location of what was dialled, then
 	// DMR ID: a hotspot of that ID, then an M17 station of its callsign;
-	// callsign: an M17 client, then its DMR ID heard last, else the one of the database
-	bool heard = FindHeard(from, to, *route);
+	// callsign: an M17 client, then its DMR ID heard last, else the one of the database.
+	// What a link heard comes after all of these: it does not hide a station that is here
+	bool heard = FindHeard(from, to, *route, false);
 	bool found = heard;
 	if (to.dmrid)
 	{
 		found = found || FindHotspot(to, *route);
 		if (!found && !name.empty())
-			found = (heard = FindHeard(from, { 0, name }, *route)) || FindM17Client(name, *route);
+			found = (heard = FindHeard(from, { 0, name }, *route, false)) || FindM17Client(name, *route);
 	}
 	else if (!found && !(found = FindM17Client(name, *route)))
 	{
-		if (const uint32_t id = HeardIdOf(dialled, 0))
-			found = FindHeard(from, { id, "" }, *route);
+		for (const uint32_t id : HeardIdsOf(dialled, 0))
+			if ((found = FindHeard(from, { id, "" }, *route, false)))
+				break;
 		if (!found && dialled.GetDmrid())
 			found = FindHotspot({ dialled.GetDmrid(), "" }, *route);
 	}
-	if (found)
+	if (found || FindOnLink(from, to, dialled, *route))
 	{
 		route->protocol = ProtocolOf(*route->target);
 		log.target = route->target->GetProtocolName();
 	}
 	if (!route->protocol || !route->protocol->CarriesPrivate())
 		return log.Drop("not reachable");
+	if (source->IsLink() && route->target->IsLink())
+		return log.Drop("not reachable: it came in on a link and does not go out on one");
 
 	// both as the target's side knows them
 	if (IsM17(*route->target))
@@ -377,8 +403,11 @@ std::shared_ptr<SPrivateRoute> CPrivateCalls::FindRoute(SPrivateLog &log, const 
 			return log.Drop("the caller has no DMR ID");
 		route->fromCs.CutSuffix();
 		route->to.dmrid = to.dmrid;
-		if (!route->to.dmrid && !(route->to.dmrid = HeardIdOf(dialled, route->target->GetId())))
-			route->to.dmrid = dialled.GetDmrid();
+		if (!route->to.dmrid)
+		{
+			const auto ids = HeardIdsOf(dialled, route->target->GetId());
+			route->to.dmrid = ids.empty() ? dialled.GetDmrid() : ids.front();
+		}
 		if (!route->to.dmrid)
 			return log.Drop("the callsign has no DMR ID");
 	}

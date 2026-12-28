@@ -51,8 +51,9 @@ public:
 	void Reached(const SStationId &from, const SStationPlace &, const SStationId &to, const SStationPlace &, PrivateClock::time_point now);
 	// and that call ended: the time for the answer begins
 	void Ended(const SStationId &from, const SStationPlace &, const SStationId &to, const SStationPlace &, PrivateClock::time_point now);
-	// where "to" is for a transmission from "from": a conversation first, then the table
-	std::optional<SStationPlace> Find(const SStationId &from, const SStationId &to, PrivateClock::time_point now) const;
+	// where "to" is for a transmission from "from": a conversation first, then the table;
+	// links: also where a link heard it, without a conversation
+	std::optional<SStationPlace> Find(const SStationId &from, const SStationId &to, PrivateClock::time_point now, bool links = true) const;
 	// the DMR IDs heard and still valid, the one heard last first; client: only those there, 0: all
 	std::vector<uint32_t> HeardIds(uint32_t client, PrivateClock::time_point now) const;
 	// the format a radio wrote its last text in, unknown without one within LocationTimeout

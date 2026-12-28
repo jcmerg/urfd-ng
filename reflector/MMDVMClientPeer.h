@@ -5,6 +5,7 @@
 
 #include "Defines.h"
 #include "Client.h"
+#include "SlotOwner.h"
 
 class CMMDVMClientPeer : public CClient
 {
@@ -25,6 +26,10 @@ public:
 	// status
 	bool IsAlive(void) const;
 
+	// of the client for private calls, which has no module: the calls on the link's timeslots
+	SSlotOwner *SlotOwner(uint8_t slot)         { return (1 == slot || 2 == slot) ? &m_Slot[slot - 1] : nullptr; }
+
 private:
 	const CProtocol *m_Owner = nullptr;	// the connection it belongs to
+	SSlotOwner m_Slot[2];
 };

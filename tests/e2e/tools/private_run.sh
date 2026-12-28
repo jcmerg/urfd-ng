@@ -1,6 +1,6 @@
 #!/bin/bash
 # The private group in a stack that is up (run_all.sh does this, with E2E_VARIANT=private):
-# the phases of tests/test_private.py (@pytest.mark.phase, E2E_PHASE), each after its step
+# the phases of tests/test_private.py and test_private_links.py (@pytest.mark.phase, E2E_PHASE), each after its step
 # here:
 #   voice     private calls between the hotspots and M17 clients, urfd-a and tcd-a as
 #             config-variants/private has them
@@ -56,7 +56,7 @@ phase() {   # <name>: the tests of a phase
     local t0=$SECONDS
     echo "--- private phase $1"
     ./stack.sh exec "$name" env E2E_PHASE="$1" PRIVATE_CTL="/e2e/$ctl" \
-        pytest -q tests/test_private.py -p no:cacheprovider || { rc=1; save_logs "$1"; }
+        pytest -q tests/test_private.py tests/test_private_links.py -p no:cacheprovider || { rc=1; save_logs "$1"; }
     echo "--- private phase $1: $((SECONDS - t0)) s"
 }
 

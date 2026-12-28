@@ -65,6 +65,26 @@ out=$(run "MessageFormat = hytera")
 expect messageformat "MessageFormat = hytera: only motorola or standard is known" "$out"
 expect messageformat '"privMessageFormat": "motorola"' "$out"
 
+# PrivateCalls of the MMDVMClient connections: off by default, a named one takes it from [MMDVMClient]
+links() {
+	{ cat "$TMP/base.ini"; for l in "$@"; do echo "$l"; done; } > "$TMP/urfd.ini"
+	"$INICHECK" -v "$TMP/urfd.ini" 2>&1
+}
+sed -e 's/^Callsign = URF???/Callsign = URF001/' -e 's/^IPv4Binding = .*/&\nIPv4External = 192.0.2.1/' -e '/^\[MMDVMClient\]/,/^\[/{/^\[MMDVMClient\]/!{/^\[/!d;};}' -e '/^\[MMDVMClient\]/d' "$EXAMPLE" > "$TMP/base.ini"
+login="[MMDVMClient]|Enable = true|MasterAddress = 192.0.2.2|MasterPort = 62031|DmrId = 1234567|Password = x|Callsign = N0CALL"
+links_ini() { oldifs=$IFS; IFS='|'; set -- $1; IFS=$oldifs; links "$@"; }
+out=$(links_ini "$login|TG91 = A")
+expect_not link_default "ERROR" "$out"
+expect_not link_default 'PrivateCalls": true' "$out"
+out=$(links_ini "$login|TG91 = A|PrivateCalls = true")
+expect_not link_on "ERROR" "$out"
+expect_not link_on "Unexpected parameter" "$out"
+expect link_on '"mmdvmcliPrivateCalls": true' "$out"
+out=$(links_ini "$login|PrivateCalls = true|[MMDVMClient.01]|TG91 = A|[MMDVMClient.02]|TG92 = A|PrivateCalls = false")
+expect_not link_named "ERROR" "$out"
+expect link_named 'PrivateCalls": true' "$out"
+expect link_named 'PrivateCalls": false' "$out"
+
 # the example is untouched by a section that is not there
 sed -e 's/^Callsign = URF???/Callsign = URF001/' -e 's/^IPv4Binding = .*/&\nIPv4External = 192.0.2.1/' "$EXAMPLE" > "$TMP/urfd.ini"
 "$INICHECK" -q "$TMP/urfd.ini" > /dev/null 2>&1 || { echo "FAIL example: inicheck -q"; fails=$((fails + 1)); }

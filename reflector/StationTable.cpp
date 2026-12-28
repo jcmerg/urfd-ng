@@ -46,13 +46,13 @@ void CStationTable::Ended(const SStationId &from, const SStationPlace &fromPlace
 		m_Conversation[Key(to, from)] = SConversation{ fromPlace, { fromPlace.client, toPlace.client }, now };
 }
 
-std::optional<SStationPlace> CStationTable::Find(const SStationId &from, const SStationId &to, PrivateClock::time_point now) const
+std::optional<SStationPlace> CStationTable::Find(const SStationId &from, const SStationId &to, PrivateClock::time_point now, bool links) const
 {
 	const auto c = m_Conversation.find(Key(from, to));
 	if (c != m_Conversation.end() && Valid(c->second, now))
 		return c->second.place;
 	const auto e = m_Location.find(Key(to));
-	if (e != m_Location.end() && Valid(e->second, now))
+	if (e != m_Location.end() && Valid(e->second, now) && (links || !e->second.place.link))
 		return e->second.place;
 	return std::nullopt;
 }

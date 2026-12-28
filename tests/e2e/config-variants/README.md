@@ -9,4 +9,4 @@
 - `op25`, `nop25`, `nobuiltin`: tcd-a with tcd's own vocoders, with both `CodecPlugin` lines, without the `op25` line, without either (run_all.sh group `tcdcodecs`, `tools/tcdcodecs_run.sh`, `tests/test_tcdcodecs.py`)
 - `modaccess`: urfd-a with module P (transcoded, tcd-a too) open to M17 only (`ProtocolsP = M17`) and `HideUnlisted = P` (run_all.sh group `modaccess`, `tests/test_module_access.py`)
 - `aprs`: urfd-a with `[APRS]` on, logging in to the runner (`tools/fake_aprsis.py`), modules A and B reporting, and `[MMDVM]` passwords for the APRS test stations Q0APA ... Q0APH of `dmrid.dat` (run_all.sh group `aprs`, `tools/aprs_run.sh`, `tests/test_aprs.py`)
-- `private`: urfd-a and urfd-b with `[Private]` on and tcd-a with 8 private channels (run_all.sh group `private`, `tools/private_run.sh`, `tests/test_private.py`)
+- `private`: urfd-a and urfd-b with `[Private]` on and tcd-a with 8 private channels (run_all.sh group `private`, `tools/private_run.sh`, `tests/test_private.py`, `tests/test_private_links.py`)

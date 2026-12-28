@@ -8,7 +8,7 @@
 
 #include "Defines.h"
 #include "Timer.h"
-#include "Protocol.h"
+#include "DmrPrivate.h"
 #include "DVHeaderPacket.h"
 #include "DVFramePacket.h"
 #include "SHA256.h"
@@ -74,7 +74,7 @@ struct SMMDVMClientStreamCache
 	uint16_t        routerStreamId = 0;  // the router's stream the call carries
 };
 
-class CMMDVMClientProtocol : public CProtocol
+class CMMDVMClientProtocol : public CDmrPrivateProtocol
 {
 public:
 	// instance 1 is [MMDVMClient], n is [MMDVMClient<n>]
@@ -107,6 +107,13 @@ public:
 	// goes first, the kerchunk then on the new login
 	void RequestKerchunk(uint32_t tg) { m_PendingKerchunk = tg; Wake(); }
 	CBrandMeisterApi &GetBmApi() { return m_BmApi; }
+
+	// private calls ([Private], DmrPrivate.h) through the connection: PrivateCalls, read at
+	// start and by a reload (from the thread of that)
+	void LoadPrivateCalls(void);
+	bool CarriesPrivate(void) const override { return m_PrivateCalls; }
+	bool CarriesTexts(void) const override   { return false; }
+	std::shared_ptr<CClient> LinkClient(uint8_t &slot) override;
 
 protected:
 	// MMDVM state machine
@@ -146,7 +153,7 @@ protected:
 	bool EncodeDMRDHeader(const CDvHeaderPacket &header, char module, CBuffer &buffer);
 	bool EncodeDMRDVoiceFrame(const CDvFramePacket &frame0, const CDvFramePacket &frame1, const CDvFramePacket &frame2, uint8_t seqNo, uint32_t streamId, char module, CBuffer &buffer);
 	// the call going out on module ends with its terminator (if it went to the
-	// master) and leaves the cache; all of them before the link goes down.
+	// master) and leaves the cache; all of them, private ones too, before the link goes down.
 	// over: the router's stream is done, what still comes of it opens no call
 	// (else, after a reconnect or a silence, it goes on by late entry)
 	void EndOutboundCall(char module, bool over = false);
@@ -173,7 +180,22 @@ protected:
 	// the talker alias of a call from an ID the database does not know yet
 	void LearnTalkerAlias(uint32_t streamId, unsigned burst, const uint8_t *sync);
 
+	// private calls: hooks of the base class. m_LinkClient is the client they come from and go
+	// to, there while the connection is logged in and carries them
+	SSlotOwner *SlotOwner(CClient &, uint8_t slot) const override;
+	void SendPrivate(CBuffer &dmrd, CClient &) override;
+	std::string LogName(void) const override { return "MMDVMClient"; }
+	std::shared_ptr<CClient> ClientAt(const CIp &) const override { return m_LinkClient; }
+	bool IsCommand(uint32_t) const override { return false; }	// 4000 to 4026 reach nobody
+	uint32_t PrivateStreamId(const SPrivateRoute &, uint16_t) override { return NextStreamId(); }
+	void CheckLinkClient(void);
+	void RemoveLinkClient(void);
+	// a group call out: whether it may have the timeslot, which a private call may have
+	bool TakeSlot(uint8_t slotFlag, char module);
+
 	// Stream helpers
+	// the open stream of a group call from the master
+	std::shared_ptr<CPacketStream> GetGroupStream(uint16_t id);
 	void OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &, const CIp &);
 
 	// what OpenBridge (OpenBridgeProtocol.h) does its own way: a DMRD packet of a
@@ -197,6 +219,10 @@ protected:
 	// the client of each module, ours alone: another connection may use the
 	// same callsign to the same master
 	std::unordered_map<char, std::shared_ptr<CClient>> m_ModuleClients;
+
+	std::atomic<bool> m_PrivateCalls{false};
+	std::shared_ptr<CClient> m_LinkClient;	// changes with the clients locked
+	CIp m_LinkIp;	// its address, which m_MasterIp may leave
 
 	// a call from the master right after one of the same ID may be its echo (BrandMeister)
 	bool            m_EchoCheck = true;

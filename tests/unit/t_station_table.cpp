@@ -35,6 +35,18 @@ static void LinkNeverReplacesLocal()
 	CHECK(p && p->client == 9 && p->link);
 }
 
+// without links: a place on one does not count, a conversation does
+static void WithoutLinks()
+{
+	CStationTable t;
+	t.Heard(A, {9, 2, true}, t0);
+	CHECK(t.Find(B, A, t0 + min(1), true).has_value());
+	CHECK(!t.Find(B, A, t0 + min(1), false).has_value());
+	t.Reached(B, {1, 2, false}, A, {9, 2, true}, t0 + min(1));
+	const auto p = t.Find(B, A, t0 + min(2), false);
+	CHECK(p && p->client == 9);
+}
+
 static void Expires()
 {
 	CStationTable t;
@@ -194,6 +206,7 @@ int main()
 	Formats();
 	Moves();
 	LinkNeverReplacesLocal();
+	WithoutLinks();
 	Expires();
 	ReplyGoesBack();
 	RetriesFindTheNewPlace();

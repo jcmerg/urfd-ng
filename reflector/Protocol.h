@@ -151,7 +151,7 @@ public:
 	// is a PrivateCode to the target of g_Private.GetRoute alone. One that does not
 	// override these three takes no part and never gets such a packet
 	virtual bool CarriesPrivate(void) const { return false; }
-	// These two are called from the thread of the caller's protocol, which has the
+	// These three are called from the thread of the caller's protocol, which has the
 	// clients locked. So they may touch the clients (g_Reflector.GetLockedClients(),
 	// never GetClients()) and what is under the clients lock everywhere, constants,
 	// atomics and data under a lock of its own that is never held while waiting for the
@@ -164,6 +164,9 @@ public:
 	virtual bool TakePrivateSlot(CClient & /*client*/, uint8_t /*slot*/, char /*code*/, uint64_t /*pair*/, bool /*own*/) { return false; }
 	// a client this id could have without having been heard, and its slot; nullptr for none
 	virtual std::shared_ptr<CClient> FindStation(const SStationId &, uint8_t & /*slot*/) { return nullptr; }
+	// a link to another network: the client through which a station known nowhere is called, and
+	// the slot; nullptr for none, one that is down or carries no private calls
+	virtual std::shared_ptr<CClient> LinkClient(uint8_t & /*slot*/) { return nullptr; }
 
 	// text messages from and to other protocols: one that reads its own and has DeliverText,
 	// with HandleTexts in its task

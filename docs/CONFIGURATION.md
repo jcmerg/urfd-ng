@@ -374,6 +374,7 @@ TxFreq = 439812500
 # FallbackDmrId = 1234567           # DMR ID for talkers without one (0 or omit = drop)
 # BlockProtocols = SvxReflector,YSF # block protocols bidirectionally
 # Network = brandmeister.network    # default: brandmeister.network for BM masters, else the host
+# PrivateCalls = false              # private calls to and from the network, needs [Private] Enable
 # BrandMeisterApiKey = eyJ0eXAiOiJKV1Qi...   # optional, see below
 #
 # TG mapping: TG<number> = <Module>[,TS<1|2>]
@@ -386,6 +387,8 @@ TG91 = A,TS2                        # Worldwide -> module A (primary)
 **Several TGs per module**: the first TG of a module is the primary and carries what is said on the module out to the master (TX). Further TGs on the same module are secondary and only bring traffic in (RX). Dynamic TGs added on the admin page are secondary unless the module has no primary yet.
 
 **FallbackDmrId**: used for a talker whose callsign has no DMR ID. Without it (or 0) the stream is not sent to the master.
+
+**PrivateCalls**: `true` carries [private calls](#over-an-mmdvmclient-connection) between the stations of this reflector and those of the network. Without it a private call from the master is dropped.
 
 **BrandMeisterApiKey** (optional; BrandMeister SelfCare → Profile → Security → API Keys): with it, urfd syncs the static TGs at startup (removes those not in the config, adds missing ones), registers a dynamic TG as static on BrandMeister and removes it there again when it is removed or expires. Without it urfd activates a TG by a short transmission (kerchunk).
 
@@ -417,7 +420,7 @@ DmrId = 123456790
 TG31665 = T,TS2
 ```
 
-- **Names**: `[MMDVMClient.<name>]`, the name of letters, digits, `-` and `_`. A named connection takes what it leaves out from `[MMDVMClient]`: master, port, password, callsign, `FallbackDmrId`, `Software`, `Firmware`, the location and frequency keys, `Network` with the master, and in that network the `BrandMeisterApiKey` (it covers all hotspots of the account; BrandMeister ignores the TGs of the login options, only the API makes them static). `LocalPort`, `BlockProtocols` and `Enable` stay per connection. A `DmrId` of one or two digits is a suffix to the `DmrId` of `[MMDVMClient]`, a longer one the whole ID; without a `DmrId` a name of digits is the suffix (`[MMDVMClient.50]` is hotspot `<DmrId>50`). `[MMDVMClient]` with TGs of its own is a connection too. The numbered `[MMDVMClient2]` to `[MMDVMClient9]` work as well; a file uses named or numbered sections, not both. Adding, removing or reordering connections needs a restart.
+- **Names**: `[MMDVMClient.<name>]`, the name of letters, digits, `-` and `_`. A named connection takes what it leaves out from `[MMDVMClient]`: master, port, password, callsign, `FallbackDmrId`, `PrivateCalls`, `Software`, `Firmware`, the location and frequency keys, `Network` with the master, and in that network the `BrandMeisterApiKey` (it covers all hotspots of the account; BrandMeister ignores the TGs of the login options, only the API makes them static). `LocalPort`, `BlockProtocols` and `Enable` stay per connection. A `DmrId` of one or two digits is a suffix to the `DmrId` of `[MMDVMClient]`, a longer one the whole ID; without a `DmrId` a name of digits is the suffix (`[MMDVMClient.50]` is hotspot `<DmrId>50`). `[MMDVMClient]` with TGs of its own is a connection too. The numbered `[MMDVMClient2]` to `[MMDVMClient9]` work as well; a file uses named or numbered sections, not both. Adding, removing or reordering connections needs a restart.
 - **Network**: every connection belongs to the network in its `Network` key. Without it every BrandMeister master (`*.brandmeister.network`) is `brandmeister.network`, any other master a network of its own (its host). Set `Network` for two masters of another network, or for a BrandMeister master given by its IP address.
 - **Bridging**: a call never goes back to the connection it came from, nor to another connection in the same network. Between networks a module that both map is bridged; `BlockProtocols = MMDVMClient.TGIF` switches that off for this pair.
 - **Protocol names**: in `BlockProtocols` and the admin `block`/`unblock` commands `MMDVMClient` means every connection, a connection's name (`MMDVMClient.TGIF`, or `MMDVMClient1` to `MMDVMClient9` for numbered ones; `MMDVMClient1` is `[MMDVMClient]`) one of them.
@@ -785,10 +788,12 @@ Enable = true
 | DMR (`[MMDVM]`) | M17 | yes | yes |
 | M17 | DMR (`[MMDVM]`) | yes | yes |
 | M17 | M17 | yes | yes |
+| DMR (`[MMDVM]`), M17 | DMR network (`[MMDVMClient]` with `PrivateCalls`) | yes | no |
+| DMR network (`[MMDVMClient]` with `PrivateCalls`) | DMR (`[MMDVM]`), M17 | yes | no |
 
-Stations on other protocols and connections (MMDVMClient, OpenBridge, D-Star, YSF, interlinks, plugins) neither call nor are called. A DMR station keys a private call to the ID of the other station (talkgroups and the commands 4000 to 4026 work as before); an M17 station sends to its callsign, with or without suffix (`N0CALL` reaches `N0CALL-P`).
+Stations on other protocols and connections (OpenBridge, D-Star, YSF, interlinks, plugins) neither call nor are called. A DMR station keys a private call to the ID of the other station (talkgroups and the commands 4000 to 4026 work as before); an M17 station sends to its callsign, with or without suffix (`N0CALL` reaches `N0CALL-P`).
 
-- **Finding a station**: every transmission accepted from a hotspot or an M17 client of this reflector (a group call or a command too) notes where the station is for `LocationTimeout` minutes. A hotspot logged in with the ID (or the ID and two more digits; repeaters with a 6-digit ID not) is found without having been heard. The search goes in this order. An ID: a running conversation or where that ID was heard last, then a hotspot logged in under it, then the M17 client whose callsign the ID database gives for it. A callsign: a running conversation or where it was heard last, then the M17 client of that name (else the same callsign with another suffix), then the DMR ID heard last under it, then the hotspot of the ID the database gives for it. No match is a drop.
+- **Finding a station**: every transmission accepted from a hotspot or an M17 client of this reflector (a group call or a command too) notes where the station is for `LocationTimeout` minutes. A hotspot logged in with the ID (or the ID and two more digits; repeaters with a 6-digit ID not) is found without having been heard. The search goes in this order. An ID: a running conversation or where that ID was heard last, then a hotspot logged in under it, then the M17 client whose callsign the ID database gives for it. A callsign: a running conversation or where it was heard last, then the M17 client of that name (else the same callsign with another suffix), then the DMR ID heard last under it, then the hotspot of the ID the database gives for it. A station found by none of these is looked for on the MMDVMClient connections with `PrivateCalls`, see [below](#over-an-mmdvmclient-connection). No match is a drop.
 - **Caller**: DMR to M17 needs the caller's callsign in the ID database, M17 to DMR the caller's DMR ID there. `FallbackDmrId` is not used. A blacklisted station or a listen-only M17 client does not call, `BlockProtocols` holds between the protocols.
 - **Answers**: for `ReplyTimeout` minutes after a call the other station's answer goes back the way the call came (the same client and slot), however they were heard since. The caller's further calls go to the same place until `ReplyTimeout` minutes after the other station's last answer (without one, after the first call), then to where it was heard last.
 - **Busy**: a timeslot of a hotspot, or an M17 client as a whole, carries one call at a time. A call to a slot with another call on it, or one that ended less than 5 s ago, is dropped, not queued. The partner's answer does not wait for those 5 s, only until the called client's own transmission has ended. The caller's own key-up always takes its slot.
@@ -799,6 +804,16 @@ Stations on other protocols and connections (MMDVMClient, OpenBridge, D-Star, YS
 - **Encryption**: encrypted DMR calls and messages are not carried. For a call it is not noticed when the header lacks the privacy bit and the PI header is lost; a call whose header was lost starts 60 ms later. An encrypted message is not noticed when its first header does not announce the second one, which says so: MMDVMHost does not send that second header on.
 - **Shown only in the log**: it names both stations of every private call and message, with start, end, channel (`P1`), protocols, a message's length and the reason of a drop (`delivered` alone means handed to the hotspot or client, not read by the station), and so shows who called whom to everyone with access to the log or the admin page. What comes from a client that is not linked or logged in gets a line once an hour. The text of a private message is never in it, the text of a message to `@ALL` is. No last heard list, dashboard, WebSocket or admin status shows private calls and messages.
 - **Reload**: a SIGHUP applies everything but `Channels`, which is read when private calls are first switched on (start or reload) and kept; switching off ends the calls under way and forgets where the stations were.
+
+### Over an MMDVMClient connection
+
+With `PrivateCalls = true` an [`[MMDVMClient]`](#mmdvmclient) connection carries private calls to and from its network. A named section takes the key from `[MMDVMClient]`. The network decides whether it routes private calls to and from a hotspot.
+
+- **Out**: a station that is not found on this reflector is called through the connection it was heard on last (in a group call as well), on that timeslot. One heard on none is called through the first connection that is logged in and has `PrivateCalls`, in the order of the sections, on TS2. The called station needs a DMR ID: the one dialled, or the one the ID database gives for the callsign. The log cannot tell whether the network knows the station.
+- **In**: a private call from the network goes to a station of this reflector, found as above, or nowhere (`not reachable`). It never gets on a module, whatever the ID: a mapped talkgroup's number and the commands 4000 to 4026 do nothing. It never goes on to a network either, not even another one.
+- **Timeslot**: a call going out has its timeslot of the connection until 5 s after its end. Meanwhile no group call goes out on that slot, one still on the air follows afterwards. While a group call goes out there, or in the 5 s after it, a private call is dropped as busy. A call from the master takes its slot at any time and ends the private call going out there.
+- **Connection lost**: when it goes down, or a reload switches `PrivateCalls` off, the calls over it end. Every reload logs the connections in again and so ends them too.
+- **Text messages** do not go over a connection.
 
 ## Blocking protocols
 
@@ -995,7 +1010,7 @@ sudo pkill -HUP -x urfd
 - Whitelist, blacklist and interlink files
 - Transcoded modules (`[Transcoder] Modules`, also to and from `auto`); a tcd connection for a module no longer listed is closed
 - Module access by protocol and hidden talkers (`[Modules] Protocols<M>`, `HideUnlisted`)
-- `[Private]` except `Channels`, see [Private calls](#private-calls)
+- `[Private]` except `Channels`, see [Private calls](#private-calls), and `PrivateCalls` of the MMDVMClient connections
 - The transmission time limit (`[Modules] MaxTx`, `MaxTx<M>`), from the next transmission on
 - `[APRS]`, see [APRS-IS](#aprs-is)
 - The plugins' sections, and logins changed in the credential database (its cache is flushed; `[Credentials]` itself needs a restart)
