@@ -25,6 +25,8 @@ bool CDmrExchange::Send(EDmrTextFormat format, const std::string &utf8, DmrClock
 {
 	const auto parts = SplitDmrText(utf8, kDmrTextUnits);
 	m_Parts.assign(parts.begin(), parts.end());
+	m_PartCount = m_Parts.size();
+	m_PartIndex = 0;
 	m_Format = format;
 	m_End.reset();
 	NextPart(now);
@@ -40,6 +42,7 @@ void CDmrExchange::NextPart(DmrClock::time_point now)
 		m_Parts.clear();
 		return;
 	}
+	m_PartIndex++;
 	m_PartNumber = m_Number++ & 0x7F;
 	m_PartNs = 0;
 	m_Tries = 0;

@@ -130,6 +130,7 @@ public:
 	bool TakePrivateSlot(CClient &, uint8_t slot, char code, uint64_t pair, bool own);
 	std::shared_ptr<CClient> FindStation(const SStationId &, uint8_t &slot);
 	bool CarriesTexts(void) const { return true; }
+	bool WaitsForSlot(const CClient &, uint8_t slot, uint64_t pair) const;
 
 protected:
 	// queue helper
@@ -320,6 +321,7 @@ protected:
 		CDmrDataAssembler data {};
 		bool open = false;	// a packet's header came, its end not yet
 		bool again = false;	// the radio will send the packet again: why has what was wrong
+		enum class EFailed { none, damaged, unknown } failed = EFailed::none;	// a packet that was not read, why has it
 		bool quiet = false;	// so far all were responses and the like, which have no log line
 	};
 	std::vector<SMessage> m_Messages;
@@ -334,6 +336,8 @@ protected:
 		std::shared_ptr<std::atomic<SPrivateText::EState>> handed {};	// the radio's, on its way to the other protocol
 		uint32_t streamId = 0;	// of the packet going out
 		uint8_t seq = 0;
+		// something goes out or is waited for, more than what was said
+		bool IsActive(void) const { return x.IsBusy() || handed || !texts.empty(); }
 	};
 	std::deque<SExchange> m_Exchanges;
 	// of the private calls going out, by their code, until their terminator

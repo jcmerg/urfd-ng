@@ -88,8 +88,34 @@ static void Messages()
 	CHECK(s.TakePrivate(kPrivateData, PAIR, false));
 }
 
+// a call between the same two does not go into a message, the client's own key-up does
+static void NoCallIntoAMessage()
+{
+	SSlotOwner s;
+	CHECK(s.TakePrivate(kPrivateData, PAIR, false));
+	CHECK(!s.TakePrivate('1', PAIR, false));
+	CHECK(s.mod == kPrivateData && s.pair == PAIR);
+	std::this_thread::sleep_for(std::chrono::milliseconds(200));
+	CHECK(s.TakePrivate('1', PAIR, false));
+	CHECK(s.TakePrivate(kPrivateData, PAIR, false));
+	CHECK(s.TakePrivate('1', PAIR, true));
+}
+
+// a message between the two is there, whoever sends: another text can wait behind it
+static void MessageOfThePair()
+{
+	SSlotOwner s;
+	CHECK(!s.HasMessage(PAIR));
+	CHECK(s.TakePrivate(kPrivateData, PAIR, true));
+	CHECK(s.HasMessage(PAIR) && !s.HasMessage(OTHER));
+	CHECK(s.TakePrivate('1', PAIR, true));
+	CHECK(!s.HasMessage(PAIR));
+}
+
 int main()
 {
+	NoCallIntoAMessage();
+	MessageOfThePair();
 	Messages();
 	FreeSlotIsTaken();
 	ModuleHoldsTheSlot();

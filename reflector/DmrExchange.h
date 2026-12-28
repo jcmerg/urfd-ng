@@ -56,6 +56,9 @@ public:
 	bool HasText(void) const { return EStep::none != m_Step; }
 	// how it ended, once
 	std::optional<EDmrEnd> TextEnd(DmrClock::time_point now);
+	// the part it is at or ended with, from 1, and how many it has
+	size_t Part(void) const { return m_PartIndex; }
+	size_t Parts(void) const { return m_PartCount; }
 
 	// a packet of the radio, whole or not (a pause ends one whose last block is lost)
 	EDmrGot Received(const CDmrDataAssembler &packet, DmrClock::time_point now);
@@ -95,6 +98,7 @@ private:
 	EStep m_Step = EStep::none;
 	EDmrTextFormat m_Format = EDmrTextFormat::unknown;
 	std::deque<std::string> m_Parts;	// the first is the present one
+	size_t m_PartIndex = 0, m_PartCount = 0;
 	SDmrMessage m_Part;
 	uint8_t m_PartNumber = 0;		// TMS number
 	uint8_t m_PartNs = 0;			// a bit for each N(S) it was sent with

@@ -43,6 +43,12 @@ struct SSlotOwner
 		return mod != ' ' && time.time() < MMDVM_SLOT_HANGTIME && (mod != code || pair != stations);
 	}
 
+	// a message between these two has it, whoever of them sends
+	bool HasMessage(uint64_t stations) const
+	{
+		return kPrivateData == mod && pair == stations && time.time() < MMDVM_SLOT_HANGTIME;
+	}
+
 	// CProtocol::TakePrivateSlot
 	bool TakePrivate(char code, uint64_t stations, bool own)
 	{
@@ -52,6 +58,9 @@ struct SSlotOwner
 			// another call has it, or its hang time. The answer of the client's own partner
 			// does not wait for that, only until the client has ended (or its end got lost)
 			if (pair != stations || (talking && quiet < (kPrivateData == mod ? MMDVM_DATA_GAP : STREAM_TIMEOUT)))
+				return false;
+			// a call does not go into a message under way, not even between the same two
+			if (kPrivateData == mod && kPrivateData != code && quiet < MMDVM_DATA_GAP)
 				return false;
 		}
 		Set(code);

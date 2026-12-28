@@ -775,6 +775,7 @@ std::shared_ptr<const SPrivateRoute> CDmrmmdvmProtocol::RelayMessage(const CBuff
 			m.open = m.header = false;
 			m.why = why;
 			m.again = true;
+			m.failed = SMessage::EFailed::damaged;
 			m.quiet = false;
 		}
 		else if ( DMR_DT_DATA_HEADER == dataType || "encrypted" == why )
@@ -986,6 +987,11 @@ bool CDmrmmdvmProtocol::TakePrivateSlot(CClient &client, uint8_t slot, char code
 	return mmdvm.TakeSlotPrivate(slot, code, pair, own);
 }
 
+bool CDmrmmdvmProtocol::WaitsForSlot(const CClient &client, uint8_t slot, uint64_t pair) const
+{
+	return static_cast<const CDmrmmdvmClient &>(client).HasSlotMessage(slot, pair);
+}
+
 // a hotspot logged in with the ID, or with the ID and a two digit suffix; not a
 // repeater, whose ID has six digits
 std::shared_ptr<CClient> CDmrmmdvmProtocol::FindStation(const SStationId &id, uint8_t &slot)
@@ -1099,16 +1105,30 @@ void CDmrmmdvmProtocol::ReadPacket(SMessage &m, const CBuffer *Buffer)
 	switch ( got )
 	{
 	case EDmrGot::nothing:
-		// a text before it that the radio gave up still has its line
-		m.quiet = m.why.empty();
+		// the damaged packet before a whole TMS acknowledgement was the same. Another one that
+		// the radio gave up still has its line, a refused control block alone has none
+		if ( text.isAck && SMessage::EFailed::damaged == m.failed )
+		{
+			m.failed = SMessage::EFailed::none;
+			m.why.clear();
+			m.again = false;
+		}
+		m.quiet = (SMessage::EFailed::none == m.failed);
 		return;
 	case EDmrGot::repeat:
+	{
+		auto log = m.log;
+		log.SetCharacters(text.utf8);
+		log.Write("the same text again, not delivered twice");
+		m.failed = SMessage::EFailed::none;
 		m.quiet = true;
 		m.again = false;
 		return;
+	}
 	case EDmrGot::damaged:
 	case EDmrGot::unknown:
 		m.quiet = false;
+		m.failed = (EDmrGot::damaged == got) ? SMessage::EFailed::damaged : SMessage::EFailed::unknown;
 		m.again = packet.confirmed || packet.wantsAck;
 		if ( EDmrGot::damaged == got )
 			m.why = (EDmrDataError::crc == m.data.Error()) ? "damaged" : "blocks are missing";
@@ -1166,16 +1186,18 @@ void CDmrmmdvmProtocol::DeliverText(const SPrivateText &text)
 
 void CDmrmmdvmProtocol::CheckExchanges(void)
 {
-	if ( m_Exchanges.empty() )
-		return;
-	std::vector<std::pair<CBuffer, CIp>> out;
-	g_Reflector.GetClients();
-	for ( auto &e : m_Exchanges )
-		RunExchange(e, out);
-	g_Reflector.ReleaseClients();
-	Send(out);
+	// the clients are locked only when there is something to do
+	if ( std::any_of(m_Exchanges.begin(), m_Exchanges.end(), [](const SExchange &e) { return e.IsActive(); }) )
+	{
+		std::vector<std::pair<CBuffer, CIp>> out;
+		g_Reflector.GetClients();
+		for ( auto &e : m_Exchanges )
+			RunExchange(e, out);
+		g_Reflector.ReleaseClients();
+		Send(out);
+	}
 	const auto now = DmrClock::now();
-	m_Exchanges.erase(std::remove_if(m_Exchanges.begin(), m_Exchanges.end(), [&](const SExchange &e) { return e.texts.empty() && !e.handed && e.x.IsOver(now); }), m_Exchanges.end());
+	m_Exchanges.erase(std::remove_if(m_Exchanges.begin(), m_Exchanges.end(), [&](const SExchange &e) { return !e.IsActive() && e.x.IsOver(now); }), m_Exchanges.end());
 }
 
 // what is due of an exchange, with the clients locked
@@ -1192,12 +1214,14 @@ void CDmrmmdvmProtocol::RunExchange(SExchange &e, std::vector<std::pair<CBuffer,
 	if ( const auto end = e.x.TextEnd(now) )
 	{
 		const auto &text = e.texts.front();
+		// the parts behind one that is not confirmed do not go out
+		const auto part = (e.x.Parts() > 1) ? "part " + std::to_string(e.x.Part()) + " of " + std::to_string(e.x.Parts()) : std::string();
 		if ( EDmrEnd::confirmed == *end )
 			text.Deliver("delivered, the radio confirmed it");
 		else if ( EDmrEnd::refused == *end )
-			text.Drop("the radio refused it");
+			text.Drop("the radio refused " + (part.empty() ? "it" : part));
 		else
-			text.Deliver("sent " + std::to_string(kDmrTries) + " times, the radio did not confirm it");
+			text.Deliver(part + (part.empty() ? "" : " ") + "sent " + std::to_string(kDmrTries) + " times, the radio did not confirm it");
 		e.texts.pop_front();
 	}
 	if ( !e.x.HasText() && !e.texts.empty() )
@@ -1259,7 +1283,7 @@ int CDmrmmdvmProtocol::WaitTime(void) const
 	const auto now = DmrClock::now();
 	for ( const auto &e : m_Exchanges )
 	{
-		if ( !e.x.IsBusy() && !e.handed && e.texts.empty() )
+		if ( !e.IsActive() )
 			continue;
 		wait = std::min(wait, PROTOCOL_TICK);
 		if ( e.x.NextTime() > now )

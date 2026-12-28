@@ -241,11 +241,19 @@ static void Parts()
 		}
 	}
 	CHECK(got == text && !a.x.IsBusy());
+	CHECK(a.x.Part() == 3 && a.x.Parts() == 3);
 	// one that is not confirmed ends it
 	SAir b;
 	b.x.Send(standard, text, b.Time());
 	b.Run(60000);
 	CHECK(b.out.size() == 3 && b.ends.size() == 1 && End(b).second == EDmrEnd::unconfirmed && !b.x.IsBusy());
+	CHECK(b.x.Part() == 1 && b.x.Parts() == 3);
+	SAir c;
+	c.x.Send(standard, text, c.Time());
+	c.Run(2500);
+	c.Respond(c.Out(0), kDmrAck);
+	c.Run(60000);
+	CHECK(c.out.size() == 4 && c.ends.size() == 1 && c.x.Part() == 2 && c.x.Parts() == 3);
 }
 
 static void NothingToSend()

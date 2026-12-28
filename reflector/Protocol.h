@@ -168,6 +168,9 @@ public:
 	// text messages from and to other protocols: one that reads its own and has DeliverText,
 	// with HandleTexts in its task
 	virtual bool CarriesTexts(void) const { return false; }
+	// whether a text waits for the slot while a message between the same two (pair) has it, in
+	// either direction; with the clients locked, as TakePrivateSlot
+	virtual bool WaitsForSlot(const CClient & /*client*/, uint8_t /*slot*/, uint64_t /*pair*/) const { return false; }
 	// a text for a client of this protocol, from the thread of the caller's; false: too many
 	// wait already, nothing is logged
 	bool PushText(const SPrivateText &);

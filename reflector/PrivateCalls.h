@@ -103,7 +103,8 @@ public:
 	// the target of a message, nullptr: none (logged); no stream. With [Private] Messages on;
 	// to another protocol (the route has it) only between two that read texts (CarriesTexts), and
 	// not without text (false: it is known to have none). The target's timeslot is taken for
-	// it with kPrivateData (not an M17 client: its message is a single packet). A message that
+	// it with kPrivateData (not an M17 client: its message is a single packet), unless the text
+	// waits for it (WaitsForSlot). A message that
 	// is dropped is not remembered as a conversation. Call with the clients locked. The log
 	// gets what is found out about the target, for the caller's line on the delivery
 	std::shared_ptr<const SPrivateRoute> FindMessageTarget(SPrivateLog &, const SStationId &from, const SStationId &to, std::shared_ptr<CClient> source, uint8_t slot, bool text = true);
