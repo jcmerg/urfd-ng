@@ -70,15 +70,37 @@ std::vector<uint32_t> CStationTable::HeardIds(uint32_t client, PrivateClock::tim
 	return ids;
 }
 
-void CStationTable::Wrote(uint32_t dmrid, EDmrTextFormat format, PrivateClock::time_point now)
+void CStationTable::SetFormat(uint32_t dmrid, EDmrTextFormat format, bool wrote)
 {
-	m_Format[dmrid] = SFormat{format, now};
+	m_Format[dmrid] = SFormat{format, wrote, m_FormatOrder++};
+	if (m_Format.size() > kMaxFormats)
+		m_Format.erase(std::min_element(m_Format.begin(), m_Format.end(), [](const auto &a, const auto &b) { return a.second.order < b.second.order; }));
 }
 
-EDmrTextFormat CStationTable::TextFormat(uint32_t dmrid, PrivateClock::time_point now) const
+void CStationTable::Wrote(uint32_t dmrid, EDmrTextFormat format)
+{
+	SetFormat(dmrid, format, true);
+}
+
+void CStationTable::Registered(uint32_t dmrid)
 {
 	const auto it = m_Format.find(dmrid);
-	return it != m_Format.end() && Valid(it->second, now) ? it->second.format : EDmrTextFormat::unknown;
+	if (it == m_Format.end() || !it->second.wrote)
+		SetFormat(dmrid, EDmrTextFormat::motorola, false);
+}
+
+EDmrTextFormat CStationTable::TextFormat(uint32_t dmrid) const
+{
+	if (const auto set = m_SetFormat.find(dmrid); set != m_SetFormat.end())
+		return set->second;
+	const auto it = m_Format.find(dmrid);
+	return it != m_Format.end() ? it->second.format : EDmrTextFormat::unknown;
+}
+
+void CStationTable::Forget(void)
+{
+	m_Location.clear();
+	m_Conversation.clear();
 }
 
 void CStationTable::ClientGone(uint32_t client)
@@ -95,8 +117,6 @@ void CStationTable::Purge(PrivateClock::time_point now)
 		it = Valid(it->second, now) ? std::next(it) : m_Location.erase(it);
 	for (auto it = m_Conversation.begin(); it != m_Conversation.end();)
 		it = Valid(it->second, now) ? std::next(it) : m_Conversation.erase(it);
-	for (auto it = m_Format.begin(); it != m_Format.end();)
-		it = Valid(it->second, now) ? std::next(it) : m_Format.erase(it);
 }
 
 int PickPrivateStream(const std::vector<SPoolEntry> &pool, bool sameCodec, PrivateClock::time_point now)

@@ -131,6 +131,7 @@ EDmrGot CDmrExchange::Received(const CDmrDataAssembler &packet, DmrClock::time_p
 
 	if (msg.IsResponse())
 	{
+		m_TmsAckEnd = {};
 		// to a try of the text, the last one or an earlier one
 		if (m_Tries && HasText() && (m_PartNs & (1 << (msg.response & 7))))
 		{
@@ -199,7 +200,7 @@ bool CDmrExchange::NextBurst(DmrClock::time_point now, SDmrBurst &burst, bool &f
 	if (m_Bursts.empty())
 	{
 		m_First = true;
-		m_IsPart = false;
+		m_IsPart = m_IsTmsAck = false;
 		if (!m_Response.empty())
 		{
 			m_Bursts.assign(m_Response.begin(), m_Response.end());
@@ -212,6 +213,7 @@ bool CDmrExchange::NextBurst(DmrClock::time_point now, SDmrBurst &burst, bool &f
 			m_TmsAck->ns = m_Ns++ & 7;
 			Load(*m_TmsAck);
 			m_TmsAck.reset();
+			m_IsTmsAck = true;
 		}
 		else if (EStep::due == m_Step)
 		{
@@ -235,6 +237,8 @@ bool CDmrExchange::NextBurst(DmrClock::time_point now, SDmrBurst &burst, bool &f
 	if (m_Bursts.empty())
 	{
 		const auto end = now + kDmrPreambleTime;
+		if (m_IsTmsAck)
+			m_TmsAckEnd = end + kDmrRetryTime;
 		if (!m_IsPart)
 			m_Quiet = end + kDmrAckGap;
 		else if (EStep::sending == m_Step)

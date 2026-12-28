@@ -284,8 +284,10 @@ static void Answered()
 	CHECK(tms.msg.confirmed && tms.msg.src == STATION && tms.msg.dst == RADIO);
 	// from the end on the air, the hotspot's preambles counted
 	CHECK(tms.begin - a.Out(0).end >= 1500 + 840 && tms.begin - a.Out(0).end < 2500);
-	// the radio's response to it says nothing
+	// the radio's response to it says nothing, and is waited for
+	CHECK(!a.x.IsBusy() && a.x.IsListening(a.Time()));
 	CHECK(EDmrGot::nothing == a.Respond(tms, kDmrAck));
+	CHECK(!a.x.IsListening(a.Time()));
 	a.Run(10000);
 	CHECK(a.out.size() == 2 && a.ends.empty() && !a.x.IsBusy());
 }
@@ -298,7 +300,7 @@ static void AnsweredAsWanted()
 	CHECK(a.x.TextFormat() == standard);
 	a.x.Accept(a.Time());
 	a.Run(6000);
-	CHECK(a.out.size() == 1 && a.Out(0).msg.IsResponse());
+	CHECK(a.out.size() == 1 && a.Out(0).msg.IsResponse() && !a.x.IsListening(a.Time()));
 	// unconfirmed: none, but the TMS acknowledgement, 1.5 s after the text
 	SAir b;
 	auto msg = Written(motorola, TEXT, 3);
@@ -306,7 +308,9 @@ static void AnsweredAsWanted()
 	CHECK(EDmrGot::text == b.Radio(EncodeDmrMessage(msg, 1, 0)));
 	b.x.Accept(b.Time());
 	b.Run(6000);
-	CHECK(b.out.size() == 1 && b.Out(0).text.isAck && b.Out(0).begin >= 1500);
+	CHECK(b.out.size() == 1 && b.Out(0).text.isAck && b.Out(0).begin >= 1500 && b.x.IsListening(b.Time()));
+	b.Run(6000);
+	CHECK(!b.x.IsListening(b.Time()));	// it does not come
 	SAir c;
 	msg = Written(standard, TEXT, 3);
 	msg.confirmed = msg.wantsAck = false;

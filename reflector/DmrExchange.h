@@ -78,6 +78,8 @@ public:
 	bool IsBusy(void) const { return HasText() || !m_Bursts.empty() || !m_Response.empty() || m_TmsAck; }
 	// the next burst if one is due, never two within kDmrBurstTime. first: of its packet
 	bool NextBurst(DmrClock::time_point now, SDmrBurst &burst, bool &first);
+	// it is busy, or the radio's response to the last TMS acknowledgement may still come
+	bool IsListening(DmrClock::time_point now) const { return IsBusy() || now < m_TmsAckEnd; }
 	// before this none is due
 	DmrClock::time_point NextTime(void) const { return m_NextBurst; }
 	// nothing to remember either
@@ -119,6 +121,8 @@ private:
 	// going out: the present packet, and what comes next
 	std::deque<SDmrBurst> m_Bursts;
 	bool m_First = false, m_IsPart = false;	// of the present one: nothing went out yet; it is the text's
+	bool m_IsTmsAck = false;		// or the TMS acknowledgement
+	DmrClock::time_point m_TmsAckEnd;	// IsListening
 	std::vector<SDmrBurst> m_Response;
 	std::optional<SDmrMessage> m_TmsAck;
 	DmrClock::time_point m_NextBurst;

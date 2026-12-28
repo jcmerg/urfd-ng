@@ -162,8 +162,9 @@ def read_packet(got):
 class Radio:
     """The radio at a hotspot: its texts to one station, and what comes back from that."""
 
-    def __init__(self, hotspot, station, slot=2):
-        self.hotspot, self.me, self.station, self.slot = hotspot, hotspot.dmrid, station, slot
+    def __init__(self, hotspot, station, slot=2, me=None):
+        """me: the radio's ID, unless it is the hotspot's"""
+        self.hotspot, self.me, self.station, self.slot = hotspot, me or hotspot.dmrid, station, slot
         self.ns = 0
         self.seen = 0       # packets that wait() has given
 
@@ -187,7 +188,7 @@ class Radio:
         return None
 
     def send(self, bursts):
-        self.hotspot.send_data(self.station, bursts, slot=self.slot)
+        self.hotspot.send_data(self.station, bursts, slot=self.slot, src=self.me)
 
     def write(self, text, fmt=motorola, **kw):
         """a text, each a new packet"""

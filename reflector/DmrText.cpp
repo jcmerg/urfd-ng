@@ -16,7 +16,7 @@
 
 enum : uint8_t { DPF_UNCONFIRMED = 2, DPF_CONFIRMED = 3, DPF_DEFINED_SHORT = 13 };
 enum : uint8_t { SAP_COMPRESSED = 3, SAP_IP = 4, SAP_SHORT_DATA = 10 };
-enum : uint16_t { PORT_POSITION = 4001, PORT_REGISTRATION = 4005, PORT_TMS = 4007, PORT_TEXT = 5016 };
+enum : uint16_t { PORT_POSITION = 4001, PORT_REGISTRATION = kDmrRegistrationPort, PORT_TMS = 4007, PORT_TEXT = 5016 };
 
 // the first byte of a TMS message behind its length
 enum : uint8_t { TMS_NUMBERED = 0x80, TMS_WANTS_ACK = 0x40, TMS_ALWAYS = 0x20, TMS_TYPE = 0x1F, TMS_TEXT = 0, TMS_ACK = 0x1F };
@@ -300,6 +300,17 @@ EDmrTextFormat DecodeDmrText(const SDmrMessage &msg, SDmrText &text)
 	// Motorola radios put CR LF in front of the text
 	text.utf8.erase(0, std::min(text.utf8.size(), text.utf8.find_first_not_of("\r\n")));
 	return format;
+}
+
+const char *DmrFormatName(EDmrTextFormat format)
+{
+	switch (format)
+	{
+	case EDmrTextFormat::standard: return "standard";
+	case EDmrTextFormat::motorola: return "motorola";
+	case EDmrTextFormat::unknown:  break;
+	}
+	return "unknown";
 }
 
 const char *DmrKind(const CDmrDataAssembler &packet)

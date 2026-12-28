@@ -122,12 +122,17 @@ void CPrivateCalls::Reload(void)
 // error (what is made stays, the next try makes the rest)
 bool CPrivateCalls::Enable(void)
 {
+	std::map<uint32_t, EDmrTextFormat> formats;
+	for (const auto &[id, format] : g_Configure.GetData().at(g_Keys.priv.formats).items())
+		formats[uint32_t(std::stoul(id))] = format == "standard" ? EDmrTextFormat::standard : EDmrTextFormat::motorola;
 	{
 		std::lock_guard<std::mutex> lock(m_Mutex);
+		m_Table.SetFormats(formats);
 		m_Table.SetTimeouts(g_Configure.GetUnsigned(g_Keys.priv.locationtimeout), g_Configure.GetUnsigned(g_Keys.priv.replytimeout));
 		m_MessageFormat = g_Configure.GetString(g_Keys.priv.messageformat) == "standard" ? EDmrTextFormat::standard : EDmrTextFormat::motorola;
 	}
 	m_Messages = g_Configure.GetBoolean(g_Keys.priv.messages);
+	m_Translate = g_Configure.GetBoolean(g_Keys.priv.translatemessages);
 	if (!m_Made)
 	{
 		const int channels = int(g_Configure.GetUnsigned(g_Keys.priv.channels));
@@ -172,7 +177,7 @@ void CPrivateCalls::Disable(void)
 	{
 		std::lock_guard<std::mutex> lock(m_Mutex);
 		// what is heard from now on is not noted: forget it all, it would be out of date
-		m_Table = CStationTable();
+		m_Table.Forget();
 		for (auto &ch : m_Channel)
 			CutChannel(ch, "cut: private calls were switched off");
 	}
@@ -559,7 +564,18 @@ void CPrivateCalls::Reached(const SPrivateRoute &route, const SStationId &from, 
 		(m_Table.*note)(from, source, to, target, now);
 }
 
-std::shared_ptr<const SPrivateRoute> CPrivateCalls::FindMessageTarget(SPrivateLog &log, const SStationId &from, const SStationId &to, std::shared_ptr<CClient> source, uint8_t slot, bool text)
+// a message to a radio here whose format is another one than the sender's. A network
+// translates itself, and between two formats that are not both known it goes as it is
+bool CPrivateCalls::Translates(const SPrivateRoute &route) const
+{
+	if (!m_Translate || route.target->IsLink())
+		return false;
+	std::lock_guard<std::mutex> lock(m_Mutex);
+	const auto from = m_Table.TextFormat(route.from.dmrid), to = m_Table.TextFormat(route.to.dmrid);
+	return EDmrTextFormat::unknown != from && EDmrTextFormat::unknown != to && from != to;
+}
+
+std::shared_ptr<const SPrivateRoute> CPrivateCalls::FindMessageTarget(SPrivateLog &log, const SStationId &from, const SStationId &to, std::shared_ptr<CClient> source, uint8_t slot, bool text, bool read)
 {
 	if (!CarriesMessages())
 		return log.Drop("messages are off");
@@ -578,9 +594,11 @@ std::shared_ptr<const SPrivateRoute> CPrivateCalls::FindMessageTarget(SPrivateLo
 		if (!text)
 			return log.Drop("no text message, only those go to another protocol");
 	}
-	// between two DMR sides its bursts go on as they come in, they cannot wait
-	const bool relayed = dynamic_cast<const CDmrPrivateProtocol *>(own) && dynamic_cast<const CDmrPrivateProtocol *>(route->protocol);
-	const bool waits = !relayed && route->protocol != own && route->protocol->WaitsForSlot(*route->target, route->targetSlot, route->pair);
+	// between two DMR sides its bursts go on as they come in, they cannot wait, unless it is translated
+	const bool dmr = dynamic_cast<const CDmrPrivateProtocol *>(own) && dynamic_cast<const CDmrPrivateProtocol *>(route->protocol);
+	route->translate = dmr && (read || Translates(*route));
+	const bool asText = dmr ? route->translate : route->protocol != own;
+	const bool waits = asText && route->protocol->WaitsForSlot(*route->target, route->targetSlot, route->pair);
 	if (route->targetSlot && !waits && !route->protocol->TakePrivateSlot(*route->target, route->targetSlot, kPrivateData, route->pair, false))
 		return log.Drop("busy");
 	std::lock_guard<std::mutex> lock(m_Mutex);
@@ -591,13 +609,19 @@ std::shared_ptr<const SPrivateRoute> CPrivateCalls::FindMessageTarget(SPrivateLo
 void CPrivateCalls::Wrote(uint32_t dmrid, EDmrTextFormat format)
 {
 	std::lock_guard<std::mutex> lock(m_Mutex);
-	m_Table.Wrote(dmrid, format, PrivateClock::now());
+	m_Table.Wrote(dmrid, format);
+}
+
+void CPrivateCalls::Registered(uint32_t dmrid)
+{
+	std::lock_guard<std::mutex> lock(m_Mutex);
+	m_Table.Registered(dmrid);
 }
 
 EDmrTextFormat CPrivateCalls::TextFormatFor(uint32_t dmrid) const
 {
 	std::lock_guard<std::mutex> lock(m_Mutex);
-	const auto format = m_Table.TextFormat(dmrid, PrivateClock::now());
+	const auto format = m_Table.TextFormat(dmrid);
 	return EDmrTextFormat::unknown == format ? m_MessageFormat : format;
 }
 

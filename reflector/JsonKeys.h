@@ -138,8 +138,8 @@ struct SJsonKeys {
 	aprs { "aprsEnable", "aprsCallsign", "aprsPasscode", "aprsServer", "aprsModules", "aprsSources", "aprsPrecision", "aprsSsid", "aprsLatitude", "aprsLongitude" };
 
 	// [Private]: private calls and messages ("priv": private is a keyword)
-	struct PRIV { const std::string enable, channels, maxtx, locationtimeout, replytimeout, messages, messageformat; }
-	priv { "privEnable", "privChannels", "privMaxTx", "privLocationTimeout", "privReplyTimeout", "privMessages", "privMessageFormat" };
+	struct PRIV { const std::string enable, channels, maxtx, locationtimeout, replytimeout, messages, messageformat, translatemessages, formats; }
+	priv { "privEnable", "privChannels", "privMaxTx", "privLocationTimeout", "privReplyTimeout", "privMessages", "privMessageFormat", "privTranslateMessages", "privFormats" };
 
 	// [Access]: who may listen and talk (Access.h); enable: the section is there; the rules
 	// one per line, in the order of their numbers

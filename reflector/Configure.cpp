@@ -1259,6 +1259,20 @@ bool CConfigure::ReadData(const std::string &path)
 					data[g_Keys.priv.replytimeout] = getUnsigned(value, "Private ReplyTimeout", 0, 1440, 10);
 				else if (0 == key.compare("Messages"))
 					data[g_Keys.priv.messages] = IS_TRUE(value[0]);
+				else if (0 == key.compare("TranslateMessages"))
+					data[g_Keys.priv.translatemessages] = IS_TRUE(value[0]);
+				else if (key.size() > 6 && 0 == key.compare(0, 6, "Format") && std::all_of(key.begin() + 6, key.end(), [](unsigned char c) { return std::isdigit(c); }))
+				{
+					std::string f(value);
+					for (auto &c : f) c = char(std::tolower((unsigned char)c));
+					const std::string id = key.substr(6);
+					if (id.size() > 8 || 0 == std::stoul(id) || std::stoul(id) > 0xFFFFFFU)
+						std::cerr << "ERROR: line #" << counter << ": [" << JPRIVATE << "] " << key << ": " << id << " is no DMR ID, left out" << std::endl;
+					else if (f == "motorola" || f == "standard")
+						data[g_Keys.priv.formats][std::to_string(std::stoul(id))] = f;
+					else
+						std::cerr << "ERROR: line #" << counter << ": [" << JPRIVATE << "] " << key << " = " << value << ": only motorola or standard is known, left out" << std::endl;
+				}
 				else if (0 == key.compare("MessageFormat"))
 				{
 					std::string f(value);
@@ -2659,7 +2673,7 @@ void CConfigure::checkPrivate()
 {
 	const auto &k = g_Keys.priv;
 	const std::pair<const std::string &, nlohmann::json> defaults[] = {
-		{ k.enable, false }, { k.channels, 8u }, { k.maxtx, 0u }, { k.locationtimeout, 1440u }, { k.replytimeout, 10u }, { k.messages, true }, { k.messageformat, "motorola" } };	// unsigned, for GetUnsigned()
+		{ k.enable, false }, { k.channels, 8u }, { k.maxtx, 0u }, { k.locationtimeout, 1440u }, { k.replytimeout, 10u }, { k.messages, true }, { k.messageformat, "motorola" }, { k.translatemessages, true }, { k.formats, nlohmann::json::object() } };	// unsigned, for GetUnsigned()
 	for (const auto &[key, def] : defaults)
 	{
 		if (!data.contains(key))

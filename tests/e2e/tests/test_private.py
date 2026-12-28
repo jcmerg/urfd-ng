@@ -38,6 +38,8 @@ OUT = "/e2e/out/results/private"
 RELOAD = Reload(os.environ.get("PRIVATE_CTL", ""))
 ALICE, BOB, CAROL, DAVE = 1234001, 1234002, 1234003, 1234004
 GRACE, HEIDI, MIKE = 1234007, 1234008, 1234013      # by M17
+IVAN, JUDY, KEN, LENA = 1234009, 1234010, 1234011, 1234012      # radios of the tests on formats alone; Ivan never writes
+NOBODY = 1234567
 CALLSIGNS = {i: cs for i, (cs, _) in load_dmrid().items()}
 DL1AAA, DL1BBB, DL1GGG, DL1HHH, DL1MMM = (CALLSIGNS[i] for i in (ALICE, BOB, GRACE, HEIDI, MIKE))
 TEXT = "SECRETTEXT7"      # of the messages
@@ -1021,6 +1023,172 @@ def assert_paced(p):
     assert p["end"] - p["begin"] >= 0.06 * len(p["gaps"]) - 0.015 and min(p["gaps"]) > 0.03 and max(p["gaps"]) < 0.15, p["gaps"]
 
 
+def translated(way, end):
+    return f", text, {way}, {end}"
+
+
+STANDARD, MOTOROLA = "motorola to standard", "standard to motorola"
+BOTH = "MMDVM -> MMDVM"
+
+
+def formats(alice, bob, more=""):
+    """urfd-a with the formats of their radios set"""
+    return RELOAD.ini_changed(f"[Private]\nFormat{ALICE} = {alice}\nFormat{BOB} = {bob}\n{more}")
+
+
+def confirm(radio, port):
+    """the radio gets the text there and confirms it as its kind does"""
+    p = radio.wait()
+    assert p and (p["port"], p["text"]) == (port, SMILE), p
+    assert_paced(p)
+    radio.respond(p)
+    if port == 4007:
+        time.sleep(1.5)
+        radio.ack_text(p)
+        assert radio.wait()["response"] == 0x08
+    return p
+
+
+def test_dmr_message_translated():
+    """What a radio reads is learned from its own texts and its registration. To one nobody knows the
+    message goes as it came, to one of the other format as a text of that; the sender has its
+    acknowledgement from the reflector."""
+    with Air("dmr_message_translated") as air:
+        ken, lena = Radio(air.alice, LENA, me=KEN), Radio(air.bob, KEN, me=LENA)
+        key_up(air.bob, src=LENA)
+        key_up(air.carol, src=JUDY)
+        time.sleep(0.3)
+        ken.write(SMILE, standard)
+        assert lena.wait()["port"] == 5016      # not known: unchanged, and the response is the radio's
+        assert not ken.wait(2)
+        lena.write("first", number=11)          # nor is what she writes in, until this
+        assert (ken.wait() or {}).get("port") == 4007
+        time.sleep(HANG + 1)
+        lena.write(SMILE, number=12)
+        p, ack = lena.wait(), lena.wait()
+        assert p and (p["response"], p["ns"]) == (0x08, 1) and ack and ack["tms_ack"] and ack["number"] == 12, (p, ack)
+        lena.respond(ack)
+        confirm(ken, 5016)
+        time.sleep(1)
+        ken.write(SMILE + "!", standard)
+        p, q = ken.wait(), lena.wait()
+        assert p and (p["response"], p["ns"]) == (0x08, 1), p
+        assert q and (q["port"], q["text"]) == (4007, SMILE + "!"), q
+        lena.respond(q)
+        time.sleep(HANG + 1)
+        # Judy's registers, with an ID nobody has
+        air.carol.send_data(NOBODY, confirmed(JUDY, NOBODY, udp(JUDY, NOBODY, 4005, b"\0\1\xf0")), src=JUDY)
+        time.sleep(HOLD)
+        judy = Radio(air.carol, KEN, me=JUDY)
+        to_judy = Radio(air.alice, JUDY, me=KEN)
+        to_judy.write(SMILE, standard)
+        assert to_judy.wait()["response"] == 0x08
+        confirm(judy, 4007)
+        time.sleep(HOLD)
+        assert_private(air, (KEN, LENA, JUDY, NOBODY))
+        assert_silent(air, air.alice, air.bob, air.carol)
+        log = message_log(air)
+        assert_lines(air, (BOTH, KEN, LENA, log[0].split(")")[-1]), (BOTH, LENA, KEN, log[1].split(")")[-1]), (BOTH, LENA, KEN, translated(STANDARD, CONFIRMED)),
+                     (BOTH, KEN, LENA, translated(MOTOROLA, CONFIRMED)), ("MMDVM -> ?", JUDY, NOBODY, " dropped: not reachable"),
+                     (BOTH, KEN, JUDY, translated(MOTOROLA, CONFIRMED)))
+        assert all(line.endswith(" delivered") and "standard" not in line for line in log[:2]), log
+
+
+def test_dmr_message_not_translated():
+    """The same format, or TranslateMessages = false: burst by burst as it came."""
+    with Air("dmr_message_not_translated") as air:
+        sent = [motorola(ALICE, BOB, SMILE), standard(ALICE, BOB, SMILE)]
+        for bursts, ini in ((sent[0], formats("motorola", "motorola")), (sent[1], formats("motorola", "standard", "TranslateMessages = false\n"))):
+            with ini:
+                air.bob.raw_rx = []
+                air.alice.send_data(BOB, bursts)
+                time.sleep(0.3)     # with the last burst it is all there
+                assert_message(air.bob, ALICE, BOB, bursts)
+                time.sleep(HOLD)
+        assert_silent(air, air.bob)
+        assert_private(air, (ALICE, BOB))
+        assert len(message_log(air)) == 2 and all(line.endswith(" delivered") for line in message_log(air)), message_log(air)
+
+
+def test_dmr_message_held_no_text():
+    """Between two formats, but not to be translated: a text in the called radio's own format, an unconfirmed one
+    with a block lost, no text and a response go on as they came."""
+    with Air("dmr_message_held_no_text") as air, formats("motorola", "standard"):
+        text = motorola(ALICE, BOB, SMILE)
+        for bursts in (standard(ALICE, BOB, SMILE), message(ALICE, BOB, 5)[:-2] + message(ALICE, BOB, 5)[-1:], message(ALICE, BOB, 5, preambles=16), response(ALICE, BOB, 0x08, 0)):
+            air.bob.raw_rx = []
+            air.alice.send_data(BOB, bursts)
+            time.sleep(2 + 0.06 * len(bursts))
+            assert_message(air.bob, ALICE, BOB, bursts)
+        assert not air.alice.data_packets()
+        # and one that is translated is behind them
+        radio, bob = Radio(air.alice, BOB), Radio(air.bob, ALICE)
+        air.bob.raw_rx = []
+        radio.send(text)
+        assert radio.wait()["response"] == 0x08 and radio.wait()["tms_ack"]
+        confirm(bob, 5016)
+        time.sleep(HOLD)
+        assert_silent(air, air.alice, air.bob)
+        assert_private(air, (ALICE, BOB))
+        assert message_log(air)[-1].endswith(translated(STANDARD, CONFIRMED)), message_log(air)
+
+
+def test_dmr_message_held_lost_block():
+    """A block of a held text is lost: its radio is asked for it again, nothing goes out until it is whole."""
+    with Air("dmr_message_held_lost_block") as air, formats("motorola", "standard"):
+        radio, bob = Radio(air.alice, BOB), Radio(air.bob, ALICE)
+        bursts = motorola(ALICE, BOB, SMILE)
+        for lost in (18, len(bursts) - 1):
+            radio.send(bursts[:lost] + bursts[lost + 1:])
+            p = radio.wait()
+            assert p and p["response"] == NACK_CRC, p
+        assert not air.bob.data_packets() and not message_log(air)
+        radio.send(bursts)
+        assert radio.wait()["response"] == 0x08 and radio.wait()["tms_ack"]
+        confirm(bob, 5016)
+        time.sleep(HOLD)
+        assert_silent(air, air.alice, air.bob)
+        assert_private(air, (ALICE, BOB))
+        assert_message_log(air, (ALICE, BOB, translated(STANDARD, CONFIRMED)))
+
+
+def test_dmr_message_held_two():
+    """Two at once to one radio: the first has its slot, the other is refused as with a call there. The
+    radio does not confirm the first: three tries."""
+    with Air("dmr_message_held_two") as air, formats("motorola", "standard", f"Format{CAROL} = motorola\n"):
+        first, second, bob = Radio(air.alice, BOB), Radio(air.carol, BOB), Radio(air.bob, ALICE)
+        a = background(first.write, SMILE)
+        time.sleep(0.3)
+        second.write(SMILE)
+        a.join()
+        assert first.wait()["response"] == 0x08 and first.wait()["tms_ack"]
+        tries = [bob.wait() for _ in range(3)]
+        assert all(tries) and [(p["port"], p["text"]) for p in tries] == [(5016, SMILE)] * 3, tries
+        time.sleep(7)
+        assert not second.got() and len(bob.got()) == 3
+        assert_silent(air, air.alice, air.bob)
+        assert_private(air, (ALICE, BOB, CAROL))
+        assert_message_log(air, (CAROL, BOB, " dropped: busy"), (ALICE, BOB, translated(STANDARD, UNCONFIRMED)))
+
+
+def test_dmr_message_held_caller_gone():
+    """The sender's hotspot leaves while its text is held: one line, nothing goes out, and the called
+    radio's slot is free again."""
+    with Air("dmr_message_held_caller_gone") as air, formats("motorola", "standard", f"Format{CAROL} = motorola\n"):
+        bursts = motorola(ALICE, BOB, SMILE)
+        air.alice.send_data(BOB, bursts[:-3])
+        air.alice.disconnect()
+        time.sleep(HANG + 1)
+        assert not air.bob.data_packets()
+        carol, bob = Radio(air.carol, BOB), Radio(air.bob, CAROL)
+        carol.write(SMILE)
+        assert carol.wait()["response"] == 0x08 and carol.wait()["tms_ack"]
+        confirm(bob, 5016)
+        time.sleep(HOLD)
+        assert_private(air, (ALICE, BOB, CAROL))
+        assert_message_log(air, (ALICE, BOB, " dropped: the caller's client is gone"), (CAROL, BOB, translated(STANDARD, CONFIRMED)))
+
+
 def test_dmr_message_to_m17():
     """A text in the DMR standard reaches the M17 station, umlauts and all, and the radio gets the
     response it waits for, nothing else."""
@@ -1173,10 +1341,11 @@ def test_m17_message_to_dmr():
 
 
 def test_m17_message_to_dmr_format_follows_radio():
-    """In the format the radio wrote in last, one that wrote none (Carol's) in MessageFormat, also after a reload."""
+    """In the format the radio wrote in last, one that wrote none (Ivan's) in MessageFormat, also after a reload."""
     with Texts("m17_message_to_dmr_format_follows_radio") as t:
-        alice, carol = Radio(t.air.alice, GRACE), Radio(t.air.carol, GRACE)
-        for fmt, port in ((standard, 5016), (motorola, 4007), (standard, 5016)):
+        alice, ivan = Radio(t.air.alice, GRACE), Radio(t.air.carol, GRACE, me=IVAN)
+        key_up(t.air.carol, src=IVAN)
+        for fmt, port in ((motorola, 4007), (standard, 5016), (motorola, 4007)):
             alice.write(f"in {port} {time.monotonic()}", fmt)
             assert alice.wait()["response"] == 0x08
             if fmt == motorola:
@@ -1191,15 +1360,15 @@ def test_m17_message_to_dmr_format_follows_radio():
                 assert alice.wait()["response"] == 0x08
         for value, port in (("Standard", 5016), ("MOTOROLA", 4007)):
             with RELOAD.ini_changed(f"[Private]\nMessageFormat = {value}\n"):
-                sms(t.grace, CALLSIGNS[CAROL], SMILE)
-                p = carol.wait()
+                sms(t.grace, CALLSIGNS[IVAN], SMILE)
+                p = ivan.wait()
                 assert p and (p["port"], p["text"]) == (port, SMILE), p
-                carol.respond(p)
+                ivan.respond(p)
                 time.sleep(1.0)
         log = message_log(t.air)
         assert len([line for line in log if line.endswith(CONFIRMED)]) == 5 and len(log) == 8, log
         assert_silent(t.air, t.air.alice, t.air.carol)
-        assert_private(t.air, (ALICE, CAROL, GRACE))
+        assert_private(t.air, (ALICE, IVAN, GRACE))
 
 
 def test_m17_message_to_dmr_busy():

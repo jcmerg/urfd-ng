@@ -186,24 +186,51 @@ static void Codes()
 	CHECK(ModuleLabel('B') == "B");
 }
 
-// the format a radio wrote its last text in
+// the format a radio reads
 static void Formats()
 {
+	const auto unknown = EDmrTextFormat::unknown, standard = EDmrTextFormat::standard, motorola = EDmrTextFormat::motorola;
 	CStationTable t;
-	CHECK(t.TextFormat(1234001, t0) == EDmrTextFormat::unknown);
-	t.Wrote(1234001, EDmrTextFormat::standard, t0);
-	CHECK(t.TextFormat(1234001, t0 + min(1439)) == EDmrTextFormat::standard);
-	CHECK(t.TextFormat(1234002, t0) == EDmrTextFormat::unknown);
-	t.Wrote(1234001, EDmrTextFormat::motorola, t0 + min(10));
+	CHECK(t.TextFormat(1234001) == unknown);
+	t.Wrote(1234001, motorola);
+	t.Wrote(1234001, standard);
+	CHECK(t.TextFormat(1234001) == standard && t.TextFormat(1234002) == unknown);
+	// one that registered, until it writes; not against what it wrote
+	t.Registered(1234001);
+	t.Registered(1234002);
+	CHECK(t.TextFormat(1234001) == standard && t.TextFormat(1234002) == motorola);
+	t.Wrote(1234002, standard);
+	t.Registered(1234002);
+	CHECK(t.TextFormat(1234002) == standard);
+	// nothing of the places ends it
 	t.ClientGone(1);
-	t.Purge(t0 + min(1445));
-	CHECK(t.TextFormat(1234001, t0 + min(1445)) == EDmrTextFormat::motorola);
-	CHECK(t.TextFormat(1234001, t0 + min(1450)) == EDmrTextFormat::unknown);
+	t.Purge(t0 + min(100000));
+	t.Forget();
+	CHECK(t.TextFormat(1234001) == standard);
+	// the one set for it wins
+	t.SetFormats({ { 1234001, motorola }, { 1234003, standard } });
+	t.Wrote(1234003, motorola);
+	CHECK(t.TextFormat(1234001) == motorola && t.TextFormat(1234003) == standard);
+	t.SetFormats({});
+	CHECK(t.TextFormat(1234001) == standard && t.TextFormat(1234003) == motorola);
+}
+
+// the oldest goes first, writing again makes it new
+static void FormatsOldestGoes()
+{
+	CStationTable t;
+	for (uint32_t id = 1; id <= CStationTable::kMaxFormats; id++)
+		t.Wrote(id, EDmrTextFormat::standard);
+	t.Wrote(1, EDmrTextFormat::motorola);
+	t.Wrote(20000, EDmrTextFormat::standard);
+	CHECK(t.TextFormat(1) == EDmrTextFormat::motorola && t.TextFormat(2) == EDmrTextFormat::unknown);
+	CHECK(t.TextFormat(3) == EDmrTextFormat::standard && t.TextFormat(20000) == EDmrTextFormat::standard);
 }
 
 int main()
 {
 	Formats();
+	FormatsOldestGoes();
 	Moves();
 	LinkNeverReplacesLocal();
 	WithoutLinks();

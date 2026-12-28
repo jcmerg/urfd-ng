@@ -17,12 +17,13 @@ import floors
 from base import last_heard_list
 from clients.dmr import data_response, encode_pcm
 from clients.dmr_master import DmrMaster
-from clients.dmr_text import Radio
+from clients.dmr_text import Radio, standard
 from clients.ysf import YSFClient
 from test_private import (ALICE, BOB, CALLSIGNS, CAROL, CONFIRMED, DL1AAA, DL1GGG, DL1HHH, GRACE, HANG, HEIDI, HOLD, HOST,
-                          RELOAD, SMILE, TEXT, UNCONFIRMED, Air, Texts, assert_call, assert_lines, assert_m17, assert_message,
-                          assert_paced, assert_private, assert_silent, background, call, carried, cut, dropped, got_packets, key_up,
-                          m17_call, m17_packets, message, message_log, sms, speech, terminators, to_dmr, to_m17)
+                          RELOAD, SMILE, STANDARD, TEXT, UNCONFIRMED, Air, Texts, assert_call, assert_lines, assert_m17, assert_message,
+                          assert_paced, assert_private, assert_silent, background, call, carried, confirm, cut, dropped, got_packets, key_up,
+                          m17_call, m17_packets, message, message_log, sms, speech, terminators, to_dmr, to_m17,
+                          translated)
 
 NINA, OTTO, PAUL = 1234014, 1234015, 1234016
 JUDY = 1234010          # heard nowhere
@@ -488,6 +489,30 @@ def test_link_message_no_loop(masters, sid):
         assert_private(air, (ALICE, NINA, GRACE))
         back = [line for line in message_log(air) if NOT_ON in line]
         assert 3 <= len(back) <= 4 and len(message_log(air)) == 3 + len(back), message_log(air)
+
+
+def test_link_message_formats(masters):
+    """To a network a text goes as it came, it translates itself; one from there is translated for the
+    radio here, and the network's radio gets the acknowledgement."""
+    ini = f"[Private]\nFormat{ALICE} = standard\nFormat{NINA} = motorola\n"
+    with link_ini(ini), Net("message_formats", masters) as air:
+        sent = standard(ALICE, NINA, SMILE)
+        air.alice.send_data(NINA, sent)
+        time.sleep(HOLD)
+        assert_message(air.net1, ALICE, NINA, sent, network=True)
+        assert not air.alice.data_packets()
+        nina, alice = Radio(air.net1, ALICE), Radio(air.alice, NINA)
+        air.net1.raw_rx = []
+        nina.write(SMILE, number=9)
+        p, ack = nina.wait(), nina.wait()
+        assert p and p["response"] == 0x08 and ack and ack["tms_ack"] and ack["number"] == 9, (p, ack)
+        confirm(alice, 5016)
+        time.sleep(HOLD)
+        assert_private(air, (ALICE, NINA))
+        assert_silent(air, air.alice, air.net1)
+        first = message_log(air)[0]
+        assert first.endswith(" delivered") and "standard" not in first, first
+        assert_lines(air, (OUT, ALICE, NINA, first.split(")")[-1]), (IN, NINA, ALICE, translated(STANDARD, CONFIRMED)))
 
 
 def test_link_message_to_link(masters):

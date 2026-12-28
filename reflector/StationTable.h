@@ -56,9 +56,16 @@ public:
 	std::optional<SStationPlace> Find(const SStationId &from, const SStationId &to, PrivateClock::time_point now, bool links = true) const;
 	// the DMR IDs heard and still valid, the one heard last first; client: only those there, 0: all
 	std::vector<uint32_t> HeardIds(uint32_t client, PrivateClock::time_point now) const;
-	// the format a radio wrote its last text in, unknown without one within LocationTimeout
-	void Wrote(uint32_t dmrid, EDmrTextFormat, PrivateClock::time_point now);
-	EDmrTextFormat TextFormat(uint32_t dmrid, PrivateClock::time_point now) const;
+	// the format a radio reads: the one set for it, else that of its own last text, else motorola
+	// for one that registered with Motorola's location service; unknown without any of these.
+	// Only those set are kept beyond the last kMaxFormats
+	void SetFormats(const std::map<uint32_t, EDmrTextFormat> &formats) { m_SetFormat = formats; }
+	void Wrote(uint32_t dmrid, EDmrTextFormat);
+	void Registered(uint32_t dmrid);
+	EDmrTextFormat TextFormat(uint32_t dmrid) const;
+	static constexpr size_t kMaxFormats = 10000;
+	// where everybody is and who talks to whom, not the formats
+	void Forget(void);
 	// a client disconnected: its entries and its conversations end
 	void ClientGone(uint32_t client);
 	void Purge(PrivateClock::time_point now);
@@ -78,12 +85,13 @@ private:
 	struct SFormat
 	{
 		EDmrTextFormat format;
-		PrivateClock::time_point time;
+		bool wrote;		// false: it only registered
+		uint64_t order;	// the lowest is the oldest
 	};
+	void SetFormat(uint32_t dmrid, EDmrTextFormat, bool wrote);
 	static std::string Key(const SStationId &);
 	static std::string Key(const SStationId &from, const SStationId &to) { return Key(from) + '>' + Key(to); }
 	bool Valid(const SEntry &e, PrivateClock::time_point now) const { return now - e.time < m_LocationTimeout; }
-	bool Valid(const SFormat &f, PrivateClock::time_point now) const { return now - f.time < m_LocationTimeout; }
 	bool Valid(const SConversation &c, PrivateClock::time_point now) const { return now - c.time < m_ReplyTimeout; }
 
 	std::chrono::minutes m_LocationTimeout{1440};
@@ -91,6 +99,8 @@ private:
 	std::map<std::string, SEntry> m_Location;
 	std::map<std::string, SConversation> m_Conversation;
 	std::map<uint32_t, SFormat> m_Format;
+	uint64_t m_FormatOrder = 0;
+	std::map<uint32_t, EDmrTextFormat> m_SetFormat;
 };
 
 // a private stream as the choice of one for a new call sees it

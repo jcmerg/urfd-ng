@@ -5,7 +5,8 @@
 // CDmrPrivateProtocol is the base of a protocol whose clients send and take DMR bursts as
 // packets of 55 bytes ("DMRD", as MMDVMHost has them; a protocol with frames of its own converts
 // them). It opens the private calls that come in, encodes those that go out, relays messages
-// between two DMR stations and reads and writes the texts to and from other protocols. What a
+// between two DMR stations and reads and writes the texts to and from other protocols and between
+// two radios of different formats (SPrivateRoute::translate). What a
 // protocol does its own way are the hooks below. The bursts of a message to a station of another
 // protocol of this class go there with PushData.
 //
@@ -234,11 +235,21 @@ private:
 	void DropNotLoggedIn(const SPrivateLog &, const CIp &) const;
 	void NoteLoneBurst(const CBuffer &, const CIp &, uint8_t slot, uint32_t id);
 	void CheckLoneBursts(void);
-	// a data burst of a private message: relayed to another DMR station, or read for another protocol
+	// a data burst of a private message: relayed to another DMR station, or read
 	void OnPrivateData(const CBuffer &, const CIp &, uint8_t slot);
 	bool RelayMessage(const CBuffer &, const std::shared_ptr<CClient> &, uint8_t slot, SPrivateData &out);
+	void GiveData(const SPrivateData &);
 	struct SMessage;
-	std::shared_ptr<const SPrivateRoute> OpenMessage(SMessage &, const CBuffer &);
+	struct SExchange;
+	struct SHeldBurst;
+	std::shared_ptr<const SPrivateRoute> OpenMessage(SMessage &, const CBuffer &, bool read = false);
+	const char *WhyNotOn(const SMessage &) const;
+	bool PassBurst(SMessage &, const SHeldBurst &, SPrivateData &out);
+	void PassHeld(SMessage &, std::vector<SHeldBurst> held);
+	void SendPassed(SMessage &);
+	static void NoteFormat(const SMessage &);
+	static void Learn(SMessage &, const SHeldBurst &);
+	static bool IsListening(const SExchange *);
 	static void CutMessage(SMessage &, const std::string &why);
 	void CheckMessages(void);
 	// and its way out: the bursts of PushData on this protocol's thread
@@ -249,7 +260,6 @@ private:
 	void ReadPacket(SMessage &, const CBuffer *);
 	// texts between a radio and a station of another protocol
 	void DeliverText(const SPrivateText &) override;
-	struct SExchange;
 	SExchange *FindExchange(const std::shared_ptr<CClient> &, uint8_t slot, uint32_t radio, uint32_t station);
 	SExchange &GetExchange(const std::shared_ptr<CClient> &, uint8_t slot, uint32_t radio, uint32_t station, uint64_t pair);
 	void CheckExchanges(void);
@@ -267,6 +277,11 @@ private:
 	std::vector<SLoneBurst> m_LoneBursts;
 	// the text messages coming in, until STREAM_TIMEOUT after their last burst. By client, slot
 	// and the two stations: every packet may have a stream id of its own
+	struct SHeldBurst {
+		SDataBurst info;
+		uint8_t dataType;
+		std::array<uint8_t, 33> burst;
+	};
 	struct SMessage {
 		std::shared_ptr<CClient> source;
 		uint8_t slot;
@@ -284,8 +299,16 @@ private:
 		unsigned blocks = 0;	// that went out after it
 		std::string kind {};	// DmrKind of its last whole packet, for its line at the end
 		std::shared_ptr<SMessageState> state {};	// SPrivateData::state
-		// for a station that is not on DMR nothing goes out, it is read
+		// for a station that is not on DMR, or whose radio has another format, nothing goes out,
+		// it is read
 		bool read = false;
+		bool hold = false;	// read, but its bursts go on as they came when it is not to be translated
+		std::vector<SHeldBurst> held {};	// of the packet that is read
+		std::deque<SPrivateData> passed {};	// they go on, one each kDmrBurstTime
+		DmrClock::time_point nextPassed {};
+		bool wasHeld = false;	// that is what happened
+		bool ended = false;	// the next message of the two has begun, only passed still goes out
+		bool heard = false;	// the station may transmit
 		uint64_t pair = 0;	// SPrivateRoute::pair
 		CDmrDataAssembler data {};	// also of one that goes on as it is, for its kind
 		bool open = false;	// a packet's header came, its end not yet
@@ -321,6 +344,7 @@ private:
 		uint64_t pair;
 		CDmrExchange x;
 		std::string side {};	// the station's, for the log
+		bool dmr = false;	// the station has a radio as well
 		std::deque<SPrivateText> texts {};	// to the radio; the first is with x
 		std::shared_ptr<std::atomic<SPrivateText::EState>> handed {};	// the radio's, on its way to the other protocol
 		uint32_t streamId = 0;	// of the packet going out

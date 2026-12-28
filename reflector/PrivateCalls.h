@@ -50,6 +50,9 @@ struct SPrivateRoute
 	uint8_t sourceSlot = 0, targetSlot = 0;	// 1 or 2, 0 for a client without slots
 	CProtocol *protocol = nullptr;	// the target's
 	uint64_t pair = 0;		// of the two stations, the same for both directions, never 0
+	// a message between two DMR stations: it does not go on burst by burst, it is read and its
+	// text sent in the called radio's format
+	bool translate = false;
 };
 
 // The log lines on a private call or message, all of them begin with who calls whom:
@@ -74,7 +77,7 @@ struct SPrivateLog
 enum class ETextResult { delivered, confirmed, unconfirmed, failed };	// confirmed: by the radio
 struct SPrivateText
 {
-	enum EState { waiting, delivered, dropped };
+	enum EState { waiting, delivered, dropped };	// delivered: the target's side has it
 	std::shared_ptr<const SPrivateRoute> route;
 	SPrivateLog log;
 	std::string utf8;
@@ -127,11 +130,14 @@ public:
 	// it with kPrivateData (not an M17 client: its message is a single packet), unless the text
 	// waits for it (WaitsForSlot). A message that
 	// is dropped is not remembered as a conversation. Call with the clients locked. The log
-	// gets what is found out about the target, for the caller's line on the delivery
-	std::shared_ptr<const SPrivateRoute> FindMessageTarget(SPrivateLog &, const SStationId &from, const SStationId &to, std::shared_ptr<CClient> source, uint8_t slot, bool text = true);
+	// gets what is found out about the target, for the caller's line on the delivery.
+	// read: between two DMR stations, the text is read already and goes as one (translate)
+	std::shared_ptr<const SPrivateRoute> FindMessageTarget(SPrivateLog &, const SStationId &from, const SStationId &to, std::shared_ptr<CClient> source, uint8_t slot, bool text = true, bool read = false);
 	bool CarriesMessages(void) const { return m_Enabled && m_Messages; }
-	// a radio wrote a text in this format; the one for a text to it: that, else MessageFormat
+	// a radio wrote a text in this format, registered (CStationTable); the format for a text to
+	// it: the one known, else MessageFormat
 	void Wrote(uint32_t dmrid, EDmrTextFormat);
+	void Registered(uint32_t dmrid);
 	EDmrTextFormat TextFormatFor(uint32_t dmrid) const;
 	// ends the call on this channel at its protocol's next CheckStreamsTimeout; how is the
 	// end of the log line ("cut: encrypted"), none for one that has ended or is cut already
@@ -181,6 +187,7 @@ private:
 	bool FindListed(uint32_t dmrid, bool whole, SPrivateRoute &route) const;
 	bool FindOnLink(const SStationId &from, const SStationId &to, const CCallsign &dialled, SPrivateRoute &route) const;
 	std::vector<uint32_t> HeardIdsOf(const CCallsign &, uint32_t client) const;
+	bool Translates(const SPrivateRoute &) const;
 	int PickStream(bool dmr, bool sameCodec) const;
 	void Reached(const SPrivateRoute &, const SStationId &from, const SStationId &to, bool ended);	// under m_Mutex
 
@@ -188,6 +195,7 @@ private:
 	std::atomic<bool> m_Made { false };	// the streams and routers are there
 	std::atomic<bool> m_Enabled { false };	// changes to false with the clients locked: no Open runs then
 	std::atomic<bool> m_Messages { true };	// [Private] Messages
+	std::atomic<bool> m_Translate { true };	// [Private] TranslateMessages
 	std::atomic<int> m_Channels { 0 };	// [Private] Channels as they were made
 	mutable std::mutex m_Mutex;
 	CStationTable m_Table;	// under m_Mutex

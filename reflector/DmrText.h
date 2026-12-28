@@ -19,6 +19,12 @@ enum class EDmrTextFormat
 	motorola	// Motorola's text message service (TMS), UDP port 4007
 };
 
+// of a radio's registration with Motorola's location service
+constexpr uint16_t kDmrRegistrationPort = 4005;
+
+// "motorola", as [Private] and the log have it
+const char *DmrFormatName(EDmrTextFormat format);
+
 // the longest text sent, in UTF-16 units (an emoji has two)
 constexpr size_t kDmrTextUnits = 140;
 
