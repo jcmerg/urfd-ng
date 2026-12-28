@@ -525,7 +525,7 @@ class YSFClient(UdpClient):
             self.ack.set()
             return
         if tag != b"YSFD" or len(data) != 155:
-            self.other.append(data[:32])
+            self.other.append(data[:42])
             return
         gw, src, dst, ctr = txt(data[4:14]), txt(data[14:24]), txt(data[24:34]), data[34]
         if data[35:40] != YSF_SYNC:

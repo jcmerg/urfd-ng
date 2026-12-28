@@ -876,7 +876,7 @@ void CMMDVMClientProtocol::OnDMRDVoiceHeaderIn(const CBuffer &/*Buffer*/, uint32
 	else
 	{
 		stream->SetSourceTG(dstId);
-		if (m_LinkClient)
+		if (m_LinkClient && srcId)
 		{
 			g_Reflector.GetClients();
 			g_Private.Heard({ ResolveBaseId(srcId), "" }, *m_LinkClient, uint8_t(streamId >> 24));

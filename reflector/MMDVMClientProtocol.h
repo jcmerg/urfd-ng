@@ -184,7 +184,7 @@ protected:
 	// to, there while the connection is logged in and carries them
 	SSlotOwner *SlotOwner(CClient &, uint8_t slot) const override;
 	void SendPrivate(CBuffer &dmrd, CClient &) override;
-	std::string LogName(void) const override { return "MMDVMClient"; }
+	std::string LogName(void) const override { return m_Name; }
 	std::shared_ptr<CClient> ClientAt(const CIp &) const override { return m_LinkClient; }
 	bool IsCommand(uint32_t) const override { return false; }	// 4000 to 4026 reach nobody
 	uint32_t PrivateStreamId(const SPrivateRoute &, uint16_t) override { return NextStreamId(); }

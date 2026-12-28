@@ -10,6 +10,7 @@
 
 #include "Global.h"
 #include "Protocol.h"
+#include "MMDVMClientProtocol.h"
 #include "ThreadName.h"
 
 static CCallsign CallsignOf(const SStationId &id)
@@ -28,6 +29,13 @@ static std::string LogName(const SStationId &id)
 		return id.callsign.empty() ? "?" : id.callsign;
 	const std::string name = CPrivateCalls::StationName(CallsignOf(id));
 	return name.empty() ? std::to_string(id.dmrid) : name + " (" + std::to_string(id.dmrid) + ")";
+}
+
+// a client's side in the log: its protocol, a connection to a DMR network by its section
+static std::string SideName(const CClient &client)
+{
+	const auto *link = dynamic_cast<const CMMDVMClientProtocol *>(client.GetOwnerProtocol());
+	return link ? link->GetName() : client.GetProtocolName();
 }
 
 std::string SPrivateLog::Begin(void) const
@@ -376,7 +384,7 @@ std::shared_ptr<SPrivateRoute> CPrivateCalls::FindRoute(SPrivateLog &log, const 
 	if (found || FindOnLink(from, to, dialled, *route))
 	{
 		route->protocol = ProtocolOf(*route->target);
-		log.target = route->target->GetProtocolName();
+		log.target = SideName(*route->target);
 	}
 	if (!route->protocol || !route->protocol->CarriesPrivate())
 		return log.Drop("not reachable");
@@ -514,7 +522,7 @@ int CPrivateCalls::PickStream(bool dmr, bool sameCodec) const
 
 std::shared_ptr<CPacketStream> CPrivateCalls::Open(std::unique_ptr<CDvHeaderPacket> &header, const SStationId &from, const SStationId &to, std::shared_ptr<CClient> source, uint8_t slot)
 {
-	SPrivateLog log { "Private call", source->GetProtocolName(), from, to };
+	SPrivateLog log { "Private call", SideName(*source), from, to };
 	if (!m_Enabled)
 		return log.Drop("private calls were switched off");
 	const uint16_t sid = header->GetStreamId();

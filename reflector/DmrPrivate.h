@@ -114,7 +114,7 @@ protected:
 	// Sends a packet to a client: ID, slot and flags of the called station are in it, the
 	// repeater ID (SetRepeaterId) is the protocol's to set. On its own thread, without the clients lock
 	virtual void SendPrivate(CBuffer &dmrd, CClient &) = 0;
-	// The protocol in the log. On its own thread, with or without the clients lock: a constant
+	// The protocol in the log, a connection by its name. On its own thread, with or without the clients lock: a constant
 	virtual std::string LogName(void) const = 0;
 	// The client a packet from this address is of, nullptr: none is logged in; by default the one
 	// of this protocol there. On its own thread, with the clients locked

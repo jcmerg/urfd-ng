@@ -18,6 +18,7 @@
 
 
 #include <string.h>
+#include <algorithm>
 #include "CRC.h"
 #include "YSFPayload.h"
 #include "YSFClient.h"
@@ -1337,8 +1338,9 @@ bool CYsfProtocol::EncodeServerStatusPacket(CBuffer *Buffer) const
 	memcpy(description, m_RegistrationDesc.c_str(), REG_DESC_SIZE);
 	Buffer->Append(description, REG_DESC_SIZE);
 	// connected clients
+	// (not the client a link has for private calls alone)
 	CClients *clients = g_Reflector.GetClients();
-	int count = MIN(999, clients->GetSize());
+	const int count = std::min(999, int(std::count_if(clients->begin(), clients->end(), [](const std::shared_ptr<CClient> &c) { return !c->IsLink() || c->GetReflectorModule() != ' '; })));
 	g_Reflector.ReleaseClients();
 	::snprintf(sz, sizeof(sz), "%03u", count);
 	Buffer->Append((uint8_t *)sz, 3);

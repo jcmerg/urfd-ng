@@ -17,6 +17,7 @@ import floors
 from base import last_heard_list
 from clients.dmr import data_message, encode_pcm
 from clients.dmr_master import DmrMaster
+from clients.ysf import YSFClient
 from test_private import (ALICE, BOB, CALLSIGNS, CAROL, DL1AAA, DL1GGG, DL1HHH, GRACE, HANG, HEIDI, HOLD, HOST, RELOAD,
                           Air, assert_call, assert_m17, assert_private, background, call, cut, dropped, key_up, m17_call,
                           speech, terminators)
@@ -75,7 +76,7 @@ def test_link_out(masters):
         m = s.meta
         assert (m["emb_lc_flco"], m["emb_lc_src"], m["emb_lc_dst"]) == (3, ALICE, NINA), m
         started, ended = air.private_log()
-        stations = r"Private call P\d MMDVM -> MMDVMClient from DL1AAA \(1234001\) to DL1NNN \(1234014\) "
+        stations = r"Private call P\d MMDVM -> MMDVMClient\.NET1 from DL1AAA \(1234001\) to DL1NNN \(1234014\) "
         assert re.search(stations + "started, transcoded$", started) and re.search(stations + r"ended after \d+ s$", ended), air.private_log()
         floor = audio.quality(pcm, audio.decode("dmr", encode_pcm(pcm)))["pesq"] - floors.get("dmr_loopback_margin")
         assert audio.quality(pcm, air.pcm(air.net1), "link")["pesq"] >= floor
@@ -122,6 +123,7 @@ def test_link_in(masters, slot):
         air.quiet(air.bob)
         assert_private(air, (PAUL, BOB), {air.bob: 1})
         assert_call(air.heard(air.bob)[0], PAUL, BOB, n)
+        assert all(re.search(r"Private call P\d MMDVMClient\.NET1 -> MMDVM from ", line) for line in air.private_log()), air.private_log()
 
 
 def test_link_in_m17(masters):
@@ -172,7 +174,9 @@ def test_link_to_link(masters):
         time.sleep(HOLD)
         assert_private(air, (OTTO, PAUL, NINA, NOBODY))
         assert len(dropped(air, "not reachable")) == 3 == len(air.private_log()), air.private_log()
-        assert len(dropped(air, "not reachable: it came in on a link")) == 2, air.private_log()
+        to_link = dropped(air, "not reachable: it came in on a link")
+        assert [re.search(r"call (\S+ -> \S+) ", line)[1] for line in to_link] == [
+            "MMDVMClient.NET1 -> MMDVMClient.NET2", "MMDVMClient.NET1 -> MMDVMClient.NET1"], air.private_log()
 
 
 def test_link_heard_place(masters):
@@ -185,6 +189,21 @@ def test_link_heard_place(masters):
         air.quiet(air.net2)
         assert [len(air.heard(c)) for c in (air.net1, air.net2)] == [0, 1]
         assert_call(air.heard(air.net2)[0], ALICE, OTTO, n, slot=1)
+
+
+@pytest.mark.phase("notcd")
+def test_link_without_tcd(masters):
+    """DMR both ways needs no transcoder."""
+    with Net("without_tcd", masters) as air:
+        for caller, src, listener, dst in ((air.alice, ALICE, air.net1, NINA), (air.net1, PAUL, air.bob, BOB)):
+            sent = call(caller, dst, speech(1), src=src)["sent_frames"]
+            air.quiet(listener)
+            s = air.heard(listener)[0]
+            assert_call(s, src, dst, len(sent))
+            assert s.frames == sent
+            time.sleep(HANG + 0.5)
+        assert_private(air, (ALICE, NINA, PAUL, BOB), {air.net1: 1, air.bob: 1})
+        assert len([line for line in air.private_log() if "started, without transcoder" in line]) == 2, air.private_log()
 
 
 # ------------------------------------------------------------------ the timeslot
@@ -357,6 +376,22 @@ def test_link_not_listed(masters):
         assert DL1AAA not in json.dumps(seen["status"])
         for i in (NET1_ID, NET2_ID):
             assert str(i) not in json.dumps([seen["peers"], seen["live"], seen["last_heard"]])
+
+
+def test_link_not_counted(masters):
+    """The number of clients that YSF hotspots are told is the same with and without PrivateCalls."""
+    def count():
+        ysf = YSFClient(HOST, callsign=DL1AAA)
+        ysf.start()
+        ysf.send(b"YSFS")
+        time.sleep(0.5)
+        ysf.stop()
+        return int([d for d in ysf.other if d[:4] == b"YSFS"][0][-3:])
+    with Net("not_counted", masters) as air:
+        on = count()
+        with private_calls_off():
+            off = count()
+        assert on == off >= len(air.clients()) - len(masters), (on, off)
 
 
 def walk(x):
