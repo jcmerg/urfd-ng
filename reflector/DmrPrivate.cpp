@@ -251,6 +251,14 @@ bool CDmrPrivateProtocol::RelayMessage(const CBuffer &Buffer, const std::shared_
 	// the next packet of the two
 	const bool next = it != m_Messages.end() && it->seen && (EDataBurst::preamble == burst.kind || EDataBurst::header == burst.kind);
 	const auto *exchange = FindExchange(client, slot, log.from.dmrid, log.to.dmrid);
+	if ( next && 2 == it->seen && it->hold && it->open && !it->over && !it->data.Get().confirmed && !it->data.Get().wantsAck )
+	{
+		// the last block of a held packet did not come, and its radio does not wait to be asked for it
+		if ( it->route && !IsListening(exchange) )
+			PassHeld(*it, it->held);
+		else
+			it->log.Drop("blocks are missing");
+	}
 	if ( next && !it->over && !it->read && (it->wasHeld || IsListening(exchange)) )
 	{
 		// this one may have to be read
@@ -377,7 +385,7 @@ bool CDmrPrivateProtocol::RelayMessage(const CBuffer &Buffer, const std::shared_
 	}
 	if ( !PassBurst(m, b, out) )
 		return false;
-	if ( m.passed.empty() )
+	if ( m.passed.empty() && !IsBehind(m) )
 		return true;
 	m.passed.push_back(out);	// behind those that were held
 	return false;
@@ -447,6 +455,19 @@ void CDmrPrivateProtocol::PassHeld(SMessage &m, std::vector<SHeldBurst> held)
 	m.held.clear();
 }
 
+// what the same two sent before still goes out
+bool CDmrPrivateProtocol::IsBehind(const SMessage &m) const
+{
+	for ( const auto &before : m_Messages )
+	{
+		if ( &before == &m )
+			break;
+		if ( before.src == m.src && before.dst == m.dst && !before.passed.empty() )
+			return true;
+	}
+	return false;
+}
+
 // the next burst of those when it is due, without the clients lock
 void CDmrPrivateProtocol::SendPassed(SMessage &m)
 {
@@ -466,7 +487,10 @@ void CDmrPrivateProtocol::SendPassed(SMessage &m)
 	}
 	GiveData(m.passed.front());
 	m.passed.pop_front();
-	m.nextPassed = now + kDmrBurstTime;
+	// also for the next message of the two
+	for ( auto &o : m_Messages )
+		if ( o.src == m.src && o.dst == m.dst )
+			o.nextPassed = now + kDmrBurstTime;
 	m.time.start();
 }
 
@@ -553,8 +577,7 @@ void CDmrPrivateProtocol::CheckMessages(void)
 		}
 		if ( !it->passed.empty() )
 		{
-			// not into what the same two sent before
-			if ( std::none_of(m_Messages.begin(), it, [&](const SMessage &m) { return m.src == it->src && m.dst == it->dst && !m.passed.empty(); }) )
+			if ( !IsBehind(*it) )
 				SendPassed(*it);
 			it++;
 			continue;
@@ -749,8 +772,9 @@ bool CDmrPrivateProtocol::TakePrivateSlot(CClient &client, uint8_t slot, char co
 	auto *owner = SlotOwner(client, slot);
 	if ( !owner )	// no slots: never busy; else one it does not have
 		return 0 == slot && !SlotOwner(client, DMR_SLOT1);
-	// a message does not go into a call that runs, not even between the same two stations
-	if ( !own && kPrivateData == code && g_Private.IsOpen(owner->mod) && owner->time.time() < MMDVM_SLOT_HANGTIME )
+	// a message does not go into a call that runs, not even between the same two stations. The
+	// channel may be in another call already
+	if ( !own && kPrivateData == code && g_Private.IsOpen(owner->mod, owner->pair) && owner->time.time() < MMDVM_SLOT_HANGTIME )
 		return false;
 	return owner->TakePrivate(code, pair, own);
 }
@@ -951,7 +975,7 @@ void CDmrPrivateProtocol::ReadPacket(SMessage &m, const CBuffer *Buffer)
 	if ( exchange.dmr )
 	{
 		const auto format = g_Private.TextFormatFor(m.route->to.dmrid);
-		if ( m.hold && format == exchange.x.TextFormat() )
+		if ( m.hold && (m.route->target->IsLink() || format == exchange.x.TextFormat()) )
 			return PassHeld(m, held);
 		m.log.size = std::string("text, ") + DmrFormatName(exchange.x.TextFormat()) + " to " + DmrFormatName(format);
 	}
@@ -1105,7 +1129,7 @@ int CDmrPrivateProtocol::WaitTime(void) const
 			wait = std::min(wait, 1 + int(std::chrono::duration_cast<std::chrono::milliseconds>(e.x.NextTime() - now).count()));
 	}
 	for ( const auto &m : m_Messages )
-		if ( !m.passed.empty() )
+		if ( !m.passed.empty() && !IsBehind(m) )
 			wait = std::min(wait, m.nextPassed > now ? 1 + int(std::chrono::duration_cast<std::chrono::milliseconds>(m.nextPassed - now).count()) : 0);
 	return wait;
 }

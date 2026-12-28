@@ -247,6 +247,7 @@ private:
 	bool PassBurst(SMessage &, const SHeldBurst &, SPrivateData &out);
 	void PassHeld(SMessage &, std::vector<SHeldBurst> held);
 	void SendPassed(SMessage &);
+	bool IsBehind(const SMessage &) const;
 	static void NoteFormat(const SMessage &);
 	static void Learn(SMessage &, const SHeldBurst &);
 	static bool IsListening(const SExchange *);

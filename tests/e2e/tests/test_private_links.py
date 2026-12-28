@@ -17,7 +17,7 @@ import floors
 from base import last_heard_list
 from clients.dmr import data_response, encode_pcm
 from clients.dmr_master import DmrMaster
-from clients.dmr_text import Radio, standard
+from clients.dmr_text import Radio, motorola, standard
 from clients.ysf import YSFClient
 from test_private import (ALICE, BOB, CALLSIGNS, CAROL, CONFIRMED, DL1AAA, DL1GGG, DL1HHH, GRACE, HANG, HEIDI, HOLD, HOST,
                           RELOAD, SMILE, STANDARD, TEXT, UNCONFIRMED, Air, Texts, assert_call, assert_lines, assert_m17, assert_message,
@@ -513,6 +513,30 @@ def test_link_message_formats(masters):
         first = message_log(air)[0]
         assert first.endswith(" delivered") and "standard" not in first, first
         assert_lines(air, (OUT, ALICE, NINA, first.split(")")[-1]), (IN, NINA, ALICE, translated(STANDARD, CONFIRMED)))
+
+
+def test_link_message_answer_unchanged(masters):
+    """The radio here writes back while the translated text from the network still waits for its confirmation:
+    that goes to the network as it was sent."""
+    ini = f"[Private]\nFormat{ALICE} = motorola\nFormat{NINA} = standard\n"
+    with link_ini(ini), Net("message_answer_unchanged", masters) as air:
+        nina, alice = Radio(air.net1, ALICE), Radio(air.alice, NINA)
+        nina.write(SMILE, standard)
+        assert nina.wait()["response"] == 0x08
+        p = alice.wait()
+        assert p and (p["port"], p["text"]) == (4007, SMILE), p
+        air.net1.raw_rx = []
+        sent = motorola(ALICE, NINA, "answer")
+        air.alice.send_data(NINA, sent)
+        time.sleep(3)
+        assert_message(air.net1, ALICE, NINA, sent, network=True)
+        time.sleep(18)
+        assert len(alice.got()) == 3 and {q.get("text") for q in alice.got()} == {SMILE}, alice.got()
+        assert_private(air, (ALICE, NINA))
+        assert_silent(air, air.alice, air.net1)
+        log = message_log(air)
+        assert len(log) == 2 and "text, " in log[0] and log[0].endswith(" blocks, delivered") and "standard" not in log[0], log
+        assert log[1].endswith(", text, standard to motorola, " + UNCONFIRMED), log
 
 
 def test_link_message_to_link(masters):

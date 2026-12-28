@@ -779,12 +779,13 @@ std::shared_ptr<const SPrivateRoute> CPrivateCalls::GetRoute(char code, uint16_t
 	return ch.streamIdBefore == streamId ? ch.before : nullptr;
 }
 
-bool CPrivateCalls::IsOpen(char code) const
+bool CPrivateCalls::IsOpen(char code, uint64_t pair) const
 {
 	if (!IsPrivateCode(code))
 		return false;
 	std::lock_guard<std::mutex> lock(m_Mutex);
-	return m_Channel[PrivateIndex(code)].open;
+	const auto &ch = m_Channel[PrivateIndex(code)];
+	return ch.open && (!pair || (ch.route && ch.route->pair == pair));
 }
 
 bool CPrivateCalls::IsStreamIdOpen(uint16_t streamid) const

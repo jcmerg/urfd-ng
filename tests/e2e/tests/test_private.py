@@ -1152,6 +1152,63 @@ def test_dmr_message_held_lost_block():
         assert_message_log(air, (ALICE, BOB, translated(STANDARD, CONFIRMED)))
 
 
+def test_dmr_message_held_lost_end():
+    """An unconfirmed message without its last block, and the next one at once: it goes on as it came, ahead
+    of the text."""
+    with Air("dmr_message_held_lost_end") as air, formats("motorola", "standard"):
+        first = message(ALICE, BOB, 5)[:-1]
+        air.alice.send_data(BOB, first + motorola(ALICE, BOB, SMILE, preambles=6))
+        first = carried(first)
+        assert [(p["dt"], p["burst"]) for p in air.bob.data_packets()][:len(first)] == first
+        air.bob.raw_rx = air.bob.raw_rx[len(first):]
+        confirm(Radio(air.bob, ALICE), 5016)
+        time.sleep(HOLD)
+        assert_private(air, (ALICE, BOB))
+        assert_silent(air, air.alice, air.bob)
+        log = message_log(air)
+        assert len(log) == 2 and any(line.endswith("damaged, 4 blocks, delivered") for line in log), log
+        assert any(line.endswith(translated(STANDARD, CONFIRMED)) for line in log), log
+
+
+def test_dmr_message_behind_held():
+    """A radio that has changed to the called one's format: that text is held and goes on as it came. The
+    message right behind it is not held, and does not get into it."""
+    with Air("dmr_message_behind_held") as air:
+        key_up(air.bob, src=LENA)
+        for hotspot, me, fmt in ((air.alice, KEN, motorola), (air.bob, LENA, standard)):
+            hotspot.send_data(NOBODY, fmt(me, NOBODY, SMILE, preambles=3), src=me)
+        time.sleep(HOLD)
+        air.bob.raw_rx = []
+        first, second = standard(KEN, LENA, SMILE, preambles=3), message(KEN, LENA, 5, preambles=1)
+        air.alice.send_data(LENA, first + second, src=KEN)
+        time.sleep(2.5)
+        got = air.bob.data_packets()
+        assert [(p["dt"], p["burst"]) for p in got] == carried(first) + carried(second)
+        gaps = [b["t"] - a["t"] for a, b in zip(got, got[1:])]
+        assert min(gaps) > 0.03, gaps
+        time.sleep(HOLD)
+        assert_private(air, (KEN, LENA, NOBODY))
+        assert_silent(air, air.bob)
+
+
+def test_dmr_message_after_call_channel_reused():
+    """Alice's call to Bob has ended and its channel is in another call: her message still reaches him."""
+    dave = Air.hotspot(DAVE)
+    with Air("dmr_message_after_call_channel_reused", dave) as air, RELOAD.ini_changed("[Private]\nReplyTimeout = 0\n"):
+        call(air.alice, BOB, speech(1))
+        time.sleep(0.5)
+        c = background(call, air.carol, DAVE, speech(4))
+        air.on_air(dave, 0.3)
+        sent = message(ALICE, BOB)
+        air.alice.send_data(BOB, sent)
+        c.join()
+        air.quiet()
+        used = [re.search(r"Private call (P\d+)", line).group(1) for line in air.private_log() if "started" in line]
+        assert len(used) == 2 and used[0] == used[1], used
+        assert [(p["dt"], p["burst"]) for p in air.bob.data_packets()] == carried(sent), message_log(air)
+        assert_private(air, (ALICE, BOB, CAROL, DAVE), {air.bob: 1, dave: 1})
+
+
 def test_dmr_message_held_two():
     """Two at once to one radio: the first has its slot, the other is refused as with a call there. The
     radio does not confirm the first: three tries."""
