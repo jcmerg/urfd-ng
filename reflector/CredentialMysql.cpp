@@ -65,10 +65,27 @@ public:
 		const std::string sql = "CREATE TABLE IF NOT EXISTS " + m_Cfg.table + " ("
 			"service VARCHAR(16) NOT NULL, username VARCHAR(64) NOT NULL, password VARCHAR(128) NOT NULL, callsign VARCHAR(16) NULL, "
 			"enabled SMALLINT NOT NULL DEFAULT 1, PRIMARY KEY (service, username)) DEFAULT CHARSET = utf8mb4";
-		if (0 == mysql_query(m_Db, sql.c_str()))
-			return true;
-		err = mysql_error(m_Db);
-		return false;
+		return Run(sql, err);
+	}
+
+	bool CreateAccessTable(std::string &err) override
+	{
+		return Run("CREATE TABLE IF NOT EXISTS " + m_Cfg.table + " ("
+			"id INT NOT NULL AUTO_INCREMENT PRIMARY KEY, who VARCHAR(16) NOT NULL, mode VARCHAR(32) NOT NULL DEFAULT '*', modules VARCHAR(32) NOT NULL DEFAULT '*', "
+			"listen VARCHAR(8) NOT NULL DEFAULT 'yes', talk VARCHAR(8) NOT NULL DEFAULT 'yes', valid_from VARCHAR(32) NULL, valid_until VARCHAR(32) NULL, "
+			"enabled SMALLINT NOT NULL DEFAULT 1) DEFAULT CHARSET = utf8mb4", err);
+	}
+
+	bool ListAccess(std::vector<SAccessRow> &out, std::string &err) override
+	{
+		SStmt st(m_Db);
+		if (!st.Execute(AccessQuery(m_Cfg.table), {}, err))
+			return false;
+		SRow row;
+		int r;
+		while (0 < (r = st.Fetch(row, err)))
+			out.push_back({ row.Get(0), row.Get(1), row.Get(2), row.Get(3), row.Get(4), row.Get(5), row.Get(6), row.Get(7) });
+		return 0 == r;
 	}
 
 	int Lookup(const std::string &service, const std::string &user, SCredential &cred, std::string &err) override
@@ -118,12 +135,21 @@ private:
 	// my_bool in MariaDB Connector/C, bool in libmysqlclient 8
 	using NullFlag = std::remove_pointer_t<decltype(MYSQL_BIND::is_null)>;
 
-	// two string columns
+	bool Run(const std::string &sql, std::string &err)
+	{
+		if (0 == mysql_query(m_Db, sql.c_str()))
+			return true;
+		err = mysql_error(m_Db);
+		return false;
+	}
+
+	// string columns, as many as the query has
+	static constexpr unsigned kMaxColumns = 8;
 	struct SRow
 	{
-		char buf[2][256];
-		unsigned long len[2];
-		NullFlag isnull[2];
+		char buf[kMaxColumns][256];
+		unsigned long len[kMaxColumns];
+		NullFlag isnull[kMaxColumns];
 		std::string Get(int i) const { return isnull[i] ? std::string() : std::string(buf[i], std::min<size_t>(len[i], sizeof(buf[i]))); }
 	};
 
@@ -179,9 +205,9 @@ private:
 		{
 			if (!bound)
 			{
-				MYSQL_BIND b[2];
+				MYSQL_BIND b[kMaxColumns];
 				memset(b, 0, sizeof(b));
-				for (int i = 0; i < 2; i++)
+				for (unsigned i = 0; i < mysql_stmt_field_count(s); i++)
 				{
 					b[i].buffer_type = MYSQL_TYPE_STRING;
 					b[i].buffer = row.buf[i];

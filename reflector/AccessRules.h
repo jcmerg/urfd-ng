@@ -29,6 +29,19 @@ struct SAccessRule
 	std::time_t until = 0;			// UTC, exclusive, 0 = open
 };
 
+// a row of the rules' table in a database (CredentialStore.h), as the text of its columns; an
+// empty field but who is as if the key were missing in urfd.ini
+struct SAccessRow
+{
+	std::string who, mode, modules, listen, talk, from, until;
+	std::string id;		// for the log
+
+	bool operator==(const SAccessRow &o) const
+	{
+		return id == o.id && who == o.who && mode == o.mode && modules == o.modules && listen == o.listen && talk == o.talk && from == o.from && until == o.until;
+	}
+};
+
 struct SAccessWho
 {
 	uint32_t dmrid;				// 0 = not known
@@ -53,6 +66,9 @@ private:
 // "N0CALL; mode=M17; modules=ST; listen=yes; talk=no; from=2027-01-01; until=2027-01-10T18:00"
 // false and err when the text is no rule
 bool ParseAccessRule(const std::string &text, SAccessRule &rule, std::string &err);
+
+// the same for a row
+bool ParseAccessRow(const SAccessRow &row, SAccessRule &rule, std::string &err);
 
 // UTC, "YYYY-MM-DD[THH:MM[:SS]]", a blank instead of the 'T' too
 bool ParseAccessTime(const std::string &text, std::time_t &time);

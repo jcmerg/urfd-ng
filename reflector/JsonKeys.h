@@ -143,8 +143,9 @@ struct SJsonKeys {
 
 	// [Access]: who may listen and talk (Access.h); enable: the section is there; the rules
 	// one per line, in the order of their numbers
-	struct ACCESS { const std::string enable, backend, fallback, rules; }
-	access { "accessEnable", "accessBackend", "accessDefault", "accessRules" };
+	struct ACCESS { const std::string enable, backend, fallback, rules, path, host, port, database, user, password, table, timeout, refresh; }
+	access { "accessEnable", "accessBackend", "accessDefault", "accessRules",
+		"accessPath", "accessHost", "accessPort", "accessDatabase", "accessUser", "accessPassword", "accessTable", "accessTimeout", "accessRefresh" };
 };
 
 // [APRS] Sources<M> and Precision<M>: a module's own value, before Sources and Precision

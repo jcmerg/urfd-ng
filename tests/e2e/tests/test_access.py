@@ -1,4 +1,4 @@
-"""Group access: [Access] of urfd-a, who may listen and talk (rules in urfd.ini).
+"""Group access: [Access] of urfd-a, who may listen and talk (rules in urfd.ini and a SQLite file).
 
 Stack: E2E_VARIANT=access (config-variants/access). tools/access_run.sh runs this file and sends
 urfd-a the SIGHUP a test asks for (ACCESS_CTL). S and T are not transcoded; the tests on A and
@@ -7,6 +7,7 @@ those with DMR audio need an AMBE codec plugin. Results: /e2e/out/results/access
 import asyncio
 import json
 import os
+import sqlite3
 import threading
 import time
 
@@ -375,3 +376,118 @@ def test_id_database_loaded():
         finally:
             with open(path, "w") as f:
                 f.write(orig)
+
+
+class Table:
+    """The rules' table in a SQLite file next to urfd.ini, read by urfd every 5 s."""
+    PATCH = "[Access]\nBackend = sqlite\nPath = /usr/local/etc/urfd/access.db\nRefresh = 5\n"
+
+    def __init__(self):
+        self.path = os.path.join(os.path.dirname(RELOAD.ini()), "access.db")
+        self.remove()
+
+    def remove(self):
+        for f in (self.path, self.path + ".away"):
+            if os.path.exists(f):
+                os.remove(f)
+
+    def sql(self, text, rows=None):
+        db = sqlite3.connect(self.path, timeout=10)
+        try:
+            with db:
+                db.executemany(text, rows) if rows else db.execute(text)
+        finally:
+            db.close()
+
+    @staticmethod
+    def status():
+        return Admin(HOST).cmd("access_status")
+
+    def read(self, rules=None, connected=True, timeout=12):
+        """Waits for a reading after now, with so many rules; the status then."""
+        t0 = time.time()
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            st = self.status()
+            if st["connected"] == connected and (not connected or st["last_read"] > t0) and rules in (None, st["rules"]):
+                return st
+            time.sleep(0.2)
+        raise AssertionError(f"rules {rules}, connected {connected}: {self.status()}")
+
+
+def test_database():
+    """Rows added, changed, switched off, broken; the file away and back."""
+    table = Table()
+
+    def links(callsign="DL1AAA", module="T"):
+        try:
+            with Links() as on:
+                on.m17(callsign, module)
+            return True
+        except ConnectError:
+            return False
+
+    def gone(client):
+        end = time.monotonic() + 8
+        while time.monotonic() < end and client.linked:
+            time.sleep(0.2)
+        return not client.linked
+    broken = "Access: urfd_access: row 2 left out"
+    down = "Access: cannot read urfd_access"
+    try:
+        with Links() as on, RELOAD.ini_changed(Table.PATCH):
+            st = table.read(8)      # urfd has made the file and the table
+            assert st["backend"] == "sqlite"
+            c = on.m17("DL1AAA", "T")
+            table.sql("INSERT INTO urfd_access (id, who, mode, modules, listen) VALUES (1, 'DL1AAA', 'm17', 'T', 'no')")
+            table.read(9)
+            assert gone(c) and not links()
+            table.sql("UPDATE urfd_access SET modules = 'S'")
+            table.read(9)
+            assert links() and not links(module="S")
+            table.sql("UPDATE urfd_access SET modules = 'T', enabled = 0")
+            table.read(8)
+            assert links()
+            # a broken row, and one as exact as Rule4 of urfd.ini
+            table.sql("UPDATE urfd_access SET enabled = 1")
+            table.sql("INSERT INTO urfd_access (id, who, talk) VALUES (2, 'DL1AAA', 'maybe')")
+            table.sql("INSERT INTO urfd_access (id, who, modules) VALUES (3, 'DL1EEE', 'S')")
+            table.read(10)
+            table.read(10)
+            assert not links() and not links("DL1EEE", "S")
+            assert len(log_lines(broken, 1000)) == 1, log_lines(broken, 1000)
+
+            os.rename(table.path, table.path + ".away")
+            table.read(connected=False)
+            time.sleep(6)
+            assert table.status()["rules"] == 10 and not links()
+            assert not os.path.exists(table.path)
+            assert len(log_lines(down, 1000)) == 1 and "the rules read last stay" in log_lines(down, 1000)[0]
+            os.rename(table.path + ".away", table.path)
+            table.sql("DELETE FROM urfd_access")
+            table.read(8)
+            assert links()
+
+            table.sql("INSERT INTO urfd_access (who, listen) VALUES (?, 'no')", [(f"N0C{i}",) for i in range(10001)])
+            table.read(10008)
+            table.read(10008)
+            assert len(log_lines("more than 10000 rows", 1000)) == 1
+        st = table.status()
+        assert (st["backend"], st["connected"], st["rules"]) == ("ini", True, 8)
+    finally:
+        table.remove()
+
+
+def test_database_down_at_the_start():
+    """The rules of urfd.ini and Default count, one error line."""
+    text = "Access: cannot read urfd_access"
+    before = len(log_lines(text, 1000))
+    with Links() as on, RELOAD.ini_changed(Table.PATCH.replace("access.db", "none/access.db")):
+        time.sleep(7)
+        st = Table.status()
+        assert (st["connected"], st["rules"], st["last_read"]) == (False, 8, 0)
+        on.m17("DL1AAA", "T")
+        with pytest.raises(ConnectError):
+            on.m17("DL1BBB", "S")
+        lines = log_lines(text, 1000)[before:]
+        assert len(lines) == 1 and "only the rules of urfd.ini and Default count" in lines[0], lines

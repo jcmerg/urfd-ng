@@ -188,6 +188,27 @@ static bool CredBackendBuilt(const std::string &backend)
 	return false;
 }
 
+// [Credentials] and [Access]: a database that this build has, and a table name that can go
+// into the SQL text
+static void CheckDatabase(const std::string &section, const std::string &backend, const std::string &table, bool &rval)
+{
+	if (backend != "ini" && backend != "sqlite" && backend != "mysql" && backend != "postgresql")
+	{
+		std::cerr << "ERROR: [" << section << "] Backend must be ini, sqlite, mysql or postgresql" << std::endl;
+		rval = true;
+	}
+	else if (backend != "ini" && !CredBackendBuilt(backend))
+	{
+		std::cerr << "ERROR: [" << section << "] Backend = " << backend << ", but this urfd was built without it (install its client library and rebuild)" << std::endl;
+		rval = true;
+	}
+	if (table.empty() || table.size() > 64 || !std::all_of(table.begin(), table.end(), [](unsigned char c) { return std::isalnum(c) || c == '_'; }))
+	{
+		std::cerr << "ERROR: [" << section << "] Table may only contain letters, digits and '_'" << std::endl;
+		rval = true;
+	}
+}
+
 std::function<bool(CConfigure &, const CIniSections &)> CConfigure::PluginHook;
 std::function<std::string(bool v6)> CConfigure::KnownExternalIp;
 
@@ -1236,11 +1257,6 @@ bool CConfigure::ReadData(const std::string &path)
 				{
 					std::string b(value);
 					for (auto &c : b) c = char(std::tolower((unsigned char)c));
-					if (b != "ini")
-					{
-						std::cerr << "ERROR: line #" << counter << ": [" << JACCESS << "] Backend = " << value << ": only ini is known" << std::endl;
-						rval = true;
-					}
 					data[g_Keys.access.backend] = b;
 				}
 				else if (0 == key.compare("Default"))
@@ -1254,6 +1270,24 @@ bool CConfigure::ReadData(const std::string &path)
 					}
 					data[g_Keys.access.fallback] = d;
 				}
+				else if (0 == key.compare("Path"))
+					data[g_Keys.access.path] = value;
+				else if (0 == key.compare("Host"))
+					data[g_Keys.access.host] = value;
+				else if (0 == key.compare(JPORT))
+					data[g_Keys.access.port] = getUnsigned(value, "Access Port", 1, 65535, 0);
+				else if (0 == key.compare("Database"))
+					data[g_Keys.access.database] = value;
+				else if (0 == key.compare("User"))
+					data[g_Keys.access.user] = value;
+				else if (0 == key.compare("Password"))
+					data[g_Keys.access.password] = value;
+				else if (0 == key.compare("Table"))
+					data[g_Keys.access.table] = value;
+				else if (0 == key.compare("Timeout"))
+					data[g_Keys.access.timeout] = getUnsigned(value, "Access Timeout", 1, 30, 3);
+				else if (0 == key.compare("Refresh"))
+					data[g_Keys.access.refresh] = getUnsigned(value, "Access Refresh", 5, 3600, 60);
 				else if (key.size() > 4 && key.size() <= 10 && 0 == key.compare(0, 4, "Rule") && std::all_of(key.begin() + 4, key.end(), [](unsigned char c) { return std::isdigit(c); }))
 				{
 					if (!accessRules.emplace(unsigned(std::stoul(key.substr(4))), std::make_pair(counter, value)).second)
@@ -1666,24 +1700,7 @@ bool CConfigure::ReadData(const std::string &path)
 			if (!data.contains(key))
 				data[key] = def;
 		}
-		const std::string backend = GetString(g_Keys.cred.backend);
-		if (backend != "ini" && backend != "sqlite" && backend != "mysql" && backend != "postgresql")
-		{
-			std::cerr << "ERROR: [Credentials] Backend must be ini, sqlite, mysql or postgresql" << std::endl;
-			rval = true;
-		}
-		else if (backend != "ini" && !CredBackendBuilt(backend))
-		{
-			std::cerr << "ERROR: [Credentials] Backend = " << backend << ", but this urfd was built without it (install its client library and rebuild)" << std::endl;
-			rval = true;
-		}
-		// the table name goes into the SQL text
-		const std::string table = GetString(g_Keys.cred.table);
-		if (table.empty() || table.size() > 64 || !std::all_of(table.begin(), table.end(), [](unsigned char c) { return std::isalnum(c) || c == '_'; }))
-		{
-			std::cerr << "ERROR: [Credentials] Table may only contain letters, digits and '_'" << std::endl;
-			rval = true;
-		}
+		CheckDatabase("Credentials", GetString(g_Keys.cred.backend), GetString(g_Keys.cred.table), rval);
 	}
 	const bool credDb = (GetString(g_Keys.cred.backend) != "ini");
 
@@ -2620,12 +2637,16 @@ void CConfigure::checkPrivate()
 void CConfigure::checkAccess(const std::map<unsigned, std::pair<unsigned, std::string>> &rules, bool &rval)
 {
 	const auto &k = g_Keys.access;
-	const std::pair<const std::string &, nlohmann::json> defaults[] = { { k.enable, false }, { k.backend, "ini" }, { k.fallback, "allow" } };
+	const auto &c = g_Keys.cred;	// has its own defaults by now
+	const std::pair<const std::string &, nlohmann::json> defaults[] = { { k.enable, false }, { k.backend, "ini" }, { k.fallback, "allow" },
+		{ k.path, data[c.path] }, { k.host, data[c.host] }, { k.port, data[c.port] }, { k.database, data[c.database] }, { k.user, data[c.user] },
+		{ k.password, data[c.password] }, { k.timeout, data[c.timeout] }, { k.table, "urfd_access" }, { k.refresh, 60u } };	// unsigned, for GetUnsigned()
 	for (const auto &[key, def] : defaults)
 	{
 		if (!data.contains(key))
 			data[key] = def;
 	}
+	CheckDatabase(JACCESS, GetString(k.backend), GetString(k.table), rval);
 	std::string list;
 	for (const auto &[number, line] : rules)
 	{

@@ -21,6 +21,13 @@
 //   enabled  0 = the login is refused
 // urfd creates the table when it does not exist and the database user may.
 //
+// The same backends read the table of [Access] (Access.h), by default urfd_access, on a
+// connection of their own:
+//   id          number of the row
+//   who, mode, modules, listen, talk   text, as in Rule<n> of urfd.ini
+//   valid_from, valid_until            text, UTC as from and until there, may be NULL
+//   enabled     0 = the row does not count
+//
 // A lookup blocks the calling protocol thread for at most Timeout seconds,
 // twice that when a connection broke (the query is tried once more). It runs on
 // the protocol's own thread, so that protocol's audio waits as long; with the
@@ -39,6 +46,8 @@
 #include <mutex>
 #include <chrono>
 #include <unordered_map>
+
+#include "AccessRules.h"
 
 // the service a login is for: mmdvm, svx, or a plugin's own, e.g. ECredService("foo")
 class ECredService
@@ -68,10 +77,14 @@ struct SCredConfig
 	std::string host, database, user, password, table;
 	unsigned port = 0;		// 0 = the client library's default
 	unsigned timeout = 3;	// seconds, connect and query
+	bool create = true;		// a SQLite file that does not exist
 	unsigned cachettl = 300, negativettl = 60, cachesize = 1000;
 };
 
-// one database connection, used under CCredentialStore's lock
+constexpr size_t kMaxAccessRows = 10000;
+
+// one database connection, not for several threads at once: the logins' is used under
+// CCredentialStore's lock, the one of the rules by CAccess's thread only
 class CCredentialBackend
 {
 public:
@@ -88,9 +101,17 @@ public:
 	virtual int Remove(const std::string &service, const std::string &user, std::string &err) = 0;
 	// username and callsign of the enabled logins of a service
 	virtual bool List(const std::string &service, std::vector<std::pair<std::string, std::string>> &out, std::string &err) = 0;
+
+	virtual bool CreateAccessTable(std::string &err) = 0;
+	// the enabled rows in the order of their ids, one more than kMaxAccessRows at most
+	virtual bool ListAccess(std::vector<SAccessRow> &out, std::string &err) = 0;
+
+protected:
+	static std::string AccessQuery(const std::string &table);	// the columns in the order of SAccessRow
 };
 
-// factories, nullptr when urfd was built without that client library
+// a backend by its name in urfd.ini; it and the factories: nullptr when urfd was built without that client library
+std::unique_ptr<CCredentialBackend> NewCredentialBackend(const SCredConfig &cfg);
 std::unique_ptr<CCredentialBackend> NewSqliteBackend(const SCredConfig &cfg);
 std::unique_ptr<CCredentialBackend> NewMysqlBackend(const SCredConfig &cfg);
 std::unique_ptr<CCredentialBackend> NewPgsqlBackend(const SCredConfig &cfg);

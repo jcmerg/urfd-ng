@@ -27,6 +27,23 @@ std::string CCredentialStore::BuiltBackends(void)
 	return s;
 }
 
+std::unique_ptr<CCredentialBackend> NewCredentialBackend(const SCredConfig &cfg)
+{
+	if (cfg.backend == "sqlite")
+		return NewSqliteBackend(cfg);
+	if (cfg.backend == "mysql")
+		return NewMysqlBackend(cfg);
+	if (cfg.backend == "postgresql")
+		return NewPgsqlBackend(cfg);
+	return nullptr;
+}
+
+std::string CCredentialBackend::AccessQuery(const std::string &table)
+{
+	return "SELECT who, mode, modules, listen, talk, valid_from, valid_until, id FROM " + table
+		+ " WHERE enabled <> 0 ORDER BY id LIMIT " + std::to_string(kMaxAccessRows + 1);
+}
+
 const ECredService ECredService::mmdvm("mmdvm");
 const ECredService ECredService::svx("svx");
 
@@ -54,14 +71,9 @@ bool CCredentialStore::ValidUser(const std::string &user)
 bool CCredentialStore::Open(const SCredConfig &cfg)
 {
 	m_Cfg = cfg;
-	if (cfg.backend == "sqlite")
-		m_Backend = NewSqliteBackend(cfg);
-	else if (cfg.backend == "mysql")
-		m_Backend = NewMysqlBackend(cfg);
-	else if (cfg.backend == "postgresql")
-		m_Backend = NewPgsqlBackend(cfg);
-	else
-		return true;	// ini: no database
+	if (cfg.backend == "ini")
+		return true;	// no database
+	m_Backend = NewCredentialBackend(cfg);
 	if (!m_Backend)
 	{
 		std::cerr << "Credentials: this urfd was built without " << cfg.backend << " support" << std::endl;

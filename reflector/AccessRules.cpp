@@ -6,7 +6,9 @@
 #include "AccessRules.h"
 #include <algorithm>
 #include <cctype>
+#include <strings.h>
 #include <tuple>
+#include <utility>
 
 static std::string Upper(std::string s)
 {
@@ -58,7 +60,7 @@ static int WhoRank(const std::string &who, const SAccessWho &station, const std:
 
 static bool SameMode(const std::string &a, const std::string &b)
 {
-	return Upper(a) == Upper(b);
+	return 0 == strcasecmp(a.c_str(), b.c_str());
 }
 
 void CAccessRules::Add(const SAccessRule &rule)
@@ -141,6 +143,45 @@ static bool ParseAnswer(const std::string &key, const std::string &value, EAcces
 	return true;
 }
 
+// one key=value of a rule; true when it is good
+static bool SetField(SAccessRule &r, const std::string &name, const std::string &value, std::string &err)
+{
+	const std::string key = Upper(name);
+	if (key == "LISTEN")
+		return ParseAnswer("listen", value, r.listen, err);
+	if (key == "TALK")
+		return ParseAnswer("talk", value, r.talk, err);
+	if (key == "MODE")
+	{
+		if (value.empty())
+		{
+			err = "mode is empty";
+			return false;
+		}
+		r.mode = value;
+		return true;
+	}
+	if (key == "MODULES")
+	{
+		r.modules = Upper(value);
+		if (r.modules.empty() || (r.modules != "*" && r.modules.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ-") != std::string::npos))
+		{
+			err = "modules \"" + value + "\": letters, '-' or '*'";
+			return false;
+		}
+		return true;
+	}
+	if (key == "FROM" || key == "UNTIL")
+	{
+		if (ParseAccessTime(value, key == "FROM" ? r.from : r.until))
+			return true;
+		err = (key == "FROM" ? "from \"" : "until \"") + value + "\" is no time";
+		return false;
+	}
+	err = "unknown key \"" + name + "\"";
+	return false;
+}
+
 bool ParseAccessRule(const std::string &text, SAccessRule &rule, std::string &err)
 {
 	SAccessRule r;
@@ -169,50 +210,28 @@ bool ParseAccessRule(const std::string &text, SAccessRule &rule, std::string &er
 			err = "\"" + part + "\" is no key=value";
 			return false;
 		}
-		const std::string key = Upper(Trim(part.substr(0, eq)));
-		const std::string value = Trim(part.substr(eq + 1));
-		if (key == "LISTEN")
-		{
-			if (!ParseAnswer("listen", value, r.listen, err))
-				return false;
-		}
-		else if (key == "TALK")
-		{
-			if (!ParseAnswer("talk", value, r.talk, err))
-				return false;
-		}
-		else if (key == "MODE")
-		{
-			if (value.empty())
-			{
-				err = "mode is empty";
-				return false;
-			}
-			r.mode = value;
-		}
-		else if (key == "MODULES")
-		{
-			r.modules = Upper(value);
-			if (r.modules.empty() || (r.modules != "*" && r.modules.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ-") != std::string::npos))
-			{
-				err = "modules \"" + value + "\": letters, '-' or '*'";
-				return false;
-			}
-		}
-		else if (key == "FROM" || key == "UNTIL")
-		{
-			std::time_t &t = key == "FROM" ? r.from : r.until;
-			if (!ParseAccessTime(value, t))
-			{
-				err = Upper(key) == "FROM" ? "from \"" + value + "\" is no time" : "until \"" + value + "\" is no time";
-				return false;
-			}
-		}
-		else
-		{
-			err = "unknown key \"" + part.substr(0, eq) + "\"";
+		if (!SetField(r, Trim(part.substr(0, eq)), Trim(part.substr(eq + 1)), err))
 			return false;
-		}
+	}
+	if (r.listen == EAccess::no)
+		r.talk = EAccess::no;
+	rule = r;
+	return true;
+}
+
+bool ParseAccessRow(const SAccessRow &row, SAccessRule &rule, std::string &err)
+{
+	SAccessRule r;
+	r.who = Trim(row.who);
+	if (!ParseWho(r.who, err))
+		return false;
+	const std::pair<const char *, const std::string &> fields[] = {
+		{ "mode", row.mode }, { "modules", row.modules }, { "listen", row.listen }, { "talk", row.talk }, { "from", row.from }, { "until", row.until } };
+	for (const auto &[key, text] : fields)
+	{
+		const std::string value = Trim(text);
+		if (!value.empty() && !SetField(r, key, value, err))
+			return false;
 	}
 	if (r.listen == EAccess::no)
 		r.talk = EAccess::no;

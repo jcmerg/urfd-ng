@@ -52,13 +52,46 @@ run "Rule1 = N0CALL" "Rule01 = 1234567"
 bad twice "line #$((lines + 3)): \[Access\] Rule01 is there twice"
 
 run "Backend = redis"
-bad backend "line #$((lines + 2)): \[Access\] Backend = redis"
+bad backend "\[Access\] Backend must be ini, sqlite, mysql or postgresql"
+run "Backend = api"
+bad api "\[Access\] Backend must be"
 run "Default = maybe"
 bad default "line #$((lines + 2)): \[Access\] Default = maybe: allow, listen or deny"
 for a in listen talk; do
 	run "Rule1 = *; $a=ask"
 	bad ask "Rule1: ask needs Service"
 done
+
+# a database: the login's settings unless the section has its own; a build may lack the backend
+for b in sqlite mysql postgresql; do
+	run "Backend = $b" "Refresh = 5" "Host = db.example" "Path = /tmp/access.db" "Rule1 = N0CALL; talk=no"
+	expect_not database "Unexpected parameter"
+	case "$out" in
+		*"Backend = $b, but this urfd was built without it"*) [ $rc -ne 0 ] || fail "$b: accepted" ;;
+		*) good "$b" ;;
+	esac
+	expect "$b" "\"accessBackend\": \"$b\""
+	expect "$b" '"accessTable": "urfd_access"'
+	expect "$b" '"accessRefresh": 5'
+	expect "$b" '"accessHost": "db.example"'
+	expect "$b" '"accessPath": "/tmp/access.db"'
+done
+sed -i.bak 's/^\[Credentials\]/&\nHost = login.example\nPort = 3307\nUser = reader\nPassword = changeme\nTimeout = 7/' "$TMP/base.ini"
+run "Port = 3308"
+good inherited
+expect inherited '"accessHost": "login.example"'
+expect inherited '"accessPort": 3308'
+expect inherited '"accessDatabase": "urfd"'
+expect inherited '"accessUser": "reader"'
+expect inherited '"accessPassword": "changeme"'
+expect inherited '"accessTimeout": 7'
+expect inherited '"accessRefresh": 60'
+expect inherited '"accessPath": ".*/credentials.db"'
+mv -f "$TMP/base.ini.bak" "$TMP/base.ini"
+run "Refresh = 4"
+expect refresh '"accessRefresh": 60'
+run "Table = a;b"
+bad table "\[Access\] Table may only contain"
 
 # a protocol of no built-in name may be a plugin's
 run "Rule1 = *; mode=Foo; talk=no"

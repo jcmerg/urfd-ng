@@ -233,6 +233,27 @@ static void ParseTime()
 	CHECK(!ParseAccessTime("", t));
 }
 
+// a row of the rules' table
+static void Row()
+{
+	SAccessRule r;
+	std::string err;
+	CHECK(ParseAccessRow({ " n0call ", "M17", "st", "yes", "No", "2027-01-01", "2027-01-10 18:00", "1" }, r, err));
+	CHECK(r.who == "N0CALL" && r.mode == "M17" && r.modules == "ST" && r.listen == EAccess::yes && r.talk == EAccess::no);
+	CHECK(r.from == 1798761600 && r.until == 1799604000);
+	CHECK(ParseAccessRow({ "1234567", "", "", "", " ", "", "", "2" }, r, err));	// as if the keys were missing
+	CHECK(r.mode == "*" && r.modules == "*" && r.listen == EAccess::yes && r.talk == EAccess::yes && r.from == 0 && r.until == 0);
+	CHECK(ParseAccessRow({ "*", "*", "*", "no", "yes", "", "", "3" }, r, err));
+	CHECK(r.talk == EAccess::no);
+	const SAccessRow bad[] = { { "", "*", "*", "yes", "yes", "", "", "4" }, { "N0CALL; talk=yes", "*", "*", "yes", "no", "", "", "5" },
+		{ "N0CALL", "*", "S1", "yes", "yes", "", "", "6" }, { "N0CALL", "*", "*", "1", "yes", "", "", "7" }, { "N0CALL", "*", "*", "yes", "yes", "", "soon", "8" } };
+	for (const auto &row : bad)
+	{
+		err.clear();
+		CHECK(!ParseAccessRow(row, r, err) && !err.empty());
+	}
+}
+
 int main()
 {
 	setenv("TZ", "America/Los_Angeles", 1);	// the result must not depend on it
@@ -248,5 +269,6 @@ int main()
 	Parse();
 	Errors();
 	ParseTime();
+	Row();
 	return g_Failures ? 1 : 0;
 }
