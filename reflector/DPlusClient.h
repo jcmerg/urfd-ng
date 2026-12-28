@@ -43,8 +43,10 @@ public:
 	bool IsAlive(void) const;
 	void SetMasterOfModule(char);
 
-	// it gets every module's streams, but those of the ones it may not listen on ([Access])
-	bool CheckAccess(bool fresh = false);
+	// it gets every module's streams, but those of the ones it may not listen on ([Access]);
+	// its module is the one it talked on last
+	bool CheckAccess(bool fresh = false) override;
+	char GetReflectorModule(void) const override { const char m = CClient::GetReflectorModule(); return Hears(m) ? m : ' '; }
 	bool Hears(char module) const               { return m_RefusedModules.npos == m_RefusedModules.find(module); }
 
 protected:

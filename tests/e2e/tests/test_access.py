@@ -4,6 +4,7 @@ Stack: E2E_VARIANT=access (config-variants/access). tools/access_run.sh runs thi
 urfd-a the SIGHUP a test asks for (ACCESS_CTL). S and T are not transcoded; the tests on A and
 those with DMR audio need an AMBE codec plugin. Results: /e2e/out/results/access/<test>.json.
 """
+import asyncio
 import json
 import os
 import threading
@@ -95,7 +96,7 @@ def test_m17_link():
             on.m17("DL1BBB", "S")
         on.m17("DL1BBB", "T")
     assert log_lines("DL1BBB") and log_lines("may not listen on module S")
-    assert Admin(HOST).cmd("access_status")["rules"] == 7
+    assert Admin(HOST).cmd("access_status")["rules"] == 8
 
 
 @pytest.mark.parametrize("cls,kw", [(DExtraClient, {"gw_module": "E"}), (DCSClient, {"gw_module": "E"}),
@@ -211,7 +212,7 @@ def test_reload_unlinks():
 
 def test_bad_reload_keeps_the_rules():
     with RELOAD.ini_changed("[Access]\n+Rule20 = DL1AAA; talk=ask\n"):
-        assert Admin(HOST).cmd("access_status")["rules"] == 7
+        assert Admin(HOST).cmd("access_status")["rules"] == 8
         with Links() as on, pytest.raises(ConnectError):
             on.m17("DL1BBB", "S")
 
@@ -288,3 +289,89 @@ def test_dplus_login():
     with RELOAD.ini_changed("[Access]\n+Rule20 = DL1FFF; mode=DPlus; listen=no\n"):
         with pytest.raises(ConnectError, match="login refused"):
             login()
+
+
+def nodes(protocol, callsign):
+    """The client in the snapshot of urfd's WebSocket (:10102): its JSON objects."""
+    import websockets
+
+    def find(o):
+        if isinstance(o, dict):
+            if o.get("protocol") == protocol and "reflector_module" in o and o["callsign"].startswith(callsign):
+                return [o]
+            o = list(o.values())
+        return [n for v in o for n in find(v)] if isinstance(o, list) else []
+
+    async def go():
+        async with websockets.connect(f"ws://{HOST}:10102", open_timeout=5) as ws:
+            end = time.monotonic() + 5
+            while time.monotonic() < end:
+                found = find(json.loads(await asyncio.wait_for(ws.recv(), 5)))
+                if found:
+                    return found
+        return []
+    return asyncio.run(go())
+
+
+@pytest.mark.needs_ambe
+def test_dplus_shows_no_refused_module():
+    """A DPlus station has the module it talked on last, not one it may no longer listen on."""
+    with Links() as on:
+        c = on.add(DPlusClient(HOST, callsign="DL1FFF", module="S", gw_module="F"))
+        c.send_pcm(speech())
+        time.sleep(1)
+        before = nodes("DPlus", "DL1FFF")
+        gone = len(log_lines("may no longer listen on S", 1000))
+        with RELOAD.ini_changed("[Access]\n+Rule20 = DL1FFF; modules=S; listen=no\n"):
+            time.sleep(2)
+            during = nodes("DPlus", "DL1FFF")
+            gone = len(log_lines("may no longer listen on S", 1000)) - gone
+        time.sleep(2)
+        after = nodes("DPlus", "DL1FFF")
+        linked = c.linked
+    save("dplus_node", {"before": before, "during": during, "after": after, "lines": gone})
+    assert [n["modules"] for n in before + during + after] == ["S", "", "S"]
+    assert during[0]["reflector_module"] == " " and gone == 1 and linked
+
+
+def test_two_refused_talkers():
+    """At the same time, on one module each: one log line for each transmission. DL1VVV is refused
+    by a rule for its other ID, which M17 does not send."""
+    def refused():
+        return {cs: len(log_lines(f"Access: {cs} may not talk on module", 1000)) for cs in ("DL1CCC", "DL1VVV")}
+    with Links() as on:
+        talkers = [on.m17("DL1CCC", "T"), on.m17("DL1VVV", "S")]
+        listeners = [on.m17("DL1HHH", "T"), on.m17("DL1AAA", "S")]
+        before = refused()
+
+        def talk():
+            threads = [threading.Thread(target=t.send_pcm, args=(speech(),)) for t in talkers]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+        res = [heard(talk, *listeners) for _ in range(2)]
+        lines = {cs: n - before[cs] for cs, n in refused().items()}
+    save("two_refused", {"heard": res, "lines": lines})
+    assert res == [[0, 0], [0, 0]] and lines == {"DL1CCC": 2, "DL1VVV": 2}
+
+
+def test_id_database_loaded():
+    """An ID that comes into the DMR ID database after its station has linked."""
+    path = os.path.join(os.path.dirname(RELOAD.ini()), "dmrid.dat")
+    with open(path) as f:
+        orig = f.read()
+    with Links() as on, RELOAD.ini_changed("[Access]\n+Rule20 = 1234033; modules=T; listen=no\n"):
+        c = on.m17("DL1YYY", "T")
+        time.sleep(3)
+        assert c.linked
+        try:
+            with open(path, "w") as f:
+                f.write(orig + "1234033;DL1YYY;Yuri;\n")
+            end = time.monotonic() + 30     # urfd looks at the file every 10 s
+            while time.monotonic() < end and c.linked:
+                time.sleep(0.2)
+            assert not c.linked, "still linked"
+        finally:
+            with open(path, "w") as f:
+                f.write(orig)

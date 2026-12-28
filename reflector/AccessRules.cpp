@@ -33,9 +33,10 @@ static std::string BaseCall(const std::string &callsign)
 
 static constexpr int kWholeRank = 1000;	// more than any pattern's fixed characters
 
-// 0 = no match, else the exactness: kWholeRank for the whole ID or callsign, the number of
-// fixed characters of a pattern plus one, 1 for '*'
-static int WhoRank(const std::string &who, const SAccessWho &station, const std::string &base)
+// 0 = no match, else the exactness: kWholeRank for the whole ID or callsign, one less for an ID
+// that is the station's by its callsign, the number of fixed characters of a pattern plus one,
+// 1 for '*'
+static int WhoRank(const std::string &who, const SAccessWho &station, const std::string &base, const std::function<bool(uint32_t)> &hasId)
 {
 	if (who == "*")
 		return 1;
@@ -47,7 +48,11 @@ static int WhoRank(const std::string &who, const SAccessWho &station, const std:
 		return call || id ? 1 + static_cast<int>(fixed.size()) : 0;
 	}
 	if (IsDigits(who))
-		return station.dmrid && std::to_string(station.dmrid) == who ? kWholeRank : 0;
+	{
+		if (station.dmrid && !station.guessed && std::to_string(station.dmrid) == who)
+			return kWholeRank;
+		return hasId && !base.empty() && hasId(static_cast<uint32_t>(std::stoul(who))) ? kWholeRank - 1 : 0;
+	}
 	return !base.empty() && base == who ? kWholeRank : 0;
 }
 
@@ -66,7 +71,7 @@ void CAccessRules::Add(const SAccessRule &rule)
 	m_Rules.push_back(r);
 }
 
-const SAccessRule *CAccessRules::Find(const SAccessWho &who, const std::string &mode, char module, std::time_t now) const
+const SAccessRule *CAccessRules::Find(const SAccessWho &who, const std::string &mode, char module, std::time_t now, const std::function<bool(uint32_t)> &hasId) const
 {
 	const std::string base = BaseCall(who.callsign);
 	const char mod = static_cast<char>(std::toupper(static_cast<unsigned char>(module)));
@@ -76,8 +81,10 @@ const SAccessRule *CAccessRules::Find(const SAccessWho &who, const std::string &
 	{
 		if ((r.from && now < r.from) || (r.until && now >= r.until))
 			continue;
-		const int w = WhoRank(r.who, who, base);
-		if (!w || (r.mode != "*" && !SameMode(r.mode, mode)) || (r.modules != "*" && r.modules.find(mod) == std::string::npos))
+		if ((r.mode != "*" && !SameMode(r.mode, mode)) || (r.modules != "*" && r.modules.find(mod) == std::string::npos))
+			continue;
+		const int w = WhoRank(r.who, who, base, hasId);
+		if (!w)
 			continue;
 		const std::tuple<int, int, int> rank{ w, r.mode != "*", r.modules != "*" };
 		if (rank > bestRank)	// not >=: the earlier rule stays

@@ -4,8 +4,8 @@
 //
 // Every link of a client asks MayListen, every transmission MayTalk; without [Access] both
 // say yes and nothing runs. The rules only restrict: the gatekeeper's lists, Protocols<M> and
-// the passwords count before them. A change (a reload, a rule's from or until) is applied to
-// the clients that are linked and to those that talk by a thread of its own, within a second.
+// the passwords count before them. A change (a reload, a rule's from or until, a newly loaded
+// DMR ID database) is applied to the clients that are linked and to those that talk by a thread of its own, within a second.
 // Links to other reflectors and networks (CClient::IsPeer, IsLink) are not asked. A refusal has
 // a log line, a yes has none.
 //

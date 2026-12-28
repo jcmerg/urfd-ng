@@ -37,6 +37,13 @@ static CAccess::EAnswer AnswerOf(EAccess a)
 	return EAccess::yes == a ? CAccess::EAnswer::yes : CAccess::EAnswer::no;
 }
 
+// whether the ID of a station comes from the station, else it is one of its callsign's. A P25
+// gateway links with a callsign, its radios talk with their IDs
+static bool SendsDmrid(EProtocol p, bool talk)
+{
+	return EProtocol::dmrmmdvm == p || EProtocol::dmrplus == p || IsPluginProtocol(p) || (EProtocol::p25 == p && talk);
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////
 // start, stop, reload
 
@@ -122,13 +129,31 @@ EAccess CAccess::Find(const CCallsign &callsign, EProtocol protocol, char module
 	const auto set = Rules();
 	if (!m_Enabled || !set)
 		return EAccess::yes;
-	SAccessWho who { callsign.GetDmrid(), callsign.GetBase() };
+	SAccessWho who { SendsDmrid(protocol, talk) ? callsign.GetDmrid() : 0, callsign.GetBase() };
+	UCallsign key = callsign.GetKey();
+	const auto mode = ModeOf(protocol);
+	g_LDid.Lock();
 	// the half that the protocol does not tell
 	if (!who.dmrid && !who.callsign.empty())
-		who.dmrid = CCallsign(who.callsign).GetDmrid();
+	{
+		who.dmrid = g_LDid.FindDmrid(key);
+		who.guessed = true;
+	}
 	else if (who.dmrid && who.callsign.empty())
-		who.callsign = CCallsign("", who.dmrid).GetBase();
-	const auto *rule = set->rules.Find(who, ModeOf(protocol), module, std::time(nullptr));
+	{
+		if (const auto *found = g_LDid.FindCallsign(who.dmrid))
+		{
+			key = *found;
+			who.callsign = CCallsign(key).GetBase();
+		}
+	}
+	// a callsign may have several IDs, the database gives one of them
+	const auto *rule = set->rules.Find(who, mode, module, std::time(nullptr), [&key](uint32_t id)
+	{
+		const auto *found = g_LDid.FindCallsign(id);
+		return found && found->l == key.l;
+	});
+	g_LDid.Unlock();
 	if (rule)
 		return talk ? rule->talk : rule->listen;
 	return talk ? set->talk : set->listen;
@@ -169,6 +194,7 @@ void CAccess::Thread(void)
 {
 	SetThreadName("urfd-access");
 	std::time_t checked = std::time(nullptr);
+	unsigned loads = 0;	// of the DMR ID database, at the last look
 	std::unique_lock<std::mutex> lock(m_Mutex);
 	while (!m_Wake.wait_for(lock, std::chrono::seconds(1), [this] { return m_Stop; }))
 	{
@@ -178,7 +204,11 @@ void CAccess::Thread(void)
 		const auto next = std::upper_bound(set->changes.begin(), set->changes.end(), checked);
 		const bool passed = m_Enabled && ((next != set->changes.end() && *next <= now) || now < checked);
 		checked = now;
-		if (!m_Changed && !passed)
+		// other IDs and callsigns belong together
+		const unsigned l = g_LDid.GetLoads();
+		const bool loaded = m_Enabled && set->rules.Size() && l != loads;
+		loads = l;
+		if (!m_Changed && !passed && !loaded)
 			continue;
 		m_Changed = false;
 		lock.unlock();

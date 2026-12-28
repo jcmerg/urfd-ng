@@ -51,6 +51,8 @@ public:
 	void Lock(void)   { m_Mutex.lock();   }
 	void Unlock(void) { m_Mutex.unlock(); }
 	bool Utility(Eaction action, Esource source);
+	// how often the content was loaded since the start
+	unsigned GetLoads(void) const { return m_Loads; }
 
 protected:
 	std::time_t GetLastModTime();
@@ -76,6 +78,7 @@ protected:
 	std::string       m_Path, m_Url, m_CachePath;
 	std::time_t       m_LastLoadTime;
 	bool              m_ContentLoaded = false;
+	std::atomic<unsigned> m_Loads { 0 };
 
 	std::atomic<bool> keep_running;
 	std::future<void> m_Future;

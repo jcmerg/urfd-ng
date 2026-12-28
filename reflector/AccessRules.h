@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -32,6 +33,7 @@ struct SAccessWho
 {
 	uint32_t dmrid;				// 0 = not known
 	std::string callsign;		// "" = not known
+	bool guessed = false;		// the ID is one of the callsign's, the station did not send it
 };
 
 class CAccessRules
@@ -39,7 +41,9 @@ class CAccessRules
 public:
 	// normalises the rule; at the same exactness the earlier one wins
 	void Add(const SAccessRule &rule);
-	const SAccessRule *Find(const SAccessWho &who, const std::string &mode, char module, std::time_t now) const;
+	// hasId: whether an ID belongs to the station's callsign. A rule for that ID counts too,
+	// after one for the ID that the station sent and one for its callsign
+	const SAccessRule *Find(const SAccessWho &who, const std::string &mode, char module, std::time_t now, const std::function<bool(uint32_t)> &hasId = nullptr) const;
 	size_t Size() const { return m_Rules.size(); }
 
 private:

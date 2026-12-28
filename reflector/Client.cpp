@@ -91,6 +91,14 @@ bool CClient::Refuses(char module, bool linked) const
 	return CAccess::EAnswer::no == answer || (CAccess::EAnswer::pending == answer && !linked);
 }
 
+bool CClient::IsNewReject(uint16_t sid)
+{
+	for (const auto id : m_Rejects)
+		if (id == sid)
+			return false;
+	m_Rejects[m_NextReject++ % 4] = sid;
+	return true;
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////
 // operators

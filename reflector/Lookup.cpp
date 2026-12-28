@@ -136,6 +136,7 @@ void CLookup::Thread()
 			Lock();
 			ClearContents();
 			UpdateContent(ss, Eaction::normal);
+			m_Loads++;
 			Unlock();
 			m_ContentLoaded = true;
 		}
@@ -199,6 +200,7 @@ void CLookup::Thread()
 			if ((http_loaded && !fallback) || ERefreshType::file == m_Type)
 				ClearContents();
 			UpdateContent(ss, Eaction::normal);
+			m_Loads++;
 			Unlock();
 			m_ContentLoaded = true;
 		}

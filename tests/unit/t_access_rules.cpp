@@ -57,6 +57,40 @@ static void PatternAgainstIdAndCall()
 	CHECK("none" == Who(rules, 31, "DL1ABC"));
 }
 
+// 1234567 and 1234568 are N0CALL's, the database gives 1234568 for the callsign
+static void SeveralIds()
+{
+	const auto who = [](const CAccessRules &rules, uint32_t id, const std::string &call, bool guessed)
+	{
+		const SAccessRule *r = rules.Find(SAccessWho{ id, call, guessed }, "M17", 'S', 1000, [&call](uint32_t i) { return call == "N0CALL" && (1234567 == i || 1234568 == i); });
+		return r ? r->who : "none";
+	};
+	CAccessRules one;
+	one.Add(Rule("*"));
+	one.Add(Rule("1234*"));
+	one.Add(Rule("1234567; talk=no"));
+	CHECK("1234567" == who(one, 1234568, "N0CALL", true));	// a mode without IDs
+	CHECK("1234567" == who(one, 0, "N0CALL", false));
+	CHECK("1234567" == who(one, 1234568, "N0CALL", false));	// the person's other ID
+	CHECK("1234*" == who(one, 1234569, "DL1ABC", false));
+	CHECK("*" == who(one, 0, "", false));
+
+	CAccessRules two;
+	two.Add(Rule("1234567; talk=no"));
+	two.Add(Rule("1234568"));
+	CHECK("1234567" == who(two, 1234567, "N0CALL", false));	// sent: the rules stay apart
+	CHECK("1234568" == who(two, 1234568, "N0CALL", false));
+	CHECK("1234567" == who(two, 1234568, "N0CALL", true));	// not sent: the earlier one
+	two.Add(Rule("N0CALL"));
+	CHECK("N0CALL" == who(two, 1234568, "N0CALL", true));	// the callsign itself is more exact
+	CHECK("1234568" == who(two, 1234568, "N0CALL", false));
+
+	CAccessRules mode;	// who counts before mode, also for an ID by the callsign
+	mode.Add(Rule("1234568; mode=M17"));
+	mode.Add(Rule("1234567"));
+	CHECK("1234567" == who(mode, 1234567, "N0CALL", false));
+}
+
 static void ModeAndModules()
 {
 	CAccessRules rules;
@@ -205,6 +239,7 @@ int main()
 	tzset();
 	WhoOrder();
 	PatternAgainstIdAndCall();
+	SeveralIds();
 	ModeAndModules();
 	WhoBeatsMode();
 	Tie();

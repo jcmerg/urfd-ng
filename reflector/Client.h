@@ -68,6 +68,10 @@ public:
 	virtual bool CheckAccess(bool fresh = false);
 	bool IsRefused(void) const                           { return m_Refused; }	// it has a module, and none it may listen on
 
+	// under the clients lock: whether a refused stream of this client is not one of the last
+	// ones, for one log line each (a hotspot has two at once, a link more)
+	bool IsNewReject(uint16_t sid);
+
 	// identity
 	virtual EProtocol GetProtocol(void) const            { return EProtocol::none; }
 	virtual EProtoRev GetProtocolRevision(void) const    { return EProtoRev::ambe; }
@@ -98,6 +102,8 @@ private:
 	static std::atomic<uint32_t> s_NextId;
 	const uint32_t m_Id { s_NextId++ };
 	std::atomic<int> m_PrivateCalls { 0 };	// not copied with the client
+	uint16_t m_Rejects[4] {};	// stream ids, for IsNewReject
+	unsigned m_NextReject = 0;
 
 protected:
 	// whether the client may not be linked to the module; linked: it is, which an answer not known yet leaves

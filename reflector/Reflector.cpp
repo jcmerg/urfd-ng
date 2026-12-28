@@ -591,14 +591,7 @@ std::shared_ptr<CPacketStream> CReflector::OpenStream(std::unique_ptr<CDvHeaderP
 
 	// a rejected stream is logged once: DCS repeats the header in every packet, and
 	// the callers retry with them (the clients are locked, one caller at a time)
-	static uint16_t lastRejectedId = 0;
-	const auto logReject = [&DvHeader]()
-	{
-		if (DvHeader->GetStreamId() == lastRejectedId)
-			return false;
-		lastRejectedId = DvHeader->GetStreamId();
-		return true;
-	};
+	const auto logReject = [&DvHeader, &client]() { return client->IsNewReject(DvHeader->GetStreamId()); };
 
 	// check if no stream with same streamid already open
 	// to prevent loops
