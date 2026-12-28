@@ -113,7 +113,7 @@ expect obp_on '"obpPrivateCalls": true' "$out"
 out=$(links_ini "$obp|PrivateCalls = in|PrivateIds = 262*")
 expect_not obp_ids "ERROR" "$out"
 expect obp_ids '"obpPrivateIn": true' "$out"
-expect obp_ids '"obpPrivateIds": "262*"' "$out"
+expect obp_ids '"obpPrivateIds": "262[*]"' "$out"
 
 # the example is untouched by a section that is not there
 sed -e 's/^Callsign = URF???/Callsign = URF001/' -e 's/^IPv4Binding = .*/&\nIPv4External = 192.0.2.1/' "$EXAMPLE" > "$TMP/urfd.ini"
