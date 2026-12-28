@@ -1352,6 +1352,7 @@ def test_m17_message_to_dmr_cut():
         assert radio.wait()
         with RELOAD.ini_changed("[Private]\nMessages = false\n"):
             assert not radio.wait(6)
+        time.sleep(1.0)     # the reload that switches them on again
         sms(t.grace, DL1BBB, TEXT * 10)
         time.sleep(0.5)
         t.air.bob.send(b"RPTCL" + t.air.bob._id())
