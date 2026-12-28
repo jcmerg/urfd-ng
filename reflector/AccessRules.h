@@ -1,0 +1,54 @@
+#pragma once
+
+// AccessRules -- which rule counts for a station
+//
+// A rule says who (an ID, a callsign, a pattern or everyone) may listen and talk, on which
+// protocol and modules, and when. Find() gives the most exact rule that applies. Pure logic:
+// no globals, no lock (the set is filled first, then only read), the time is passed in.
+//
+// Copyright (C) 2026
+// Licensed under the GNU General Public License v3 or later
+
+#include <cstddef>
+#include <cstdint>
+#include <ctime>
+#include <string>
+#include <vector>
+
+enum class EAccess { no, yes, ask };
+
+struct SAccessRule
+{
+	std::string who;				// DMR ID, callsign, a pattern with '*' at the end, or '*'; upper case
+	std::string mode = "*";			// protocol name or '*'
+	std::string modules = "*";		// letters (and '-' for private calls), or '*'; upper case
+	EAccess listen = EAccess::yes;
+	EAccess talk = EAccess::yes;
+	std::time_t from = 0;			// UTC, 0 = open
+	std::time_t until = 0;			// UTC, exclusive, 0 = open
+};
+
+struct SAccessWho
+{
+	uint32_t dmrid;				// 0 = not known
+	std::string callsign;		// "" = not known
+};
+
+class CAccessRules
+{
+public:
+	// normalises the rule; at the same exactness the earlier one wins
+	void Add(const SAccessRule &rule);
+	const SAccessRule *Find(const SAccessWho &who, const std::string &mode, char module, std::time_t now) const;
+	size_t Size() const { return m_Rules.size(); }
+
+private:
+	std::vector<SAccessRule> m_Rules;
+};
+
+// "N0CALL; mode=M17; modules=ST; listen=yes; talk=no; from=2027-01-01; until=2027-01-10T18:00"
+// false and err when the text is no rule
+bool ParseAccessRule(const std::string &text, SAccessRule &rule, std::string &err);
+
+// UTC, "YYYY-MM-DD[THH:MM[:SS]]", a blank instead of the 'T' too
+bool ParseAccessTime(const std::string &text, std::time_t &time);
