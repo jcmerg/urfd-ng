@@ -104,10 +104,11 @@ section > header { display: flex; flex-wrap: wrap; justify-content: space-betwee
 .key.pinned { box-shadow: inset 0 0 0 2px var(--lcd); }
 .key.on.pinned { box-shadow: inset 0 0 0 2px var(--lcd-ink); }
 .key.standby, .mod.standby .lcd { opacity: 0.55; }
-/* private channels: keys of a group of their own, not clickable (no card) */
-.key.priv { cursor: default; }
+/* private channels: keys and cards of a group of their own */
 #privs { margin-top: 1.25rem; }
 #privs .keys { margin: 0.6rem 0 0; }
+#privs .mods { margin-top: 1.25rem; }
+#privs > div + div { margin-top: 1.25rem; }
 /* balance lanes: a key per lane, lit with the module on it; the bar its last hour against the busiest lane */
 td.lanes-cell { padding: 0.55rem 0.7rem 0.7rem; }
 .lanes { display: flex; flex-wrap: wrap; gap: 0.5rem; }
@@ -773,10 +774,12 @@ function laneShown(name) {
 function directNames(d) { return d.split(', ').map(function (n) { return n === 'DMR/YSF/NXDN' ? 'DMR/YSF DN' : n === 'P25' ? 'P25/YSF VW' : n; }).join(', '); }
 function pos(v) { return Math.max(0, Math.min(100, (v + 60) / 60 * 100)); }
 
-// what a module turns its input into
-// the codecs a stream of `codec` is transcoded into; those in `direct` (the
-// stats' list) are coded from the stream's frames themselves, not from its audio
-function targets(codec, direct) {
+// what a stream turns into: the codecs a stream of `codec` is transcoded into; those in
+// `direct` (the stats' list) are coded from the stream's frames themselves, not from
+// its audio. A private call has one target only (`only`, the stats' codec_out): none
+// when it is the stream's own codec, there the level is set in the frame
+var targetNames = { 'D-Star': 'D-Star', 'DMR/YSF': 'DMR/YSF DN', 'Codec2 3200': 'M17', 'IMBE (P25, YSF VW)': 'P25/YSF VW', 'USRP': 'USRP', 'SVX': 'SVX' };
+function targets(codec, direct, only) {
   var c = codec.toLowerCase(), out = [];
   var d = (direct || '').split(', ').filter(Boolean);
   var mark = function (name, shown) { return (shown || name) + (d.indexOf(name) >= 0 ? ' (direct)' : ''); };
@@ -786,18 +789,21 @@ function targets(codec, direct) {
   if (c.indexOf('p25') < 0) out.push(mark('P25', 'P25/YSF VW'));
   if (c !== 'usrp') out.push('USRP');
   if (c !== 'svx') out.push('SVX');
-  return out;
+  if (!only || only === 'none') return out;
+  var name = targetNames[only] || only;
+  return out.filter(function (t) { return t.indexOf(name) === 0; });
 }
 
 function makeCard(mod) {
   var el = document.createElement('article');
   el.className = 'mod';
-  el.setAttribute('aria-label', 'Module ' + mod);
+  var priv = isPriv(mod);
+  el.setAttribute('aria-label', (priv ? 'Private channel ' : 'Module ') + mod);
   el.innerHTML =
     '<div class="bezel"><div class="lcd idle">' +
       '<div class="lcd-top"><span class="ann" data-k="ann"></span><span data-k="state"></span><span class="lcd-lane" data-k="lane"></span></div>' +
       '<p class="lcd-codec"><span data-k="codec"></span><small data-k="to"></small></p>' +
-      '<div class="lcd-ch"><span>Module</span><b>' + esc(letterOf(mod)) + '</b></div>' +
+      '<div class="lcd-ch"><span>' + (priv ? 'Private channel' : 'Module') + '</span><b>' + esc(letterOf(mod)) + '</b></div>' +
       '<div class="meters">' +
         '<div class="meter"><span>Before</span><div class="track"><i class="fill" data-k="fin"></i><i class="peak" data-k="pin"></i></div><span class="val" data-k="vin"></span></div>' +
         '<div class="meter"><span>After</span><div class="track"><i class="fill" data-k="fout"></i><i class="peak" data-k="pout"></i><i class="target" data-k="tgt"></i></div><span class="val" data-k="vout"></span></div>' +
@@ -828,7 +834,7 @@ function setView(v) {
 }
 $('view-cards').addEventListener('click', function () { setView('cards'); });
 $('view-compact').addEventListener('click', function () { setView('compact'); });
-var keys = {}, legends = {}, privShown = '';
+var keys = {}, legends = {}, pgroups = {};
 function makeKey(mod) {
   var k = document.createElement('button');
   k.type = 'button';
@@ -840,6 +846,62 @@ function makeKey(mod) {
     render();
   });
   return { el: k, label: k.querySelector('span'), bar: k.querySelector('.kbar i') };
+}
+
+// fills a module's or a private channel's card and key from the stats; true while it is on the air
+function updateCard(mod, card, k) {
+  var m = data.modules[mod], p = card.p, cfg = data.config, what = (m.private ? 'Private channel ' : 'Module ') + mod;
+  var active = m.codec_in !== 'none' && m.idle < 2;
+  k.el.classList.toggle('on', active);
+  k.el.classList.toggle('pinned', !!pinned[mod]);
+  k.el.title = what + (pinned[mod] ? ': card kept open, click to release' : ': click to keep its card open');
+  // a standby module (StandbyModules) without a link: another tcd has it
+  var waiting = m.standby && !m.linked;
+  k.el.classList.toggle('standby', waiting);
+  card.el.classList.toggle('standby', waiting);
+  k.label.textContent = active ? sourceName(m.codec_in) : waiting ? 'standby' : m.standby ? 'taken over' : 'idle';
+  k.bar.style.width = (active ? pos(m.rms_out) : 0) + '%';
+  p.lcd.classList.toggle('idle', !active);
+  if (active) {
+    p.ann.hidden = false;
+    p.ann.textContent = (cfg.agc_enabled && m.agc_gate) ? 'GATE' : 'IN';
+    p.ann.className = 'ann' + ((cfg.agc_enabled && m.agc_gate) ? ' gate' : '');
+    p.state.textContent = cfg.agc_enabled ? (m.agc_gate ? 'Noise gate closed' : 'AGC ' + signed(m.agc_gain) + ' dB') : 'AGC off';
+    p.codec.textContent = sourceName(m.codec_in);
+    var to = targets(m.codec_in, m.direct, m.codec_out);
+    p.to.textContent = to.length ? 'to ' + to.join(', ') : 'level only';
+  } else {
+    p.ann.hidden = true;
+    p.state.textContent = m.last_codec === 'none' ? 'No stream since tcd started' : 'Last stream ' + sourceName(m.last_codec) + ', ' + ago(m.idle);
+    p.codec.textContent = waiting ? 'Standby' : 'Idle';
+    p.to.textContent = waiting ? 'Another transcoder has this module' : m.standby ? 'Standby, taken over: waiting for a stream' : 'Waiting for a stream';
+  }
+  p.fin.style.width = pos(m.rms_in) + '%';
+  p.pin.style.left = 'calc(' + pos(m.peak_in) + '% - 1.5px)';
+  p.vin.textContent = db(m.rms_in);
+  p.fout.style.width = pos(m.rms_out) + '%';
+  p.pout.style.left = 'calc(' + pos(m.peak_out) + '% - 1.5px)';
+  p.vout.textContent = db(m.rms_out);
+  p.tgt.hidden = !cfg.agc_enabled;
+  p.tgt.style.left = pos(cfg.agc_target) + '%';
+
+  // the signal path as text: source, input gain, AGC, packets
+  var cl = m.codec_in.toLowerCase(), gainIn = 0;
+  if (cl.indexOf('star') >= 0) gainIn = cfg.gain_dstar_in;
+  else if (cl.indexOf('dmr') >= 0) gainIn = cfg.gain_dmr_in;
+  var flow = active
+    ? '<b>' + esc(sourceName(m.codec_in)) + '</b>' + (gainIn ? '<span class="arr">→</span>DVSI ' + (gainIn > 0 ? '+' : '') + gainIn + ' dB' : '') +
+      '<span class="arr">→</span>PCM ' + db(m.rms_in) +
+      '<span class="arr">→</span>' + (cfg.agc_enabled ? (m.agc_gate ? 'gate' : 'AGC ' + signed(m.agc_gain) + ' dB') : 'no AGC') +
+      '<span class="arr">→</span>PCM ' + db(m.rms_out) +
+      (m.direct ? ' <span class="arr">|</span> <b>' + esc(sourceName(m.codec_in)) + '</b><span class="arr">→</span>frames ' +
+        (cfg.agc_enabled ? 'AGC ' + signed(m.agc_gain) + ' dB' : 'no AGC') + ' + output gains<span class="arr">→</span>' + esc(directNames(m.direct)) : '')
+    : '<span>No signal path while idle</span>';
+  // its lane (balance), else the AMBE channels it is on (fixed, pool)
+  var lane = !active ? '' : cfg.device_pool === 2 ? (m.lane ? laneShown(m.lane) : '') : modMap(mod);
+  if (lane !== p.laneHtml) { p.lane.innerHTML = lane; p.laneHtml = lane; }
+  p.flow.innerHTML = flow + '<span class="pkts">' + thousands(m.pkts_in) + ' in, ' + thousands(m.pkts_out) + ' out</span>';
+  return active;
 }
 
 function render() {
@@ -867,58 +929,9 @@ function render() {
   $('view-cards').setAttribute('aria-pressed', String(!compact));
   $('view-compact').setAttribute('aria-pressed', String(compact));
   mods.forEach(function (mod) {
-    var m = data.modules[mod], p = cards[mod].p, k = keys[mod];
-    var active = m.codec_in !== 'none' && m.idle < 2;
-    k.el.classList.toggle('on', active);
-    k.el.classList.toggle('pinned', !!pinned[mod]);
-    k.el.title = 'Module ' + mod + (pinned[mod] ? ': card kept open, click to release' : ': click to keep its card open');
-    // a standby module (StandbyModules) without a link: another tcd has it
-    var waiting = m.standby && !m.linked;
-    k.el.classList.toggle('standby', waiting);
-    cards[mod].el.classList.toggle('standby', waiting);
-    k.label.textContent = active ? sourceName(m.codec_in) : waiting ? 'standby' : m.standby ? 'taken over' : 'idle';
-    k.bar.style.width = (active ? pos(m.rms_out) : 0) + '%';
+    var active = updateCard(mod, cards[mod], keys[mod]);
     cards[mod].el.hidden = compact && !active && !pinned[mod];
     if (!cards[mod].el.hidden) shown++;
-    p.lcd.classList.toggle('idle', !active);
-    if (active) {
-      p.ann.hidden = false;
-      p.ann.textContent = (cfg.agc_enabled && m.agc_gate) ? 'GATE' : 'IN';
-      p.ann.className = 'ann' + ((cfg.agc_enabled && m.agc_gate) ? ' gate' : '');
-      p.state.textContent = cfg.agc_enabled ? (m.agc_gate ? 'Noise gate closed' : 'AGC ' + signed(m.agc_gain) + ' dB') : 'AGC off';
-      p.codec.textContent = sourceName(m.codec_in);
-      p.to.textContent = 'to ' + targets(m.codec_in, m.direct).join(', ');
-    } else {
-      p.ann.hidden = true;
-      p.state.textContent = m.last_codec === 'none' ? 'No stream since tcd started' : 'Last stream ' + sourceName(m.last_codec) + ', ' + ago(m.idle);
-      p.codec.textContent = waiting ? 'Standby' : 'Idle';
-      p.to.textContent = waiting ? 'Another transcoder has this module' : m.standby ? 'Standby, taken over: waiting for a stream' : 'Waiting for a stream';
-    }
-    p.fin.style.width = pos(m.rms_in) + '%';
-    p.pin.style.left = 'calc(' + pos(m.peak_in) + '% - 1.5px)';
-    p.vin.textContent = db(m.rms_in);
-    p.fout.style.width = pos(m.rms_out) + '%';
-    p.pout.style.left = 'calc(' + pos(m.peak_out) + '% - 1.5px)';
-    p.vout.textContent = db(m.rms_out);
-    p.tgt.hidden = !cfg.agc_enabled;
-    p.tgt.style.left = pos(cfg.agc_target) + '%';
-
-    // the signal path as text: source, input gain, AGC, packets
-    var cl = m.codec_in.toLowerCase(), gainIn = 0;
-    if (cl.indexOf('star') >= 0) gainIn = cfg.gain_dstar_in;
-    else if (cl.indexOf('dmr') >= 0) gainIn = cfg.gain_dmr_in;
-    var flow = active
-      ? '<b>' + esc(sourceName(m.codec_in)) + '</b>' + (gainIn ? '<span class="arr">→</span>DVSI ' + (gainIn > 0 ? '+' : '') + gainIn + ' dB' : '') +
-        '<span class="arr">→</span>PCM ' + db(m.rms_in) +
-        '<span class="arr">→</span>' + (cfg.agc_enabled ? (m.agc_gate ? 'gate' : 'AGC ' + signed(m.agc_gain) + ' dB') : 'no AGC') +
-        '<span class="arr">→</span>PCM ' + db(m.rms_out) +
-        (m.direct ? ' <span class="arr">|</span> <b>' + esc(sourceName(m.codec_in)) + '</b><span class="arr">→</span>frames ' +
-          (cfg.agc_enabled ? 'AGC ' + signed(m.agc_gain) + ' dB' : 'no AGC') + ' + output gains<span class="arr">→</span>' + esc(directNames(m.direct)) : '')
-      : '<span>No signal path while idle</span>';
-    // its lane (balance), else the AMBE channels it is on (fixed, pool)
-    var lane = !active ? '' : cfg.device_pool === 2 ? (m.lane ? laneShown(m.lane) : '') : modMap(mod);
-    if (lane !== p.laneHtml) { p.lane.innerHTML = lane; p.laneHtml = lane; }
-    p.flow.innerHTML = flow + '<span class="pkts">' + thousands(m.pkts_in) + ' in, ' + thousands(m.pkts_out) + ' out</span>';
   });
   $('mods-quiet').hidden = !compact || shown > 0 || !mods.length;
   // a reflector's legend over its cards only while one of them is shown
@@ -928,27 +941,47 @@ function render() {
     legends[r][0].hidden = !mods.some(function (m) { return refOf(m) === r && !cards[m].el.hidden; });
   });
 
-  // the private channels (private calls), a group of their own: the ones in use as a key
-  // with the source and the level after the AGC, the idle ones only counted in the legend.
-  // Nothing says who talks: tcd does not know
-  var groups = [], byRef = {}, privHtml = '';
+  // the private channels (private calls), a group of their own below the modules: a key
+  // for each one in use or kept open, a card for each one kept open, the idle ones only
+  // counted in the legend. Nothing says who talks: tcd does not know
+  var byRef = {}, refs = [];
   all.forEach(function (k) {
     if (!data.modules[k].private) return;
     var r = refOf(k);
-    if (!byRef[r]) { byRef[r] = []; groups.push(r); }
+    if (!byRef[r]) { byRef[r] = []; refs.push(r); }
     byRef[r].push(k);
   });
-  groups.forEach(function (r) {
-    var used = byRef[r].filter(function (k) { var m = data.modules[k]; return m.codec_in !== 'none' && m.idle < 2; });
-    privHtml += '<h3 class="rgrp">' + (r ? esc(r) + '<span>, private calls' : 'Private calls<span>') + ', ' + used.length + ' of ' + byRef[r].length + ' channels in use</span></h3>' +
-      (used.length ? '<div class="keys">' + used.map(function (k) {
-        var m = data.modules[k];
-        return '<div class="key priv on" title="Private channel ' + esc(k) + ': ' + esc(sourceName(m.codec_in)) + (m.lane ? ', on ' + esc(m.lane) : '') + '"><b>' + esc(letterOf(k)) + '</b><span>' +
-          esc(sourceName(m.codec_in)) + '</span><span class="kbar"><i style="width:' + pos(m.rms_out) + '%"></i></span></div>';
-      }).join('') + '</div>' : '');
+  Object.keys(pgroups).forEach(function (r) {
+    if (byRef[r]) return;
+    pgroups[r].el.remove(); delete pgroups[r];
   });
-  if (privHtml !== privShown) { $('privs').innerHTML = privHtml; privShown = privHtml; }
-  $('privs').hidden = !privHtml;
+  refs.forEach(function (r) {
+    var g = pgroups[r], list = byRef[r];
+    if (g && g.list !== list.join()) { g.el.remove(); g = null; }
+    if (!g) {
+      g = pgroups[r] = { list: list.join(), cards: {}, keys: {}, el: document.createElement('div') };
+      g.el.innerHTML = '<h3 class="rgrp"></h3><div class="keys"></div><div class="mods"></div>';
+      g.head = g.el.children[0]; g.keyBox = g.el.children[1]; g.cardBox = g.el.children[2];
+      list.forEach(function (k) {
+        g.cards[k] = makeCard(k); g.cardBox.appendChild(g.cards[k].el);
+        g.keys[k] = makeKey(k); g.keys[k].el.classList.add('priv'); g.keyBox.appendChild(g.keys[k].el);
+      });
+      $('privs').appendChild(g.el);
+    }
+    var used = 0, open = 0;
+    list.forEach(function (k) {
+      var active = updateCard(k, g.cards[k], g.keys[k]);
+      if (active) used++;
+      g.keys[k].el.hidden = !active && !pinned[k];
+      g.cards[k].el.hidden = !pinned[k];
+      if (!g.keys[k].el.hidden) open++;
+    });
+    g.keyBox.hidden = !open;
+    g.cardBox.hidden = !list.some(function (k) { return pinned[k]; });
+    var head = (r ? esc(r) + '<span>, private calls' : 'Private calls<span>') + ', ' + used + ' of ' + list.length + ' channels in use</span>';
+    if (head !== g.headHtml) { g.head.innerHTML = head; g.headHtml = head; }
+  });
+  $('privs').hidden = !refs.length;
 
   // vocoders: DVSI devices and the codecs of codec plugins
   // hardware: the AMBE devices and their channels; software: codec plugins and tcd's own vocoders

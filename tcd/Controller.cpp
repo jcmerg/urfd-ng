@@ -1394,7 +1394,7 @@ void CController::ReadReflectorThread()
 			// there is only one CTranscoderPacket created for each new STCPacket received from the reflector
 			auto packet = std::make_shared<CTranscoderPacket>(*queue.front());
 			queue.pop();
-			g_Stats.PacketIn(packet->GetModule(), packet->GetStreamId(), packet->GetCodecIn());
+			g_Stats.PacketIn(packet->GetModule(), packet->GetStreamId(), packet->GetCodecIn(), packet->GetCodecOut());
 			// a D-Star end frame whose voice bytes are the end pattern carries no
 			// voice: it is transcoded as the silence frame, not decoded as it is
 			if (ECodecType::dstar == packet->GetCodecIn() && AmbeFrameCheck::DStarEndPattern(packet->GetDStarData()))

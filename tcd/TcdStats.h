@@ -36,6 +36,7 @@ struct ModuleStats
 	// Stream info
 	std::atomic<uint16_t> stream_id{0};
 	std::atomic<uint8_t>  codec_in{0};        // ECodecType cast
+	std::atomic<uint8_t>  codec_out{0};       // the one codec a private call is coded to, none for a module
 	std::atomic<uint8_t>  last_codec{0};      // codec_in of the last stream, kept while idle
 	std::atomic<uint8_t>  direct{0};          // TCD_CODEC_* bits: the codecs made from the stream's frames directly, not from its audio
 	std::atomic<int>      lane{-1};           // balance: the module's last lane (index into CTcdStats::lanes), -1 for none
@@ -344,7 +345,7 @@ public:
 	}
 
 	// Record incoming packet
-	void PacketIn(char module, uint16_t sid, ECodecType codec)
+	void PacketIn(char module, uint16_t sid, ECodecType codec, ECodecType out)
 	{
 		const int idx = ModuleSlot(module);
 		if (idx == kModuleOther) return;
@@ -352,6 +353,7 @@ public:
 		if (modules[idx].stream_id.exchange(sid, std::memory_order_relaxed) != sid)
 			modules[idx].direct.store(0, std::memory_order_relaxed);	// a new stream: no direct targets until its decoder says
 		modules[idx].codec_in.store((uint8_t)codec, std::memory_order_relaxed);
+		modules[idx].codec_out.store((uint8_t)out, std::memory_order_relaxed);
 		modules[idx].last_codec.store((uint8_t)codec, std::memory_order_relaxed);
 		modules[idx].last_activity.store(0.0f, std::memory_order_relaxed);
 	}

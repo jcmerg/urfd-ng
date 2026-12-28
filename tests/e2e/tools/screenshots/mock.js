@@ -191,7 +191,7 @@ function tcdStats(view) {
       F: mod({ codec_in: 'USRP', last_codec: 'USRP', stream_id: 88, rms_in: -27.9 - w, peak_in: -14.2, rms_out: -16.9, peak_out: -6.3, agc_gain: 11.0, pkts_in: 40210, pkts_out: 201050, idle: 0 }),
       M: mod({ last_codec: 'Codec2 3200', pkts_in: 9120, pkts_out: 45600, idle: 420 }),
       Z: mod({ last_codec: 'D-Star', pkts_in: 3301, pkts_out: 16505, idle: 5200 }),
-    }, PRIV ? privChannels('', 8, { 1: ['DMR/YSF', -16.8], 3: ['Codec2 3200', -17.4] }, w) : {}),
+    }, PRIV ? privChannels('', 8, { 1: ['DMR/YSF', -16.8, 'DMR/YSF'], 3: ['Codec2 3200', -17.4, 'DMR/YSF'] }, w) : {}),
     devices: [
       { serial: 'A1B2C3D4', type: 'DV3003', role: '', buf_depth: 1, errors: 0, decodes: 402113, encodes: 398877, error_frames: 2210, uncorrectable: 4, bad_out: 0, online: true, phase: 0, want_out: false, can_out: true,
         channels: [{ module: 'A' }, { module: '' }, { module: '' }] },
@@ -218,14 +218,14 @@ let tcdView = 1;
 // private channels (tcd 0.x with [Private]): labelled P1.., marked "private", never a stream id
 const PRIV = !!process.env.MOCK_PRIVATE;
 let privDevices = false;
-// prefix 'club/', n channels, the ones in use as { number: [codec, rms_out] }
+// prefix 'club/', n channels, the ones in use as { number: [codec, rms_out, codec_out] }
 function privChannels(prefix, n, busy, w) {
   const out = {};
   for (let i = 1; i <= n; i++) {
     const b = busy[i];
     out[prefix + 'P' + i] = Object.assign({ private: true, codec_in: 'none', last_codec: 'none', stream_id: 0, rms_in: -90, peak_in: -90, rms_out: -90, peak_out: -90,
-      agc_gain: 0, agc_gate: false, direct: '', pkts_in: 0, pkts_out: 0, idle: 99999, linked: true, standby: false, lane: '' },
-      b ? { codec_in: b[0], last_codec: b[0], rms_in: -24 + w, peak_in: -12, rms_out: b[1] + w / 3, peak_out: -6, agc_gain: 7.5, pkts_in: 912, pkts_out: 4560, idle: 0 } : {});
+      agc_gain: 0, agc_gate: false, direct: '', pkts_in: 0, pkts_out: 0, idle: 99999, linked: true, standby: false, lane: '', codec_out: 'none' },
+      b ? { codec_in: b[0], last_codec: b[0], codec_out: b[2], rms_in: -24 + w, peak_in: -12, rms_out: b[1] + w / 3, peak_out: -6, agc_gain: 7.5, pkts_in: 912, pkts_out: 4560, idle: 0 } : {});
   }
   return out;
 }
@@ -256,7 +256,7 @@ function tcdStatsMulti(view) {
     'club/C': mod({ codec_in: 'P25', last_codec: 'P25', stream_id: 311, rms_in: -30.2 - w, peak_in: -16.4, rms_out: -16.6, peak_out: -6.9, agc_gain: 13.2, pkts_in: 22010, pkts_out: 110050, idle: 0, lane: bal ? 'mbelib-neo' : '' }),
     'club/D': mod({ last_codec: 'DMR/YSF', pkts_in: 61800, pkts_out: 309000, idle: 6, lane: bal ? 'dvsi D3+M3' : '' }),
     'club/S': mod({ linked: false, idle: 99999 }),
-  }, PRIV ? Object.assign(privChannels('club/', 12, { 2: ['D-Star', -16.1], 10: ['DMR/YSF', -17.0] }, w), privChannels('main/', 8, {}, w)) : {});
+  }, PRIV ? Object.assign(privChannels('club/', 12, { 2: ['D-Star', -16.1, 'Codec2 3200'], 10: ['DMR/YSF', -17.0, 'DMR/YSF'] }, w), privChannels('main/', 8, {}, w)) : {});
   // fixed: the first three of the order have a pair (D-Star on the first DV3003, DMR on the second)
   const fx = multiOrder.slice(0, 3);
   const onAir = { 'main/A': 0, 'club/A': 1 };

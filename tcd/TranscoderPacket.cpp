@@ -146,6 +146,11 @@ bool CTranscoderPacket::IsWanted(ECodecType codec) const
 	return ECodecType::none == tcpacket.codec_out || codec == tcpacket.codec_out || codec == tcpacket.codec_in;
 }
 
+ECodecType CTranscoderPacket::GetCodecOut() const
+{
+	return tcpacket.codec_out;
+}
+
 uint16_t CTranscoderPacket::GetStreamId() const
 {
 	return tcpacket.streamid;
