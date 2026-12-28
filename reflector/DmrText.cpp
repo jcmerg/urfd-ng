@@ -16,7 +16,7 @@
 
 enum : uint8_t { DPF_UNCONFIRMED = 2, DPF_CONFIRMED = 3, DPF_DEFINED_SHORT = 13 };
 enum : uint8_t { SAP_COMPRESSED = 3, SAP_IP = 4, SAP_SHORT_DATA = 10 };
-enum : uint16_t { PORT_TMS = 4007, PORT_TEXT = 5016 };
+enum : uint16_t { PORT_POSITION = 4001, PORT_REGISTRATION = 4005, PORT_TMS = 4007, PORT_TEXT = 5016 };
 
 // the first byte of a TMS message behind its length
 enum : uint8_t { TMS_NUMBERED = 0x80, TMS_WANTS_ACK = 0x40, TMS_ALWAYS = 0x20, TMS_TYPE = 0x1F, TMS_TEXT = 0, TMS_ACK = 0x1F };
@@ -164,8 +164,16 @@ static bool FindUdp(const SDmrMessage &msg, SSpan &user, uint16_t &port)
 		const size_t head = 5 + (p[3] ? 0 : 2) + (p[4] ? 0 : 2);
 		if (n < head)
 			return false;
-		// 98 is Motorola's, in the range left to manufacturers
-		port = 0 == p[4] ? Get16(p + head - 2) : 1 == p[4] ? uint16_t(PORT_TEXT) : 98 == p[4] ? uint16_t(PORT_TMS) : 0;
+		switch (p[4])
+		{
+		case 0:  port = Get16(p + head - 2); break;
+		case 1:  port = PORT_TEXT; break;
+		// Motorola's, in the range left to manufacturers; 95 and 97 as an R7 sends them
+		case 95: port = PORT_POSITION; break;
+		case 97: port = PORT_REGISTRATION; break;
+		case 98: port = PORT_TMS; break;
+		default: port = 0;
+		}
 		user = { p + head, n - head };
 		return true;
 	}
@@ -292,6 +300,21 @@ EDmrTextFormat DecodeDmrText(const SDmrMessage &msg, SDmrText &text)
 	// Motorola radios put CR LF in front of the text
 	text.utf8.erase(0, std::min(text.utf8.size(), text.utf8.find_first_not_of("\r\n")));
 	return format;
+}
+
+const char *DmrKind(const CDmrDataAssembler &packet)
+{
+	if (EDmrDataError::crc == packet.Error() || EDmrDataError::incomplete == packet.Error())
+		return "damaged";
+	if (EDmrDataError::none != packet.Error())
+		return "data";
+	SDmrText text;
+	const auto format = DecodeDmrText(packet.Get(), text);
+	if (packet.Get().IsResponse() || text.isAck)
+		return "response";
+	if (EDmrTextFormat::unknown != format)
+		return "text";
+	return PORT_POSITION == text.port ? "position" : PORT_REGISTRATION == text.port ? "registration" : "data";
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////

@@ -282,11 +282,12 @@ private:
 		bool header = false;	// one went out
 		bool response = false;	// they are all of responses
 		unsigned blocks = 0;	// that went out after it
+		std::string kind {};	// DmrKind of its last whole packet, for its line at the end
 		std::shared_ptr<SMessageState> state {};	// SPrivateData::state
 		// for a station that is not on DMR nothing goes out, it is read
 		bool read = false;
 		uint64_t pair = 0;	// SPrivateRoute::pair
-		CDmrDataAssembler data {};
+		CDmrDataAssembler data {};	// also of one that goes on as it is, for its kind
 		bool open = false;	// a packet's header came, its end not yet
 		bool handed = false;	// over, as its text went to the other protocol
 		bool again = false;	// the radio will send the packet again: why has what was wrong

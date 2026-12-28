@@ -192,6 +192,9 @@ static void Headers()
 	CHECK(Is(Packet(3, Hex("00070001001398" "0041")), standard, "A"));			// index 1 to 5016
 	CHECK(Is(Packet(3, Hex("0007000001" "1388" "0041")), standard, "A"));		// 5000 to index 1
 	CHECK(Unknown(Packet(3, Hex("0007000505" "0041"))));	// an index nobody defined
+	// the port ids an R7 sends for its location service and the registration there
+	CHECK(Unknown(Compressed(0x5F, Hex("0b0722047fffffff38")), 4001));
+	CHECK(Unknown(Compressed(0x61, Hex("000cf02007" "31323334303031" "0000")), 4005));
 	CHECK(Unknown(Packet(3, Hex("0007008101" "0041"))));	// a reserved header format
 	CHECK(Unknown(Packet(3, Hex("0007000181" "0041"))));
 	for (const char *hex : { "", "00070001", "0007000000", "000700000013", "00070000001388", "0007000000138813", "00070001001" })
@@ -419,6 +422,49 @@ static void Random()
 	CHECK(texts > 1000);
 }
 
+static std::string KindOf(const std::vector<SDmrBurst> &bursts)
+{
+	CDmrDataAssembler a;
+	for (const auto &b : bursts)
+		a.Add(b.dataType, b.data);
+	return DmrKind(a);
+}
+
+// the kinds in the log
+static void Kinds()
+{
+	const auto kind = [](const SDmrMessage &m) { return KindOf(EncodeDmrMessage(m, 1, 2)); };
+	SDmrMessage m;
+	CHECK(EncodeDmrText(motorola, GRUSS, 1234567, 1234568, 1, m) && kind(m) == "text");
+	auto whole = EncodeDmrMessage(m, 1, 0);
+	CHECK(EncodeDmrText(standard, GRUSS, 1234567, 1234568, 1, m) && kind(m) == "text");
+	CHECK(KindOf(Bursts(tmsAck)) == "response");
+	CHECK(KindOf(EncodeDmrResponse(m, kDmrAck, 1, 2)) == "response");
+	// a radio's answer to a location request and its registration, with a compressed header
+	CHECK(kind(Compressed(0x5F, Hex("0b0722047fffffff38"))) == "position");
+	CHECK(kind(Compressed(0x61, Hex("000cf02007" "31323334303031" "0000"))) == "registration");
+	// the ports themselves, there and in an IP packet
+	CHECK(kind(Packet(3, Hex("00070000000fa10fa1" "0b0722047fffffff38"))) == "position");
+	CHECK(kind(Packet(4, Hex("450000200001000040110000" "0c12d687" "0c12d688" "0fa50fa5000c0000" "0002bf01"))) == "registration");
+	// what the code does not know
+	CHECK(kind(Compressed(5, Hex("0041"))) == "data");
+	CHECK(kind(Packet(4, Hex("0102030405"))) == "data");
+	CHECK(kind(Compressed(98, Hex("0001d0"))) == "data");	// the text port without a text
+	m.sap = 9;		// a second header is to say what it is
+	CHECK(kind(m) == "data");
+	// a block that is damaged or did not come
+	auto bad = whole;
+	bad[2].data[0] ^= 0xFF;
+	bad[2].data[3] ^= 0xFF;
+	bad[2].data[7] ^= 0xFF;
+	CHECK(KindOf(bad) == "damaged");
+	bad = whole;
+	bad.erase(bad.begin() + 2);
+	CHECK(KindOf(bad) == "damaged");
+	whole.pop_back();
+	CHECK(KindOf(whole) == "damaged");
+}
+
 int main()
 {
 	std::srand(1);
@@ -426,6 +472,7 @@ int main()
 	Standard();
 	DefinedShortData();
 	Headers();
+	Kinds();
 	WholeMessages();
 	RoundTrips();
 	Split();

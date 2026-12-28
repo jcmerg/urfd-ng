@@ -56,7 +56,7 @@ struct SPrivateLog
 {
 	std::string what, source;	// "Private call" or "Private message"; the caller's protocol or connection
 	SStationId from, to;
-	std::string size = "";	// of a message: "24 characters", "5 blocks"
+	std::string size = "";	// of a message: "24 characters", "position, 5 blocks"
 	std::string target = "?";	// the called station's, once it is found
 
 	std::string Begin(void) const;

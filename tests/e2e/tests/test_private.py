@@ -760,8 +760,36 @@ def test_dmr_message():
         air.quiet()
         assert_private(air, (ALICE, BOB))
         assert_silent(air, air.bob)
-        assert_message_log(air, *[(ALICE, BOB, ", 5 blocks, delivered")] * 3)
+        assert_message_log(air, *[(ALICE, BOB, ", data, 5 blocks, delivered")] * 3)
         assert "MMDVM -> MMDVM" in message_log(air)[0]
+
+
+def test_dmr_message_kinds():
+    """The log says what a message is as far as urfd knows it, and nothing of what is in it."""
+    def compressed(port_id, payload):
+        """behind the compressed header of a Motorola radio, both ports by their id"""
+        return confirmed(ALICE, BOB, bytes([0x12, 0x34, 1, port_id, port_id]) + payload, sap=3)
+
+    place = bytes.fromhex("0d0e22047fffffff69") + b"PLACE-01"
+    text = motorola(ALICE, BOB, TEXT)
+    torn = [(dt, bytes(b ^ 0xFF for b in burst[:10]) + burst[10:]) if i == 18 else (dt, burst) for i, (dt, burst) in enumerate(text)]
+    with Air("dmr_message_kinds") as air:
+        ends = []
+        for kind, sent in (("text", text), ("text", standard(ALICE, BOB, TEXT)),
+                           ("position", compressed(0x5F, place)), ("position", confirmed(ALICE, BOB, udp(ALICE, BOB, 4001, place))),
+                           ("registration", compressed(0x61, bytes.fromhex("000cf02007") + str(ALICE).encode() + bytes(2))),
+                           ("response", confirmed(ALICE, BOB, udp(ALICE, BOB, 4007, tms_ack(1)))),
+                           ("data", compressed(0x62, bytes(4))), ("damaged", torn), ("damaged", text[:-1])):
+            air.bob.raw_rx = []
+            air.alice.send_data(BOB, sent)
+            time.sleep(HOLD)
+            assert_message(air.bob, ALICE, BOB, sent)
+            n = len(sent) - 17
+            ends.append((ALICE, BOB, f", {kind}, {n} block{'s' * (n > 1)}, delivered"))
+        assert_private(air, (ALICE, BOB))
+        assert_silent(air, air.bob)
+        assert_message_log(air, *ends)
+        assert not [line for line in air.log() if "PLACE" in line or place[-8:].hex() in line.lower()]
 
 
 def test_dmr_message_slot():
@@ -774,7 +802,7 @@ def test_dmr_message_slot():
         air.alice.send_data(BOB, sent)
         time.sleep(HOLD)
         assert_message(air.bob, ALICE, BOB, sent, slot=1)
-        assert_message_log(air, (ALICE, BOB, ", 4 blocks, delivered"))
+        assert_message_log(air, (ALICE, BOB, ", data, 4 blocks, delivered"))
 
 
 def test_dmr_message_repeated():
@@ -784,7 +812,7 @@ def test_dmr_message_repeated():
         air.alice.send_data(BOB, sent * 2)
         time.sleep(HOLD)
         assert [(p["dt"], p["burst"]) for p in air.bob.data_packets()] == (sent[:1] + sent[3:]) * 2
-        assert_message_log(air, (ALICE, BOB, ", 8 blocks, delivered"))
+        assert_message_log(air, (ALICE, BOB, ", data, 8 blocks, delivered"))
 
 
 def test_dmr_message_reply():
@@ -801,14 +829,14 @@ def test_dmr_message_reply():
         time.sleep(0.3)
         assert_message(air.bob, ALICE, BOB, sent + sent[-2:])
         time.sleep(HOLD)
-        assert_message_log(air, (ALICE, BOB, ", 6 blocks, delivered"))
+        assert_message_log(air, (ALICE, BOB, ", data, 6 blocks, delivered"))
         air.alice.raw_rx = []
         air.bob.send_data(ALICE, answer)
         time.sleep(HOLD)
         assert_message(air.alice, BOB, ALICE, answer)
         assert_private(air, (ALICE, BOB))
         assert_silent(air, air.alice, air.bob)
-        assert_message_log(air, (ALICE, BOB, ", 6 blocks, delivered"), (BOB, ALICE, ", 3 blocks, delivered"))
+        assert_message_log(air, (ALICE, BOB, ", data, 6 blocks, delivered"), (BOB, ALICE, ", data, 3 blocks, delivered"))
 
 
 def test_dmr_message_reply_dropped():
@@ -818,7 +846,7 @@ def test_dmr_message_reply_dropped():
         time.sleep(HOLD)
         assert_private(air, (ALICE, DAVE))
         assert_silent(air)
-        assert_message_log(air, *[(ALICE, DAVE, " dropped: not reachable")] * 2)
+        assert_message_log(air, *[(ALICE, DAVE, ", response, dropped: not reachable")] * 2)
 
 
 def test_dmr_message_stream_ids():
@@ -830,7 +858,7 @@ def test_dmr_message_stream_ids():
         assert_message(air.bob, ALICE, BOB, sent)
         assert_private(air, (ALICE, BOB))
         assert_silent(air, air.bob)
-        assert_message_log(air, (ALICE, BOB, ", 6 blocks, delivered"))
+        assert_message_log(air, (ALICE, BOB, ", data, 6 blocks, delivered"))
 
 
 def test_dmr_message_busy():
@@ -889,7 +917,7 @@ def test_dmr_message_two():
         assert_message(air.bob, ALICE, BOB, first)
         assert_silent(air, air.bob)
         assert_private(air, (ALICE, BOB, CAROL))
-        assert_message_log(air, (CAROL, BOB, " dropped: busy"), (ALICE, BOB, ", 20 blocks, delivered"))
+        assert_message_log(air, (CAROL, BOB, " dropped: busy"), (ALICE, BOB, ", data, 20 blocks, delivered"))
 
 
 def test_dmr_message_target_talks():
@@ -905,7 +933,7 @@ def test_dmr_message_target_talks():
         assert 5 <= len(got) <= 15 and got == carried(first)[:len(got)], len(got)
         assert_message(air.carol, BOB, CAROL, other)
         assert_private(air, (ALICE, BOB, CAROL))
-        assert_message_log(air, (ALICE, BOB, " dropped: the called station talks itself"), (BOB, CAROL, ", 4 blocks, delivered"))
+        assert_message_log(air, (ALICE, BOB, " dropped: the called station talks itself"), (BOB, CAROL, ", data, 4 blocks, delivered"))
 
 
 def test_dmr_message_target_gone():
@@ -1088,7 +1116,7 @@ def test_dmr_message_to_m17_unknown_format():
         radio.send(confirmed(ALICE, GRACE, udp(ALICE, GRACE, 4007, tms(SMILE, 1)), 2, sap=9))
         time.sleep(HOLD)
         assert not radio.got()
-        t.check([], to_m17("dropped: unknown format (SAP 4, DPF 3, port 4005)"), to_m17("dropped: encrypted"))
+        t.check([], to_m17("registration, dropped: unknown format (SAP 4, DPF 3, port 4005)"), to_m17("dropped: encrypted"))
 
 
 def test_dmr_message_to_m17_split():
@@ -1407,7 +1435,7 @@ def test_dmr_message_control_block():
         assert_private(air, (ALICE, BOB))
         assert_silent(air)
         why = " dropped: a control block that is not carried"
-        assert_message_log(air, (ALICE, BOB, why), (ALICE, BOB, why), (ALICE, BOB, ", 4 blocks, delivered"),
+        assert_message_log(air, (ALICE, BOB, why), (ALICE, BOB, why), (ALICE, BOB, ", data, 4 blocks, delivered"),
                            (ALICE, BOB, " dropped: addressed to another station"))
 
 
@@ -1420,7 +1448,7 @@ def test_dmr_message_encrypted():
         announced = message(ALICE, BOB, sap=9)
         ahead, blocks = announced[:4], announced[4:]
         plain, privacy = second(0x1F, 0x10, 0x02), second(0x4F, 0x10, 0x11, 1, 0, 0, 1, 2, 3, 4)
-        encrypted, delivered = " dropped: encrypted", ", 4 blocks, delivered"
+        encrypted, delivered = " dropped: encrypted", ", data, 4 blocks, delivered"
         ends = []
         for sent, out, *end in (
                 (announced, ahead, encrypted),

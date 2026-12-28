@@ -269,6 +269,9 @@ bool CDmrPrivateProtocol::RelayMessage(const CBuffer &Buffer, const std::shared_
 		m.seen = 0;
 	if ( m.over )
 		return false;
+	// for the line of one that is dropped here; a text that is read gets its length instead
+	if ( EDataBurst::header == burst.kind )
+		m.log.size = (burst.response && !m.read) ? "response" : "";
 
 	if ( carried )
 	{
@@ -287,6 +290,7 @@ bool CDmrPrivateProtocol::RelayMessage(const CBuffer &Buffer, const std::shared_
 		if ( m.read && DMR_DT_DATA_HEADER == dataType && EDataBurst::other == burst.kind )
 		{
 			m.data = CDmrDataAssembler();
+			m.kind.clear();
 			m.open = m.header = false;
 			m.why = why;
 			m.again = true;
@@ -364,6 +368,9 @@ bool CDmrPrivateProtocol::RelayMessage(const CBuffer &Buffer, const std::shared_
 		m.secondFollows = false;
 	else if ( EDataBurst::block == burst.kind )
 		m.blocks++;
+	// responses are left out: they have no line when they are delivered
+	if ( EDataBurst::preamble != burst.kind && !burst.response && m.data.Add(dataType, Buffer.data() + 20) && EDmrDataError::none == m.data.Error() )
+		m.kind = DmrKind(m.data);
 
 	out.route = m.route;
 	out.dataType = dataType;
@@ -416,6 +423,8 @@ void CDmrPrivateProtocol::CheckMessages(void)
 		}
 		if ( it->read )
 		{
+			if ( !it->kind.empty() )
+				it->log.size = it->kind;
 			if ( !it->over && !it->quiet )
 				it->log.Drop(it->why.empty() ? "only its preambles came" : it->why);
 		}
@@ -423,7 +432,7 @@ void CDmrPrivateProtocol::CheckMessages(void)
 			it->log.Drop(it->why.empty() ? "only its preambles came" : it->why);
 		else if ( !it->over && !it->response )
 		{
-			it->log.size = std::to_string(it->blocks) + (1 == it->blocks ? " block" : " blocks");
+			it->log.size = (it->kind.empty() ? DmrKind(it->data) : it->kind) + ", " + std::to_string(it->blocks) + (1 == it->blocks ? " block" : " blocks");
 			m_MessageEnds.push_back({ it->log, it->state });
 		}
 		it = m_Messages.erase(it);
@@ -712,6 +721,7 @@ void CDmrPrivateProtocol::ReadBurst(SMessage &m, const SDataBurst &burst, const 
 void CDmrPrivateProtocol::ReadPacket(SMessage &m, const CBuffer *Buffer)
 {
 	m.open = false;
+	m.kind.clear();
 	const auto now = DmrClock::now();
 	const auto &packet = m.data.Get();
 	auto &exchange = GetExchange(m.source, m.slot, m.src, m.dst, m.pair);
@@ -752,7 +762,10 @@ void CDmrPrivateProtocol::ReadPacket(SMessage &m, const CBuffer *Buffer)
 		else if ( EDmrDataError::none == m.data.Error() && EDmrTextFormat::unknown != exchange.x.TextFormat() )
 			m.why = "no text in it";
 		else
+		{
+			m.kind = DmrKind(m.data);
 			m.why = "unknown format (SAP " + std::to_string(packet.sap) + ", DPF " + std::to_string(packet.dpf) + ", port " + std::to_string(text.port) + ")";
+		}
 		return;
 	case EDmrGot::text:
 		break;

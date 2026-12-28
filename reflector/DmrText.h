@@ -34,6 +34,10 @@ struct SDmrText
 // The text of a complete message, or Motorola's acknowledgement of one
 EDmrTextFormat DecodeDmrText(const SDmrMessage &msg, SDmrText &text);
 
+// What a packet is, for the log: "text", "position" and "registration" (Motorola's location service
+// and its registration), "response", "damaged" (blocks are missing or a CRC is wrong), else "data"
+const char *DmrKind(const CDmrDataAssembler &packet);
+
 // A text as a confirmed packet. number is the sender's running number: Motorola's text number
 // (its low 7 bits), the IP packet's, and msg.ns. To send it again take the next msg.ns alone.
 // False: format unknown, no text, or longer than kDmrTextUnits

@@ -1173,7 +1173,7 @@ def test_private_message(private_link):
         assert_message(air.alice, NINA, ALICE, answer)
         assert_private(air, (ALICE, NINA))
         assert_silent(air, air.alice, air.link)
-        assert_lines(air, (TO_LINK, ALICE, NINA, ", 5 blocks, delivered"), (FROM_LINK, NINA, ALICE, ", 3 blocks, delivered"))
+        assert_lines(air, (TO_LINK, ALICE, NINA, ", data, 5 blocks, delivered"), (FROM_LINK, NINA, ALICE, ", data, 3 blocks, delivered"))
         air.refused()
 
 
@@ -1214,7 +1214,7 @@ def test_private_message_at_once(private_link):
         assert_message(air.bob, PAUL, BOB, sent[PAUL])
         assert_private(air, (ALICE, CAROL, PAUL, BOB, NINA), {air.link: 1})
         assert sorted(line.split("Private message ")[1] for line in message_log(air)) == sorted(
-            f"{sides} from {CALLSIGNS[a]} ({a}) to {CALLSIGNS[b]} ({b}), 25 blocks, delivered"
+            f"{sides} from {CALLSIGNS[a]} ({a}) to {CALLSIGNS[b]} ({b}), data, 25 blocks, delivered"
             for sides, a, b in ((TO_LINK, ALICE, NINA), (TO_LINK, CAROL, NINA), (FROM_LINK, PAUL, BOB)))
         air.refused()
 

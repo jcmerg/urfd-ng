@@ -433,14 +433,14 @@ def test_link_message(masters):
         assert_message(air.net1, ALICE, NINA, sent, network=True)
         assert_message(air.alice, NINA, ALICE, ack)
         time.sleep(HOLD)
-        assert_lines(air, (OUT, ALICE, NINA, ", 5 blocks, delivered"))
+        assert_lines(air, (OUT, ALICE, NINA, ", data, 5 blocks, delivered"))
         air.alice.raw_rx = []
         air.net1.send_data(ALICE, answer)
         time.sleep(HOLD)
         assert_message(air.alice, NINA, ALICE, answer)
         assert_private(air, (ALICE, NINA))
         assert_silent(air, air.alice, air.net1)
-        assert_lines(air, (OUT, ALICE, NINA, ", 5 blocks, delivered"), (IN, NINA, ALICE, ", 3 blocks, delivered"))
+        assert_lines(air, (OUT, ALICE, NINA, ", data, 5 blocks, delivered"), (IN, NINA, ALICE, ", data, 3 blocks, delivered"))
 
 
 def test_link_message_in(masters):
@@ -456,7 +456,7 @@ def test_link_message_in(masters):
         time.sleep(HOLD)
         assert_private(air, (PAUL, BOB, NOBODY, TG1, 4000))
         assert_silent(air, air.bob)
-        assert_lines(air, (IN, PAUL, BOB, ", 4 blocks, delivered"),
+        assert_lines(air, (IN, PAUL, BOB, ", data, 4 blocks, delivered"),
                      *[("MMDVMClient.NET1 -> ?", PAUL, to, " dropped: not reachable") for to in (NOBODY, TG1, 4000)])
 
 
@@ -583,7 +583,7 @@ def test_link_message_busy(masters):
         time.sleep(HOLD)
         assert_message(air.net1, ALICE, NINA, sent, network=True)
         assert not air.heard(air.net1), air.caps[air.net1].summary()
-        assert len(dropped(air, "busy")) == 3 and message_log(air)[-1].endswith(", 40 blocks, delivered"), air.private_log()
+        assert len(dropped(air, "busy")) == 3 and message_log(air)[-1].endswith(", data, 40 blocks, delivered"), air.private_log()
 
 
 def test_link_message_master_wins(masters):
