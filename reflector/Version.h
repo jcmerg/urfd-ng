@@ -28,7 +28,7 @@
 #define URFD_VERSION_MINOR    49
 #define URFD_VERSION_REVISION 3
 // the firmware an MMDVMClient link reports without [MMDVMClient] Firmware (and config/urfd.ini names)
-#define URFD_DEFAULT_FIRMWARE "20261203_URFD"
+#define URFD_DEFAULT_FIRMWARE "20261228_URFD"
 
 class CVersion
 {
