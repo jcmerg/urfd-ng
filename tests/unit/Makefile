@@ -4,7 +4,7 @@
 CXX = g++
 CXXFLAGS = -O1 -W -Werror -std=c++17 -I../../reflector -I.
 
-TESTS = t_station_table t_private_pool t_slot_owner t_dmr_relay t_dmr_data t_dmr_text t_dmr_exchange
+TESTS = t_station_table t_private_pool t_slot_owner t_message_state t_dmr_relay t_dmr_data t_dmr_text t_dmr_exchange
 
 all : $(TESTS)
 
@@ -16,6 +16,9 @@ t_private_pool : t_private_pool.cpp ../../reflector/StationTable.cpp ../../refle
 
 t_slot_owner : t_slot_owner.cpp ../../reflector/SlotOwner.h ../../reflector/PrivateCode.h check.h
 	$(CXX) $(CXXFLAGS) -o $@ t_slot_owner.cpp
+
+t_message_state : t_message_state.cpp ../../reflector/MessageState.h check.h
+	$(CXX) $(CXXFLAGS) -o $@ t_message_state.cpp
 
 DMR_RELAY = $(addprefix ../../reflector/,DmrRelay.cpp BPTC19696.cpp CRC.cpp Golay2087.cpp Hamming.cpp Utils.cpp)
 t_dmr_relay : t_dmr_relay.cpp $(DMR_RELAY) ../../reflector/DmrRelay.h ../../reflector/DmrBurst.h check.h

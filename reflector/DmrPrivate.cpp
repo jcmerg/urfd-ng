@@ -95,7 +95,7 @@ void CDmrPrivateProtocol::CutPrivateCall(uint32_t wireId, const char *why)
 			g_Private.Cut(c.first, std::string("cut: ") + why);
 	for ( const auto &m : m_MessagesOut )
 		if ( m.streamId == wireId )
-			*m.refused = why;
+			m.state->refused = why;
 	for ( auto &e : m_Exchanges )
 		if ( e.streamId == wireId )
 		{
@@ -219,7 +219,7 @@ void CDmrPrivateProtocol::OnPrivateData(const CBuffer &Buffer, const CIp &Ip, ui
 		if ( protocol == this )
 			SendData(out);
 		else if ( !protocol->PushData(out) )
-			*out.refused = "too many messages wait";
+			out.state->refused = "too many messages wait";
 	}
 }
 
@@ -368,7 +368,7 @@ bool CDmrPrivateProtocol::RelayMessage(const CBuffer &Buffer, const std::shared_
 	out.route = m.route;
 	out.dataType = dataType;
 	memcpy(out.burst.data(), Buffer.data() + 20, out.burst.size());
-	out.refused = m.refused;
+	out.state = m.state;
 	return true;
 }
 
@@ -380,7 +380,7 @@ std::shared_ptr<const SPrivateRoute> CDmrPrivateProtocol::OpenMessage(SMessage &
 	if ( !m.src || !m.dst )
 		return m.log.Drop("no DMR ID");
 	Heard(*header, *m.source, m.slot);
-	m.refused = std::make_shared<std::atomic<const char *>>(nullptr);
+	m.state = std::make_shared<SMessageState>();
 	return g_Private.FindMessageTarget(m.log, { m.src, "" }, { m.dst, "" }, m.source, m.slot);
 }
 
@@ -401,7 +401,7 @@ void CDmrPrivateProtocol::CheckMessages(void)
 	{
 		if ( !AreMessagesOn() )
 			CutMessage(*it, "messages were switched off");
-		if ( const char *why = (it->refused && !it->over) ? it->refused->load() : nullptr )
+		if ( const char *why = (it->state && !it->over) ? it->state->refused.load() : nullptr )
 		{
 			it->over = true;
 			it->log.Drop(why);
@@ -424,9 +424,24 @@ void CDmrPrivateProtocol::CheckMessages(void)
 		else if ( !it->over && !it->response )
 		{
 			it->log.size = std::to_string(it->blocks) + (1 == it->blocks ? " block" : " blocks");
-			it->log.Write("delivered");
+			m_MessageEnds.push_back({ it->log, it->state });
 		}
 		it = m_Messages.erase(it);
+	}
+	// the line of one that waits at the called side comes when it went out there or was cut
+	for ( auto it = m_MessageEnds.begin(); it != m_MessageEnds.end(); )
+	{
+		const auto end = it->state->End();
+		if ( EMessageEnd::none == end )
+		{
+			it++;
+			continue;
+		}
+		if ( EMessageEnd::dropped == end )
+			it->log.Drop(it->state->refused.load());
+		else
+			it->log.Write("delivered");
+		it = m_MessageEnds.erase(it);
 	}
 }
 
@@ -451,20 +466,22 @@ void CDmrPrivateProtocol::HandleData(void)
 	}
 	for ( const auto &data : bursts )
 		SendData(data);
+	for ( auto &m : m_MessagesOut )
+		m.state->waits = IsMessageWaiting(m.streamId);
 	// later than the caller's side forgets the message
-	m_MessagesOut.erase(std::remove_if(m_MessagesOut.begin(), m_MessagesOut.end(), [](const SMessageOut &m) { return m.time.time() > 2 * STREAM_TIMEOUT; }), m_MessagesOut.end());
+	m_MessagesOut.erase(std::remove_if(m_MessagesOut.begin(), m_MessagesOut.end(), [](const SMessageOut &m) { return !m.state->waits && m.time.time() > 2 * STREAM_TIMEOUT; }), m_MessagesOut.end());
 }
 
 // a burst goes out, with the stream ID and the sequence number of its message there
 void CDmrPrivateProtocol::SendData(const SPrivateData &data)
 {
-	if ( *data.refused )
+	if ( data.state->refused )
 		return;
 	const auto &r = *data.route;
 	auto it = std::find_if(m_MessagesOut.begin(), m_MessagesOut.end(), [&](const SMessageOut &m) { return m.route == data.route; });
 	if ( it == m_MessagesOut.end() )
 	{
-		m_MessagesOut.push_back({ data.route, data.refused, PrivateStreamId(r.source.get(), uint32_t(m_Rng()) | 1) });	// never 0
+		m_MessagesOut.push_back({ data.route, data.state, PrivateStreamId(r.source.get(), uint32_t(m_Rng()) | 1) });	// never 0
 		it = std::prev(m_MessagesOut.end());
 	}
 	it->time.start();

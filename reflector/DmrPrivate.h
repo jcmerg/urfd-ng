@@ -49,6 +49,7 @@
 #include "Protocol.h"
 #include "DVHeaderPacket.h"
 #include "DVFramePacket.h"
+#include "MessageState.h"
 #include "PrivateCalls.h"
 #include "SlotOwner.h"
 
@@ -78,9 +79,7 @@ struct SPrivateData
 	std::shared_ptr<const SPrivateRoute> route;	// of its message, one object for all its bursts
 	uint8_t dataType = 0;	// DMR_DT_*
 	std::array<uint8_t, 33> burst {};	// as it came in
-	// why the called side wants no more of the message, nullptr while it goes on: that side sets it
-	// (a string literal), the caller's stops and writes the log line
-	std::shared_ptr<std::atomic<const char *>> refused;
+	std::shared_ptr<SMessageState> state;	// what the called side says of it, one object as well
 };
 
 class CDmrmmdvmStreamCacheItem
@@ -149,6 +148,10 @@ protected:
 	// Whether a message goes out with all its preambles. false: with the first of several in a row,
 	// MMDVMHost makes 15 of each. A constant, from any thread
 	virtual bool TakesAllPreambles(void) const { return false; }
+	// Whether bursts of the message that went out with this stream ID (PrivateStreamId) through
+	// SendPrivate still wait to be sent: its log line waits with them. A protocol that drops what waits
+	// calls CutPrivateCall. false: they all go at once. On its own thread, without the clients lock
+	virtual bool IsMessageWaiting(uint32_t /*wireId*/) const { return false; }
 	// Whether a text that waits for the radio's answer keeps the timeslot until its last try.
 	// false: only for the hang time, then a group call may take it; the text is dropped if that has
 	// the slot when the next try is due. A constant, on its own thread
@@ -279,7 +282,7 @@ private:
 		bool header = false;	// one went out
 		bool response = false;	// they are all of responses
 		unsigned blocks = 0;	// that went out after it
-		std::shared_ptr<std::atomic<const char *>> refused {};	// SPrivateData::refused
+		std::shared_ptr<SMessageState> state {};	// SPrivateData::state
 		// for a station that is not on DMR nothing goes out, it is read
 		bool read = false;
 		uint64_t pair = 0;	// SPrivateRoute::pair
@@ -291,10 +294,16 @@ private:
 		bool quiet = false;	// so far all were responses and the like, which have no log line
 	};
 	std::vector<SMessage> m_Messages;
+	// those that are over here while the called side still has bursts of them to send
+	struct SMessageEnd {
+		SPrivateLog log;
+		std::shared_ptr<SMessageState> state;
+	};
+	std::vector<SMessageEnd> m_MessageEnds;
 	// the messages going out, until some time after their last burst
 	struct SMessageOut {
 		std::shared_ptr<const SPrivateRoute> route;
-		std::shared_ptr<std::atomic<const char *>> refused;
+		std::shared_ptr<SMessageState> state;
 		uint32_t streamId;
 		uint8_t seq = 0;
 		CTimer time {};
