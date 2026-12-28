@@ -167,6 +167,10 @@ public:
 	// a link to another network: the client through which a station known nowhere is called, and
 	// the slot; nullptr for none, one that is down or carries no private calls
 	virtual std::shared_ptr<CClient> LinkClient(uint8_t & /*slot*/) { return nullptr; }
+	// that link's PrivateIds (CPrivateIds::Match), and whether it takes stations known nowhere
+	// that are on no link's list (not with PrivateCalls = in)
+	virtual int MatchPrivateId(uint32_t /*dmrid*/) const { return 0; }
+	virtual bool TakesUnknown(void) const { return true; }
 
 	// text messages from and to other protocols: one that reads its own and has DeliverText,
 	// with HandleTexts in its task. Two CDmrPrivateProtocol do not read them for each other

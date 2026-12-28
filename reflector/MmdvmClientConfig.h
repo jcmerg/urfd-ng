@@ -70,7 +70,8 @@ inline SJsonKeys::MMDVMCLIENT MmdvmClientKeys(unsigned n)
 	const std::string p = MmdvmClientPrefix(n);
 	return { p + "Enable", p + "Address", p + "Port", p + "LocalPort", p + "DmrId", p + "Password", p + "Callsign",
 		p + "Latitude", p + "Longitude", p + "Location", p + "Description", p + "Url", p + "RxFreq", p + "TxFreq",
-		p + "Software", p + "Firmware", p + "FallbackDmrId", p + "BlockProtocols", p + "BmApiKey", p + "Network", p + "PrivateCalls" };
+		p + "Software", p + "Firmware", p + "FallbackDmrId", p + "BlockProtocols", p + "BmApiKey", p + "Network", p + "PrivateCalls",
+		p + "PrivateIn", p + "PrivateIds" };
 }
 
 // the network a connection belongs to: its Network key, else "brandmeister.network"

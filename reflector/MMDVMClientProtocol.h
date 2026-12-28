@@ -17,6 +17,7 @@
 #include "DMREmbeddedLC.h"
 #include "BrandMeisterApi.h"
 #include "MmdvmClientConfig.h"
+#include "PrivateIds.h"
 #include <array>
 #include <chrono>
 #include <deque>
@@ -113,6 +114,8 @@ public:
 	virtual void LoadPrivateCalls(void);
 	bool CarriesPrivate(void) const override { return m_PrivateCalls; }
 	std::shared_ptr<CClient> LinkClient(uint8_t &slot) override;
+	int MatchPrivateId(uint32_t dmrid) const override { return m_PrivateCalls ? m_PrivateIds.Match(dmrid) : 0; }
+	bool TakesUnknown(void) const override { return !m_PrivateIn; }
 
 protected:
 	// MMDVM state machine
@@ -221,7 +224,9 @@ protected:
 	// same callsign to the same master
 	std::unordered_map<char, std::shared_ptr<CClient>> m_ModuleClients;
 
-	std::atomic<bool> m_PrivateCalls{false};
+	void LoadPrivateCalls(const std::string &calls, const std::string &in, const std::string &ids);
+	std::atomic<bool> m_PrivateCalls{false}, m_PrivateIn{false};
+	CPrivateIds m_PrivateIds;
 	std::shared_ptr<CClient> m_LinkClient;	// changes with the clients locked
 	CIp m_LinkIp;	// its address, which m_MasterIp may leave
 

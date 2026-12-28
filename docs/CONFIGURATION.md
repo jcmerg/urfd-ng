@@ -374,7 +374,8 @@ TxFreq = 439812500
 # FallbackDmrId = 1234567           # DMR ID for talkers without one (0 or omit = drop)
 # BlockProtocols = SvxReflector,YSF # block protocols bidirectionally
 # Network = brandmeister.network    # default: brandmeister.network for BM masters, else the host
-# PrivateCalls = false              # private calls and messages to and from the network, needs [Private] Enable
+# PrivateCalls = false              # private calls and messages to and from the network, needs [Private] Enable (true, false, in)
+# PrivateIds = 262993,262???        # these IDs are called through this connection, see below
 # BrandMeisterApiKey = eyJ0eXAiOiJKV1Qi...   # optional, see below
 #
 # TG mapping: TG<number> = <Module>[,TS<1|2>]
@@ -388,7 +389,7 @@ TG91 = A,TS2                        # Worldwide -> module A (primary)
 
 **FallbackDmrId**: used for a talker whose callsign has no DMR ID. Without it (or 0) the stream is not sent to the master.
 
-**PrivateCalls**: `true` carries [private calls and text messages](#over-a-dmr-network) between the stations of this reflector and those of the network. Without it a private call from the master is dropped.
+**PrivateCalls**: `true` carries [private calls and text messages](#over-a-dmr-network) between the stations of this reflector and those of the network. Without it a private call from the master is dropped. `in` is `true`, except that stations urfd does not know are not called through this connection. **PrivateIds** gives the IDs that are, see [Over a DMR network](#over-a-dmr-network).
 
 **BrandMeisterApiKey** (optional; BrandMeister SelfCare → Profile → Security → API Keys): with it, urfd syncs the static TGs at startup (removes those not in the config, adds missing ones), registers a dynamic TG as static on BrandMeister and removes it there again when it is removed or expires. Without it urfd activates a TG by a short transmission (kerchunk).
 
@@ -420,7 +421,7 @@ DmrId = 123456790
 TG31665 = T,TS2
 ```
 
-- **Names**: `[MMDVMClient.<name>]`, the name of letters, digits, `-` and `_`. A named connection takes what it leaves out from `[MMDVMClient]`: master, port, password, callsign, `FallbackDmrId`, `PrivateCalls`, `Software`, `Firmware`, the location and frequency keys, `Network` with the master, and in that network the `BrandMeisterApiKey` (it covers all hotspots of the account; BrandMeister ignores the TGs of the login options, only the API makes them static). `LocalPort`, `BlockProtocols` and `Enable` stay per connection. A `DmrId` of one or two digits is a suffix to the `DmrId` of `[MMDVMClient]`, a longer one the whole ID; without a `DmrId` a name of digits is the suffix (`[MMDVMClient.50]` is hotspot `<DmrId>50`). `[MMDVMClient]` with TGs of its own is a connection too. The numbered `[MMDVMClient2]` to `[MMDVMClient9]` work as well; a file uses named or numbered sections, not both. Adding, removing or reordering connections needs a restart.
+- **Names**: `[MMDVMClient.<name>]`, the name of letters, digits, `-` and `_`. A named connection takes what it leaves out from `[MMDVMClient]`: master, port, password, callsign, `FallbackDmrId`, `PrivateCalls`, `Software`, `Firmware`, the location and frequency keys, `Network` with the master, and in that network `PrivateIds` and the `BrandMeisterApiKey` (it covers all hotspots of the account; BrandMeister ignores the TGs of the login options, only the API makes them static). `LocalPort`, `BlockProtocols` and `Enable` stay per connection. A `DmrId` of one or two digits is a suffix to the `DmrId` of `[MMDVMClient]`, a longer one the whole ID; without a `DmrId` a name of digits is the suffix (`[MMDVMClient.50]` is hotspot `<DmrId>50`). `[MMDVMClient]` with TGs of its own is a connection too. The numbered `[MMDVMClient2]` to `[MMDVMClient9]` work as well; a file uses named or numbered sections, not both. Adding, removing or reordering connections needs a restart.
 - **Network**: every connection belongs to the network in its `Network` key. Without it every BrandMeister master (`*.brandmeister.network`) is `brandmeister.network`, any other master a network of its own (its host). Set `Network` for two masters of another network, or for a BrandMeister master given by its IP address.
 - **Bridging**: a call never goes back to the connection it came from, nor to another connection in the same network. Between networks a module that both map is bridged; `BlockProtocols = MMDVMClient.TGIF` switches that off for this pair.
 - **Protocol names**: in `BlockProtocols` and the admin `block`/`unblock` commands `MMDVMClient` means every connection, a connection's name (`MMDVMClient.TGIF`, or `MMDVMClient1` to `MMDVMClient9` for numbered ones; `MMDVMClient1` is `[MMDVMClient]`) one of them.
@@ -810,7 +811,22 @@ Stations on other protocols and connections (D-Star, YSF, interlinks, plugins th
 
 With `PrivateCalls = true` an [`[MMDVMClient]`](#mmdvmclient) connection or the [`[OpenBridge]`](#openbridge) link carries private calls and text messages to and from its network. A named section takes the key from `[MMDVMClient]`. The network decides whether it routes private calls to and from a hotspot or over an OpenBridge link; when the other server carries none, a call goes out and nobody hears it.
 
-- **Out**: a station that is not found on this reflector is called through the connection it was heard on last (in a group call as well), on that timeslot. One heard on none is called through the first connection that is up and has `PrivateCalls`: the MMDVMClient connections in the order of the sections, on TS2, then OpenBridge. The called station needs a DMR ID: the one dialled, or the one the ID database gives for the callsign. The log cannot tell whether the network knows the station.
+- **Out**: a station that is not found on this reflector is called through the connection it was heard on last (in a group call as well), on that timeslot. One heard on none is called through the first connection that is up and has `PrivateCalls`: the MMDVMClient connections in the order of the sections, on TS2, then OpenBridge. `PrivateIds` and `PrivateCalls = in` change this, see below. The called station needs a DMR ID: the one dialled, or the one the ID database gives for the callsign. The log cannot tell whether the network knows the station.
+- **Several networks**: a call goes out through one connection, never through a second one when nobody answers. Service numbers (BrandMeister: 9990 parrot; in Germany 262993 text services, `help` lists them, 262994 to pagers in DAPNET, 262997 parrot, 262999 APRS) are known in their own network only, and urfd cannot tell which that is. Two keys of `[MMDVMClient]`, `[MMDVMClient.<name>]` and `[OpenBridge]` say it:
+
+  ```ini
+  [MMDVMClient.50]                    # BrandMeister
+  PrivateIds = 262993,262994,9990,262*
+  [MMDVMClient.tgif]
+  MasterAddress = tgif.example.net
+  PrivateCalls = in                   # calls from there, and to stations heard there
+  ```
+
+  - `PrivateIds` with a whole ID: calls and messages to it always go through this connection, whatever urfd has heard and also when a station here has the ID. While the connection is down they are dropped, not sent to another network.
+  - `PrivateIds` with a pattern, `?` for one digit and `*` at the end for any number of them (`262???` has six digits, `262*` begins with 262): only for IDs that were heard nowhere. They go through this connection or, while it is down, nowhere.
+  - An ID in several connections: a whole ID wins over a pattern, then the pattern with more digits, then the first connection that is up.
+  - `PrivateCalls = in`: an ID known nowhere does not go through this connection, unless it is in its `PrivateIds`.
+  - A named connection takes `PrivateIds` from `[MMDVMClient]` when it is in the same network. Both keys can be changed by a reload.
 - **In**: a private call from the network goes to a station of this reflector, found as above, or nowhere (`not reachable`). It never gets on a module, whatever the ID: a mapped talkgroup's number and the commands 4000 to 4026 do nothing. One that is not carried is quenched on a FreeDMR link. It never goes on to a network either, not even another one.
 - **Timeslot** (MMDVMClient): a call going out has its timeslot of the connection until 5 s after its end. Meanwhile no group call goes out on that slot, one still on the air follows afterwards. While a group call goes out there, or in the 5 s after it, a private call is dropped as busy. A call from the master takes its slot at any time and ends the private call going out there; a private call from the master that is dropped (`not reachable`) does not. OpenBridge has no timeslots: any number of private calls run at once, beside the group calls.
 - **Connection lost**: when it goes down, or a reload switches `PrivateCalls` off, the calls over it end. Every reload logs the MMDVMClient connections in again and so ends their calls too, those over OpenBridge go on. A FreeDMR link is down when nothing came for 60 s or the other end stunned it, a classic one has no sign of life and counts as up. A FreeDMR server can end a single call with its source quench.
@@ -1011,7 +1027,7 @@ sudo pkill -HUP -x urfd
 - Whitelist, blacklist and interlink files
 - Transcoded modules (`[Transcoder] Modules`, also to and from `auto`); a tcd connection for a module no longer listed is closed
 - Module access by protocol and hidden talkers (`[Modules] Protocols<M>`, `HideUnlisted`)
-- `[Private]` except `Channels`, see [Private calls](#private-calls), and `PrivateCalls` of the MMDVMClient connections and OpenBridge
+- `[Private]` except `Channels`, see [Private calls](#private-calls), and `PrivateCalls` and `PrivateIds` of the MMDVMClient connections and OpenBridge
 - The transmission time limit (`[Modules] MaxTx`, `MaxTx<M>`), from the next transmission on
 - `[APRS]`, see [APRS-IS](#aprs-is)
 - The plugins' sections, and logins changed in the credential database (its cache is flushed; `[Credentials]` itself needs a restart)

@@ -154,6 +154,7 @@ private:
 	bool FindHeard(const SStationId &from, const SStationId &to, SPrivateRoute &route, bool links) const;
 	static bool FindHotspot(const SStationId &to, SPrivateRoute &route);
 	static bool FindM17Client(const std::string &name, SPrivateRoute &route);
+	bool FindListed(uint32_t dmrid, bool whole, SPrivateRoute &route) const;
 	bool FindOnLink(const SStationId &from, const SStationId &to, const CCallsign &dialled, SPrivateRoute &route) const;
 	std::vector<uint32_t> HeardIdsOf(const CCallsign &, uint32_t client) const;
 	int PickStream(bool dmr, bool sameCodec) const;

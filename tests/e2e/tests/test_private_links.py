@@ -25,6 +25,7 @@ from test_private import (ALICE, BOB, CALLSIGNS, CAROL, CONFIRMED, DL1AAA, DL1GG
                           m17_call, m17_packets, message, message_log, sms, speech, terminators, to_dmr, to_m17)
 
 NINA, OTTO, PAUL = 1234014, 1234015, 1234016
+JUDY = 1234010          # heard nowhere
 NOBODY = 1234567
 TG1, TG2 = 9101, 9102
 NET1_ID, NET2_ID = 1234018, 1234019
@@ -268,6 +269,63 @@ def test_link_master_wins(masters, how):
 
 
 # ------------------------------------------------------------------ down, off
+
+@contextlib.contextmanager
+def link_ini(patch):
+    """the connections with other keys, logged in anew before and after"""
+    with RELOAD.ini_changed(patch):
+        time.sleep(1.0)
+        yield
+    time.sleep(1.0)
+
+
+def test_link_private_ids(masters):
+    """PrivateIds: a whole ID goes to its network though the station was heard on the other one, one
+    of a pattern only when it was heard nowhere; with its connection down it goes nowhere."""
+    with link_ini(f"[MMDVMClient.NET2]\nPrivateIds = {NINA},12340??\n"):
+        with Net("private_ids", masters) as air:
+            key_up(air.net1, tg=TG1)            # Nina, on the first network
+            time.sleep(HANG + 1)                # one at a time on the module
+            key_up(air.net1, tg=TG1, src=PAUL)
+            time.sleep(HANG + 1)
+            for to, net in ((NINA, air.net2), (PAUL, air.net1), (JUDY, air.net2), (NOBODY, air.net1)):
+                air.again()
+                call(air.alice, to, speech(1))
+                air.quiet(net)
+                other = air.net1 if net is air.net2 else air.net2
+                assert (len(air.heard(net)), len(air.heard(other))) == (1, 0), to
+                time.sleep(HANG)
+            try:
+                air.net2.go_down()
+                time.sleep(1.0)
+                air.again()
+                call(air.alice, NINA, speech(1))
+                air.quiet()
+                assert not air.heard(air.net1)
+                assert len(dropped(air, "not reachable: the connection with this ID in its PrivateIds is down")) == 1, air.private_log()
+            finally:
+                air.net2.come_up()
+            assert air.net2.login() == "ok"
+
+
+def test_link_private_in(masters):
+    """PrivateCalls = in: no station that is known nowhere, but one heard there and calls from there."""
+    with link_ini("[MMDVMClient.NET1]\nPrivateCalls = in\n"):
+        with Net("private_in", masters) as air:
+            call(air.alice, NOBODY, speech(1))
+            air.quiet(air.net2)
+            assert (len(air.heard(air.net1)), len(air.heard(air.net2))) == (0, 1)
+            time.sleep(HANG)
+            air.again()
+            call(air.net1, ALICE, speech(1), src=PAUL)
+            air.quiet(air.alice)
+            assert len(air.heard(air.alice)) == 1
+            time.sleep(HANG)
+            air.again()
+            call(air.alice, PAUL, speech(1))
+            air.quiet(air.net1)
+            assert (len(air.heard(air.net1)), len(air.heard(air.net2))) == (1, 0)
+
 
 def test_link_down(masters):
     """The connection goes down in a call: one line. The next call takes the other network, and
