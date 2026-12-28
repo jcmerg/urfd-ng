@@ -335,6 +335,16 @@ def test_text_no_name(no_text_logged):
         packets(c)
 
 
+def test_text_callsign_of_a_number(no_text_logged):
+    """A callsign whose ID in the database is a service's number is a station, not the service."""
+    with m17() as c, service("status") as s, service("links") as other:
+        write(s, 4711, "DB0CCC", SECRET)
+        assert result(s) == ("failed", "not reachable")
+        c.send_packet(SECRET.encode() + b"\0", dst="DB0CCC")
+        assert wait_for(lambda: any("dropped: not reachable" in line and "from DL1GGG" in line for line in log_lines("to DB0CCC")))
+        assert not other.wait("text", 1) and not other.messages
+
+
 def test_text_errors(no_text_logged):
     """What cannot be sent gets an error with its ref, and no result."""
     def error(s, ref):
@@ -419,6 +429,19 @@ def test_text_earlier_life(no_text_logged):
             radio.ack_text(p)
             assert wait_for(lambda: log_lines("Service status -> MMDVM"))
             assert not s.wait("text_result", 3) and not s.messages
+
+
+def test_text_replaced(no_text_logged):
+    """The same when another login takes the place while the text is on its way."""
+    with hotspot() as h, service("status") as first:
+        radio = Radio(h, 4711)
+        write(first, 4711, ALICE, SECRET + " replaced")
+        p = radio.wait()
+        with service("status") as second:
+            radio.respond(p)
+            radio.ack_text(p)
+            assert wait_for(lambda: log_lines("Service status -> MMDVM"))
+            assert not second.wait("text_result", 3) and not second.messages
 
 
 def test_example_echo(no_text_logged):

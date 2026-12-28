@@ -30,6 +30,7 @@ static const std::string kToken = "0123456789abcdef";
 static std::mutex s_Mutex;
 static std::condition_variable s_Cv;
 static std::vector<std::string> s_Calls;
+static uint32_t s_Login = 0;		// of the last hello, 0 before
 static bool s_Hold = false;		// a handler waits as long as this is set
 
 static void Note(const std::string &what)
@@ -101,12 +102,12 @@ int main()
 
 	Configure({ { "status", Section("text", "4711,4712") }, { "gate", Section("access,credentials") } });
 	hub.Reload();
-	hub.SetHandler("hello", [](const SService &s, const nlohmann::json &m) { Note(s.id + ":hello" + (m.contains("token") ? "!" : "")); });
-	hub.SetHandler("send_text", [&hub](const SService &s, const nlohmann::json &m) { hub.IsConnected(s.id); Note(s.id + ":" + m.at("text").get<std::string>()); });
-	hub.SetAudioHandler([](const SService &s, uint32_t call, const int16_t *pcm) { Note(s.id + ":" + std::to_string(call) + "/" + std::to_string(pcm[159])); });
+	hub.SetHandler("hello", [](const SService &s, uint32_t login, const nlohmann::json &m) { s_Login = login; Note(s.id + ":hello" + (m.contains("token") ? "!" : "")); });
+	hub.SetHandler("send_text", [&hub](const SService &s, uint32_t, const nlohmann::json &m) { hub.IsConnected(s.id); Note(s.id + ":" + m.at("text").get<std::string>()); });
+	hub.SetAudioHandler([](const SService &s, uint32_t, uint32_t call, const int16_t *pcm) { Note(s.id + ":" + std::to_string(call) + "/" + std::to_string(pcm[159])); });
 	hub.SetGoneHandler([](const SService &s) { Note(s.id + ":gone"); });
 	CHECK(hub.IsEnabled() && hub.Find(4712)->id == "status" && !hub.Find(4713) && !hub.IsConnected("status"));
-	CHECK(!hub.Send("status", { { "type", "text" } }));
+	CHECK(!hub.Send(0, { { "type", "text" } }) && !hub.Send(1, { { "type", "text" } }));
 
 	// the login
 	auto a = hub.Opened("192.0.2.1", false);
@@ -129,7 +130,9 @@ int main()
 	CHECK(Receive(hub, a, "{\"type\":\"send_text\",\"ref\":3,\"text\":5}"));
 	CHECK(Calls(0).empty());
 	CHECK(Next(hub, a) == "{\"reason\":\"send_text: a field of the wrong type\",\"ref\":3,\"type\":\"error\"}");
-	CHECK(hub.SendAudio("status", 7, pcm) && Next(hub, a) == "binary");
+	CHECK(hub.SendAudio(s_Login, 7, pcm) && Next(hub, a) == "binary");
+
+	const uint32_t status = s_Login;
 
 	// refused: each with its reason
 	const auto refused = [&](const std::string &text, bool binary = false) {
@@ -160,23 +163,30 @@ int main()
 	CHECK(Hello(hub, g, "gate"));
 	CHECK(Calls(1) == "gate:hello");
 
-	// a second login takes the place of the first, what the first one sent counts
+	// a second login takes the place of the first, what the first one sent counts,
+	// and what is for the first one, an error of it too, never goes to the second
+	const uint32_t gate = s_Login;
 	Hold(true);
 	CHECK(Receive(hub, a, "{\"type\":\"send_text\",\"text\":\"two\"}"));
+	CHECK(Receive(hub, a, "{\"type\":\"send_text\",\"text\":3}"));
 	CHECK(Receive(hub, a, "{\"type\":\"send_text\",\"text\":\"three\"}"));
 	auto b = hub.Opened("192.0.2.3", false);
 	CHECK(Hello(hub, b, "status"));		// although a handler waits
 	CHECK(hub.IsConnected("status") && Hub::ETodo::close == hub.Todo(a) && Next(hub, a) == "closed: replaced by another login");
 	CHECK(!Receive(hub, a, "{\"type\":\"send_text\",\"text\":\"four\"}"));
+	CHECK(!hub.Send(status, { { "type", "text" } }));	// no handler knows of the end yet
 	hub.Closed(a);
 	Hold(false);
 	CHECK(Calls(4) == "status:two status:three status:gone status:hello");
+	CHECK(s_Login != status && !hub.Send(status, { { "type", "text" } }) && !hub.SendAudio(status, 7, pcm));
+	CHECK(hub.Send(gate, { { "type", "text" } }));
+	CHECK(Next(hub, b).find("\"type\":\"welcome\"") != std::string::npos && Next(hub, b).empty());
 
-	// one that does not read: 512 messages wait (the first one is the welcome)
+	// one that does not read: 512 messages wait
 	unsigned sent = 0;
-	while (hub.Send("status", { { "type", "text" } }) && sent < 1000)
+	while (hub.Send(s_Login, { { "type", "text" } }) && sent < 1000)
 		sent++;
-	CHECK(511 == sent && !hub.IsConnected("status") && hub.IsConnected("gate"));
+	CHECK(512 == sent && !hub.IsConnected("status") && hub.IsConnected("gate"));
 	CHECK(Hub::ETodo::close == hub.Todo(b) && Next(hub, b) == "closed: too slow");
 	CHECK(Calls(1) == "status:gone");
 	hub.Closed(b);

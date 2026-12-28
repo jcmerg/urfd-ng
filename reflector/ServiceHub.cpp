@@ -3,6 +3,7 @@
 // Copyright (C) 2026
 // Licensed under the GNU General Public License v3 or later
 
+#include <algorithm>
 #include <iostream>
 #include <sstream>
 
@@ -26,6 +27,7 @@ struct CServiceHub::SConn
 	CServiceInput input;		// the listener's thread only
 	// the rest under m_Mutex
 	std::shared_ptr<const SService> service;	// since its login
+	uint32_t login = 0;			// its number, set with service
 	std::deque<std::pair<bool, std::string>> out;	// binary, data
 	size_t unhandled = 0;		// its messages in m_Events
 	bool closing = false;		// nothing goes in or out any more
@@ -139,22 +141,22 @@ bool CServiceHub::IsConnected(const std::string &id) const
 	return it != m_Logins.end() && !it->second->closing;
 }
 
-bool CServiceHub::Send(const std::string &id, const nlohmann::json &message)
+bool CServiceHub::Send(uint32_t login, const nlohmann::json &message)
 {
-	return Queue(id, ServiceText(message), false);
+	return Queue(login, ServiceText(message), false);
 }
 
-bool CServiceHub::SendAudio(const std::string &id, uint32_t call, const int16_t *pcm)
+bool CServiceHub::SendAudio(uint32_t login, uint32_t call, const int16_t *pcm)
 {
-	return Queue(id, ServiceAudio(call, pcm), true);
+	return Queue(login, ServiceAudio(call, pcm), true);
 }
 
-bool CServiceHub::Queue(const std::string &id, std::string &&data, bool binary)
+bool CServiceHub::Queue(uint32_t login, std::string &&data, bool binary)
 {
 	bool queued;
 	{
 		std::lock_guard<std::mutex> lock(m_Mutex);
-		const auto it = m_Logins.find(id);
+		const auto it = std::find_if(m_Logins.begin(), m_Logins.end(), [login](const auto &l) { return l.second->login == login; });
 		if (it == m_Logins.end() || it->second->closing)
 			return false;
 		SConn &conn = *it->second;
@@ -186,7 +188,7 @@ void CServiceHub::SetHandler(const std::string &type, Handler handler)
 	m_Handlers[type] = std::move(handler);
 }
 
-void CServiceHub::SetAudioHandler(std::function<void(const SService &, uint32_t, const int16_t *)> handler)
+void CServiceHub::SetAudioHandler(std::function<void(const SService &, uint32_t, uint32_t, const int16_t *)> handler)
 {
 	std::lock_guard<std::mutex> lock(m_Mutex);
 	m_AudioHandler = std::move(handler);
@@ -340,6 +342,7 @@ bool CServiceHub::Login(const Conn &conn, const nlohmann::json &hello)
 		End(first);
 	}
 	conn->service = service;
+	conn->login = ++m_LastLogin;
 	m_Logins[id] = conn;
 	std::cout << "Service " << id << " connected from " << conn->addr << std::endl;
 	std::ostringstream version;
@@ -430,7 +433,8 @@ void CServiceHub::Thread(void)
 
 void CServiceHub::Handle(const SEvent &event)
 {
-	const SService &service = *event.conn->service;	// stays as it is since the login
+	const SService &service = *event.conn->service;	// both stay as they are since the login
+	const uint32_t login = event.conn->login;
 	std::string type;
 	try
 	{
@@ -450,7 +454,7 @@ void CServiceHub::Handle(const SEvent &event)
 			uint32_t call;
 			int16_t pcm[kServiceSamples];
 			if (handler && ParseServiceAudio(event.audio, call, pcm))
-				handler(service, call, pcm);
+				handler(service, login, call, pcm);
 		}
 		else
 		{
@@ -460,7 +464,7 @@ void CServiceHub::Handle(const SEvent &event)
 			const Handler handler = it != m_Handlers.end() ? it->second : nullptr;
 			lock.unlock();
 			if (handler)
-				handler(service, event.message);
+				handler(service, login, event.message);
 		}
 	}
 	catch (const nlohmann::json::exception &)
@@ -468,7 +472,7 @@ void CServiceHub::Handle(const SEvent &event)
 		nlohmann::json error = { { "type", "error" }, { "reason", type + ": a field of the wrong type" } };
 		if (event.message.is_object() && event.message.contains("ref"))
 			error["ref"] = event.message["ref"];
-		Send(service.id, error);
+		Send(login, error);
 	}
 	catch (const std::exception &ex)
 	{

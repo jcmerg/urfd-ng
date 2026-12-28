@@ -14,6 +14,7 @@ The number is one that no station has. M17 radios write to the Name. Then
     URFD_TOKEN=<token> python3 echo.py ws://127.0.0.1:10102/service echo
 
 A text "Test 1" to 9990100 comes back as "Echo: Test 1 (N0CALL, DMR)".
+The same text of a radio within 30 seconds counts as its repeat and gets no second answer.
 """
 import time
 

@@ -16,8 +16,8 @@ bool CServiceProtocol::Initialize(const char *, const EProtocol ptype, const uin
 {
 	m_ProtocolType = ptype;
 	// no program connects before the protocols are there, and the hub stops before they go
-	g_Services.SetHandler("hello", [this](const SService &s, const nlohmann::json &) { OnHello(s); });
-	g_Services.SetHandler("send_text", [this](const SService &s, const nlohmann::json &m) { OnSendText(s, m); });
+	g_Services.SetHandler("hello", [this](const SService &s, uint32_t login, const nlohmann::json &) { OnHello(s, login); });
+	g_Services.SetHandler("send_text", [this](const SService &s, uint32_t login, const nlohmann::json &m) { OnSendText(s, login, m); });
 	g_Services.SetGoneHandler([this](const SService &s) { OnGone(s); });
 	return !g_Services.IsEnabled() || Run();
 }
@@ -45,7 +45,7 @@ void CServiceProtocol::Task(void)
 ////////////////////////////////////////////////////////////////////////////////////////
 // the programs
 
-void CServiceProtocol::OnHello(const SService &service)
+void CServiceProtocol::OnHello(const SService &service, uint32_t login)
 {
 	if (!service.text && !service.voice)
 		return;
@@ -53,7 +53,7 @@ void CServiceProtocol::OnHello(const SService &service)
 	cs.SetM17(service.name);
 	// a service needs no name: no two equal clients (CClients::AddClient)
 	cs.SetDmrid(service.numbers.front(), false);
-	const auto client = std::make_shared<CServiceClient>(service, cs);
+	const auto client = std::make_shared<CServiceClient>(service, login, cs);
 	g_Reflector.GetClients()->AddClient(client);
 	m_Clients[service.id] = client;
 	g_Reflector.ReleaseClients();
@@ -64,7 +64,6 @@ void CServiceProtocol::OnGone(const SService &service)
 	const auto it = m_Clients.find(service.id);
 	if (it == m_Clients.end())
 		return;
-	it->second->SetGone();
 	g_Reflector.GetClients()->RemoveClient(it->second);
 	m_Clients.erase(it);
 	g_Reflector.ReleaseClients();
@@ -111,9 +110,8 @@ void CServiceProtocol::DeliverText(const SPrivateText &text)
 		{ "mode", r.from.dmrid ? "DMR" : "M17" },
 		{ "via", Via(*r.source) },
 		{ "auth", r.source->GetAuth(id) } };
-	const std::string &service = client.GetService().id;
-	if (client.IsGone() || !g_Services.Send(service, { { "type", "text" }, { "to", StationJson(r.to) }, { "from", from }, { "text", text.utf8 } }))
-		text.Drop("not reachable: service " + service + " is not connected");
+	if (!g_Services.Send(client.GetLogin(), { { "type", "text" }, { "to", StationJson(r.to) }, { "from", from }, { "text", text.utf8 } }))
+		text.Drop("not reachable: service " + client.GetService().id + " is not connected");
 	else
 		text.Deliver("delivered");
 }
@@ -130,7 +128,7 @@ static nlohmann::json Answer(const char *type, const nlohmann::json &ref)
 	return m;
 }
 
-void CServiceProtocol::OnSendText(const SService &service, const nlohmann::json &message)
+void CServiceProtocol::OnSendText(const SService &service, uint32_t login, const nlohmann::json &message)
 {
 	SOut out;
 	out.ref = message.value("ref", nlohmann::json());
@@ -145,7 +143,7 @@ void CServiceProtocol::OnSendText(const SService &service, const nlohmann::json 
 	{
 		auto error = Answer("error", out.ref);
 		error["reason"] = wrong;
-		g_Services.Send(service.id, error);
+		g_Services.Send(login, error);
 		return;
 	}
 	out.client = m_Clients.at(service.id);
@@ -183,13 +181,11 @@ void CServiceProtocol::SendTexts(void)
 		text.utf8 = t.text.text;
 		text.result = [client = t.client, ref = t.ref](ETextResult result, const std::string &reason)
 		{
-			if (client->IsGone())
-				return;
 			auto m = Answer("text_result", ref);
 			m["result"] = ResultName(result);
 			if (!reason.empty())
 				m["reason"] = reason;
-			g_Services.Send(client->GetService().id, m);
+			g_Services.Send(client->GetLogin(), m);
 		};
 		g_Reflector.GetClients();
 		text.route = g_Private.FindMessageTarget(text.log, t.text.from, t.text.to, t.client, 0);

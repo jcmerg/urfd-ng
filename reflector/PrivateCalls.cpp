@@ -312,12 +312,13 @@ bool CPrivateCalls::FindHeard(const SStationId &from, const SStationId &to, SPri
 	return false;
 }
 
-// a client that has the ID itself, never heard
+// a client that has the ID itself, never heard. No service: by its own number or name FindRoute
+// found it, a callsign that only the ID database links with its number is a station
 bool CPrivateCalls::FindHotspot(const SStationId &to, SPrivateRoute &route)
 {
 	for (auto &p : g_Reflector.GetProtocols())
 	{
-		if (!p->CarriesPrivate())
+		if (!p->CarriesPrivate() || EProtocol::service == p->GetProtocolType())
 			continue;
 		uint8_t slot = 0;
 		if (auto client = p->FindStation(to, slot))

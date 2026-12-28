@@ -46,19 +46,21 @@ public:
 	std::shared_ptr<const SService> Find(uint32_t number) const;
 	std::shared_ptr<const SService> Find(const std::string &name) const;
 	bool IsConnected(const std::string &id) const;
-	// false when it is not connected, or too slow, which ends its connection
-	bool Send(const std::string &id, const nlohmann::json &message);
-	bool SendAudio(const std::string &id, uint32_t call, const int16_t *pcm);	// 160 samples
+	// To the login a handler was called for, never to a later one of the same service. false
+	// when that is over, or too slow, which ends its connection
+	bool Send(uint32_t login, const nlohmann::json &message);
+	bool SendAudio(uint32_t login, uint32_t call, const int16_t *pcm);	// 160 samples
 	// for the admin socket: name, connected, rights
 	nlohmann::json GetStatus(void) const;
 
 	// At any time; nullptr takes one away. The hub checks no right: a handler looks whether
 	// the service has the one it needs. "hello" is called after a login (without the token),
 	// before anything else of that connection, the gone handler after everything else of it.
+	// login: the number of that login, for Send.
 	// A field of the wrong type (an exception of nlohmann::json) is answered with an error.
-	using Handler = std::function<void(const SService &, const nlohmann::json &)>;
+	using Handler = std::function<void(const SService &, uint32_t login, const nlohmann::json &)>;
 	void SetHandler(const std::string &type, Handler handler);
-	void SetAudioHandler(std::function<void(const SService &, uint32_t call, const int16_t *pcm)> handler);
+	void SetAudioHandler(std::function<void(const SService &, uint32_t login, uint32_t call, const int16_t *pcm)> handler);
 	void SetGoneHandler(std::function<void(const SService &)> handler);
 
 	// ---- for the listener, in its thread only
@@ -94,7 +96,7 @@ private:
 	void Thread(void);
 	void Handle(const SEvent &event);
 	bool Login(const Conn &conn, const nlohmann::json &hello);
-	bool Queue(const std::string &id, std::string &&data, bool binary);
+	bool Queue(uint32_t login, std::string &&data, bool binary);
 	// closes it with a reason; false, for Received
 	bool Refuse(const Conn &conn, uint16_t code, const char *reason);
 	// these with m_Mutex held
@@ -112,9 +114,10 @@ private:
 	nlohmann::json m_Config = nlohmann::json::object();	// the sections as read
 	std::map<std::string, std::shared_ptr<const SService>> m_Services;	// by id
 	std::map<std::string, Conn> m_Logins;	// by id, until the listener has taken note of the end
+	uint32_t m_LastLogin = 0;
 	unsigned m_Open = 0;		// connections, logged in or not
 	std::deque<SEvent> m_Events;
 	std::map<std::string, Handler> m_Handlers;
-	std::function<void(const SService &, uint32_t, const int16_t *)> m_AudioHandler;
+	std::function<void(const SService &, uint32_t, uint32_t, const int16_t *)> m_AudioHandler;
 	std::function<void(const SService &)> m_GoneHandler;
 };

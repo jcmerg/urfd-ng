@@ -56,9 +56,9 @@ private:
 
 	bool Run(void);
 	// on the hub's thread
-	void OnHello(const SService &);
+	void OnHello(const SService &, uint32_t login);
 	void OnGone(const SService &);
-	void OnSendText(const SService &, const nlohmann::json &);
+	void OnSendText(const SService &, uint32_t login, const nlohmann::json &);
 	// on this protocol's
 	void SendTexts(void);
 
