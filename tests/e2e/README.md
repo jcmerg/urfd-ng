@@ -301,6 +301,14 @@ the fixture plugins in `selftest/plugins/` (`E2E_PLUGIN_DIRS`, colon-separated p
 directories, points discovery there). It needs no Docker. `python3 -m pytest
 tools/test_ini_patch.py` (pytest on the host) tests the fragment syntax.
 
+## Checking a DMR network by hand
+
+`tools/bm_private.py --config FILE` logs in to a DMR master as a hotspot, makes a private
+call to 9990 (the parrot) and reports whether the answer came as a private call from 9990, or
+what came instead (see `-h` for the config file). It logs in to a real network, so only the
+operator runs it, by hand; no test does. `python3 -m pytest tools/test_bm_private.py` tests it
+against the simulated master, needing neither urfd nor Docker.
+
 ## Third-party material
 
 - **Speech samples** in `fixtures/`: LibriSpeech (CC BY 4.0) and Mozilla Common Voice
