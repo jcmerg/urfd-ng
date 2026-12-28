@@ -4,7 +4,7 @@
 CXX = g++
 CXXFLAGS = -O1 -W -Werror -std=c++17 -I../../reflector -I.
 
-TESTS = t_station_table t_private_pool t_slot_owner t_message_state t_dmr_relay t_dmr_data t_dmr_text t_dmr_exchange t_conn_log
+TESTS = t_station_table t_private_pool t_slot_owner t_message_state t_dmr_relay t_dmr_data t_dmr_text t_dmr_exchange t_conn_log t_private_ids
 
 all : $(TESTS)
 
@@ -37,6 +37,9 @@ t_dmr_exchange : t_dmr_exchange.cpp $(DMR_EXCHANGE) $(addprefix ../../reflector/
 
 t_conn_log : t_conn_log.cpp ../../reflector/ConnLog.h ../../reflector/PrivateCode.h check.h
 	$(CXX) $(CXXFLAGS) -o $@ t_conn_log.cpp
+
+t_private_ids : t_private_ids.cpp ../../reflector/PrivateIds.h check.h
+	$(CXX) $(CXXFLAGS) -o $@ t_private_ids.cpp
 
 # the [Private] section needs reflector/inicheck, built beforehand
 INICHECK = ../../reflector/inicheck

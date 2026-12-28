@@ -374,7 +374,8 @@ TxFreq = 439812500
 # FallbackDmrId = 1234567           # DMR ID for talkers without one (0 or omit = drop)
 # BlockProtocols = SvxReflector,YSF # block protocols bidirectionally
 # Network = brandmeister.network    # default: brandmeister.network for BM masters, else the host
-# PrivateCalls = false              # private calls and messages to and from the network, needs [Private] Enable
+# PrivateCalls = false              # private calls and messages to and from the network, needs [Private] Enable (true, false, in)
+# PrivateIds = 262993,262???        # these IDs are called through this connection, see below
 # BrandMeisterApiKey = eyJ0eXAiOiJKV1Qi...   # optional, see below
 #
 # TG mapping: TG<number> = <Module>[,TS<1|2>]
@@ -388,7 +389,7 @@ TG91 = A,TS2                        # Worldwide -> module A (primary)
 
 **FallbackDmrId**: gilt für einen Sprecher, dessen Rufzeichen keine DMR-ID hat. Ohne sie (oder 0) geht der Stream nicht an den Master.
 
-**PrivateCalls**: `true` trägt [private Rufe und Textnachrichten](#über-ein-dmr-netz) zwischen den Stationen dieses Reflektors und denen des Netzes. Ohne den Schlüssel wird ein privater Ruf vom Master verworfen.
+**PrivateCalls**: `true` trägt [private Rufe und Textnachrichten](#über-ein-dmr-netz) zwischen den Stationen dieses Reflektors und denen des Netzes. Ohne den Schlüssel wird ein privater Ruf vom Master verworfen. `in` ist wie `true`, nur werden Stationen, die urfd nicht kennt, nicht über diese Verbindung gerufen. **PrivateIds** nennt die IDs, für die das doch gilt, siehe [Über ein DMR-Netz](#über-ein-dmr-netz).
 
 **BrandMeisterApiKey** (optional; BrandMeister SelfCare → Profile → Security → API Keys): Damit gleicht urfd beim Start die statischen TGs ab (entfernt die, die nicht in der Konfiguration stehen, ergänzt fehlende), meldet eine dynamische TG bei BrandMeister als statisch an und entfernt sie dort wieder, wenn sie entfernt wird oder abläuft. Ohne ihn aktiviert urfd eine TG durch eine kurze Aussendung (Kerchunk).
 
@@ -420,7 +421,7 @@ DmrId = 123456790
 TG31665 = T,TS2
 ```
 
-- **Namen**: `[MMDVMClient.<Name>]`, der Name aus Buchstaben, Ziffern, `-` und `_`. Eine benannte Verbindung nimmt, was sie weglässt, aus `[MMDVMClient]`: Master, Port, Passwort, Rufzeichen, `FallbackDmrId`, `PrivateCalls`, `Software`, `Firmware`, die Orts- und Frequenzschlüssel, `Network` mit dem Master und in diesem Netz den `BrandMeisterApiKey` (er gilt für alle Hotspots des Kontos; BrandMeister ignoriert die TGs der Anmeldeoptionen, nur die API macht sie statisch). `LocalPort`, `BlockProtocols` und `Enable` gelten je Verbindung. Eine `DmrId` mit ein oder zwei Ziffern ist eine Endung zur `DmrId` von `[MMDVMClient]`, eine längere die ganze ID; ohne `DmrId` ist ein Name aus Ziffern die Endung (`[MMDVMClient.50]` ist Hotspot `<DmrId>50`). `[MMDVMClient]` mit eigenen TGs ist ebenfalls eine Verbindung. Die nummerierten `[MMDVMClient2]` bis `[MMDVMClient9]` gehen auch; eine Datei nutzt benannte oder nummerierte Abschnitte, nicht beides. Verbindungen hinzufügen, entfernen oder umordnen braucht einen Neustart.
+- **Namen**: `[MMDVMClient.<Name>]`, der Name aus Buchstaben, Ziffern, `-` und `_`. Eine benannte Verbindung nimmt, was sie weglässt, aus `[MMDVMClient]`: Master, Port, Passwort, Rufzeichen, `FallbackDmrId`, `PrivateCalls`, `Software`, `Firmware`, die Orts- und Frequenzschlüssel, `Network` mit dem Master und in diesem Netz `PrivateIds` und den `BrandMeisterApiKey` (er gilt für alle Hotspots des Kontos; BrandMeister ignoriert die TGs der Anmeldeoptionen, nur die API macht sie statisch). `LocalPort`, `BlockProtocols` und `Enable` gelten je Verbindung. Eine `DmrId` mit ein oder zwei Ziffern ist eine Endung zur `DmrId` von `[MMDVMClient]`, eine längere die ganze ID; ohne `DmrId` ist ein Name aus Ziffern die Endung (`[MMDVMClient.50]` ist Hotspot `<DmrId>50`). `[MMDVMClient]` mit eigenen TGs ist ebenfalls eine Verbindung. Die nummerierten `[MMDVMClient2]` bis `[MMDVMClient9]` gehen auch; eine Datei nutzt benannte oder nummerierte Abschnitte, nicht beides. Verbindungen hinzufügen, entfernen oder umordnen braucht einen Neustart.
 - **Netz**: Jede Verbindung gehört zum Netz in ihrem Schlüssel `Network`. Ohne ihn ist jeder BrandMeister-Master (`*.brandmeister.network`) `brandmeister.network`, jeder andere Master ein eigenes Netz (sein Host). `Network` setzen für zwei Master eines anderen Netzes oder für einen BrandMeister-Master, der per IP-Adresse angegeben ist.
 - **Brücken**: Ein Ruf geht nie zurück an die Verbindung, von der er kam, noch an eine andere Verbindung im selben Netz. Zwischen Netzen wird ein Modul, das beide zuordnen, verbunden; `BlockProtocols = MMDVMClient.TGIF` schaltet das für dieses Paar ab.
 - **Protokollnamen**: In `BlockProtocols` und den Admin-Befehlen `block`/`unblock` meint `MMDVMClient` jede Verbindung, der Name einer Verbindung (`MMDVMClient.TGIF`, oder `MMDVMClient1` bis `MMDVMClient9` für nummerierte; `MMDVMClient1` ist `[MMDVMClient]`) eine davon.
@@ -810,7 +811,22 @@ Stationen an anderen Protokollen und Anbindungen (D-Star, YSF, Kopplungen, Plugi
 
 Mit `PrivateCalls = true` trägt eine [`[MMDVMClient]`](#mmdvmclient)-Verbindung oder die [`[OpenBridge]`](#openbridge)-Verbindung private Rufe und Textnachrichten in ihr Netz und von dort. Ein benannter Abschnitt nimmt den Schlüssel aus `[MMDVMClient]`. Ob das Netz private Rufe zu und von einem Hotspot oder über eine OpenBridge-Verbindung weiterleitet, entscheidet das Netz; trägt der andere Server keine, geht ein Ruf hinaus und niemand hört ihn.
 
-- **Hinaus**: Eine Station, die auf diesem Reflektor nicht gefunden wird, wird über die Verbindung gerufen, auf der sie zuletzt gehört wurde (auch in einem Gruppenruf), auf diesem Zeitschlitz. Eine auf keiner gehörte wird über die erste Verbindung gerufen, die steht und `PrivateCalls` hat: die MMDVMClient-Verbindungen in der Reihenfolge der Abschnitte, auf TS2, dann OpenBridge. Die gerufene Station braucht eine DMR-ID: die gewählte oder die, die die ID-Datenbank zum Rufzeichen nennt. Ob das Netz die Station kennt, kann das Log nicht sagen.
+- **Hinaus**: Eine Station, die auf diesem Reflektor nicht gefunden wird, wird über die Verbindung gerufen, auf der sie zuletzt gehört wurde (auch in einem Gruppenruf), auf diesem Zeitschlitz. Eine auf keiner gehörte wird über die erste Verbindung gerufen, die steht und `PrivateCalls` hat: die MMDVMClient-Verbindungen in der Reihenfolge der Abschnitte, auf TS2, dann OpenBridge. `PrivateIds` und `PrivateCalls = in` ändern das, siehe unten. Die gerufene Station braucht eine DMR-ID: die gewählte oder die, die die ID-Datenbank zum Rufzeichen nennt. Ob das Netz die Station kennt, kann das Log nicht sagen.
+- **Mehrere Netze**: Ein Ruf geht über eine Verbindung hinaus, nie über eine zweite, wenn niemand antwortet. Dienstnummern (BrandMeister: 262993, 262994, ...) kennt nur ihr eigenes Netz, und urfd weiß nicht, welches das ist. Zwei Schlüssel in `[MMDVMClient]`, `[MMDVMClient.<Name>]` und `[OpenBridge]` legen es fest:
+
+  ```ini
+  [MMDVMClient.50]                    # BrandMeister
+  PrivateIds = 262993,262994,9990,262*
+  [MMDVMClient.tgif]
+  MasterAddress = tgif.example.net
+  PrivateCalls = in                   # Rufe von dort und zu Stationen, die dort gehört wurden
+  ```
+
+  - `PrivateIds` mit einer ganzen ID: Rufe und Nachrichten an sie gehen immer über diese Verbindung, egal was urfd gehört hat und auch, wenn eine Station hier die ID hat. Steht die Verbindung nicht, werden sie verworfen und gehen in kein anderes Netz.
+  - `PrivateIds` mit einem Muster, `?` für eine Ziffer und `*` am Ende für beliebig viele (`262???` hat sechs Ziffern, `262*` beginnt mit 262): nur für IDs, die nirgends gehört wurden. Sie gehen über diese Verbindung oder, solange sie nicht steht, nirgendwohin.
+  - Eine ID in mehreren Verbindungen: Eine ganze ID geht vor einem Muster, dann das Muster mit mehr Ziffern, dann die erste Verbindung, die steht.
+  - `PrivateCalls = in`: Eine nirgends bekannte ID geht nicht über diese Verbindung, außer sie steht in deren `PrivateIds`.
+  - Eine benannte Verbindung nimmt `PrivateIds` aus `[MMDVMClient]`, wenn sie im selben Netz ist. Beide Schlüssel ändert auch ein Neuladen.
 - **Herein**: Ein privater Ruf aus dem Netz geht an eine Station dieses Reflektors, gefunden wie oben, oder nirgendwohin (`not reachable`). Er kommt nie auf ein Modul, egal an welche ID: Die Nummer einer zugeordneten Sprechgruppe und die Kommandos 4000 bis 4026 bewirken nichts. Einer, der nicht übertragen wird, wird auf einer FreeDMR-Verbindung gequencht. Er geht auch nie weiter in ein Netz, auch nicht in ein anderes.
 - **Zeitschlitz** (MMDVMClient): Ein hinausgehender Ruf hat seinen Zeitschlitz der Verbindung bis 5 s nach seinem Ende. So lange geht kein Gruppenruf auf diesem Slot hinaus, ein dann noch laufender folgt danach. Während ein Gruppenruf dort hinausgeht und 5 s danach wird ein privater Ruf als besetzt verworfen. Ein Ruf vom Master bekommt seinen Slot jederzeit und beendet den privaten Ruf, der dort hinausgeht; ein privater Ruf vom Master, der verworfen wird (`not reachable`), nicht. OpenBridge hat keine Zeitschlitze: Beliebig viele private Rufe laufen gleichzeitig, neben den Gruppenrufen.
 - **Verbindung weg**: Fällt sie aus oder schaltet ein Neuladen `PrivateCalls` ab, enden die Rufe darüber. Jedes Neuladen meldet die MMDVMClient-Verbindungen neu an und beendet damit auch ihre Rufe, die über OpenBridge laufen weiter. Eine FreeDMR-Verbindung ist weg, wenn 60 s nichts kam oder die andere Seite sie gestunnt hat, eine klassische hat kein Lebenszeichen und gilt als stehend. Ein FreeDMR-Server kann einen einzelnen Ruf mit seinem Source Quench beenden.
@@ -1011,7 +1027,7 @@ sudo pkill -HUP -x urfd
 - Whitelist, Blacklist und Interlink-Datei
 - Transcodierte Module (`[Transcoder] Modules`, auch von und zu `auto`); eine tcd-Verbindung für ein nicht mehr genanntes Modul wird geschlossen
 - Modulzugang je Protokoll und verborgene Sprecher (`[Modules] Protocols<M>`, `HideUnlisted`)
-- `[Private]` außer `Channels`, siehe [Private Rufe](#private-rufe), und `PrivateCalls` der MMDVMClient-Verbindungen und von OpenBridge
+- `[Private]` außer `Channels`, siehe [Private Rufe](#private-rufe), und `PrivateCalls` und `PrivateIds` der MMDVMClient-Verbindungen und von OpenBridge
 - Die Begrenzung der Sendezeit (`[Modules] MaxTx`, `MaxTx<M>`), ab dem nächsten Durchgang
 - `[APRS]`, siehe [APRS-IS](#aprs-is)
 - Die Abschnitte der Plugins und in der Zugangsdatenbank geänderte Logins (ihr Zwischenspeicher wird geleert; `[Credentials]` selbst braucht einen Neustart)

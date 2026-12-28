@@ -1187,7 +1187,14 @@ std::shared_ptr<CClient> CMMDVMClientProtocol::MakeModuleClient(const CCallsign 
 
 void CMMDVMClientProtocol::LoadPrivateCalls(void)
 {
-	m_PrivateCalls = g_Configure.Contains(m_Keys.privatecalls) && g_Configure.GetBoolean(m_Keys.privatecalls);
+	LoadPrivateCalls(m_Keys.privatecalls, m_Keys.privatein, m_Keys.privateids);
+}
+
+void CMMDVMClientProtocol::LoadPrivateCalls(const std::string &calls, const std::string &in, const std::string &ids)
+{
+	m_PrivateIds.Set(g_Configure.Contains(ids) ? g_Configure.GetString(ids) : "");
+	m_PrivateIn = g_Configure.Contains(in) && g_Configure.GetBoolean(in);
+	m_PrivateCalls = g_Configure.Contains(calls) && g_Configure.GetBoolean(calls);
 }
 
 std::shared_ptr<CClient> CMMDVMClientProtocol::LinkClient(uint8_t &slot)

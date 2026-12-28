@@ -41,6 +41,7 @@
 #include "ExternalIp.h"
 #include "MmdvmClientConfig.h"
 #include "ProtocolNames.h"
+#include "PrivateIds.h"
 
 // ini file keywords
 #define JAUTOLINKMODULE          "AutoLinkModule"
@@ -117,6 +118,26 @@
 #define JPLUGINS                 "Plugins"
 #define JDCSCLIENT               "DCSClient"
 #define JOPENBRIDGE              "OpenBridge"
+
+// PrivateCalls of a connection to a DMR network: true, false or "in", which is true but takes
+// no station that is known nowhere
+static void setPrivateCalls(nlohmann::json &data, const std::string &value, const std::string &calls, const std::string &in)
+{
+	const bool isIn = value.size() == 2 && std::tolower((unsigned char)value[0]) == 'i' && std::tolower((unsigned char)value[1]) == 'n';
+	data[calls] = isIn || IS_TRUE(value[0]);
+	data[in] = isIn;
+}
+
+static void setPrivateIds(nlohmann::json &data, const std::string &value, const std::string &ids)
+{
+	std::vector<std::string> bad;
+	std::string list;
+	for (const auto &id : CPrivateIds::Parse(value, bad))
+		list += (list.empty() ? "" : ",") + id;
+	for (const auto &id : bad)
+		std::cerr << "ERROR: PrivateIds: " << id << " is no DMR ID and no pattern (262993, 262???, 262*), ignored" << std::endl;
+	data[ids] = list;
+}
 
 static inline void split(const std::string &s, char delim, std::vector<std::string> &v)
 {
@@ -821,7 +842,9 @@ bool CConfigure::ReadData(const std::string &path)
 				else if (0 == key.compare("Network"))
 					data[ck.network] = value;
 				else if (0 == key.compare("PrivateCalls"))
-					data[ck.privatecalls] = IS_TRUE(value[0]);
+					setPrivateCalls(data, value, ck.privatecalls, ck.privatein);
+				else if (0 == key.compare("PrivateIds"))
+					setPrivateIds(data, value, ck.privateids);
 				else if (0 == key.compare("TS1") || 0 == key.compare("TS2"))
 					data[MmdvmClientPrefix(cliInstance) + key] = value;	// the modules' talkgroups on this timeslot, resolved below
 				else if (0 == key.compare(0, 2, "TG"))
@@ -882,7 +905,9 @@ bool CConfigure::ReadData(const std::string &path)
 				else if (0 == key.compare("Network"))
 					data[ok.network] = value;
 				else if (0 == key.compare("PrivateCalls"))
-					data[ok.privatecalls] = IS_TRUE(value[0]);
+					setPrivateCalls(data, value, ok.privatecalls, ok.privatein);
+				else if (0 == key.compare("PrivateIds"))
+					setPrivateIds(data, value, ok.privateids);
 				else if (0 == key.compare("TGs"))
 					data["obpAutoTGs"] = value;	// auto: every module with a talkgroup, resolved below
 				else if (0 == key.compare("Modules"))
@@ -1921,9 +1946,15 @@ bool CConfigure::ReadData(const std::string &path)
 				data[ck.network] = data[base.network];
 			for (const auto &[own, shared] : { std::pair<std::string, std::string>{ ck.address, base.address }, { ck.port, base.port },
 					{ ck.password, base.password }, { ck.callsign, base.callsign }, { ck.fallbackdmrid, base.fallbackdmrid },
-					{ ck.software, base.software }, { ck.firmware, base.firmware }, { ck.privatecalls, base.privatecalls } })
+					{ ck.software, base.software }, { ck.firmware, base.firmware }, { ck.privatecalls, base.privatecalls }, { ck.privatein, base.privatein } })
 				if (!data.contains(own) && data.contains(shared))
 					data[own] = data[shared];
+			// numbers of a network's services: only for a connection in the same one
+			auto network = [&](const SJsonKeys::MMDVMCLIENT &k) {
+				return MmdvmClientNetwork(data.contains(k.network) ? GetString(k.network) : "", data.contains(k.address) ? GetString(k.address) : "");
+			};
+			if (!data.contains(ck.privateids) && data.contains(base.privateids) && network(ck) == network(base))
+				data[ck.privateids] = data[base.privateids];
 			const std::string suffixKey = MmdvmClientPrefix(n) + "DmrIdSuffix";
 			std::string suffix;
 			if (data.contains(suffixKey))
@@ -2013,6 +2044,8 @@ bool CConfigure::ReadData(const std::string &path)
 				continue;	// only the shared settings of the named ones
 			if (!isDefined(ErrorLevel::mild, name, JENABLE, ck.enable, rval) || !GetBoolean(ck.enable))
 				continue;
+			if (data.contains(ck.privateids) && !(data.contains(ck.privatecalls) && GetBoolean(ck.privatecalls)))
+				std::cerr << "WARNING: [" << name << "] PrivateIds does nothing without PrivateCalls" << std::endl;
 			isDefined(ErrorLevel::fatal, name, "MasterAddress", ck.address, rval);
 			isDefined(ErrorLevel::fatal, name, "MasterPort", ck.port, rval);
 			isDefined(ErrorLevel::fatal, name, "DmrId", ck.dmrid, rval);
@@ -2053,6 +2086,8 @@ bool CConfigure::ReadData(const std::string &path)
 		// off without the section, as [MMDVM]: no warning for its Enable then
 		if (data.contains(ok.enable) && data[ok.enable].is_boolean() && GetBoolean(ok.enable))
 		{
+			if (data.contains(ok.privateids) && !(data.contains(ok.privatecalls) && GetBoolean(ok.privatecalls)))
+				std::cerr << "WARNING: [" << JOPENBRIDGE << "] PrivateIds does nothing without PrivateCalls" << std::endl;
 			isDefined(ErrorLevel::fatal, JOPENBRIDGE, "TargetAddress", ok.address, rval);
 			isDefined(ErrorLevel::fatal, JOPENBRIDGE, "TargetPort", ok.port, rval);
 			isDefined(ErrorLevel::fatal, JOPENBRIDGE, "NetworkId", ok.networkid, rval);

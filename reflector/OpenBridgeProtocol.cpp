@@ -474,8 +474,8 @@ void COpenBridgeProtocol::DropPrivate(const CBuffer &dmrd, const char *why)
 
 void COpenBridgeProtocol::LoadPrivateCalls(void)
 {
-	const auto &key = g_Keys.openbridge.privatecalls;
-	m_PrivateCalls = g_Configure.Contains(key) && g_Configure.GetBoolean(key);
+	const auto &ok = g_Keys.openbridge;
+	CMMDVMClientProtocol::LoadPrivateCalls(ok.privatecalls, ok.privatein, ok.privateids);
 }
 
 std::shared_ptr<CClient> COpenBridgeProtocol::LinkClient(uint8_t &slot)

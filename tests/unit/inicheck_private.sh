@@ -85,6 +85,22 @@ expect_not link_named "ERROR" "$out"
 expect link_named 'PrivateCalls": true' "$out"
 expect link_named 'PrivateCalls": false' "$out"
 
+# in: private calls, but no unknown stations; both keys go to a named one together
+out=$(links_ini "$login|PrivateCalls = In|[MMDVMClient.01]|TG91 = A|[MMDVMClient.02]|TG92 = A|PrivateCalls = true")
+expect_not link_in "ERROR" "$out"
+expect link_in '"mmdvmcli2PrivateCalls": true' "$out"
+expect link_in '"mmdvmcli2PrivateIn": true' "$out"
+expect link_in '"mmdvmcli3PrivateIn": false' "$out"
+
+# PrivateIds: a named one in the same network takes them, one in another does not
+out=$(links_ini "$login|PrivateCalls = true|PrivateIds = 262993, 262???,26*3|[MMDVMClient.01]|TG91 = A|[MMDVMClient.02]|TG92 = A|MasterAddress = 192.0.2.3")
+expect ids "PrivateIds: 26\*3 is no DMR ID" "$out"
+expect ids '"mmdvmcli2PrivateIds": "262993,262???"' "$out"
+expect_not ids '"mmdvmcli3PrivateIds"' "$out"
+expect_not ids "does nothing without PrivateCalls" "$out"
+out=$(links_ini "$login|TG91 = A|PrivateIds = 262993")
+expect ids_off "PrivateIds does nothing without PrivateCalls" "$out"
+
 # the same of [OpenBridge]
 obp="[OpenBridge]|Enable = true|TargetAddress = obp.example.net|TargetPort = 62035|NetworkId = 1234567|Passphrase = x|TG91 = A"
 out=$(links_ini "$obp")
@@ -94,6 +110,10 @@ out=$(links_ini "$obp|PrivateCalls = true")
 expect_not obp_on "ERROR" "$out"
 expect_not obp_on "Unexpected parameter" "$out"
 expect obp_on '"obpPrivateCalls": true' "$out"
+out=$(links_ini "$obp|PrivateCalls = in|PrivateIds = 262*")
+expect_not obp_ids "ERROR" "$out"
+expect obp_ids '"obpPrivateIn": true' "$out"
+expect obp_ids '"obpPrivateIds": "262*"' "$out"
 
 # the example is untouched by a section that is not there
 sed -e 's/^Callsign = URF???/Callsign = URF001/' -e 's/^IPv4Binding = .*/&\nIPv4External = 192.0.2.1/' "$EXAMPLE" > "$TMP/urfd.ini"
