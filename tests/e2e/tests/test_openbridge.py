@@ -36,7 +36,7 @@ import pytest
 import audio
 import floors
 from base import Admin, env_host
-from clients.dmr import MMDVMClient, data_message, encode_pcm
+from clients.dmr import MMDVMClient, data_message, encode_pcm, split_voice_burst
 from clients.dmr_master import DmrMaster
 from clients.dstar import DExtraClient
 from clients.openbridge import OBPPeer, CLASSIC, FREEDMR, key20, sha1
@@ -885,13 +885,19 @@ def assert_out(packets, src, dst, frames):
     assert [d[4] for d in packets] == [i & 0xFF for i in range(len(packets))]
 
 
+def assert_speech(pcm, heard):
+    """what arrived is this speech, as good as test_link_out of test_private_links.py wants it"""
+    assert audio.quality(pcm, heard, "private")["pesq"] >= loopback_pesq(pcm) - floors.get("dmr_loopback_margin")
+
+
 @private_phase
 @pytest.mark.needs_ambe
 def test_private_out(private_link):
     """A station known nowhere is called through the link: whole, with the caller's hotspot
     as the source repeater."""
     with LinkAir("out", private_link) as air:
-        sent = call(air.alice, NINA, speech(3))["sent_frames"]
+        pcm = speech(6)
+        sent = call(air.alice, NINA, pcm)["sent_frames"]
         air.quiet(air.link)
         assert_private(air, (ALICE, NINA), {air.link: 1})
         s = air.heard(air.link)[0]
@@ -907,6 +913,7 @@ def test_private_out(private_link):
         started, ended = air.private_log()
         assert "MMDVM -> OpenBridge from DL1AAA (1234001) to DL1NNN (1234014) started, transcoded" in started, started
         assert " ended after " in ended, ended
+        assert_speech(pcm, air.pcm(air.link))
 
 
 @private_phase
@@ -916,8 +923,9 @@ def test_private_in(private_link, slot_bit):
     """A call from the link, also from an end that leaves the timeslot bit in it."""
     with LinkAir(f"in_{slot_bit}", private_link) as air:
         air.link.slot_bit = slot_bit
+        pcm = speech(6)
         try:
-            sent = call(air.link, BOB, speech(2), src=PAUL, slot=2)["sent_frames"]
+            sent = call(air.link, BOB, pcm, src=PAUL, slot=2)["sent_frames"]
         finally:
             air.link.slot_bit = False
         air.quiet(air.bob)
@@ -930,6 +938,7 @@ def test_private_in(private_link, slot_bit):
         air.refused()
         started, _ = air.private_log()
         assert "OpenBridge -> MMDVM from DL1PPP (1234016) to DL1BBB (1234002) started" in started, started
+        assert_speech(pcm, air.pcm(air.bob))
 
 
 @private_phase
@@ -948,11 +957,12 @@ def test_private_answer(private_link):
 @private_phase
 @pytest.mark.needs_ambe
 def test_private_at_once(private_link):
-    """Two calls out and one in, at the same time."""
+    """Two calls out and one in, at the same time, each with its own speech."""
     with LinkAir("at_once", private_link) as air:
-        sent = len(encode_pcm(speech(3)))
-        calls = [background(call, air.alice, NINA, speech(3)), background(call, air.carol, OTTO, speech(3)),
-                 background(call, air.link, BOB, speech(3), src=PAUL)]
+        alice, carol, paul = (speech(6, name) for name in ("en_male", "de_female", "en_female"))
+        sent = len(encode_pcm(alice))
+        calls = [background(call, air.alice, NINA, alice), background(call, air.carol, OTTO, carol),
+                 background(call, air.link, BOB, paul, src=PAUL)]
         for t in calls:
             t.join()
         air.quiet(air.bob, air.link)
@@ -961,8 +971,10 @@ def test_private_at_once(private_link):
         assert_private(air, (ALICE, CAROL, NINA, OTTO, PAUL, BOB), {air.bob: 1, air.link: len(air.heard(air.link))})
         assert_call(air.heard(air.bob)[0], PAUL, BOB, sent)
         assert len(out) == 2
-        for packets, stations in zip(sorted(out, key=lambda p: p[0][5:8]), ((ALICE, NINA), (CAROL, OTTO))):
+        for packets, stations, pcm in zip(sorted(out, key=lambda p: p[0][5:8]), ((ALICE, NINA), (CAROL, OTTO)), (alice, carol)):
             assert_out(packets, *stations, sent)
+            assert_speech(pcm, audio.decode("dmr", [f for d in packets[1:-1] for f in split_voice_burst(d[20:53])[0]]))
+        assert_speech(paul, air.pcm(air.bob))
         assert len(air.private_log()) == 6, air.private_log()
         air.refused()
 
@@ -978,6 +990,22 @@ def test_private_undeliverable(private_link, to):
         assert_private(air, (PAUL, to))
         assert len(dropped(air, "not reachable")) == 1 == len(air.private_log()), air.private_log()
         air.refused(to)
+
+
+@phase("py-private-freedmr")
+@pytest.mark.needs_ambe
+def test_private_hops(private_link):
+    """Too many hops: one line that has both stations, one quench."""
+    with LinkAir("hops", private_link) as air:
+        air.link.hops = 20
+        try:
+            call(air.link, BOB, speech(1), src=PAUL)
+        finally:
+            air.link.hops = 0
+        time.sleep(HOLD)
+        assert_private(air, (PAUL, BOB))
+        assert len(dropped(air, "too many hops")) == 1 == len(air.private_log()), air.private_log()
+        air.refused(BOB)
 
 
 @phase("py-private-freedmr")
