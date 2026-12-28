@@ -8,52 +8,59 @@ using sec = std::chrono::seconds;
 
 static const PrivateClock::time_point now = PrivateClock::time_point(std::chrono::hours(1000));
 
-static SPoolEntry Free(bool transcoder, int closedAgo) { return { false, transcoder, now - sec(closedAgo) }; }
-static SPoolEntry Open(bool transcoder) { return { true, transcoder, now - sec(100) }; }
+static SPoolEntry Free(bool transcoder, bool kept = false, int closedAgo = 1000) { return { false, transcoder, kept, now - sec(closedAgo) }; }
+static SPoolEntry Open(bool transcoder) { return { true, transcoder, false, now - sec(100) }; }
 
 static void TranscoderWins()
 {
-	// also when the one without was closed longer ago
-	CHECK(1 == PickPrivateStream({ Free(false, 900), Free(true, 10) }, true, now));
-	CHECK(0 == PickPrivateStream({ Free(true, 10), Free(false, 900) }, true, now));
-	CHECK(1 == PickPrivateStream({ Free(false, 900), Free(true, 10) }, false, now));
+	// also over the conversation's own channel and those nobody keeps
+	CHECK(1 == PickPrivateStream({ Free(false), Free(true, true) }, true, -1));
+	CHECK(1 == PickPrivateStream({ Free(false), Free(true, true) }, true, 0));
+	CHECK(0 == PickPrivateStream({ Free(true, true), Free(false) }, true, -1));
+	CHECK(1 == PickPrivateStream({ Free(false), Free(true) }, false, 0));
 }
 
 static void WithoutTranscoder()
 {
 	// only between two of the same codec
-	CHECK(1 == PickPrivateStream({ Open(true), Free(false, 10) }, true, now));
-	CHECK(-1 == PickPrivateStream({ Open(true), Free(false, 10) }, false, now));
+	CHECK(1 == PickPrivateStream({ Open(true), Free(false) }, true, -1));
+	CHECK(-1 == PickPrivateStream({ Open(true), Free(false) }, false, 1));
 }
 
-static void LongestClosed()
+static void OwnChannel()
 {
-	CHECK(2 == PickPrivateStream({ Free(true, 10), Open(true), Free(true, 30), Free(true, 20) }, false, now));
-	CHECK(1 == PickPrivateStream({ Free(false, 10), Free(false, 30) }, true, now));
-	// one never used
-	CHECK(1 == PickPrivateStream({ Free(true, 10), { false, true, {} } }, false, now));
+	// also one closed just now
+	CHECK(2 == PickPrivateStream({ Free(true), Free(true), Free(true, true, 0) }, true, 2));
+	CHECK(1 == PickPrivateStream({ Free(true, true, 900), Free(true, true, 0) }, true, 1));
+	// taken by another call: as a new conversation
+	CHECK(1 == PickPrivateStream({ Open(true), Free(true) }, true, 0));
+	CHECK(2 == PickPrivateStream({ Open(true), Free(true, true, 900), Free(true) }, true, 0));
+	// no longer among the channels
+	CHECK(0 == PickPrivateStream({ Free(true) }, true, 5));
 }
 
-static void NotJustClosed()
+static void NewConversation()
 {
-	CHECK(-1 == PickPrivateStream({ Free(true, 1) }, true, now));
-	CHECK(0 == PickPrivateStream({ Free(true, 3) }, true, now));
-	// the one with a transcoder just closed: the call goes without
-	CHECK(1 == PickPrivateStream({ Free(true, 1), Free(false, 3) }, true, now));
+	// the first that no other keeps, whenever it was closed
+	CHECK(0 == PickPrivateStream({ Free(true, false, 0), Free(true, false, 900) }, true, -1));
+	CHECK(2 == PickPrivateStream({ Free(true, true, 900), Open(true), Free(true, false, 0), Free(true) }, false, -1));
+	// all kept: none is refused, the one closed longest ago
+	CHECK(2 == PickPrivateStream({ Free(true, true, 10), Open(true), Free(true, true, 30), Free(true, true, 20) }, false, -1));
+	CHECK(0 == PickPrivateStream({ Free(true, true, 0) }, false, -1));
 }
 
 static void None()
 {
-	CHECK(-1 == PickPrivateStream({}, true, now));
-	CHECK(-1 == PickPrivateStream({ Open(true), Open(false) }, true, now));
+	CHECK(-1 == PickPrivateStream({}, true, -1));
+	CHECK(-1 == PickPrivateStream({ Open(true), Open(false) }, true, 0));
 }
 
 int main()
 {
 	TranscoderWins();
 	WithoutTranscoder();
-	LongestClosed();
-	NotJustClosed();
+	OwnChannel();
+	NewConversation();
 	None();
 	return g_Failures ? 1 : 0;
 }

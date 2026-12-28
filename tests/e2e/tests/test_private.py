@@ -1681,7 +1681,7 @@ def test_dmr_message_off():
 # ------------------------------------------------------------------ the rest
 
 def test_channel_reused():
-    """Nine calls, more than there are channels with a tcd: each target has its caller's only."""
+    """Nine calls of two conversations: each target has its caller's only, and each conversation one channel."""
     dave = Air.hotspot(DAVE)
     with Air("channel_reused", dave) as air:
         calls = [(air.alice, ALICE, air.bob, BOB, speech(1.5)), (dave, DAVE, air.carol, CAROL, speech(1.5, "de_female"))]
@@ -1698,7 +1698,7 @@ def test_channel_reused():
                 q = audio.quality(pcm, air.pcm(rx, n))
                 assert q["env_corr"] > 0.8, (n, q)
         used = [re.search(r"Private call (P\d+)", line).group(1) for line in air.private_log() if "started" in line]
-        assert len(used) == 9 and len(set(used)) < 9, used
+        assert len(used) == 9 and len(set(used[::2])) == len(set(used[1::2])) == 1 and used[0] != used[1], used
 
 
 def test_link_commands_kept():

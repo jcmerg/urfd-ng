@@ -121,9 +121,10 @@ public:
 	std::shared_ptr<CPacketStream> Open(std::unique_ptr<CDvHeaderPacket> &, const SStationId &from, const SStationId &to, std::shared_ptr<CClient> source, uint8_t slot);
 	// from CReflector::CloseStream, after the end of the stream went out; without the clients lock
 	void Close(std::shared_ptr<CPacketStream>);
-	// of the call on this channel, also for the packets of it still queued when it
-	// closed; nullptr when its target is gone. From any thread
-	std::shared_ptr<const SPrivateRoute> GetRoute(char code) const;
+	// of the call with this stream ID on this channel, also for the packets of it still queued
+	// when it closed, and when the next call has the channel already; nullptr when its target
+	// is gone. Here and below without the ID: the call the channel had last. From any thread
+	std::shared_ptr<const SPrivateRoute> GetRoute(char code, uint16_t streamId = 0) const;
 	// the target of a message, nullptr: none (logged); no stream. With [Private] Messages on;
 	// to another protocol (the route has it) only between two with CarriesTexts, and not without
 	// text (false: it is known to have none). The target's timeslot is taken for
@@ -139,11 +140,11 @@ public:
 	void Wrote(uint32_t dmrid, EDmrTextFormat);
 	void Registered(uint32_t dmrid);
 	EDmrTextFormat TextFormatFor(uint32_t dmrid) const;
-	// ends the call on this channel at its protocol's next CheckStreamsTimeout; how is the
-	// end of the log line ("cut: encrypted"), none for one that has ended or is cut already
-	void Cut(char code, const std::string &how);
+	// ends this call at its protocol's next CheckStreamsTimeout; how is the end of the log line
+	// ("cut: encrypted"), none for one that has ended or is cut already
+	void Cut(char code, const std::string &how, uint16_t streamId = 0);
 	// the called client's own transmission has its slot: the call goes on without it. Logged once
-	void TargetTalks(char code);
+	void TargetTalks(char code, uint16_t streamId = 0);
 	// the client is about to be removed (CClients::RemoveClient calls it): the calls to
 	// it end at once, those from it at its protocol's next CheckStreamsTimeout
 	void ClientGone(const CClient &);
@@ -165,6 +166,9 @@ private:
 		std::future<void> router;
 		// the rest under m_Mutex
 		std::shared_ptr<const SPrivateRoute> route;	// kept until the next call
+		uint16_t streamId = 0;
+		std::shared_ptr<const SPrivateRoute> before;	// of the call before: packets of it may still be queued
+		uint16_t streamIdBefore = 0;
 		SStationId from, to;	// as the caller dialled
 		bool open = false;
 		bool gone = false;	// the target went: nothing goes out any more
@@ -188,8 +192,8 @@ private:
 	bool FindOnLink(const SStationId &from, const SStationId &to, const CCallsign &dialled, SPrivateRoute &route) const;
 	std::vector<uint32_t> HeardIdsOf(const CCallsign &, uint32_t client) const;
 	bool Translates(const SPrivateRoute &) const;
-	int PickStream(bool dmr, bool sameCodec) const;
-	void Reached(const SPrivateRoute &, const SStationId &from, const SStationId &to, bool ended);	// under m_Mutex
+	int PickStream(bool dmr, bool sameCodec, uint64_t pair) const;
+	void Reached(const SPrivateRoute &, const SStationId &from, const SStationId &to, bool ended, int channel);	// under m_Mutex; channel -1: a message
 
 	std::array<SChannel, kMaxPrivate> m_Channel;
 	std::atomic<bool> m_Made { false };	// the streams and routers are there

@@ -53,9 +53,9 @@ void CDmrPrivateProtocol::CheckPrivate(void)
 		const char *how = "cut: private calls were switched off";
 		for ( const auto &s : m_Streams )
 			if ( s.second->IsPrivate() )
-				g_Private.Cut(s.second->GetModule(), how);
+				g_Private.Cut(s.second->GetModule(), how, s.second->GetStreamId());
 		for ( const auto &c : m_PrivateCache )
-			g_Private.Cut(c.first, how);
+			g_Private.Cut(c.first, how, c.second.m_dvHeader.GetStreamId());
 	}
 	CheckLoneBursts();
 	CheckMessages();
@@ -72,16 +72,16 @@ void CDmrPrivateProtocol::EndPrivateCalls(const CClient &client, const std::stri
 			CutMessage(m, why);
 	for ( const auto &s : m_Streams )
 		if ( s.second->IsPrivate() && s.second->GetOwnerClient().get() == &client )
-			g_Private.Cut(s.second->GetModule(), how);
+			g_Private.Cut(s.second->GetModule(), how, s.second->GetStreamId());
 	for ( auto it = m_PrivateCache.begin(); it != m_PrivateCache.end(); )
 	{
-		const auto route = g_Private.GetRoute(it->first);
+		const auto route = g_Private.GetRoute(it->first, it->second.m_dvHeader.GetStreamId());
 		if ( !route || route->target.get() != &client )
 		{
 			it++;
 			continue;
 		}
-		g_Private.Cut(it->first, how);
+		g_Private.Cut(it->first, how, it->second.m_dvHeader.GetStreamId());
 		SendTerminator(it->second, *route);
 		it = m_PrivateCache.erase(it);
 	}
@@ -92,7 +92,7 @@ void CDmrPrivateProtocol::CutPrivateCall(uint32_t wireId, const char *why)
 {
 	for ( const auto &c : m_PrivateCache )
 		if ( c.second.m_uiWireId == wireId )
-			g_Private.Cut(c.first, std::string("cut: ") + why);
+			g_Private.Cut(c.first, std::string("cut: ") + why, c.second.m_dvHeader.GetStreamId());
 	for ( const auto &m : m_MessagesOut )
 		if ( m.streamId == wireId )
 			m.state->refused = why;
@@ -177,7 +177,7 @@ bool CDmrPrivateProtocol::OnPrivatePacketIn(const CBuffer &Buffer, const CIp &Ip
 	}
 	else if ( dataType == DMR_DT_VOICE_PI_HEADER )
 	{
-		g_Private.Cut(stream->GetModule(), "cut: encrypted");
+		g_Private.Cut(stream->GetModule(), "cut: encrypted", stream->GetStreamId());
 	}
 	else if ( std::unique_ptr<CDvFramePacket> last; IsValidDvLastFramePacket(Buffer, last, DMR_PRIVATE_CALL, sid) )
 		OnDvFramePacketIn(last, &Ip);
@@ -762,7 +762,7 @@ bool CDmrPrivateProtocol::WaitsForSlot(const CClient &client, uint8_t slot, uint
 void CDmrPrivateProtocol::HandlePrivatePacket(const CPacket &packet)
 {
 	const char code = packet.GetPacketModule();
-	const auto route = g_Private.GetRoute(code);
+	const auto route = g_Private.GetRoute(code, packet.GetStreamId());
 	if ( !route )
 	{
 		m_PrivateCache.erase(code);	// the target is gone
@@ -819,7 +819,7 @@ void CDmrPrivateProtocol::HandlePrivatePacket(const CPacket &packet)
 		}
 	}
 	else
-		g_Private.TargetTalks(code);
+		g_Private.TargetTalks(code, packet.GetStreamId());
 	// a network waits for the end of a call, unlike a hotspot that talks itself
 	const bool ends = !holds && route->target->IsLink();
 	if ( ends && !packet.IsDvHeader() )

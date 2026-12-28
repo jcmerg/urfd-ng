@@ -413,7 +413,7 @@ void CProtocol::CheckStreamsTimeout(void)
 			if ( it->second->IsPrivate() )
 			{
 				// (nothing for one that was cut: its line is out)
-				g_Private.Cut(it->second->GetModule(), "cut after " + std::to_string(it->second->GetMaxTx()) + " s (MaxTx)");
+				g_Private.Cut(it->second->GetModule(), "cut after " + std::to_string(it->second->GetMaxTx()) + " s (MaxTx)", it->second->GetStreamId());
 			}
 			else
 			{
@@ -458,7 +458,7 @@ void CProtocol::CloseStreamsOf(const CIp &Ip, bool privateOnly)
 		if ( owner && (*owner == Ip) && (!privateOnly || it->second->IsPrivate()) )
 		{
 			if ( it->second->IsPrivate() )
-				g_Private.Cut(it->second->GetModule(), "cut: the caller's client is gone");
+				g_Private.Cut(it->second->GetModule(), "cut: the caller's client is gone", it->second->GetStreamId());
 			it = CloseStreamAt(it);
 		}
 		else

@@ -490,7 +490,7 @@ void CM17Protocol::HandlePrivatePacket(const CPacket &packet)
 		cache.m_iSeqCounter = 0;
 		return;
 	}
-	const auto route = g_Private.GetRoute(code);
+	const auto route = g_Private.GetRoute(code, packet.GetStreamId());
 	if ( !route || cache.m_dvHeader.GetStreamId() != packet.GetStreamId() )
 		return;		// the target is gone
 	const uint32_t seq = cache.m_iSeqCounter++;
@@ -513,7 +513,7 @@ void CM17Protocol::HandlePrivatePacket(const CPacket &packet)
 	if ( holds )
 		Send(frame, ip);
 	else
-		g_Private.TargetTalks(code);
+		g_Private.TargetTalks(code, packet.GetStreamId());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////

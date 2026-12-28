@@ -356,7 +356,7 @@ PrivateDevices = off
 
 Ein privater Ruf wird nur in den Codec der gerufenen Seite codiert, nicht in jeden Codec wie der Stream eines Moduls. Von DMR zu DMR und von M17 zu M17 wird nichts neu codiert: Die Frames werden für die AGC decodiert, deren Gain in den Frame geht.
 
-Das [Web-Dashboard](#web-dashboard) zeigt die privaten Kanäle als eigene Gruppe unter den Modulen (benutzte Kanäle mit Codec und Pegel, die freien gezählt). Ein Klick auf einen benutzten Kanal öffnet die Karte mit den Pegelanzeigen wie bei einem Modul, mit dem Ziel des Rufs oder „level only“ (DMR zu DMR, M17 zu M17). Sie bleibt offen, auch für den nächsten Ruf auf dem Kanal, bis zum nächsten Klick. In den Vocoder-Einstellungen schaltet „Private calls use AMBE devices“ `PrivateDevices` im Betrieb um, nur mit AMBE-Kanälen; „Save“ schreibt es. `tcdmon` hat einen Block „Private calls“. Beide zeigen nicht, wer wen ruft, und ein privater Kanal hat keine Statistik-CSV.
+Das [Web-Dashboard](#web-dashboard) zeigt die privaten Kanäle als eigene Gruppe unter den Modulen (benutzte Kanäle mit Codec und Pegel, die freien gezählt). Ein Klick auf einen benutzten Kanal öffnet die Karte mit den Pegelanzeigen wie bei einem Modul, mit dem Ziel des Rufs oder „level only“ (DMR zu DMR, M17 zu M17). Sie bleibt offen, auch für den nächsten Ruf auf dem Kanal, bis zum nächsten Klick; die Rufe eines Gesprächs behalten ihren Kanal ([`[Private]`](../docs/CONFIGURATION.de.md#private-rufe)). In den Vocoder-Einstellungen schaltet „Private calls use AMBE devices“ `PrivateDevices` im Betrieb um, nur mit AMBE-Kanälen; „Save“ schreibt es. `tcdmon` hat einen Block „Private calls“. Beide zeigen nicht, wer wen ruft, und ein privater Kanal hat keine Statistik-CSV.
 
 ## AMBE-Geräte auswählen
 

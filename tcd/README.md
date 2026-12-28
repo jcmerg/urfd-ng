@@ -356,7 +356,7 @@ PrivateDevices = off
 
 A private call is coded to the codec of the called side only, not to every codec as a module's stream. From DMR to DMR and from M17 to M17 nothing is coded again: the frames are decoded for the AGC, whose gain goes into the frame.
 
-The [web dashboard](#web-dashboard) shows the private channels as a group of their own below the modules (channels in use with codec and level, the idle ones counted). A click on a channel in use opens the card with the level meters, as a module has it, with the call's target or "level only" (DMR to DMR, M17 to M17). It stays open, also for the next call on the channel, until the next click. In the vocoder settings "Private calls use AMBE devices" switches `PrivateDevices` at run time, only with AMBE channels; Save writes it. `tcdmon` has a block "Private calls". Neither shows who calls whom, and a private channel has no stats CSV.
+The [web dashboard](#web-dashboard) shows the private channels as a group of their own below the modules (channels in use with codec and level, the idle ones counted). A click on a channel in use opens the card with the level meters, as a module has it, with the call's target or "level only" (DMR to DMR, M17 to M17). It stays open, also for the next call on the channel, until the next click; the calls of a conversation keep their channel ([`[Private]`](../docs/CONFIGURATION.md#private-calls)). In the vocoder settings "Private calls use AMBE devices" switches `PrivateDevices` at run time, only with AMBE channels; Save writes it. `tcdmon` has a block "Private calls". Neither shows who calls whom, and a private channel has no stats CSV.
 
 ## Selecting the AMBE devices
 

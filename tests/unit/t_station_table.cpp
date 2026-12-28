@@ -186,6 +186,42 @@ static void Codes()
 	CHECK(ModuleLabel('B') == "B");
 }
 
+// the channel of a conversation: that of its first call, until ReplyTimeout after its last transmission
+static void Channels()
+{
+	const uint64_t AB = 11, AC = 12;
+	const SStationPlace a{1, 2, false}, b{2, 2, false}, c{3, 0, false};
+	CStationTable t;
+	CHECK(t.Channel(AB, t0) == -1 && !t.IsKept(0, t0));
+	// a message has none to keep
+	t.KeepChannel(AB, -1, a, b, t0);
+	CHECK(t.Channel(AB, t0) == -1);
+	t.KeepChannel(AB, 0, a, b, t0);
+	t.KeepChannel(AC, 1, a, c, t0);
+	CHECK(t.Channel(AB, t0) == 0 && t.Channel(AC, t0) == 1 && t.IsKept(0, t0) && t.IsKept(1, t0) && !t.IsKept(2, t0));
+	// a call that went elsewhere does not change it, nor does a message; both keep it longer
+	t.KeepChannel(AB, 5, b, a, t0 + min(9));
+	CHECK(t.Channel(AB, t0 + min(18)) == 0 && !t.IsKept(5, t0 + min(9)));
+	t.KeepChannel(AB, -1, b, a, t0 + min(18));
+	CHECK(t.Channel(AB, t0 + min(27)) == 0);
+	CHECK(t.Channel(AC, t0 + min(10)) == -1 && !t.IsKept(1, t0 + min(10)));
+	// over: the next call is a first one
+	t.KeepChannel(AB, 3, a, b, t0 + min(28));
+	CHECK(t.Channel(AB, t0 + min(28)) == 3);
+	t.Purge(t0 + min(37));
+	CHECK(t.Channel(AB, t0 + min(37)) == 3);
+	t.ClientGone(3);
+	CHECK(t.Channel(AB, t0 + min(37)) == 3);
+	t.ClientGone(2);
+	CHECK(t.Channel(AB, t0 + min(37)) == -1);
+	t.KeepChannel(AB, 3, a, b, t0);
+	t.Forget();
+	CHECK(t.Channel(AB, t0) == -1);
+	t.SetTimeouts(1440, 0);
+	t.KeepChannel(AB, 3, a, b, t0);
+	CHECK(t.Channel(AB, t0) == -1);
+}
+
 // the format a radio reads
 static void Formats()
 {
@@ -229,6 +265,7 @@ static void FormatsOldestGoes()
 
 int main()
 {
+	Channels();
 	Formats();
 	FormatsOldestGoes();
 	Moves();
