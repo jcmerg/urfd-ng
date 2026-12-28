@@ -79,7 +79,6 @@
 #define JIPV6EXTERNAL            "IPv6External"
 #define JIPCHECKURL              "IPCheckUrl"
 #define JIPCHECKINTERVAL         "IPCheckInterval"
-#define JJSONPATH                "JsonPath"
 #define JM17                     "M17"
 #define JMMDVM                   "MMDVM"
 #define JMODE                    "Mode"
@@ -113,7 +112,6 @@
 #define JPRIVATE                 "Private"
 #define JACCESS                  "Access"
 #define JWHITELISTPATH           "WhitelistPath"
-#define JXMLPATH                 "XmlPath"
 #define JYSF                     "YSF"
 #define JYSFTXRXDB               "YSF TX/RX DB"
 #define JMMDVMCLIENT             "MMDVMClient"
@@ -1151,8 +1149,6 @@ bool CConfigure::ReadData(const std::string &path)
 			case ESection::files:
 				if (0 == key.compare(JPIDPATH))
 					data[g_Keys.files.pid] = value;
-				else if (0 == key.compare(JXMLPATH) || 0 == key.compare(JJSONPATH))
-					std::cout << "INFO: line #" << counter << ": " << key << " is no longer used, the dashboard reads the WebSocket" << std::endl;
 				else if (0 == key.compare(JWHITELISTPATH))
 					data[g_Keys.files.white] = value;
 				else if (0 == key.compare(JBLACKLISTPATH))
