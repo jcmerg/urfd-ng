@@ -47,7 +47,8 @@ static const char *MayNotTalk(const SStationId &from, const CClient &source)
 	{
 	case CAccess::EAnswer::yes:     return nullptr;
 	case CAccess::EAnswer::no:      break;
-	case CAccess::EAnswer::pending: return "it is not decided yet whether the station may talk (Access)";
+	case CAccess::EAnswer::pending:
+	case CAccess::EAnswer::waiting: return "it is not decided yet whether the station may talk (Access)";
 	}
 	return "the station may not talk (Access)";
 }
@@ -298,7 +299,7 @@ void CPrivateCalls::CheckAccess(void)
 			route = ch.route;
 			from = ch.from;
 		}
-		if (CAccess::EAnswer::no != g_Access.MayTalk(CallsignOf(from), *route->source, '-'))
+		if (!CAccess::IsOver(g_Access.MayTalk(CallsignOf(from), *route->source, '-')))
 			continue;
 		std::lock_guard<std::mutex> lock(m_Mutex);
 		if (ch.route == route)

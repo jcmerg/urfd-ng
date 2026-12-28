@@ -273,8 +273,11 @@ void CYsfProtocol::ReturnDgidClients(void)
 		if ( ysf->DgidIdle() < 60.0 * m_DgidReturn )
 			continue;
 		const char home = ysf->GetHomeModule();
+		const auto may = g_Reflector.MayLinkModule(home, EProtocol::ysf) ? g_Access.MayListen(client->GetCallsign(), EProtocol::ysf, home, client->GetIp()) : CAccess::EAnswer::no;
+		if ( CAccess::IsUndecided(may) )
+			continue;	// asked again at the next look
 		ysf->ClearHome();
-		if ( !g_Reflector.MayLinkModule(home, EProtocol::ysf) || CAccess::EAnswer::yes != g_Access.MayListen(client->GetCallsign(), EProtocol::ysf, home, client->GetIp()) )
+		if ( CAccess::EAnswer::yes != may )
 			continue;
 		std::cout << "YSF: DG-ID return of " << client->GetCallsign() << " from " << client->GetReflectorModule() << " to " << home << std::endl;
 		client->SetReflectorModule(home);
@@ -313,7 +316,7 @@ void CYsfProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header, 
 					const auto may = g_Access.MayListen(client->GetCallsign(), EProtocol::ysf, newModule, Ip);
 					if (CAccess::EAnswer::yes != may)
 					{
-						if (CAccess::EAnswer::pending == may)
+						if (CAccess::IsUndecided(may))
 							client->DropStream(Header->GetStreamId());
 						g_Reflector.ReleaseClients();
 						return;

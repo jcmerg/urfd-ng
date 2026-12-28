@@ -3,8 +3,9 @@
 // AccessAnswers -- what a program decided about who may listen and talk (Access.h), and what it
 // has been asked and not answered yet
 //
-// One question for a station, a protocol and a module, and one for listening and one for
-// talking; whoever needs the same answer meanwhile gets "open". The questions and answers are
+// One question for a station, what stands behind its ID, a protocol and a module, and one for
+// listening and one for talking; whoever needs the same answer meanwhile gets "open", or
+// "waits" once the program has said that it takes longer. The questions and answers are
 // only here, nothing lists them. Pure logic: no globals, no lock, the time is passed in.
 //
 // Copyright (C) 2026
@@ -27,8 +28,9 @@ struct SAccessKey
 	std::string mode;	// protocol name
 	char module;		// '-': private calls and messages
 	bool talk;
+	std::string auth;	// of the question: somebody else may send with the same ID
 
-	bool operator<(const SAccessKey &o) const { return std::tie(who, mode, module, talk) < std::tie(o.who, o.mode, o.module, o.talk); }
+	bool operator<(const SAccessKey &o) const { return std::tie(who, mode, module, talk, auth) < std::tie(o.who, o.mode, o.module, o.talk, o.auth); }
 };
 
 class CAccessAnswers
@@ -45,8 +47,9 @@ public:
 	static constexpr auto kMaxTtl = std::chrono::hours(24);
 
 	enum class EFallback { last, deny, allow };	// last: the last answer, also after its time, else deny
-	// ask: a new question, to be sent with the ref; open: asked, the answer may still come
-	enum class EResult { yes, no, open, ask };
+	// ask: a new question, to be sent with the ref; open: asked, within the timeout; waits:
+	// the program said "wait"
+	enum class EResult { yes, no, open, waits, ask };
 	enum class EDecision { allow, deny, wait };
 
 	void SetPolicy(std::chrono::milliseconds timeout, EFallback fallback)
@@ -73,7 +76,7 @@ public:
 		if (it != m_Entries.end() && it->second.ref)
 		{
 			if (now < it->second.until)
-				return it->second.waits || now < it->second.asked + m_Timeout ? EResult::open : Fallback(it);
+				return it->second.waits ? EResult::waits : now < it->second.asked + m_Timeout ? EResult::open : Fallback(it);
 			Close(it->second.ref);
 			it = m_Entries.find(key);
 		}

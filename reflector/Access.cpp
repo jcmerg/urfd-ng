@@ -353,7 +353,9 @@ CAccess::EAnswer CAccess::MayTalk(const CCallsign &callsign, const CClient &clie
 
 CAccess::EAnswer CAccess::Ask(const SAccessWho &who, EProtocol protocol, char module, bool talk, const CClient *client)
 {
-	const SAccessKey key { who.dmrid && !who.guessed ? std::to_string(who.dmrid) : who.callsign, ModeOf(protocol), module, talk };
+	// a node of the SVXServer is asked for once it has logged in with its callsign
+	const char *auth = EProtocol::svx == protocol ? "login" : client ? client->GetAuth(who.dmrid) : "none";
+	const SAccessKey key { who.dmrid && !who.guessed ? std::to_string(who.dmrid) : who.callsign, ModeOf(protocol), module, talk, auth };
 	if (key.who.empty())
 		return EAnswer::no;
 	uint64_t ref = 0;
@@ -362,15 +364,14 @@ CAccess::EAnswer CAccess::Ask(const SAccessWho &who, EProtocol protocol, char mo
 		std::lock_guard<std::mutex> lock(m_AskMutex);
 		switch (m_Answers.Get(key, who, CAccessAnswers::Clock::now(), ref))
 		{
-		case CAccessAnswers::EResult::yes:  return EAnswer::yes;
-		case CAccessAnswers::EResult::no:   return EAnswer::no;
-		case CAccessAnswers::EResult::open: return EAnswer::pending;
-		case CAccessAnswers::EResult::ask:  break;
+		case CAccessAnswers::EResult::yes:   return EAnswer::yes;
+		case CAccessAnswers::EResult::no:    return EAnswer::no;
+		case CAccessAnswers::EResult::open:  return EAnswer::pending;
+		case CAccessAnswers::EResult::waits: return EAnswer::waiting;
+		case CAccessAnswers::EResult::ask:   break;
 		}
 		login = m_Login;
 	}
-	// a node of the SVXServer is asked for once it has logged in with its callsign
-	const char *auth = EProtocol::svx == protocol ? "login" : client ? client->GetAuth(who.dmrid) : "none";
 	const nlohmann::json from = { { "id", who.dmrid }, { "call", who.callsign }, { "mode", key.mode }, { "via", CServiceProtocol::Via(protocol) }, { "auth", auth } };
 	g_Services.Send(login, { { "type", "access" }, { "ref", ref }, { "ask", talk ? "talk" : "listen" }, { "from", from }, { "module", std::string(1, module) } });
 	return EAnswer::pending;
@@ -411,7 +412,7 @@ void CAccess::OnResult(const SService &service, uint32_t login, const nlohmann::
 	}
 	if (!wrong.empty())
 		g_Services.Send(login, ServiceError(ref, wrong));
-	else if (decision != "wait")
+	else
 		Changed();
 }
 
@@ -525,7 +526,7 @@ void CAccess::Recheck(void)
 		// with the clients locked it does not close, and none opens
 		g_Reflector.GetClients();
 		const auto owner = stream ? stream->GetOwnerClient() : nullptr;
-		if (owner && stream->IsOpen() && EAnswer::no == MayTalk(stream->GetUserCallsign(), *owner, module))
+		if (owner && stream->IsOpen() && IsOver(MayTalk(stream->GetUserCallsign(), *owner, module)))
 			stream->Cut();
 		g_Reflector.ReleaseClients();
 	}

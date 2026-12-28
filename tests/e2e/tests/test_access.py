@@ -693,6 +693,51 @@ def test_revoke():
     assert 2 < cut[0] < 6, cut
 
 
+def test_revoke_wait():
+    """A program that answers wait after the revoke: who talks and who is linked is out until it says yes."""
+    waits = set()
+    with RELOAD.ini_changed(API), Links() as on, Gate(lambda m: "wait" if (m["from"]["call"], m["ask"]) in waits else "allow") as gate:
+        listener, talker, linked = joins(on, "DL1HHH", listen=True), joins(on, "DL1AAA"), joins(on, "DL1FFF")
+        heard(lambda: talker.send_pcm(speech(0.6)), listener)       # asks
+
+        def talk():
+            t = threading.Thread(target=talker.send_pcm, args=(speech(10.0),))
+            t.start()
+            time.sleep(2)
+            waits.add(("DL1AAA", "talk"))
+            gate.s.send({"type": "revoke", "who": "DL1AAA"})
+            t.join()
+        cut = heard(talk, listener)
+        waits.add(("DL1FFF", "listen"))
+        gate.s.send({"type": "revoke", "who": "DL1FFF"})
+        assert wait_for(lambda: not linked.linked, 12) and talker.linked and listener.linked
+        gate.answer(gate.questions("DL1FFF")[-1], "allow")
+        assert joins(on, "DL1FFF").linked
+    save("revoke_wait", cut)
+    assert 1 < cut[0] < 7, cut
+
+
+@pytest.mark.needs_ambe
+def test_ask_listen_while_talking():
+    """P25 has no link request: the answer about the client comes while it talks, that transmission stays out."""
+    rules = "[Access]\n+Rule20 = DL1FFF; mode=P25; modules=A; listen=ask\n"
+    with RELOAD.ini_changed(rules), Links() as on, Gate(lambda m: "wait") as gate:
+        m17 = on.m17("DL1HHH", "A", listen=True)
+        talker = on.add(P25Client(HOST, callsign="DL1FFF"))
+        assert wait_for(lambda: gate.asked)
+
+        def talk():
+            t = threading.Thread(target=talker.send_pcm, args=(speech(5.0),))
+            t.start()
+            time.sleep(1.5)
+            gate.answer(gate.asked[0], "allow")
+            t.join()
+        res = [heard(talk, m17), heard(lambda: talker.send_pcm(speech()), m17)]
+        assert [m["ask"] for m in gate.asked] == ["listen"]
+    save("ask_listen_talking", res)
+    assert res[0] == [0] and res[1][0] > 1, res
+
+
 @pytest.mark.parametrize("policy", ["last", "deny", "allow"])
 def test_program_gone(policy):
     """Answers count as long as they last, then OnTimeout."""
@@ -829,6 +874,11 @@ def test_login_svx(no_password_shown):
         assert svx_login("DL1EEE", SECRET) == "MsgError: unknown callsign"
         assert svx_login("DL1AAA", "secret") == "ok"
         assert gate.credentials == [("svx", "DL1DDD"), ("svx", "DL1EEE")]
+        # a node with a password of its own is not measured by that of its base callsign
+        gate.passwords[("svx", "DL1DDD-R")] = SECRET + "R"
+        assert svx_login("DL1DDD-R", SECRET + "R") == later
+        time.sleep(0.5)
+        assert svx_login("DL1DDD-R", SECRET + "R") == "ok"
     assert svx_login("DL1DDD", SECRET) == "ok" and svx_login("DL1FFF", SECRET) == later
 
 

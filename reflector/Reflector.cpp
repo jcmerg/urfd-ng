@@ -620,10 +620,16 @@ std::shared_ptr<CPacketStream> CReflector::OpenStream(std::unique_ptr<CDvHeaderP
 		}
 
 		// the rules of [Access]: the client on the module, and the station that talks
-		if ((' ' == target && client->IsRefused()) || client->IsDropped(DvHeader->GetStreamId()))
+		if (' ' == target && client->IsRefused())
+		{
+			// perhaps it is only not decided yet: then not from the middle on
+			client->DropStream(DvHeader->GetStreamId());
+			return nullptr;
+		}
+		if (client->IsDropped(DvHeader->GetStreamId()))
 			return nullptr;
 		const auto may = g_Access.MayTalk(DvHeader->GetMyCallsign(), *client, target);
-		if (CAccess::EAnswer::pending == may)
+		if (CAccess::IsUndecided(may))
 			client->DropStream(DvHeader->GetStreamId());
 		if (CAccess::EAnswer::yes != may)
 		{

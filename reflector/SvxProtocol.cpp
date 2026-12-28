@@ -537,12 +537,14 @@ void CSvxProtocol::OnPeerAuthResponse(uint32_t clientId, const std::vector<uint8
 	bool dbDown = false;
 	if (password.empty())
 	{
-		// not in urfd.ini, maybe in the credential database: the callsign, then its base
+		// not in urfd.ini, maybe in the credential database: the callsign, then its base. While it
+		// is not known whether the callsign has a password of its own, that of the base is not
+		// used, only looked up for the next try
 		for (const std::string &cs : { callsign, SvxExtractCallsign(callsign) })
 		{
 			SCredential cred;
 			const auto r = g_Credentials.Lookup(ECredService::svx, cs, cred);
-			if (CCredentialStore::EResult::found == r && !cred.password.empty())
+			if (!dbDown && CCredentialStore::EResult::found == r && !cred.password.empty())
 			{
 				password = cred.password;
 				break;
@@ -967,7 +969,7 @@ void CSvxProtocol::OnPeerUdpAudio(uint32_t clientId, const CBuffer &buffer)
 		if (peer.gateRefused)
 			return;
 		const auto may = MayTalk(peer, TGToModule(tg));
-		if (CAccess::EAnswer::pending == may)
+		if (CAccess::IsUndecided(may))
 		{
 			peer.undecided = true;
 			peer.undecidedTimer.start();

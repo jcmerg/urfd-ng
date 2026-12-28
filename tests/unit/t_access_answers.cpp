@@ -12,9 +12,9 @@ using namespace std::chrono_literals;
 
 static const A::Time t0 = A::Time() + 1000h;
 
-static SAccessKey Key(const std::string &who, char module = 'S', bool talk = false)
+static SAccessKey Key(const std::string &who, char module = 'S', bool talk = false, const std::string &auth = "none")
 {
-	return { who, "M17", module, talk };
+	return { who, "M17", module, talk, auth };
 }
 
 struct Asker
@@ -108,11 +108,38 @@ static void Wait()
 	q.Get(Key("A"), t0);
 	const auto ref = q.ref;
 	CHECK(q.a.Answer(ref, D::wait, 0s, t0 + 1s));
-	CHECK(R::open == q.Get(Key("A"), t0 + 9min) && !q.a.Tick(t0 + 9min));
+	CHECK(R::waits == q.Get(Key("A"), t0 + 9min) && !q.a.Tick(t0 + 9min));
 	CHECK(q.a.Answer(ref, D::wait, 0s, t0 + 9min));		// no longer for that
 	CHECK(R::ask == q.Get(Key("A"), t0 + A::kWait));
 	CHECK(q.a.Answer(q.ref, D::wait, 0s, t0 + 11min) && q.a.Answer(q.ref, D::deny, 60s, t0 + 12min));
 	CHECK(R::no == q.Get(Key("A"), t0 + 12min));
+}
+
+static void RevokeAndWait()
+{
+	// just asked again, then the program needs its time: two different things
+	Asker q;
+	const auto all = [](const SAccessWho &, char) { return true; };
+	q.Get(Key("A"), t0);
+	q.a.Answer(q.ref, D::allow, 60s, t0);
+	CHECK(q.a.Revoke(all));
+	CHECK(R::ask == q.Get(Key("A"), t0) && R::open == q.Get(Key("A"), t0));
+	CHECK(q.a.Answer(q.ref, D::wait, 0s, t0));
+	CHECK(R::waits == q.Get(Key("A"), t0) && R::waits == q.Get(Key("A"), t0 + 5s));
+	CHECK(q.a.Answer(q.ref, D::allow, 60s, t0 + 5s) && R::yes == q.Get(Key("A"), t0 + 5s));
+}
+
+static void Auth()
+{
+	// the owner of an ID and somebody who sends with it
+	Asker q;
+	const auto owner = Key("1234001", 'S', false, "login"), other = Key("1234001");
+	CHECK(R::ask == q.Get(owner, t0));
+	q.a.Answer(q.ref, D::allow, 60s, t0);
+	CHECK(R::ask == q.Get(other, t0));
+	q.a.Answer(q.ref, D::deny, 60s, t0);
+	CHECK(R::yes == q.Get(owner, t0) && R::no == q.Get(other, t0));
+	CHECK(q.a.Revoke([](const SAccessWho &w, char) { return w.callsign == "1234001"; }) && 0 == q.a.Size());
 }
 
 static void Gone()
@@ -186,6 +213,8 @@ int main()
 	Timeout();
 	Last();
 	Wait();
+	RevokeAndWait();
+	Auth();
 	Gone();
 	Revoke();
 	Limits();

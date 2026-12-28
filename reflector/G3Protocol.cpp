@@ -307,7 +307,7 @@ void CG3Protocol::ConfigTask(void)
 						break;
 					}
 				g_Reflector.ReleaseClients();
-				if (CAccess::EAnswer::pending == may)
+				if (CAccess::IsUndecided(may))
 					return;
 				if (CAccess::EAnswer::no == may)
 					Buffer.data()[3] = 0x01; // reject
@@ -573,7 +573,7 @@ void CG3Protocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header, c
 				{
 					auto new_module = rpt2.GetCSModule();
 					const auto may = m_Options.ModuleAllowed(new_module) ? g_Access.MayListen(client->GetCallsign(), EProtocol::g3, new_module, Ip) : CAccess::EAnswer::no;
-					if (CAccess::EAnswer::pending == may)
+					if (CAccess::IsUndecided(may))
 						client->DropStream(Header->GetStreamId());
 					if (CAccess::EAnswer::yes == may)
 					{

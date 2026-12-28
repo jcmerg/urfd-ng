@@ -17,7 +17,8 @@
 //   {"type":"access_result","ref":1,"decision":"allow","ttl":86400}
 //   {"type":"revoke","who":"N0CALL","module":"S"}
 // ask: listen or talk; mode: the protocol as in a rule; module "-": private calls and messages.
-// decision: allow, deny or wait (it comes later, within 10 minutes); ttl: seconds the answer
+// decision: allow, deny or wait (it comes later, within 10 minutes; meanwhile who is linked or
+// talks may no longer). An answer counts for that auth only. ttl: seconds the answer
 // counts, 10 to 86400. revoke ends the answers about who (as in a rule), without module on all of
 // them, and what is linked is asked again. Nobody waits for the program: until it has answered
 // the answer is pending, after AskTimeout and without the program it is OnTimeout's. The answers
@@ -57,9 +58,12 @@ public:
 	void Reload(void);
 	bool IsEnabled(void) const { return m_Enabled; }
 
-	// pending: the program has not answered yet. Then nothing is opened, and nothing is refused
-	// where the client tries again by itself
-	enum class EAnswer { yes, no, pending };
+	// Not decided yet: nothing is opened, and nothing is refused where the client tries again by
+	// itself. pending: just asked, who is linked or talks goes on. waiting: the program said
+	// "wait", who is linked or talks may no longer
+	enum class EAnswer { yes, no, pending, waiting };
+	static bool IsUndecided(EAnswer a) { return EAnswer::pending == a || EAnswer::waiting == a; }
+	static bool IsOver(EAnswer a) { return EAnswer::no == a || EAnswer::waiting == a; }	// for who is linked or talks
 	// From any thread, also with the clients locked; neither waits. report: a no is logged, the
 	// first of an address on a module each hour. client: the one that asks, when there is one yet
 	EAnswer MayListen(const CCallsign &, EProtocol, char module, const CIp &, bool report = true, const CClient *client = nullptr);

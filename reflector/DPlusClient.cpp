@@ -63,7 +63,7 @@ bool CDplusClient::CheckAccess(bool fresh)
 	{
 		// no log line per module: the login's refusal has one, and a transmission's
 		const auto answer = g_Access.MayListen(m_Callsign, GetProtocol(), m, m_Ip, false);
-		if (CAccess::EAnswer::no == answer || (CAccess::EAnswer::pending == answer && (fresh || !Hears(m))))
+		if (CAccess::IsOver(answer) || (CAccess::EAnswer::pending == answer && (fresh || !Hears(m))))
 			refused += m;
 		any = any || CAccess::EAnswer::no != answer;
 	}

@@ -34,8 +34,10 @@ gets in without one:
 
 It is read again when it changes, and what changed counts at once. An open question stands on the
 terminal. With --ask the station with that ID gets it as a text and answers YES 12 or NO 12. That
-counts for a day, and only from a station whose own hotspot logged in with its ID and its own
-password: anyone can send with a foreign ID. A rule in the file for that station answers it too.
+counts for a day or until this program starts again, and only from a station whose own hotspot
+logged in with its ID and its own password: anyone can send with a foreign ID. A rule in the file
+for that station answers it too. While a question is open the station is out, also one that was
+linked. "login" in a question: that hotspot is logged in with a password of its own.
 
 passwords.json, readable by you alone (chmod 600), since the logins need the passwords themselves:
 
@@ -171,7 +173,8 @@ class Gate(Service):
         self.open[self.number] = (time.monotonic(), message)
         station = message["from"]
         where = "make private calls" if message["module"] == "-" else f"{message['ask']} on {message['module']}"
-        text = f"{station['call'] or station['id']} ({station['mode']}) wants to {where}: YES {self.number} or NO {self.number}"
+        login = ", login" if station["auth"] == "login" else ""
+        text = f"{station['call'] or station['id']} ({station['mode']}{login}) wants to {where}: YES {self.number} or NO {self.number}"
         print(text, flush=True)
         if self.operator:
             self.send_text(self.operator, text)

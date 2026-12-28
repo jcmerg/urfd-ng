@@ -88,7 +88,7 @@ bool CClient::Refuses(char module, bool linked) const
 	if ( ' ' == module || IsPeer() || IsLink() )
 		return false;
 	const auto answer = g_Access.MayListen(m_Callsign, GetProtocol(), module, m_Ip, !linked, this);
-	return CAccess::EAnswer::no == answer || (CAccess::EAnswer::pending == answer && !linked);
+	return CAccess::IsOver(answer) || (CAccess::EAnswer::pending == answer && !linked);
 }
 
 bool CClient::IsNewReject(uint16_t sid)

@@ -309,7 +309,7 @@ void CNXDNProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header,
 				const auto may = g_Access.MayListen(client->GetCallsign(), EProtocol::nxdn, m, Ip);
 				if (CAccess::EAnswer::yes != may)
 				{
-					if (CAccess::EAnswer::pending == may)
+					if (CAccess::IsUndecided(may))
 						client->DropStream(Header->GetStreamId());
 					g_Reflector.ReleaseClients();
 					return;

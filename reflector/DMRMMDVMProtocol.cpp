@@ -446,7 +446,7 @@ void CDmrmmdvmProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Hea
 			{
 				// the same for one the hotspot may not listen on ([Access])
 				closedTarget = true;
-				if ( CAccess::EAnswer::pending == may )
+				if ( CAccess::IsUndecided(may) )
 					client->DropStream(Header->GetStreamId());
 			}
 			else if ( targetMod != ' ' )
