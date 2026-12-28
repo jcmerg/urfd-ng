@@ -124,11 +124,11 @@ A protocol whose clients send and take DMR bursts derives from `CDmrPrivateProto
 | `SendPrivate(dmrd, client)` | sends a packet to a client; the repeater ID in it (`SetRepeaterId`) is the protocol's to set |
 | `LogName()` | the protocol in the log |
 | `ClientAt(ip)` | the client a packet comes from; by default the protocol's client at this address |
-| `IsCommand(id)` | whether a private call to this ID links or unlinks a module and is left to the protocol; by default 4000 to 4026 and the IDs of its TG map (`DmrDstIdToModule`) |
+| `IsCommand(id)` | whether a private call to this ID links or unlinks a module and is left to the protocol; for `[MMDVM]` 4000 to 4026 and the IDs of its TG map |
 | `Heard(header, client, slot)` | a transmission was accepted; by default it calls `g_Private.Heard` |
 | `PrivateStreamId(route, id)` | the stream ID a call going out has in its packets; by default the one it has in urfd |
 
-The head of `DmrPrivate.h` says what the protocol's `Task()` and `HandleQueue()` have to call. `CarriesPrivate()` is `true` in this class, a protocol with a switch for private calls overrides it.
+The head of `DmrPrivate.h` says what the protocol's `Task()` and `HandleQueue()` have to call. `CarriesPrivate()` is `true` in this class, a protocol with a switch for private calls overrides it; switched off, no call or message begins and those under way end. `EndPrivateCalls(client, how)` ends the calls from and to one client, with their terminators, before the protocol removes it.
 
 ### Positions
 

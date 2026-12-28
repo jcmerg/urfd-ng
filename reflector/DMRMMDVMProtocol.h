@@ -110,6 +110,7 @@ protected:
 
 	// private calls (DmrPrivate.h)
 	SSlotOwner *SlotOwner(CClient &, uint8_t slot) const;
+	bool IsCommand(uint32_t dst) const;	// 4000 to 4026 and the IDs of the TG map
 	void SendPrivate(CBuffer &dmrd, CClient &);
 	std::string LogName(void) const { return "MMDVM"; }
 	void Heard(const CDvHeaderPacket &, CClient &, uint8_t slot);

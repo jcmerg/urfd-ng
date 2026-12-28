@@ -13,13 +13,18 @@
 //   at it itself
 // - HandlePrivatePacket for each packet of its queue whose module is a PrivateCode
 // - CheckPrivate once per round of its Task, after CheckStreamsTimeout
+// - EndPrivateCalls before it removes a client that is still to get the end of its calls
 // - ReceiveDS (or its own wait) with WaitTime(), so that the bursts of a text go out in time
 // - Heard for each group transmission it accepted, with the clients locked
 //
 // Timeslots: each slot (1, 2) of a client has an SSlotOwner, the client's or the protocol's own,
 // which SlotOwner returns. A protocol without timeslots, with any number of calls at once,
 // returns nullptr there and calls OnPrivatePacketIn with slots = false: its slot is 0 then,
-// nothing is ever busy and RefreshOwnCall is not needed.
+// nothing is ever busy and RefreshOwnCall is not needed. nullptr for a slot that a client with
+// timeslots does not have refuses the call.
+//
+// A protocol with a switch for private calls overrides CarriesPrivate (an atomic, other threads
+// ask it too). Off, nothing begins and what runs ends, as with [Private] Enable = false.
 //
 // Copyright (C) 2026
 // Licensed under the GNU General Public License v3 or later
@@ -115,9 +120,8 @@ protected:
 	// of this protocol there. On its own thread, with the clients locked
 	virtual std::shared_ptr<CClient> ClientAt(const CIp &) const;
 	// Whether a private call to this ID is none but a command, which links or unlinks a module:
-	// OnPrivatePacketIn leaves it to the caller. By default 4000 to 4026 and the IDs
-	// DmrDstIdToModule knows. On its own thread, without the clients lock
-	virtual bool IsCommand(uint32_t dst) const;
+	// OnPrivatePacketIn leaves it to the caller. On its own thread, without the clients lock
+	virtual bool IsCommand(uint32_t dst) const = 0;
 	// A transmission of the client was accepted, group or private: tells g_Private where its
 	// station is. On its own thread, with the clients locked
 	virtual void Heard(const CDvHeaderPacket &, CClient &, uint8_t slot);
@@ -137,6 +141,10 @@ protected:
 	void HandlePrivatePacket(const CPacket &);
 	// what ended or is due of the calls, messages and texts
 	void CheckPrivate(void);
+	// ends the private calls from and to a client: those going out get their terminators now, what
+	// is still queued of them goes nowhere. how: the end of their log lines ("cut: ..."). Without
+	// the clients lock
+	void EndPrivateCalls(const CClient &, const std::string &how);
 	int WaitTime(void) const override;
 
 	////////////////////////////////////////////////////////////////////////////////////////
@@ -154,7 +162,8 @@ protected:
 	std::unique_ptr<CDvHeaderPacket> CrackHeader(const CBuffer &, uint16_t sid, char module) const;
 	// the three frames of a voice burst; true when they hold nothing but zero bytes
 	static bool CrackVoiceBurst(const CBuffer &, uint16_t sid, std::array<std::unique_ptr<CDvFramePacket>, 3> &);
-	static bool IsValidDvLastFramePacket(const CBuffer &, std::unique_ptr<CDvFramePacket> &, uint8_t callType = DMR_GROUP_CALL);
+	// sid: of the stream it ends, 0: DmrdStreamId with the slot in the packet
+	static bool IsValidDvLastFramePacket(const CBuffer &, std::unique_ptr<CDvFramePacket> &, uint8_t callType = DMR_GROUP_CALL, uint16_t sid = 0);
 
 	// packet encoding helpers. What they encode goes through AddressTo for each client. fallbackId:
 	// the source of a caller without a DMR ID; none (0) for a private call, which always has one
@@ -183,6 +192,9 @@ protected:
 	std::mt19937 m_Rng { std::random_device{}() };	// for the protocol's thread
 
 private:
+	bool IsPrivateOn(void) const;	// [Private] and the protocol's own switch
+	bool AreMessagesOn(void) const;
+	void SendTerminator(CDmrmmdvmStreamCacheItem &, const SPrivateRoute &);
 	std::shared_ptr<CPacketStream> OpenPrivateCall(const CBuffer &, const CIp &, uint8_t slot, uint16_t sid);
 	SPrivateLog PrivateLog(const char *what, const CBuffer &) const;
 	void DropNotLoggedIn(const SPrivateLog &, const CIp &) const;

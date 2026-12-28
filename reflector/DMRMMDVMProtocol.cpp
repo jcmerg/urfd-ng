@@ -594,6 +594,11 @@ SSlotOwner *CDmrmmdvmProtocol::SlotOwner(CClient &client, uint8_t slot) const
 	return static_cast<CDmrmmdvmClient &>(client).SlotOwner(slot);
 }
 
+bool CDmrmmdvmProtocol::IsCommand(uint32_t dst) const
+{
+	return (dst >= 4000 && dst < 4027) || DmrDstIdToModule(dst) != ' ';
+}
+
 void CDmrmmdvmProtocol::SendPrivate(CBuffer &dmrd, CClient &client)
 {
 	SetRepeaterId(dmrd, static_cast<CDmrmmdvmClient &>(client).GetRawDmrId());

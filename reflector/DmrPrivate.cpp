@@ -29,9 +29,14 @@ std::shared_ptr<CClient> CDmrPrivateProtocol::ClientAt(const CIp &Ip) const
 	return g_Reflector.GetLockedClients().FindClient(Ip, m_ProtocolType);
 }
 
-bool CDmrPrivateProtocol::IsCommand(uint32_t dst) const
+bool CDmrPrivateProtocol::IsPrivateOn(void) const
 {
-	return (dst >= 4000 && dst < 4027) || DmrDstIdToModule(dst) != ' ';
+	return g_Private.IsEnabled() && CarriesPrivate();
+}
+
+bool CDmrPrivateProtocol::AreMessagesOn(void) const
+{
+	return g_Private.CarriesMessages() && CarriesPrivate();
 }
 
 void CDmrPrivateProtocol::Heard(const CDvHeaderPacket &header, CClient &client, uint8_t slot)
@@ -42,10 +47,40 @@ void CDmrPrivateProtocol::Heard(const CDvHeaderPacket &header, CClient &client, 
 
 void CDmrPrivateProtocol::CheckPrivate(void)
 {
+	if ( !CarriesPrivate() )
+	{
+		// nothing for those that are over or cut already
+		const char *how = "cut: private calls were switched off";
+		for ( const auto &s : m_Streams )
+			if ( s.second->IsPrivate() )
+				g_Private.Cut(s.second->GetModule(), how);
+		for ( const auto &c : m_PrivateCache )
+			g_Private.Cut(c.first, how);
+	}
 	CheckLoneBursts();
 	CheckMessages();
 	HandleTexts();
 	CheckExchanges();
+}
+
+void CDmrPrivateProtocol::EndPrivateCalls(const CClient &client, const std::string &how)
+{
+	for ( const auto &s : m_Streams )
+		if ( s.second->IsPrivate() && s.second->GetOwnerClient().get() == &client )
+			g_Private.Cut(s.second->GetModule(), how);
+	for ( auto it = m_PrivateCache.begin(); it != m_PrivateCache.end(); )
+	{
+		const auto route = g_Private.GetRoute(it->first);
+		if ( !route || route->target.get() != &client )
+		{
+			it++;
+			continue;
+		}
+		g_Private.Cut(it->first, how);
+		SendTerminator(it->second, *route);
+		it = m_PrivateCache.erase(it);
+	}
+	CloseStreamsOf(client.GetIp(), true);
 }
 
 bool CDmrPrivateProtocol::OnPrivatePacketIn(const CBuffer &Buffer, const CIp &Ip, bool slots)
@@ -70,7 +105,7 @@ bool CDmrPrivateProtocol::OnPrivatePacketIn(const CBuffer &Buffer, const CIp &Ip
 	// private data is a text message; without private calls it goes nowhere
 	if ( !voice && !(frameType == DMRMMDVM_FRAMETYPE_DATASYNC && dataType <= DMR_DT_TERMINATOR_WITH_LC) )
 	{
-		if ( command || (!g_Private.IsEnabled() && m_Messages.empty()) )
+		if ( command || (!IsPrivateOn() && m_Messages.empty()) )
 			return false;
 		if ( frameType == DMRMMDVM_FRAMETYPE_DATASYNC && dataType <= DMR_DT_RATE_1_DATA && dataType != DMR_DT_IDLE )
 			OnPrivateData(Buffer, Ip, slot);
@@ -90,7 +125,7 @@ bool CDmrPrivateProtocol::OnPrivatePacketIn(const CBuffer &Buffer, const CIp &Ip
 	{
 		// after the lookup: the rest of a call goes nowhere, also when a reload switched
 		// private calls off meanwhile
-		if ( !g_Private.IsEnabled() )
+		if ( !IsPrivateOn() )
 			return false;
 		if ( command )
 			return false;
@@ -118,7 +153,7 @@ bool CDmrPrivateProtocol::OnPrivatePacketIn(const CBuffer &Buffer, const CIp &Ip
 	{
 		g_Private.Cut(stream->GetModule(), "cut: encrypted");
 	}
-	else if ( std::unique_ptr<CDvFramePacket> last; IsValidDvLastFramePacket(Buffer, last, DMR_PRIVATE_CALL) )
+	else if ( std::unique_ptr<CDvFramePacket> last; IsValidDvLastFramePacket(Buffer, last, DMR_PRIVATE_CALL, sid) )
 		OnDvFramePacketIn(last, &Ip);
 	return true;
 }
@@ -163,7 +198,7 @@ std::shared_ptr<const SPrivateRoute> CDmrPrivateProtocol::RelayMessage(const CBu
 	auto it = std::find_if(m_Messages.begin(), m_Messages.end(), [&](const SMessage &m) { return m.source == client && m.slot == slot && m.src == log.from.dmrid && m.dst == log.to.dmrid; });
 	if ( it == m_Messages.end() )
 	{
-		if ( !g_Private.IsEnabled() )
+		if ( !IsPrivateOn() )
 			return nullptr;
 		m_Messages.push_back({ client, slot, log.from.dmrid, log.to.dmrid, log });
 		it = std::prev(m_Messages.end());
@@ -178,7 +213,7 @@ std::shared_ptr<const SPrivateRoute> CDmrPrivateProtocol::RelayMessage(const CBu
 	{
 		// the rest of it, or already the next packet of the two
 		const bool next = m.seen && (EDataBurst::preamble == burst.kind || EDataBurst::header == burst.kind);
-		if ( next && g_Private.IsEnabled() )
+		if ( next && IsPrivateOn() )
 		{
 			m = { client, slot, m.src, m.dst, log };
 			m.time.start();
@@ -244,7 +279,7 @@ std::shared_ptr<const SPrivateRoute> CDmrPrivateProtocol::RelayMessage(const CBu
 	else if ( !m.read )
 	{
 		const char *end = nullptr;
-		if ( !g_Private.CarriesMessages() )
+		if ( !AreMessagesOn() )
 			end = "messages were switched off";
 		else if ( !g_Reflector.GetLockedClients().IsClient(m.route->target) )
 			end = "the called station's client is gone";
@@ -421,8 +456,8 @@ std::shared_ptr<CPacketStream> CDmrPrivateProtocol::OpenPrivateCall(const CBuffe
 bool CDmrPrivateProtocol::TakePrivateSlot(CClient &client, uint8_t slot, char code, uint64_t pair, bool own)
 {
 	auto *owner = SlotOwner(client, slot);
-	if ( !owner )
-		return true;	// no slots: never busy
+	if ( !owner )	// no slots: never busy; else one it does not have
+		return 0 == slot && !SlotOwner(client, DMR_SLOT1);
 	// a message does not go into a call that runs, not even between the same two stations
 	if ( !own && kPrivateData == code && g_Private.IsOpen(owner->mod) && owner->time.time() < MMDVM_SLOT_HANGTIME )
 		return false;
@@ -473,7 +508,6 @@ void CDmrPrivateProtocol::HandlePrivatePacket(const CPacket &packet)
 		{
 			out.emplace_back();
 			EncodeLastMMDVMPacket(cache.m_dvHeader, cache.m_uiSeqId, &out.back(), dst, 0, true);
-			m_PrivateCache.erase(it);
 		}
 	}
 	if ( out.empty() )
@@ -486,17 +520,33 @@ void CDmrPrivateProtocol::HandlePrivatePacket(const CPacket &packet)
 	if ( owner && holds )
 		owner->Set(code);
 	g_Reflector.ReleaseClients();
-	if ( !holds )
+	if ( holds )
 	{
+		for ( auto &p : out )
+		{
+			AddressTo(p, route->targetSlot, dst, 0, true);
+			memcpy(p.data() + 16, &streamId, sizeof(streamId));
+			SendPrivate(p, *route->target);
+		}
+	}
+	else
 		g_Private.TargetTalks(code);
-		return;
-	}
-	for ( auto &p : out )
-	{
-		AddressTo(p, route->targetSlot, dst, 0, true);
-		memcpy(p.data() + 16, &streamId, sizeof(streamId));
-		SendPrivate(p, *route->target);
-	}
+	// a network waits for the end of a call, unlike a hotspot that talks itself
+	const bool ends = !holds && route->target->IsLink();
+	if ( ends && !packet.IsDvHeader() )
+		SendTerminator(m_PrivateCache[code], *route);
+	if ( last || ends )
+		m_PrivateCache.erase(code);
+}
+
+// the end of a call going out
+void CDmrPrivateProtocol::SendTerminator(CDmrmmdvmStreamCacheItem &cache, const SPrivateRoute &route)
+{
+	CBuffer out;
+	EncodeLastMMDVMPacket(cache.m_dvHeader, cache.m_uiSeqId, &out, route.to.dmrid, 0, true);
+	AddressTo(out, route.targetSlot, route.to.dmrid, 0, true);
+	memcpy(out.data() + 16, &cache.m_uiWireId, sizeof(cache.m_uiWireId));
+	SendPrivate(out, *route.target);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////
@@ -664,7 +714,7 @@ void CDmrPrivateProtocol::RunExchange(SExchange &e, std::vector<std::pair<CBuffe
 
 	const auto *owner = SlotOwner(*e.client, e.slot);
 	const char *why = nullptr;
-	if ( !g_Private.CarriesMessages() )
+	if ( !AreMessagesOn() )
 		why = "messages were switched off";
 	else if ( !g_Reflector.GetLockedClients().IsClient(e.client) )
 		why = "the called station's client is gone";
@@ -785,7 +835,7 @@ bool CDmrPrivateProtocol::IsDataSync(const CBuffer &Buffer, uint8_t *dmrsync)
 			(memcmp(dmrsync, g_DmrSyncBSData, sizeof(g_DmrSyncBSData)) == 0);
 }
 
-bool CDmrPrivateProtocol::IsValidDvLastFramePacket(const CBuffer &Buffer, std::unique_ptr<CDvFramePacket> &frame, uint8_t callType)
+bool CDmrPrivateProtocol::IsValidDvLastFramePacket(const CBuffer &Buffer, std::unique_ptr<CDvFramePacket> &frame, uint8_t callType, uint16_t sid)
 {
 	uint8_t tag[] = { 'D','M','R','D' };
 
@@ -815,7 +865,7 @@ bool CDmrPrivateProtocol::IsValidDvLastFramePacket(const CBuffer &Buffer, std::u
 				//uint32_t uiDstId = MAKEDWORD(MAKEWORD(Buffer.data()[10],Buffer.data()[9]),MAKEWORD(Buffer.data()[8],0));
 				//uint32_t uiRptrId = MAKEDWORD(MAKEWORD(Buffer.data()[14],Buffer.data()[13]),MAKEWORD(Buffer.data()[12],Buffer.data()[11]));
 				//uint8_t uiVoiceSeq = (Buffer.data()[15] & 0x0F);
-				uint16_t uiStreamId = DmrdStreamId(Buffer, uiSlot);
+				uint16_t uiStreamId = sid ? sid : DmrdStreamId(Buffer, uiSlot);
 
 				// the last frame: AMBE+2 silence (72 zero bits would decode as voice)
 				uint8_t ambe[9];

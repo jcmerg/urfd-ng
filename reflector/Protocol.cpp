@@ -90,7 +90,7 @@ void CProtocol::HandleTexts(void)
 	{
 		const bool there = g_Reflector.GetClients()->IsClient(text.route->target);
 		g_Reflector.ReleaseClients();
-		if (!g_Private.CarriesMessages())
+		if (!g_Private.CarriesMessages() || !CarriesPrivate())
 			text.Drop("messages were switched off");
 		else if (!there)
 			text.Drop("the called station's client is gone");
