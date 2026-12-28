@@ -116,6 +116,20 @@ A protocol that carries them:
 
 Locks: the clients first, then `g_Private`'s own mutex, never the other way round. `TakePrivateSlot` and `FindStation` run on the caller's protocol thread with the clients locked: they may use `g_Reflector.GetLockedClients()` (never `GetClients()`), constants, atomics and data under a lock of their own that is never held while waiting for the clients, and of `g_Private` only `GetRoute`, `IsOpen` and `IsEnabled`. They must not wait, all protocols wait for the clients meanwhile; they touch neither `m_Streams` nor sockets.
 
+A protocol whose clients send and take DMR bursts derives from `CDmrPrivateProtocol` (`reflector/DmrPrivate.h`) instead of `CProtocol` and gets all of this for calls and messages, as `[MMDVM]` has it: it hands over the packets that came in and those of its queue as DMRD packets of 55 bytes, and overrides these hooks. The code is in the urfd executable, a plugin includes only the header. A plugin that carries no private calls stays with `CProtocol`.
+
+| Hook | Purpose |
+|---|---|
+| `SlotOwner(client, slot)` | the `SSlotOwner` of the client's timeslot, `CDmrmmdvmClient` has them; `nullptr` for a client without timeslots, which is never busy |
+| `SendPrivate(dmrd, client)` | sends a packet to a client; the repeater ID in it (`SetRepeaterId`) is the protocol's to set |
+| `LogName()` | the protocol in the log |
+| `ClientAt(ip)` | the client a packet comes from; by default the protocol's client at this address |
+| `IsCommand(id)` | whether a private call to this ID links or unlinks a module and is left to the protocol; by default 4000 to 4026 and the IDs of its TG map (`DmrDstIdToModule`) |
+| `Heard(header, client, slot)` | a transmission was accepted; by default it calls `g_Private.Heard` |
+| `PrivateStreamId(route, id)` | the stream ID a call going out has in its packets; by default the one it has in urfd |
+
+The head of `DmrPrivate.h` says what the protocol's `Task()` and `HandleQueue()` have to call. `CarriesPrivate()` is `true` in this class, a protocol with a switch for private calls overrides it.
+
 ### Positions
 
 A position a protocol reads goes to `CUsers::Location(const SPosition &)`
