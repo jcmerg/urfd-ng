@@ -579,7 +579,7 @@ bool CPrivateCalls::Translates(const SPrivateRoute &route) const
 	if (!m_Translate || route.target->IsLink())
 		return false;
 	std::lock_guard<std::mutex> lock(m_Mutex);
-	const auto from = m_Table.TextFormat(route.from.dmrid), to = m_Table.TextFormat(route.to.dmrid);
+	const EDmrTextFormat from = m_Table.TextFormat(route.from.dmrid), to = m_Table.TextFormat(route.to.dmrid);
 	return EDmrTextFormat::unknown != from && EDmrTextFormat::unknown != to && from != to;
 }
 
@@ -614,7 +614,7 @@ std::shared_ptr<const SPrivateRoute> CPrivateCalls::FindMessageTarget(SPrivateLo
 	return route;
 }
 
-void CPrivateCalls::Wrote(uint32_t dmrid, EDmrTextFormat format)
+void CPrivateCalls::Wrote(uint32_t dmrid, const SDmrFormat &format)
 {
 	std::lock_guard<std::mutex> lock(m_Mutex);
 	m_Table.Wrote(dmrid, format);
@@ -626,11 +626,11 @@ void CPrivateCalls::Registered(uint32_t dmrid)
 	m_Table.Registered(dmrid);
 }
 
-EDmrTextFormat CPrivateCalls::TextFormatFor(uint32_t dmrid) const
+SDmrFormat CPrivateCalls::TextFormatFor(uint32_t dmrid) const
 {
 	std::lock_guard<std::mutex> lock(m_Mutex);
 	const auto format = m_Table.TextFormat(dmrid);
-	return EDmrTextFormat::unknown == format ? m_MessageFormat : format;
+	return EDmrTextFormat::unknown == format ? SDmrFormat(m_MessageFormat) : format;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////

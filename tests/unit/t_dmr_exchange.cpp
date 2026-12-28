@@ -12,7 +12,7 @@ using ms = std::chrono::milliseconds;
 
 static constexpr uint32_t RADIO = 1234567, STATION = 1234568;
 static const std::string TEXT = "Gr\xC3\xBC\xC3\x9F" "e \xF0\x9F\x98\x80";	// umlauts and an emoji
-static constexpr auto motorola = EDmrTextFormat::motorola, standard = EDmrTextFormat::standard;
+static constexpr auto motorola = EDmrTextFormat::motorola, hytera = EDmrTextFormat::hytera, standard = EDmrTextFormat::standard;
 
 // a packet that went out: when its first and last burst did, and what is in it
 struct SOut
@@ -77,7 +77,7 @@ struct SAir
 	EDmrGot AckText(const SOut &o)
 	{
 		SDmrMessage msg;
-		EncodeTmsAck(o.msg, o.text, 5, msg);
+		EncodeTextAck(o.format, o.msg, o.text, 5, msg);
 		return Radio(EncodeDmrMessage(msg, 1, 0));
 	}
 	// one that did not go out is empty
@@ -120,6 +120,37 @@ static void Sent()
 	CHECK(a.out.size() == 2 && a.ends.size() == 1);
 	CHECK(IsResponse(a.Out(1), kDmrAck, Written(motorola, "x", 5)));
 	CHECK(!a.x.IsBusy() && a.x.IsOver(a.Time()));
+}
+
+// Hytera's: its acknowledgement is waited for as Motorola's, and given to the ports of its text
+static void Hytera()
+{
+	SAir a;
+	CHECK(a.x.Send({ hytera, 4100, 5016 }, TEXT, a.Time()));
+	a.Run(2000);
+	const auto o = a.Out(0);
+	CHECK(o.format == hytera && o.text.utf8 == TEXT && o.text.number == 1022 && o.text.radioPort == 5016 && o.text.port == 4100);
+	CHECK(EDmrGot::nothing == a.Respond(o, kDmrAck));
+	CHECK(a.x.HasText());
+	// one of another text does not count
+	auto other = o;
+	other.text.number = 1021;
+	a.AckText(other);
+	CHECK(a.x.HasText());
+	a.AckText(o);
+	CHECK(!a.x.HasText());
+	a.Run(1000);
+	CHECK(a.ends.size() == 1 && End(a).second == EDmrEnd::confirmed);
+
+	SAir b;
+	SDmrMessage msg;
+	CHECK(EncodeDmrText({ hytera, 5016, 4100 }, TEXT, RADIO, STATION, 300, msg));
+	CHECK(EDmrGot::text == b.Radio(EncodeDmrMessage(msg, 1, 0)) && b.x.TextFormat() == hytera);
+	b.x.Accept(b.Time());
+	b.Run(6000);
+	const auto ack = b.Out(1);
+	CHECK(b.out.size() == 2 && IsResponse(b.Out(0), kDmrAck, msg));
+	CHECK(ack.format == hytera && ack.text.isAck && ack.text.number == 300 && ack.text.radioPort == 5016 && ack.text.port == 4100);
 }
 
 static void StandardIsOverWithTheResponse()
@@ -467,6 +498,7 @@ static void Random()
 int main()
 {
 	Sent();
+	Hytera();
 	StandardIsOverWithTheResponse();
 	NotConfirmed();
 	LateResponse();

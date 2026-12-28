@@ -79,7 +79,7 @@ static bool Unknown(const SDmrMessage &m, uint16_t port = 0)
 	return DecodeDmrText(m, t) == EDmrTextFormat::unknown && t.port == port && t.utf8.empty() && !t.isAck && !t.wantsAck;
 }
 
-static const auto standard = EDmrTextFormat::standard, motorola = EDmrTextFormat::motorola;
+static const auto standard = EDmrTextFormat::standard, motorola = EDmrTextFormat::motorola, hytera = EDmrTextFormat::hytera;
 
 static void Tms()
 {
@@ -183,6 +183,79 @@ static void DefinedShortData()
 	CHECK(Unknown(m));
 }
 
+// a datagram from 4100 to 4200, as a radio sends it (SAP 4)
+static SDmrMessage Hdap(const std::vector<uint8_t> &user)
+{
+	auto v = Hex("4500000000010000401100000a12d6870a12d6881004106800000000");
+	v[3] = uint8_t(28 + user.size());
+	v[25] = uint8_t(8 + user.size());
+	v.insert(v.end(), user.begin(), user.end());
+	return Packet(4, v);
+}
+
+static void Hytera()
+{
+	// the samples of the OK-DMR project: a text and an acknowledgement
+	const auto text = Hex("0980a10022000000010a01b2070a03640e4f004c004900560045005200200054004500530054007a03");
+	const auto ack = Hex("0980a2000d000000010a01b2070a030000003103");
+	SDmrText t;
+	CHECK(DecodeDmrText(Hdap(text), t) == hytera);
+	CHECK(t.utf8 == "OLIVER TEST" && t.wantsAck && !t.isAck && t.number == 1 && t.radioPort == 4100 && t.port == 4200);
+	CHECK(DecodeDmrText(Hdap(ack), t) == hytera && t.isAck && !t.wantsAck && t.number == 1 && t.utf8.empty());
+	// whatever the port
+	CHECK(Is(Compressed(1, text), hytera, "OLIVER TEST") && Is(Compressed(98, text), hytera, "OLIVER TEST") && Is(Compressed(5, text), hytera, "OLIVER TEST"));
+
+	const auto Changed = [&text](size_t at, uint8_t value) { auto v = text; v[at] = value; return Hdap(v); };
+	const auto Summed = [](std::vector<uint8_t> v)
+	{
+		uint8_t sum = 0;
+		for (size_t i = 1; i + 2 < v.size(); i++)
+			sum += v[i];
+		v[v.size() - 2] = uint8_t((sum ^ 0xFF) + 0x33);
+		return v;
+	};
+	CHECK(Summed(text) == text && Summed(ack) == ack);
+	// a wrong checksum, begin, end or length, another opcode
+	CHECK(Unknown(Changed(20, 0x4D), 4200) && Unknown(Changed(39, 0x7B), 4200) && Unknown(Changed(0, 8), 4200) && Unknown(Changed(40, 4), 4200));
+	auto bad = text;
+	bad[4]--;
+	CHECK(Unknown(Hdap(Summed(bad)), 4200));
+	bad = text;
+	bad[2] = 0xB1;
+	CHECK(Unknown(Hdap(Summed(bad)), 4200));
+	// cut anywhere
+	for (size_t n = 0; n < text.size(); n++)
+		CHECK(Unknown(Hdap(std::vector<uint8_t>(text.begin(), text.begin() + n)), 4200));
+	// no acknowledgement wanted
+	bad = text;
+	bad[1] = 0;
+	CHECK(DecodeDmrText(Hdap(Summed(bad)), t) == hytera && !t.wantsAck && t.utf8 == "OLIVER TEST");
+	// an option field of three bytes behind the text, and one longer than the message
+	const auto option = Hex("09c0a100150003" "12345678" "0a01b207" "0a03640e" "48006900" "aabbcc" "0003");
+	CHECK(DecodeDmrText(Hdap(Summed(option)), t) == hytera && t.utf8 == "Hi" && t.wantsAck && t.number == 0x12345678);
+	bad = option;
+	bad[6] = 8;
+	CHECK(Unknown(Hdap(Summed(bad)), 4200));
+
+	// ours, back to the ports of the radio's text
+	SDmrMessage m;
+	CHECK(EncodeDmrText({ hytera, 4100, 4200 }, GRUSS, 1234567, 1234568, 0x1255, m));
+	CHECK(m.ns == 5 && m.confirmed && m.wantsAck && m.sap == 4);
+	CHECK(DecodeDmrText(m, t) == hytera && t.utf8 == GRUSS && t.wantsAck && t.number == 0x1255 && t.radioPort == 4200 && t.port == 4100);
+	CHECK(std::vector<uint8_t>(m.data.begin() + 28, m.data.begin() + 45) == Hex("0980a1001c000012550a12d6880a12d687"));
+	SDmrMessage received = Hdap(text);
+	CHECK(DecodeDmrText(received, t) == hytera);
+	t.number = 0x12345678;
+	EncodeTextAck(hytera, received, t, 7, m);
+	CHECK(m.src == received.dst && m.dst == received.src && m.confirmed);
+	CHECK(DecodeDmrText(m, t) == hytera && t.isAck && t.number == 0x12345678 && t.radioPort == 4200 && t.port == 4100);
+	CHECK(std::vector<uint8_t>(m.data.begin() + 28, m.data.begin() + 46) == Hex("0980a2000d123456780a12d6870a12d68800"));
+	// ports that were not known
+	CHECK(EncodeDmrText({ hytera, 0, 4200 }, "x", 1, 2, 1, m) && DecodeDmrText(m, t) == hytera && t.radioPort == 4200 && t.port == 4200);
+	CHECK(EncodeDmrText(hytera, "x", 1, 2, 1, m) && DecodeDmrText(m, t) == hytera && t.radioPort == 5016 && t.port == 5016);
+	CHECK(std::string(DmrFormatName(hytera)) == "hytera" && std::string(DmrFormatName(standard)) == "standard");
+}
+
 static void Headers()
 {
 	// the ports of a compressed header: RadioFoundry, testSap3, and dmr-data.md 11.1. Both written out
@@ -260,6 +333,10 @@ static const SWhole etsiUnconfirmed = { "5b2004c851be90f08012a8634fc552182574540
 	"04cab10d12c4038442c04be11242114822102a216075308620", "4a9447149184915e198b13072bd59c942325ac090d48326260",
 	"043a436a04e01de04902a52a0958081d4f22a065c092912740", "0e933ee41dc56650bc640d018f0739acbd64206b6016c00f10" } };
 
+// as a Hytera radio set to the DMR standard sends a short text: compressed header, one block at rate 3/4
+static const SWhole etsiOneBlock = { "1b910431521b96688752ba03411500f83114ca496848ab2d80", RATE_34, {
+	"2622e2bdd2f2e27222d26e1cbefe2e12fe55d92adadb2a2bc0" } };
+
 static bool SameBursts(const SDmrMessage &m, const SWhole &w)
 {
 	const auto own = EncodeDmrMessage(m, 1, 0), want = Bursts(w);
@@ -285,6 +362,8 @@ static void WholeMessages()
 		CHECK(Feed(a, Bursts(*w)) && a.Error() == EDmrDataError::none && a.Get().wantsAck == (w == &etsi));
 		CHECK(DecodeDmrText(a.Get(), t) == standard && t.utf8 == GRUSS && !t.wantsAck && !t.isAck && t.port == 5016);
 	}
+	CHECK(Feed(a, Bursts(etsiOneBlock)) && a.Error() == EDmrDataError::none && a.Get().confirmed && a.Get().sap == 3);
+	CHECK(DecodeDmrText(a.Get(), t) == standard && t.utf8 == "Ok!" && t.radioPort == 5016 && t.port == 5016);
 	CHECK(Feed(a, Bursts(tmsAck)) && DecodeDmrText(a.Get(), t) == motorola && t.isAck && t.number == 126);
 	CHECK(a.Get().src == 1234568 && a.Get().dst == 1234567);
 
@@ -298,13 +377,13 @@ static void WholeMessages()
 	received.dst = 1234568;
 	SDmrText text;
 	text.number = 126;
-	EncodeTmsAck(received, text, 0x1256, m);
+	EncodeTextAck(motorola, received, text, 0x1256, m);
 	CHECK(m.ns == 6 && m.confirmed && m.wantsAck && SameBursts(m, tmsAck));
 	// numbers up to 31 take one byte
-	for (int number = 0; number < 128; number++)
+	for (uint32_t number = 0; number < 128; number++)
 	{
 		text.number = uint8_t(number);
-		EncodeTmsAck(received, text, 1, m);
+		EncodeTextAck(motorola, received, text, 1, m);
 		CHECK(m.data.size() == 28u + (number > 31 ? 6 : 5));
 		CHECK(DecodeDmrText(m, t) == motorola && t.isAck && t.number == number);
 	}
@@ -317,7 +396,7 @@ static void RoundTrips()
 		longest += "\xC3\xBC";
 	for (size_t i = 0; i < kDmrTextUnits / 2; i++)
 		emojis += "\xF0\x9F\x98\x80";
-	for (const auto format : { standard, motorola })
+	for (const auto format : { standard, motorola, hytera })
 	{
 		SDmrMessage m;
 		SDmrText t;
@@ -328,8 +407,8 @@ static void RoundTrips()
 				CDmrDataAssembler a;
 				CHECK(Feed(a, EncodeDmrMessage(m, 1, 16)) && a.Error() == EDmrDataError::none);
 				CHECK(DecodeDmrText(a.Get(), t) == format && t.utf8 == text);
-				CHECK(t.wantsAck == (format == motorola) && a.Get().ns == (number & 7));
-				CHECK(format != motorola || t.number == (number & 127));
+				CHECK(t.wantsAck == (format != standard) && a.Get().ns == (number & 7));
+				CHECK(format != motorola || t.number == (number & 127u));
 			}
 		CHECK(!EncodeDmrText(format, longest + "x", 1, 2, 0, m));
 		CHECK(!EncodeDmrText(format, emojis + "x", 1, 2, 0, m));
@@ -383,13 +462,16 @@ static void Random()
 	{
 		SDmrMessage m;
 		SDmrText t;
-		switch (std::rand() % 3)
+		switch (std::rand() % 4)
 		{
 		case 0:
 			m = Compressed(std::rand() % 2 ? 1 : 98, ahoj);
 			break;
 		case 1:
 			EncodeDmrText(std::rand() % 2 ? standard : motorola, GRUSS, 1, 2, uint16_t(round), m);
+			break;
+		case 2:
+			EncodeDmrText(hytera, GRUSS, 1, 2, uint16_t(round), m);
 			break;
 		default:
 			const uint8_t saps[] = { 3, 4, 10 }, formats[] = { 2, 3, 13 };
@@ -471,6 +553,7 @@ int main()
 	Tms();
 	Standard();
 	DefinedShortData();
+	Hytera();
 	Headers();
 	Kinds();
 	WholeMessages();

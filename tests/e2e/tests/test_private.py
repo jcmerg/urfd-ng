@@ -28,7 +28,7 @@ import floors
 from base import Admin, env_host, last_heard_list
 from clients.dmr import (DT_CSBK, MMDVMClient, control_burst, csbk, data_burst, data_message, data_response, encode_pcm,
                          load_dmrid, SYNC_MS_DATA)
-from clients.dmr_text import NACK_CRC, NACK_FINAL, Radio, confirmed, motorola, response, standard, tms, tms_ack, udp
+from clients.dmr_text import NACK_CRC, NACK_FINAL, Radio, confirmed, hdap, hytera, motorola, response, standard, tms, tms_ack, udp
 from clients.m17 import M17Client, crc16, encode_callsign
 from reload import Reload
 from test_ambe import api, stick, Module
@@ -38,7 +38,7 @@ OUT = "/e2e/out/results/private"
 RELOAD = Reload(os.environ.get("PRIVATE_CTL", ""))
 ALICE, BOB, CAROL, DAVE = 1234001, 1234002, 1234003, 1234004
 GRACE, HEIDI, MIKE = 1234007, 1234008, 1234013      # by M17
-IVAN, JUDY, KEN, LENA = 1234009, 1234010, 1234011, 1234012      # radios of the tests on formats alone; Ivan never writes
+FRANK, IVAN, JUDY, KEN, LENA = 1234006, 1234009, 1234010, 1234011, 1234012   # radios of the tests on formats alone; Ivan never writes
 NOBODY = 1234567
 CALLSIGNS = {i: cs for i, (cs, _) in load_dmrid().items()}
 DL1AAA, DL1BBB, DL1GGG, DL1HHH, DL1MMM = (CALLSIGNS[i] for i in (ALICE, BOB, GRACE, HEIDI, MIKE))
@@ -1225,6 +1225,29 @@ def test_dmr_message_to_m17_motorola():
         time.sleep(HOLD)
         assert len(radio.got()) == 8
         t.check([SMILE, "other"], to_m17(f"{len(SMILE)} characters, delivered"), *[to_m17(f"{len(SMILE)} characters, {AGAIN}")] * 2, to_m17("5 characters, delivered"), but=[t.air.alice])
+
+
+def test_dmr_message_to_m17_hytera():
+    """Hytera's: its acknowledgement goes to the ports the text came from and to, and so does the answer
+    from M17, in the same format."""
+    with Texts("dmr_message_to_m17_hytera", parties=(FRANK, GRACE)) as t:
+        radio = Radio(t.air.alice, GRACE, me=FRANK)
+        radio.write(SMILE, hytera, number=0x12345678, ports=(4100, 4200))
+        p, ack = radio.wait(), radio.wait()
+        assert p and (p["response"], p["ns"]) == (0x08, 0), p
+        assert ack and ack["hdap_ack"] and ack["number"] == 0x12345678 and (ack["sport"], ack["port"]) == (4200, 4100), ack
+        assert 1.5 <= ack["begin"] - p["end"] - 14 * 0.06 < 1.8, ack["begin"] - p["end"]
+        radio.respond(ack)
+        time.sleep(1)
+        sms(t.grace, CALLSIGNS[FRANK], "answer")
+        p = radio.wait()
+        assert p and p["text"] == "answer" and (p["sport"], p["port"]) == (4200, 4100), p
+        radio.respond(p)
+        time.sleep(1.5)
+        radio.send(confirmed(FRANK, GRACE, udp(FRANK, GRACE, 4200, hdap(0xA2, FRANK, GRACE, p["number"], b"\0"), 4100, net=10), 1, preambles=3))
+        assert radio.wait()["response"] == 0x08
+        time.sleep(HOLD)
+        t.check([SMILE], to_m17(f"{len(SMILE)} characters, delivered", FRANK), to_dmr(CONFIRMED, FRANK, 6), but=[t.air.alice], sender=FRANK)
 
 
 def test_dmr_message_to_m17_repeated_at_once():

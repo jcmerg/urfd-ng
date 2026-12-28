@@ -249,6 +249,12 @@ static void Formats()
 	CHECK(t.TextFormat(1234001) == motorola && t.TextFormat(1234003) == standard);
 	t.SetFormats({});
 	CHECK(t.TextFormat(1234001) == standard && t.TextFormat(1234003) == motorola);
+	// with its ports, which go with the format
+	t.Wrote(1234001, { EDmrTextFormat::hytera, 4100, 4200 });
+	const auto f = t.TextFormat(1234001);
+	CHECK(f == EDmrTextFormat::hytera && f.radioPort == 4100 && f.port == 4200);
+	t.Wrote(1234001, standard);
+	CHECK(t.TextFormat(1234001).port == 0);
 }
 
 // the oldest goes first, writing again makes it new

@@ -137,9 +137,9 @@ public:
 	bool CarriesMessages(void) const { return m_Enabled && m_Messages; }
 	// a radio wrote a text in this format, registered (CStationTable); the format for a text to
 	// it: the one known, else MessageFormat
-	void Wrote(uint32_t dmrid, EDmrTextFormat);
+	void Wrote(uint32_t dmrid, const SDmrFormat &);
 	void Registered(uint32_t dmrid);
-	EDmrTextFormat TextFormatFor(uint32_t dmrid) const;
+	SDmrFormat TextFormatFor(uint32_t dmrid) const;
 	// ends this call at its protocol's next CheckStreamsTimeout; how is the end of the log line
 	// ("cut: encrypted"), none for one that has ended or is cut already
 	void Cut(char code, const std::string &how, uint16_t streamId = 0);

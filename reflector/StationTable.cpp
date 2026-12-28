@@ -70,14 +70,14 @@ std::vector<uint32_t> CStationTable::HeardIds(uint32_t client, PrivateClock::tim
 	return ids;
 }
 
-void CStationTable::SetFormat(uint32_t dmrid, EDmrTextFormat format, bool wrote)
+void CStationTable::SetFormat(uint32_t dmrid, const SDmrFormat &format, bool wrote)
 {
 	m_Format[dmrid] = SFormat{format, wrote, m_FormatOrder++};
 	if (m_Format.size() > kMaxFormats)
 		m_Format.erase(std::min_element(m_Format.begin(), m_Format.end(), [](const auto &a, const auto &b) { return a.second.order < b.second.order; }));
 }
 
-void CStationTable::Wrote(uint32_t dmrid, EDmrTextFormat format)
+void CStationTable::Wrote(uint32_t dmrid, const SDmrFormat &format)
 {
 	SetFormat(dmrid, format, true);
 }
@@ -89,12 +89,12 @@ void CStationTable::Registered(uint32_t dmrid)
 		SetFormat(dmrid, EDmrTextFormat::motorola, false);
 }
 
-EDmrTextFormat CStationTable::TextFormat(uint32_t dmrid) const
+SDmrFormat CStationTable::TextFormat(uint32_t dmrid) const
 {
 	if (const auto set = m_SetFormat.find(dmrid); set != m_SetFormat.end())
 		return set->second;
 	const auto it = m_Format.find(dmrid);
-	return it != m_Format.end() ? it->second.format : EDmrTextFormat::unknown;
+	return it != m_Format.end() ? it->second.format : SDmrFormat();
 }
 
 void CStationTable::Forget(void)

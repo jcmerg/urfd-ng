@@ -478,7 +478,7 @@ void CDmrPrivateProtocol::NoteFormat(const SMessage &m)
 	SDmrText text;
 	const auto format = DecodeDmrText(m.data.Get(), text);
 	if ( EDmrTextFormat::unknown != format && !text.isAck && !text.utf8.empty() )
-		g_Private.Wrote(m.src, format);
+		g_Private.Wrote(m.src, { format, text.radioPort, text.port });
 	else if ( kDmrRegistrationPort == text.port )
 		g_Private.Registered(m.src);
 }
@@ -553,7 +553,9 @@ void CDmrPrivateProtocol::CheckMessages(void)
 		}
 		if ( !it->passed.empty() )
 		{
-			SendPassed(*it);
+			// not into what the same two sent before
+			if ( std::none_of(m_Messages.begin(), it, [&](const SMessage &m) { return m.src == it->src && m.dst == it->dst && !m.passed.empty(); }) )
+				SendPassed(*it);
 			it++;
 			continue;
 		}

@@ -60,9 +60,9 @@ public:
 	// for one that registered with Motorola's location service; unknown without any of these.
 	// Only those set are kept beyond the last kMaxFormats
 	void SetFormats(const std::map<uint32_t, EDmrTextFormat> &formats) { m_SetFormat = formats; }
-	void Wrote(uint32_t dmrid, EDmrTextFormat);
+	void Wrote(uint32_t dmrid, const SDmrFormat &);
 	void Registered(uint32_t dmrid);
-	EDmrTextFormat TextFormat(uint32_t dmrid) const;
+	SDmrFormat TextFormat(uint32_t dmrid) const;
 	static constexpr size_t kMaxFormats = 10000;
 	// the private channel of the first call between two stations (SPrivateRoute::pair), until
 	// ReplyTimeout after the last transmission of the two; a call that had another one does not
@@ -97,11 +97,11 @@ private:
 	};
 	struct SFormat
 	{
-		EDmrTextFormat format;
+		SDmrFormat format;
 		bool wrote;		// false: it only registered
 		uint64_t order;	// the lowest is the oldest
 	};
-	void SetFormat(uint32_t dmrid, EDmrTextFormat, bool wrote);
+	void SetFormat(uint32_t dmrid, const SDmrFormat &, bool wrote);
 	static std::string Key(const SStationId &);
 	static std::string Key(const SStationId &from, const SStationId &to) { return Key(from) + '>' + Key(to); }
 	bool Valid(const SEntry &e, PrivateClock::time_point now) const { return now - e.time < m_LocationTimeout; }

@@ -21,7 +21,7 @@ static bool WantsResponse(const SDmrMessage &msg) { return msg.confirmed || msg.
 ////////////////////////////////////////////////////////////////////////////////////////
 // a text to the radio
 
-bool CDmrExchange::Send(EDmrTextFormat format, const std::string &utf8, DmrClock::time_point now)
+bool CDmrExchange::Send(const SDmrFormat &format, const std::string &utf8, DmrClock::time_point now)
 {
 	const auto parts = SplitDmrText(utf8, kDmrTextUnits);
 	m_Parts.assign(parts.begin(), parts.end());
@@ -43,7 +43,8 @@ void CDmrExchange::NextPart(DmrClock::time_point now)
 		return;
 	}
 	m_PartIndex++;
-	m_PartNumber = m_Number++ & 0x7F;
+	m_PartNumber = (EDmrTextFormat::motorola == m_Format) ? m_Number & 0x7F : m_Number;
+	m_Number++;
 	m_PartNs = 0;
 	m_Tries = 0;
 	m_Step = EStep::due;
@@ -65,8 +66,8 @@ void CDmrExchange::Check(DmrClock::time_point now)
 	}
 }
 
-// by the response or the TMS acknowledgement, one may be lost
-void CDmrExchange::Confirmed(bool byTms, DmrClock::time_point now)
+// by the response or the text acknowledgement, one may be lost
+void CDmrExchange::Confirmed(bool byText, DmrClock::time_point now)
 {
 	if (EStep::confirmed != m_Step)
 	{
@@ -74,13 +75,13 @@ void CDmrExchange::Confirmed(bool byTms, DmrClock::time_point now)
 		if (m_Parts.empty())
 			m_End = EDmrEnd::confirmed;
 	}
-	if (byTms || EDmrTextFormat::motorola != m_Format)
+	if (byText || EDmrTextFormat::standard == m_Format)
 		NextPart(now);
 	else if (EStep::confirmed != m_Step)
 	{
-		// its TMS acknowledgement would run into the next part
+		// its text acknowledgement would run into the next part
 		m_Step = EStep::confirmed;
-		m_StepEnd = now + kDmrTmsAckTime;
+		m_StepEnd = now + kDmrTextAckTime;
 	}
 }
 
@@ -98,7 +99,7 @@ void CDmrExchange::Stop(void)
 	m_End.reset();
 	m_Bursts.clear();
 	m_Response.clear();
-	m_TmsAck.reset();
+	m_TextAck.reset();
 }
 
 std::optional<EDmrEnd> CDmrExchange::TextEnd(DmrClock::time_point now)
@@ -131,7 +132,7 @@ EDmrGot CDmrExchange::Received(const CDmrDataAssembler &packet, DmrClock::time_p
 
 	if (msg.IsResponse())
 	{
-		m_TmsAckEnd = {};
+		m_TextAckEnd = {};
 		// to a try of the text, the last one or an earlier one
 		if (m_Tries && HasText() && (m_PartNs & (1 << (msg.response & 7))))
 		{
@@ -149,7 +150,7 @@ EDmrGot CDmrExchange::Received(const CDmrDataAssembler &packet, DmrClock::time_p
 	{
 		if (WantsResponse(msg))
 			m_Response = EncodeDmrResponse(msg, kDmrAck, kColourCode, kPreambles);
-		if (m_Tries && HasText() && EDmrTextFormat::motorola == m_Format && m_Text.number == m_PartNumber)
+		if (m_Tries && HasText() && m_TextFormat == m_Format && m_Text.number == m_PartNumber)
 			Confirmed(true, now);
 		return EDmrGot::nothing;
 	}
@@ -174,11 +175,11 @@ void CDmrExchange::Answer(DmrClock::time_point now)
 {
 	if (WantsResponse(m_Received))
 		m_Response = EncodeDmrResponse(m_Received, kDmrAck, kColourCode, kPreambles);
-	m_TmsAck.reset();
+	m_TextAck.reset();
 	if (m_Text.wantsAck)
 	{
-		m_TmsAck.emplace();
-		EncodeTmsAck(m_Received, m_Text, m_Number++, *m_TmsAck);
+		m_TextAck.emplace();
+		EncodeTextAck(m_TextFormat, m_Received, m_Text, m_Number++, *m_TextAck);
 		m_Quiet = std::max(m_Quiet, now + kDmrAckGap);
 	}
 }
@@ -200,7 +201,7 @@ bool CDmrExchange::NextBurst(DmrClock::time_point now, SDmrBurst &burst, bool &f
 	if (m_Bursts.empty())
 	{
 		m_First = true;
-		m_IsPart = m_IsTmsAck = false;
+		m_IsPart = m_IsTextAck = false;
 		if (!m_Response.empty())
 		{
 			m_Bursts.assign(m_Response.begin(), m_Response.end());
@@ -208,12 +209,12 @@ bool CDmrExchange::NextBurst(DmrClock::time_point now, SDmrBurst &burst, bool &f
 		}
 		else if (now < m_Quiet)
 			return false;
-		else if (m_TmsAck)
+		else if (m_TextAck)
 		{
-			m_TmsAck->ns = m_Ns++ & 7;
-			Load(*m_TmsAck);
-			m_TmsAck.reset();
-			m_IsTmsAck = true;
+			m_TextAck->ns = m_Ns++ & 7;
+			Load(*m_TextAck);
+			m_TextAck.reset();
+			m_IsTextAck = true;
 		}
 		else if (EStep::due == m_Step)
 		{
@@ -237,8 +238,8 @@ bool CDmrExchange::NextBurst(DmrClock::time_point now, SDmrBurst &burst, bool &f
 	if (m_Bursts.empty())
 	{
 		const auto end = now + kDmrPreambleTime;
-		if (m_IsTmsAck)
-			m_TmsAckEnd = end + kDmrRetryTime;
+		if (m_IsTextAck)
+			m_TextAckEnd = end + kDmrRetryTime;
 		if (!m_IsPart)
 			m_Quiet = end + kDmrAckGap;
 		else if (EStep::sending == m_Step)
