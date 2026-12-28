@@ -145,6 +145,11 @@ protected:
 	// is still queued of them goes nowhere. how: the end of their log lines ("cut: ..."). Without
 	// the clients lock
 	void EndPrivateCalls(const CClient &, const std::string &how);
+	// ends the call that goes out with this stream ID (PrivateStreamId), nothing for one that is over
+	void CutPrivateCall(uint32_t wireId, const std::string &how);
+	bool IsPrivateOn(void) const;	// [Private] and the protocol's own switch
+	// a log line on a private packet: its two stations
+	SPrivateLog PrivateLog(const char *what, const CBuffer &) const;
 	int WaitTime(void) const override;
 
 	////////////////////////////////////////////////////////////////////////////////////////
@@ -192,11 +197,9 @@ protected:
 	std::mt19937 m_Rng { std::random_device{}() };	// for the protocol's thread
 
 private:
-	bool IsPrivateOn(void) const;	// [Private] and the protocol's own switch
 	bool AreMessagesOn(void) const;
 	void SendTerminator(CDmrmmdvmStreamCacheItem &, const SPrivateRoute &);
 	std::shared_ptr<CPacketStream> OpenPrivateCall(const CBuffer &, const CIp &, uint8_t slot, uint16_t sid);
-	SPrivateLog PrivateLog(const char *what, const CBuffer &) const;
 	void DropNotLoggedIn(const SPrivateLog &, const CIp &) const;
 	void NoteLoneBurst(const CBuffer &, const CIp &, uint8_t slot, uint32_t id);
 	void CheckLoneBursts(void);

@@ -752,7 +752,8 @@ void CMMDVMClientProtocol::OnDMRDPacketIn(const CBuffer &Buffer)
 	if (m_LinkClient && (!isDataSync || dataType == DMR_DT_VOICE_LC_HEADER || dataType == DMR_DT_TERMINATOR_WITH_LC))
 	{
 		g_Reflector.GetClients();
-		SlotOwner(*m_LinkClient, slot)->Set(m_TGMap.IsTGMapped(dstId) ? m_TGMap.TGToModule(dstId) : '?');
+		if (auto *owner = SlotOwner(*m_LinkClient, slot))
+			owner->Set(m_TGMap.IsTGMapped(dstId) ? m_TGMap.TGToModule(dstId) : '?');
 		g_Reflector.ReleaseClients();
 	}
 
@@ -879,7 +880,8 @@ void CMMDVMClientProtocol::OnDMRDVoiceHeaderIn(const CBuffer &/*Buffer*/, uint32
 		if (m_LinkClient && srcId)
 		{
 			g_Reflector.GetClients();
-			g_Private.Heard({ ResolveBaseId(srcId), "" }, *m_LinkClient, uint8_t(streamId >> 24));
+			const uint8_t slot = uint8_t(streamId >> 24);
+			g_Private.Heard({ ResolveBaseId(srcId), "" }, *m_LinkClient, SlotOwner(*m_LinkClient, slot) ? slot : 0);
 			g_Reflector.ReleaseClients();
 		}
 		// calls out of the window are of no use any more
@@ -1203,10 +1205,10 @@ void CMMDVMClientProtocol::SendPrivate(CBuffer &dmrd, CClient &)
 		Send(dmrd, m_MasterIp);
 }
 
-// the client for private calls comes with the login and goes with it
+// the client for private calls comes when the link is up and goes with it
 void CMMDVMClientProtocol::CheckLinkClient(void)
 {
-	const bool wanted = m_State == EHBState::RUNNING && m_PrivateCalls && g_Private.IsEnabled();
+	const bool wanted = IsLinkUp() && m_PrivateCalls && g_Private.IsEnabled();
 	if (wanted == bool(m_LinkClient))
 		return;
 	if (!wanted)
@@ -1220,7 +1222,7 @@ void CMMDVMClientProtocol::CheckLinkClient(void)
 	cs.SetDmrid(m_uiDmrId, false);
 	m_LinkIp = m_MasterIp;
 	CClients *clients = g_Reflector.GetClients();
-	m_LinkClient = std::make_shared<CMMDVMClientPeer>(cs, m_LinkIp, ' ', this);
+	m_LinkClient = MakeModuleClient(cs, m_LinkIp, ' ');
 	clients->AddClient(m_LinkClient);
 	g_Reflector.ReleaseClients();
 }
@@ -1244,8 +1246,8 @@ bool CMMDVMClientProtocol::TakeSlot(uint8_t slotFlag, char module)
 	g_Reflector.GetClients();
 	auto *owner = SlotOwner(*m_LinkClient, slotFlag == MMDVMCLI_FLAG_SLOT2 ? DMR_SLOT2 : DMR_SLOT1);
 	// group calls share it with each other, whatever their modules
-	const bool isFree = !owner->pair || owner->time.time() >= MMDVM_SLOT_HANGTIME;
-	if (isFree)
+	const bool isFree = !owner || !owner->pair || owner->time.time() >= MMDVM_SLOT_HANGTIME;
+	if (owner && isFree)
 		owner->Set(module);
 	g_Reflector.ReleaseClients();
 	return isFree;

@@ -881,6 +881,8 @@ bool CConfigure::ReadData(const std::string &path)
 					data[ok.blockprotocols] = value;
 				else if (0 == key.compare("Network"))
 					data[ok.network] = value;
+				else if (0 == key.compare("PrivateCalls"))
+					data[ok.privatecalls] = IS_TRUE(value[0]);
 				else if (0 == key.compare("TGs"))
 					data["obpAutoTGs"] = value;	// auto: every module with a talkgroup, resolved below
 				else if (0 == key.compare("Modules"))

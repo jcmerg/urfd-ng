@@ -56,6 +56,7 @@ PRIVATE_LINE = re.compile(r"Private (?:call(?: P\d+)?|message) (\S+) -> (\S+) fr
 PUBLIC_LINES = re.compile(
     r"MMDVM: (connect|auth|login|disconnect|config|options) |"
     r"MMDVM: call from \S+ +to TG\d+ .* without voice|"
+    r"OpenBridge: voice from |"
     r"MMDVM: \S+ +TS\d (linking|switching|unlinking|static)|"
     r"M17 (connect|disconnect) packet |M17 parrot packet |"
     r"New client |Client .* removed |Opening stream on module [A-Z] ")

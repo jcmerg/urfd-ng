@@ -340,8 +340,12 @@ void CReflector::ReloadConfig(const std::string &configPath)
 			mmdvm->LoadPrivateCalls();
 			mmdvm->RequestReconnect();
 		}
-		if (auto *obp = m_Protocols.FindByType(EProtocol::openbridge))
-			static_cast<COpenBridgeProtocol *>(obp)->GetTGMap().ReloadStaticFromConfig("obp", "OpenBridge");
+		if (auto *proto = m_Protocols.FindByType(EProtocol::openbridge))
+		{
+			auto *obp = static_cast<COpenBridgeProtocol *>(proto);
+			obp->GetTGMap().ReloadStaticFromConfig("obp", "OpenBridge");
+			obp->LoadPrivateCalls();
+		}
 		CDmrmmdvmProtocol::LoadDynamicTimeout(true);	// a hotspot's dynamic module: the new time from its next check
 
 		auto *svxProto = m_Protocols.FindByType(EProtocol::svxreflector);

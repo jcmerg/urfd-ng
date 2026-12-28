@@ -19,6 +19,10 @@ PHASES = {
     # the Python peer in the runner (lib/clients/openbridge.py)
     "py-classic":   {"Target": 100, "PeerId": "777", "PreserveSourcePeer": "true", "TG9001": "A", "TG9002": "B"},
     "py-freedmr":   {"Target": 100, "PeerId": "777", "Dialect": "freedmr", "SourceServer": "26300", "TG9001": "A", "TG9002": "B"},
+    # the same with private calls ([Private], PrivateCalls), and an MMDVMClient connection to a
+    # master in the runner beside the link (lib/clients/dmr_master.py)
+    "py-private-classic": {"Target": 100, "PeerId": "777", "PreserveSourcePeer": "true", "PrivateCalls": "true", "TG9001": "A"},
+    "py-private-freedmr": {"Target": 100, "PeerId": "777", "Dialect": "freedmr", "PrivateCalls": "true", "TG9001": "A"},
     "py-long":      {"Target": 100, "Passphrase": LONG, "TG9001": "A", "TG9002": "B"},
 }
 
@@ -29,7 +33,7 @@ if __name__ == "__main__":
     net = open(f"{base}/net").read().strip()
     ini = f"{base}/config/urfd-a/urfd.ini"
     text = open(ini).read()
-    text = re.sub(r"\n\[OpenBridge\].*?(?=\n\[|\Z)", "", text, flags=re.S).rstrip("\n") + "\n"
+    text = re.sub(r"\n\[(OpenBridge|Private|MMDVMClient\.NET1)\].*?(?=\n\[|\Z)", "", text, flags=re.S).rstrip("\n") + "\n"
     # the hotspots of the phase (rxA on A, rxB on B) link once for all its tests: their
     # dynamic module must not expire after urfd-a's DynamicTimeout = 1 (test_dmr's)
     text = re.sub(r"^DynamicTimeout\s*=.*$", "DynamicTimeout = 0", text, flags=re.M)
@@ -37,5 +41,8 @@ if __name__ == "__main__":
              f"TargetAddress = {net}.{p.pop('Target')}", "TargetPort = 62035", "LocalPort = 62035",
              "NetworkId = 26299", f"Passphrase = {p.pop('Passphrase', 'obp-secret')}"]
     lines += [f"{k} = {v}" for k, v in p.items()]
+    if "PrivateCalls" in p:
+        lines += ["", "[Private]", "Enable = true", "", "[MMDVMClient.NET1]", f"MasterAddress = {net}.100", "MasterPort = 62041",
+                  "DmrId = 1234018", "Network = net1", "PrivateCalls = true", "TG9101 = B,TS2"]
     open(ini, "w").write(text + "\n".join(lines) + "\n")
     print(f"obp phase {phase} written for {name}")

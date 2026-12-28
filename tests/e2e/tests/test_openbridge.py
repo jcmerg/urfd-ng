@@ -18,7 +18,8 @@ on urfd-a TG 9001 is module A, 9002 module B (both transcoded). Receivers/sender
 urfd-a: MMDVM hotspots 1234003 (TG 9001) and 1234004 (TG 9002), DExtra DL1EEE (1234005) on A.
 
 Python peer (lib/clients/openbridge.py) in the runner, urfd PeerId 777, for the edge
-cases: py-classic, py-freedmr, py-long (25 character passphrase).
+cases: py-classic, py-freedmr, py-long (25 character passphrase); py-private-classic and
+py-private-freedmr with PrivateCalls, on air as in test_private.py (class Air). Nina, Otto and Paul are stations of the network.
 
 PESQ floors as test_dmr.py: DMR -> DMR through the transcoded module A/B (tcd
 DmrGainMode=on, no re-encode): loopback - 0.5; a D-Star <-> DMR tandem: 2.4
@@ -35,9 +36,12 @@ import pytest
 import audio
 import floors
 from base import Admin, env_host
-from clients.dmr import MMDVMClient, encode_pcm
+from clients.dmr import MMDVMClient, data_message, encode_pcm
+from clients.dmr_master import DmrMaster
 from clients.dstar import DExtraClient
 from clients.openbridge import OBPPeer, CLASSIC, FREEDMR, key20, sha1
+from test_private import (ALICE, BOB, CAROL, HANG, RELOAD, Air, assert_call, assert_private, background, call, cut,
+                          dropped, speech, terminators)
 
 A = env_host("URFD_A")
 NET = A.rsplit(".", 1)[0]
@@ -817,6 +821,349 @@ def test_fd_zz_stun(urfd_side, peer):
     out = {"after": sorted({r[3] for r in rx}), "log": [l for l in mark.new(until="BCST").splitlines() if "BCST" in l]}
     save("fd_stun", out)
     assert not rx and out["log"], out
+
+
+# ------------------------------------------------------------------ private calls
+
+NINA, OTTO, PAUL, NOBODY = 1234014, 1234015, 1234016, 1234567
+private_phase = phase("py-private-classic", "py-private-freedmr")
+
+
+class Link(OBPPeer):
+    """The other end for all tests of the phase, a client of Air."""
+
+    def login(self, timeout=3.0):
+        return "ok"
+
+    def disconnect(self):
+        """stays there for the next test"""
+
+    def quenches(self):
+        return [r[5] for r in self.received("BCSQ", since=self.since)]
+
+    def packets(self):
+        """what came since the test began, by stream ID"""
+        got = {}
+        for _, d in self.raw_rx:
+            got.setdefault(d[16:20], []).append(d)
+        return list(got.values())
+
+
+@pytest.fixture(scope="module")
+def private_link():
+    p = Link(A, network_id=777, dialect=FREEDMR if PHASE == "py-private-freedmr" else CLASSIC)
+    p.connect()
+    time.sleep(2)
+    yield p
+    p.stop()
+
+
+class LinkAir(Air):
+    """the hotspots of Air and the link"""
+
+    def __init__(self, test, link, *more):
+        super().__init__(f"{PHASE}_{test}", link, *more)
+        self.link = link
+
+    def start(self):
+        super().start()
+        self.link.since = time.monotonic()
+        return self
+
+    def refused(self, *dst):
+        """each of these calls from a FreeDMR end was quenched once, a classic one knows no quench"""
+        time.sleep(0.3)
+        got = self.link.quenches()
+        assert [q["tg"] for q in got] == (list(dst) if self.link.dialect == FREEDMR else []), got
+
+
+def assert_out(packets, src, dst, frames):
+    """a whole private call as it is on the wire"""
+    assert all(d[15] & 0xC0 == 0x40 for d in packets), [hex(d[15]) for d in packets]
+    assert {(int.from_bytes(d[5:8], "big"), int.from_bytes(d[8:11], "big")) for d in packets} == {(src, dst)}
+    assert [d[15] & 0x3F for d in (packets[0], packets[-1])] == [0x21, 0x22] and len(packets) == frames // 3 + 2, len(packets)
+    assert [d[4] for d in packets] == [i & 0xFF for i in range(len(packets))]
+
+
+@private_phase
+@pytest.mark.needs_ambe
+def test_private_out(private_link):
+    """A station known nowhere is called through the link: whole, with the caller's hotspot
+    as the source repeater."""
+    with LinkAir("out", private_link) as air:
+        sent = call(air.alice, NINA, speech(3))["sent_frames"]
+        air.quiet(air.link)
+        assert_private(air, (ALICE, NINA), {air.link: 1})
+        s = air.heard(air.link)[0]
+        assert_call(s, ALICE, NINA, len(sent), slot=1)
+        assert terminators(air.link) == 1
+        (packets,) = air.link.packets()
+        assert_out(packets, ALICE, NINA, len(sent))
+        assert s.meta["rptr_id"] == (NETWORK_ID if air.link.dialect == FREEDMR else ALICE), s.meta
+        voice = air.link.received("DMRE" if air.link.dialect == FREEDMR else "DMRD", since=air.link.since)
+        assert len(voice) == len(packets) and all(r[4] for r in voice)
+        if air.link.dialect == FREEDMR:
+            assert {(r[5]["source_rptr"], r[5]["source_server"], r[5]["hops"]) for r in voice} == {(ALICE, NETWORK_ID, 1)}
+        started, ended = air.private_log()
+        assert "MMDVM -> OpenBridge from DL1AAA (1234001) to DL1NNN (1234014) started, transcoded" in started, started
+        assert " ended after " in ended, ended
+
+
+@private_phase
+@pytest.mark.needs_ambe
+@pytest.mark.parametrize("slot_bit", [False, True])
+def test_private_in(private_link, slot_bit):
+    """A call from the link, also from an end that leaves the timeslot bit in it."""
+    with LinkAir(f"in_{slot_bit}", private_link) as air:
+        air.link.slot_bit = slot_bit
+        try:
+            sent = call(air.link, BOB, speech(2), src=PAUL, slot=2)["sent_frames"]
+        finally:
+            air.link.slot_bit = False
+        air.quiet(air.bob)
+        assert_private(air, (PAUL, BOB), {air.bob: 1})
+        s = air.heard(air.bob)[0]
+        assert_call(s, PAUL, BOB, len(sent))
+        assert terminators(air.bob) == 1
+        # its own end, not the one made up for a lost one
+        assert air.bob.raw_rx[-1][0] - air.bob.raw_rx[-2][0] < 0.5
+        air.refused()
+        started, _ = air.private_log()
+        assert "OpenBridge -> MMDVM from DL1PPP (1234016) to DL1BBB (1234002) started" in started, started
+
+
+@private_phase
+@pytest.mark.needs_ambe
+def test_private_answer(private_link):
+    """The answer goes to where the caller talked from, though she has a hotspot of her own."""
+    with LinkAir("answer", private_link) as air:
+        call(air.carol, NINA, speech(1), src=ALICE)
+        time.sleep(1.0)
+        n = len(call(air.link, ALICE, speech(1), src=NINA)["sent_frames"])
+        air.quiet(air.carol)
+        assert_private(air, (ALICE, NINA), {air.link: 1, air.carol: 1})
+        assert_call(air.heard(air.carol)[0], NINA, ALICE, n)
+
+
+@private_phase
+@pytest.mark.needs_ambe
+def test_private_at_once(private_link):
+    """Two calls out and one in, at the same time."""
+    with LinkAir("at_once", private_link) as air:
+        sent = len(encode_pcm(speech(3)))
+        calls = [background(call, air.alice, NINA, speech(3)), background(call, air.carol, OTTO, speech(3)),
+                 background(call, air.link, BOB, speech(3), src=PAUL)]
+        for t in calls:
+            t.join()
+        air.quiet(air.bob, air.link)
+        out = air.link.packets()
+        # the link's capture knows one call at a time
+        assert_private(air, (ALICE, CAROL, NINA, OTTO, PAUL, BOB), {air.bob: 1, air.link: len(air.heard(air.link))})
+        assert_call(air.heard(air.bob)[0], PAUL, BOB, sent)
+        assert len(out) == 2
+        for packets, stations in zip(sorted(out, key=lambda p: p[0][5:8]), ((ALICE, NINA), (CAROL, OTTO))):
+            assert_out(packets, *stations, sent)
+        assert len(air.private_log()) == 6, air.private_log()
+        air.refused()
+
+
+@private_phase
+@pytest.mark.needs_ambe
+@pytest.mark.parametrize("to", [NOBODY, 9001, 4001])
+def test_private_undeliverable(private_link, to):
+    """One line and one quench, also for the number of a mapped TG and a hotspot command."""
+    with LinkAir(f"undeliverable_{to}", private_link) as air:
+        call(air.link, to, speech(2), src=PAUL)
+        time.sleep(HOLD)
+        assert_private(air, (PAUL, to))
+        assert len(dropped(air, "not reachable")) == 1 == len(air.private_log()), air.private_log()
+        air.refused(to)
+
+
+@phase("py-private-freedmr")
+@pytest.mark.needs_ambe
+def test_private_quenched(private_link):
+    """The other end wants no more of a call: it ends with one line that has both stations."""
+    with LinkAir("quenched", private_link) as air:
+        t = background(call, air.alice, NINA, speech(4))
+        air.on_air(air.link, 1.0)
+        sid = air.link.raw_rx[0][1][16:20]
+        air.link.bcsq(NINA, sid)
+        time.sleep(0.2)
+        n = len(air.link.raw_rx)
+        air.link.bcsq(NINA, sid)
+        t.join()
+        time.sleep(HOLD)
+        assert 5 < n == len(air.link.raw_rx), (n, len(air.link.raw_rx))
+        assert_private(air, (ALICE, NINA), {air.link: 1})
+        assert len(cut(air, "the other end wants no more of it (source quench)")) == 1, air.private_log()
+        assert len(air.private_log()) == 3 and not [line for line in air.log() if "quench" in line and "cut" not in line], air.log()
+
+
+@private_phase
+@pytest.mark.needs_ambe
+@pytest.mark.parametrize("sid", ["same", "new"])
+def test_private_no_loop(private_link, sid):
+    """The network sends the call back: it goes nowhere, and Alice stays where she is."""
+    with LinkAir(f"no_loop_{sid}", private_link) as air:
+        air.link.echo = sid
+        try:
+            sent = call(air.alice, NINA, speech(2))["sent_frames"]
+            air.quiet(air.link)
+        finally:
+            air.link.echo = None
+        assert_private(air, (ALICE, NINA), {air.link: 1})
+        assert_call(air.heard(air.link)[0], ALICE, NINA, len(sent), slot=1)
+        assert len(dropped(air, "not reachable")) == (sid == "new") and len(air.private_log()) == 2 + (sid == "new"), air.private_log()
+        air.refused(*([NINA] if sid == "new" else []))
+        time.sleep(HANG)
+        air.again()
+        call(air.bob, ALICE, speech(1))
+        air.quiet(air.alice)
+        assert_private(air, (ALICE, BOB, NINA), {air.alice: 1})
+
+
+@private_phase
+@pytest.mark.needs_ambe
+def test_private_heard_on_link(private_link):
+    """A station heard in a group call of the link is called there; the first connection that is
+    up takes one heard nowhere, and a call from the link goes to no other network."""
+    master = DmrMaster(62041, OTTO, 9101)
+    try:
+        with LinkAir("heard_on_link", private_link, master) as air:
+            everyone = [air.alice, air.bob, air.carol, air.bob2, air.m17]
+            air.link.send_pcm(speech(1), src=PAUL, tg=9001)
+            time.sleep(HANG + 1)
+            air.again()
+            call(air.alice, PAUL, speech(1))
+            time.sleep(HANG)
+            call(air.alice, NOBODY, speech(1))
+            air.quiet(master)
+            assert_private(air, (ALICE, PAUL, NOBODY), {air.link: 1, master: 1}, group=everyone, talked=[PAUL])
+            assert_call(air.heard(air.link)[0], ALICE, PAUL, slot=1)
+            assert_call(air.heard(master)[0], ALICE, NOBODY)
+            # both ways between the two networks
+            time.sleep(1.0)
+            air.again()
+            call(master, PAUL, speech(1), src=OTTO)
+            call(air.link, OTTO, speech(1), src=PAUL)
+            time.sleep(HOLD)
+            assert_private(air, (ALICE, PAUL, NOBODY, OTTO), group=everyone, talked=[PAUL])
+            lines = dropped(air, "not reachable: it came in on a link")
+            assert ["MMDVMClient.NET1 -> OpenBridge" in lines[0], "OpenBridge -> MMDVMClient.NET1" in lines[1]] == [True, True], lines
+            air.refused(OTTO)
+            # the first one down: the link takes the call
+            master.go_down()
+            time.sleep(HANG)
+            air.again()
+            call(air.alice, NOBODY, speech(1))
+            air.quiet(air.link)
+            assert_private(air, (ALICE, PAUL, NOBODY, OTTO), {air.link: 1}, group=everyone, talked=[PAUL])
+    finally:
+        master.go_down()
+        master.close()
+
+
+@private_phase
+@pytest.mark.needs_ambe
+def test_private_off(private_link):
+    """PrivateCalls = false by a reload: nothing goes out, what comes in is quenched without a line."""
+    with LinkAir("off", private_link) as air:
+        with RELOAD.ini_changed("[OpenBridge]\nPrivateCalls = false\n"):
+            call(air.alice, NINA, speech(1))
+            call(air.link, BOB, speech(1), src=PAUL)
+            call(air.link, 9001, speech(1), src=PAUL)
+            time.sleep(HOLD)
+            assert_private(air, (ALICE, NINA, PAUL, BOB))
+            assert len(dropped(air, "not reachable")) == 1 == len(air.private_log()), air.private_log()
+            air.refused(BOB, 9001)
+            # group calls as ever
+            air.again()
+            air.link.send_pcm(speech(1), src=PAUL, tg=9001)
+            air.quiet(air.bob)
+            assert len(air.heard(air.bob)) == 1
+
+
+@private_phase
+@pytest.mark.needs_ambe
+@pytest.mark.parametrize("way", ["out", "in"])
+def test_private_reload_in_call(private_link, way):
+    """A reload leaves a call as it is; one that switches PrivateCalls off ends it."""
+    with LinkAir(f"reload_{way}", private_link) as air:
+        caller, to, listener, src, slot = ((air.alice, NINA, air.link, ALICE, 1) if way == "out" else
+                                           (air.link, BOB, air.bob, PAUL, 2))
+        t = background(call, caller, to, speech(8), src=src)
+        air.on_air(listener, 0.5)
+        RELOAD.sighup()
+        time.sleep(1.5)
+        assert t.is_alive() and not cut(air, ""), air.private_log()
+        with RELOAD.ini_changed("[OpenBridge]\nPrivateCalls = false\n"):
+            t.join()
+            time.sleep(HOLD)
+        assert_private(air, (src, to), {listener: 1})
+        s = air.heard(listener)[0]
+        assert_call(s, src, to, slot=slot)
+        assert 60 <= len(s.frames) < 300 and terminators(listener) == 1, len(s.frames)
+        assert len(cut(air, "private calls were switched off")) == 1 and len(air.private_log()) == 3, air.private_log()
+        air.refused(*([] if way == "out" else [to]))
+
+
+@private_phase
+@pytest.mark.needs_ambe
+def test_private_message(private_link):
+    """A text message goes neither to the network nor from it, one line each."""
+    with LinkAir("message", private_link) as air:
+        air.alice.send_data(NINA, data_message(ALICE, NINA, bytes(48)))
+        air.link.send_data(BOB, data_message(PAUL, BOB, bytes(48)), src=PAUL)
+        time.sleep(HOLD + 1)
+        assert_private(air, (ALICE, NINA, PAUL, BOB))
+        assert not [c for c in air.hotspots for s in (1, 2) if c.data_packets(s)]
+        assert len([line for line in air.private_log() if "dropped: " in line]) == 2 == len(air.private_log()), air.private_log()
+        air.refused(BOB)
+
+
+@phase("py-private-freedmr")
+@pytest.mark.needs_ambe
+@pytest.mark.slow
+def test_private_link_silent(private_link):
+    """A FreeDMR end without keepalives for a minute is down: nothing is called through it."""
+    private_link.keepalives = False
+    try:
+        time.sleep(65)
+        with LinkAir("silent", private_link) as air:
+            call(air.alice, NINA, speech(1))
+            time.sleep(HOLD)
+            assert_private(air, (ALICE, NINA))
+            assert len(dropped(air, "not reachable")) == 1, air.private_log()
+            private_link.bcka()
+            time.sleep(HANG)
+            air.again()
+            call(air.alice, NINA, speech(1))
+            air.quiet(air.link)
+            assert_private(air, (ALICE, NINA), {air.link: 1})
+    finally:
+        private_link.keepalives = True
+
+
+@phase("py-private-freedmr")
+@pytest.mark.needs_ambe
+def test_private_zz_stun(private_link):
+    """Last in the phase: the stun ends the call going out, and nothing goes to the link any more."""
+    with LinkAir("stun", private_link) as air:
+        t = background(call, air.alice, NINA, speech(3))
+        air.on_air(air.link, 1.0)
+        air.link.bcst()
+        time.sleep(0.2)
+        since = time.monotonic()
+        t.join()
+        assert len(cut(air, "the connection to the network went down")) == 1 and len(air.private_log()) == 3, air.private_log()
+        time.sleep(HANG)
+        call(air.alice, NINA, speech(1))
+        call(air.link, BOB, speech(1), src=PAUL)
+        time.sleep(HOLD)
+        assert_private(air, (ALICE, NINA, PAUL, BOB), {air.link: 1})
+        assert len(dropped(air, "not reachable")) == 1 == len(dropped(air, "the other end stunned the link")), air.private_log()
+        assert not air.link.received(since=since), air.link.received(since=since)
 
 
 # ------------------------------------------------------------------ last: the link changes for good

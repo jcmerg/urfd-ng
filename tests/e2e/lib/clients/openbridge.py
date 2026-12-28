@@ -75,6 +75,8 @@ class OBPPeer(MMDVMClient):
         self.bad_auth = False          # a wrong HMAC / BLAKE2b
         self.via = None                # (ip, port): send through the relay instead
         self.peer_id = None            # bytes 11-14 as sent, None: network_id
+        self.slot_bit = False          # leaves the timeslot bit as it is
+        self.echo = None               # what comes in goes back: "same" stream ID or "new"
 
     # -- authentication ------------------------------------------------------------
     def sha1_key(self):
@@ -82,7 +84,8 @@ class OBPPeer(MMDVMClient):
 
     def wrap(self, dmrd53):
         d = bytearray(dmrd53[:53])
-        d[15] &= 0x7F                                           # no timeslot on the wire
+        if not self.slot_bit:
+            d[15] &= 0x7F                                       # no timeslot on the wire
         d[11:15] = struct.pack(">I", self.network_id if self.peer_id is None else self.peer_id)
         if self.dialect == CLASSIC:
             mac = sha1(self.sha1_key(), bytes(d))
@@ -193,6 +196,9 @@ class OBPPeer(MMDVMClient):
         self.rx_raw.append((time.monotonic(), bytes(data), addr, kind, ok, extra))
         if dmrd is not None and ok:
             self.handle_dmrd(dmrd + b"\0\0")
+            if self.echo:
+                sid = dmrd[16:20] if self.echo == "same" else bytes([dmrd[16] ^ 0x5A]) + dmrd[17:20]
+                self.send(dmrd[:16] + sid + dmrd[20:] + b"\0\0")
 
     def received(self, *kinds, since=0.0):
         return [r for r in self.rx_raw if r[0] >= since and (not kinds or r[3] in kinds)]

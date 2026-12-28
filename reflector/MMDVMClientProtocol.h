@@ -110,7 +110,7 @@ public:
 
 	// private calls ([Private], DmrPrivate.h) through the connection: PrivateCalls, read at
 	// start and by a reload (from the thread of that)
-	void LoadPrivateCalls(void);
+	virtual void LoadPrivateCalls(void);
 	bool CarriesPrivate(void) const override { return m_PrivateCalls; }
 	bool CarriesTexts(void) const override   { return false; }
 	std::shared_ptr<CClient> LinkClient(uint8_t &slot) override;
@@ -181,13 +181,14 @@ protected:
 	void LearnTalkerAlias(uint32_t streamId, unsigned burst, const uint8_t *sync);
 
 	// private calls: hooks of the base class. m_LinkClient is the client they come from and go
-	// to, there while the connection is logged in and carries them
+	// to, there while the connection is up (IsLinkUp) and carries them
 	SSlotOwner *SlotOwner(CClient &, uint8_t slot) const override;
 	void SendPrivate(CBuffer &dmrd, CClient &) override;
 	std::string LogName(void) const override { return m_Name; }
 	std::shared_ptr<CClient> ClientAt(const CIp &) const override { return m_LinkClient; }
 	bool IsCommand(uint32_t) const override { return false; }	// 4000 to 4026 reach nobody
 	uint32_t PrivateStreamId(const SPrivateRoute &, uint16_t) override { return NextStreamId(); }
+	virtual bool IsLinkUp(void) const { return m_State == EHBState::RUNNING; }
 	void CheckLinkClient(void);
 	void RemoveLinkClient(void);
 	// a group call out: whether it may have the timeslot, which a private call may have

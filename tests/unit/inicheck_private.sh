@@ -85,6 +85,16 @@ expect_not link_named "ERROR" "$out"
 expect link_named 'PrivateCalls": true' "$out"
 expect link_named 'PrivateCalls": false' "$out"
 
+# the same of [OpenBridge]
+obp="[OpenBridge]|Enable = true|TargetAddress = obp.example.net|TargetPort = 62035|NetworkId = 1234567|Passphrase = x|TG91 = A"
+out=$(links_ini "$obp")
+expect_not obp_default "ERROR" "$out"
+expect_not obp_default 'PrivateCalls": true' "$out"
+out=$(links_ini "$obp|PrivateCalls = true")
+expect_not obp_on "ERROR" "$out"
+expect_not obp_on "Unexpected parameter" "$out"
+expect obp_on '"obpPrivateCalls": true' "$out"
+
 # the example is untouched by a section that is not there
 sed -e 's/^Callsign = URF???/Callsign = URF001/' -e 's/^IPv4Binding = .*/&\nIPv4External = 192.0.2.1/' "$EXAMPLE" > "$TMP/urfd.ini"
 "$INICHECK" -q "$TMP/urfd.ini" > /dev/null 2>&1 || { echo "FAIL example: inicheck -q"; fails=$((fails + 1)); }

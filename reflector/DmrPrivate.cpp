@@ -83,6 +83,13 @@ void CDmrPrivateProtocol::EndPrivateCalls(const CClient &client, const std::stri
 	CloseStreamsOf(client.GetIp(), true);
 }
 
+void CDmrPrivateProtocol::CutPrivateCall(uint32_t wireId, const std::string &how)
+{
+	for ( const auto &c : m_PrivateCache )
+		if ( c.second.m_uiWireId == wireId )
+			g_Private.Cut(c.first, how);
+}
+
 bool CDmrPrivateProtocol::OnPrivatePacketIn(const CBuffer &Buffer, const CIp &Ip, bool slots)
 {
 	if ( !IsDmrd(Buffer) )
