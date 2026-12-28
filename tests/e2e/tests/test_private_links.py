@@ -284,6 +284,7 @@ def test_link_private_ids(masters):
     with link_ini(f"[MMDVMClient.NET2]\nPrivateIds = {NINA},12340??\n"):
         with Net("private_ids", masters) as air:
             key_up(air.net1, tg=TG1)            # Nina, on the first network
+            time.sleep(HANG + 1)                # one at a time on the module
             key_up(air.net1, tg=TG1, src=PAUL)
             time.sleep(HANG + 1)
             for to, net in ((NINA, air.net2), (PAUL, air.net1), (1234013, air.net2), (NOBODY, air.net1)):
