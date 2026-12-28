@@ -139,6 +139,11 @@ static void auth_digest(const std::string &password, const uint8_t *nonce, char 
 	hmac_sha256(password, msg, sizeof(msg), out);
 }
 
+static std::string LostText(EPeer peer)
+{
+	return EPeer::lost == peer ? "Transcoder connection lost" : "Transcoder connection closed by the other end";
+}
+
 void CTCSocket::initLocks(void)
 {
 	m_Locks.clear();
@@ -196,6 +201,7 @@ CTCSocket::~CTCSocket()
 
 void CTCSocket::Close()
 {
+	m_ConnLog.Flush(true);
 	for (size_t i = 0; i < m_Pfd.size(); i++)
 		closePos(i);
 	// the entries stay, each now -1: codec threads still running at shutdown look
@@ -255,7 +261,7 @@ bool CTCSocket::IsModuleConnected(char module)
 	}
 	if (EPeer::alive != peer)
 	{
-		std::cerr << m_Prefix << "Transcoder module '" << ModuleLabel(module) << "' connection " << (EPeer::lost == peer ? "lost" : "closed by the transcoder") << std::endl;
+		m_ConnLog.Note(m_Prefix + LostText(peer), module);
 		closePos(pos);
 		return false;
 	}
@@ -316,7 +322,7 @@ bool CTCServer::AnyAreClosed()
 		}
 		else if (EPeer::alive != peer)
 		{
-			std::cerr << "Transcoder module '" << ModuleLabel(m_Modules[i]) << "' connection " << (EPeer::lost == peer ? "lost" : "closed by the transcoder") << " (maintenance probe)" << std::endl;
+			m_ConnLog.Note(LostText(peer), m_Modules[i]);
 			closePos(i);
 			any = true;
 		}
@@ -414,7 +420,7 @@ bool CTCSocket::receive(int fd, STCPacket *packet)
 			if (count)
 				std::cerr << m_Prefix << "Transcoder packet on module '" << ModuleLabel(GetMod(fd)) << "' incomplete (" << count << " of " << sizeof(STCPacket) << " bytes, connection closed)" << std::endl;
 			else
-				std::cerr << m_Prefix << "Transcoder connection on module '" << ModuleLabel(GetMod(fd)) << "' closed by the other end" << std::endl;
+				m_ConnLog.Note(m_Prefix + LostText(EPeer::closed), GetMod(fd));
 			return true;
 		}
 		if (EINTR == errno)
@@ -499,7 +505,7 @@ ETCReceive CTCServer::Receive(char module, STCPacket *packet, int ms, int *fd, u
 	}
 	else if (EPeer::alive != peer)
 	{
-		std::cerr << "Transcoder connection on module '" << ModuleLabel(module) << "' " << (EPeer::lost == peer ? "failed" : "closed by the transcoder") << ", closing it" << std::endl;
+		m_ConnLog.Note(LostText(peer), module);
 		closePos(pos);
 	}
 
@@ -551,13 +557,13 @@ void CTCServer::KeepSettings(size_t pos, const STCPacket &packet)
 	const uint16_t was = m_YsfGain[pos].exchange(both);
 	const uint16_t ysf = 0xffu | (TC_SETTINGS_DMR_UNCHANGED << 8);
 	if ((was & ysf) != (both & ysf))
-		std::cout << "Transcoder of module '" << ModuleLabel(m_Modules[pos]) << "': YSF DN " << (gain > 0 ? "+" : "") << int(gain) << " dB to DMR"
-		          << ((flags & TC_SETTINGS_DMR_UNCHANGED) ? ", not for DMR/YSF DN sources (passed on unchanged)" : "") << std::endl;
+		m_ConnLog.Note(std::string("Transcoder, YSF DN ") + (gain > 0 ? "+" : "") + std::to_string(int(gain)) + " dB to DMR"
+		               + ((flags & TC_SETTINGS_DMR_UNCHANGED) ? ", not for DMR/YSF DN sources (passed on unchanged)" : ""), m_Modules[pos]);
 	const uint8_t none = flags & (TC_SETTINGS_NO_DSTAR | TC_SETTINGS_NO_DMR);
 	if (none && none != ((was >> 8) & (TC_SETTINGS_NO_DSTAR | TC_SETTINGS_NO_DMR)))
-		std::cout << "Transcoder of module '" << ModuleLabel(m_Modules[pos]) << "': no vocoder for "
-		          << (none == (TC_SETTINGS_NO_DSTAR | TC_SETTINGS_NO_DMR) ? "D-Star and DMR, their" : none == TC_SETTINGS_NO_DSTAR ? "D-Star, its" : "DMR, its")
-		          << " streams pass untranscoded" << std::endl;
+		m_ConnLog.Note(std::string("Transcoder, no vocoder for ")
+		               + (none == (TC_SETTINGS_NO_DSTAR | TC_SETTINGS_NO_DMR) ? "D-Star and DMR, their" : none == TC_SETTINGS_NO_DSTAR ? "D-Star, its" : "DMR, its")
+		               + " streams pass untranscoded", m_Modules[pos]);
 	KeepVersion(pos, (settings.flags & TC_SETTINGS_VERSION)
 		? (uint32_t(settings.ver_major) << 16) | (uint32_t(settings.ver_minor) << 8) | uint32_t(settings.ver_revision) : 0);
 }
@@ -697,6 +703,8 @@ void CTCServer::TryAccept(int ms)
 {
 	if (m_ListenFd < 0)
 		return;
+
+	m_ConnLog.Flush();
 
 	// Probe existing connections for dead sockets first
 	AnyAreClosed();
@@ -925,7 +933,7 @@ bool CTCServer::establish(SPending &p)
 			return true;
 		}
 		if (p.standby)
-			std::cout << "Standby transcoder from " << p.peer << " takes over module '" << ModuleLabel(p.module) << "'" << std::endl;
+			m_ConnLog.Note(std::string("Standby transcoder from ") + p.peer.GetAddress() + " takes over", p.module);
 	}
 
 	// A second tcd for a module that has a live one: refused, or the two would
@@ -947,7 +955,7 @@ bool CTCServer::establish(SPending &p)
 	// a normal connection replaces a standby one
 	if (m_Pfd[pos].fd >= 0)
 	{
-		std::cout << "Transcoder for module '" << ModuleLabel(p.module) << "' is back, the standby one gives it up" << std::endl;
+		m_ConnLog.Note("Transcoder is back, the standby one gives up", p.module);
 		closePos(pos);
 	}
 	m_Standby[pos] = p.standby;
@@ -974,7 +982,7 @@ bool CTCServer::establish(SPending &p)
 	struct timeval iotimeout = { TC_IO_TIMEOUT, 0 };
 	setsockopt(p.fd, SOL_SOCKET, SO_SNDTIMEO, &iotimeout, sizeof(iotimeout));
 
-	{ std::ostringstream s; s << "File descriptor " << p.fd << " opened TCP port for module '" << ModuleLabel(p.module) << "' on " << p.peer; std::cout << s.str() << std::endl; }
+	m_ConnLog.Note(std::string("Transcoder connected from ") + p.peer.GetAddress(), p.module);
 
 	m_LastRx[pos] = std::chrono::steady_clock::now();
 	m_Pinged[pos] = 0;
@@ -1139,7 +1147,7 @@ bool CTCClient::Connect(char module, bool blocking, int *fd_out)
 		{
 			close(fd);
 			if (!priv && 1 != m_StandbyState[pos])
-				std::cout << m_Prefix << "Module " << ModuleLabel(module) << " (standby): another transcoder has it, taking over when it is gone" << std::endl;
+				m_ConnLog.Note(m_Prefix + "Standby, another transcoder is there, taking over when it is gone", module);
 			m_StandbyState[pos] = 1;
 			return false;
 		}
@@ -1152,7 +1160,7 @@ bool CTCClient::Connect(char module, bool blocking, int *fd_out)
 			return true;
 		}
 		if (standby)
-			std::cout << m_Prefix << "Module " << ModuleLabel(module) << " (standby): no other transcoder has it, taking over" << std::endl;
+			m_ConnLog.Note(m_Prefix + "Standby, no other transcoder is there, taking over", module);
 		m_StandbyState[pos] = 0;
 	}
 
@@ -1178,7 +1186,7 @@ bool CTCClient::Connect(char module, bool blocking, int *fd_out)
 	int nodelay = 1;
 	setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
 
-	{ std::ostringstream s; s << m_Prefix << "File descriptor " << fd << " on " << ip << " opened for module '" << ModuleLabel(module) << "'"; std::cout << s.str() << std::endl; }
+	{ std::ostringstream s; s << m_Prefix << "Connected to the reflector at " << ip; m_ConnLog.Note(s.str(), module); }
 
 	if (fd_out)
 	{
@@ -1250,6 +1258,7 @@ void CTCClient::ping(char module)
 
 void CTCClient::ReConnect() // and sometimes ping
 {
+	m_ConnLog.Flush();
 	auto now = std::chrono::steady_clock::now();
 	std::chrono::duration<double> secs = now - m_LastPing;
 
@@ -1340,8 +1349,9 @@ void CTCClient::ReConnect() // and sometimes ping
 			SetThreadName("urfd-tc-connect");
 			bool silent = false;
 			for (char m : reconnect)
+				m_ConnLog.Note(m_Prefix + "Reconnecting", m);
+			for (char m : reconnect)
 			{
-				std::cout << m_Prefix << "Reconnecting module " << ModuleLabel(m) << "..." << std::endl;
 				const auto before = std::chrono::steady_clock::now();
 				ConnectReady(m);
 				if (std::chrono::steady_clock::now() - before >= std::chrono::milliseconds(1900))
@@ -1464,7 +1474,7 @@ void CTCClient::ReadPolled(const struct pollfd *pfds, std::queue<std::unique_ptr
 			{
 				p_tcpack.reset();
 				if (IsStandby(m_Modules[i]))
-					std::cout << m_Prefix << "Module " << ModuleLabel(m_Modules[i]) << " (standby): given back (its transcoder is back, or the link dropped)" << std::endl;
+					m_ConnLog.Note(m_Prefix + "Standby, given back (the transcoder is back, or the link dropped)", m_Modules[i]);
 				closePos(i);
 				continue;
 			}
@@ -1479,9 +1489,9 @@ void CTCClient::ReadPolled(const struct pollfd *pfds, std::queue<std::unique_ptr
 		{
 			const char m = m_Modules[i];
 			if (IsStandby(m))
-				std::cout << m_Prefix << "Module " << ModuleLabel(m) << " (standby): given back (its transcoder is back, or the link dropped)" << std::endl;
+				m_ConnLog.Note(m_Prefix + "Standby, given back (the transcoder is back, or the link dropped)", m);
 			else
-				std::cerr << m_Prefix << "Connection lost on module " << ModuleLabel(m) << ", reconnecting..." << std::endl;
+				m_ConnLog.Note(m_Prefix + LostText(peer), m);
 			closePos(i);
 		}
 	}

@@ -111,21 +111,21 @@ def assert_audio(q):
 
 def test_phase():
     if PHASE == "busy":
-        assert "Module A (standby): another transcoder has it" in log("standby")
-        assert "takes over module 'A'" not in log("urfd-a-1")
+        assert "Standby, another transcoder is there, taking over when it is gone: module A" in log("standby")
+        assert "takes over: module A" not in log("urfd-a-1")
         q, coded = measure()
         assert_audio(q)
         assert coded == 0, "the standby coded frames while tcd-a had the module"
     elif PHASE == "takeover":
         # tcd-a's connection closed: the standby asks every 3 s
         assert 0 <= SECONDS <= 8, SECONDS
-        assert "Module A (standby): no other transcoder has it, taking over" in log("standby")
+        assert "Standby, no other transcoder is there, taking over: module A" in log("standby")
         q, coded = measure()
         assert_audio(q)
         assert coded > 200, coded
     elif PHASE == "back":
         assert 0 <= SECONDS <= 20, SECONDS
-        assert "Module A (standby): given back" in log("standby")
+        assert "Standby, given back (the transcoder is back, or the link dropped): module A" in log("standby")
         q, coded = measure()
         assert_audio(q)
         assert coded == 0, "the standby still coded after tcd-a took module A back"

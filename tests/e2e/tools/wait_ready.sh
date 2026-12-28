@@ -8,8 +8,8 @@ proj="e2e-$1"
 ready() {
     docker logs "$proj-urfd-a-1" 2>&1 | grep -q "Listening on" &&
     docker logs "$proj-urfd-b-1" 2>&1 | grep -q "Listening on" &&
-    docker logs "$proj-tcd-a-1" 2>&1 | grep -q "opened for module" &&
-    docker logs "$proj-tcd-b-1" 2>&1 | grep -q "opened for module"
+    docker logs "$proj-tcd-a-1" 2>&1 | grep -q "Connected to the reflector at" &&
+    docker logs "$proj-tcd-b-1" 2>&1 | grep -q "Connected to the reflector at"
 }
 for i in $(seq 1 60); do
     ready && { sleep 3; exit 0; }

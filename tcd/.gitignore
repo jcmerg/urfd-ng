@@ -38,6 +38,7 @@ AmbeFrameCheck.h
 LevelTable.h
 ModuleIndex.h
 PrivateCode.h
+ConnLog.h
 monitor_html.cpp
 # the templates and build options are part of the repository
 !config/tcd.ini

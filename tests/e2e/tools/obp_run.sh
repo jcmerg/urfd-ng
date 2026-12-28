@@ -26,7 +26,7 @@ for ph in "${phases[@]}"; do
     log="$dir/logs/urfd-a.$ph.log"
     for i in $(seq 1 40); do
         docker logs --since "$since" "$proj-urfd-a-1" 2>&1 | grep -q "OpenBridge: initialized" &&
-            docker logs --since "$since" "$proj-tcd-a-1" 2>&1 | grep -q "opened for module" && break
+            docker logs --since "$since" "$proj-tcd-a-1" 2>&1 | grep -q "Connected to the reflector at" && break
         sleep 1
     done
     sleep 2
