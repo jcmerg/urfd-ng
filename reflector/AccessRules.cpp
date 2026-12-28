@@ -30,7 +30,10 @@ static bool IsDigits(const std::string &s)
 // the callsign without a suffix after '-', '/', '.' or blank
 static std::string BaseCall(const std::string &callsign)
 {
-	return Upper(callsign.substr(0, callsign.find_first_of("-/. ")));
+	// at most three letters behind the last digit, as CCallsign::SetCallsign() leaves them
+	const std::string base = Upper(callsign.substr(0, callsign.find_first_of("-/. ")));
+	const size_t digit = base.find_last_of("0123456789");
+	return digit == std::string::npos ? base : base.substr(0, digit + 4);
 }
 
 static constexpr int kWholeRank = 1000;	// more than any pattern's fixed characters
@@ -66,7 +69,7 @@ static bool SameMode(const std::string &a, const std::string &b)
 void CAccessRules::Add(const SAccessRule &rule)
 {
 	SAccessRule r = rule;
-	r.who = Upper(r.who);
+	r.who = r.who.find('*') == std::string::npos && !IsDigits(r.who) ? BaseCall(r.who) : Upper(r.who);
 	r.modules = Upper(r.modules);
 	if (r.listen == EAccess::no)
 		r.talk = EAccess::no;

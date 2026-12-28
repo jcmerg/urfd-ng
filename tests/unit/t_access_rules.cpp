@@ -32,17 +32,18 @@ static void WhoOrder()
 	rules.Add(Rule("1234567"));
 	CHECK(6 == rules.Size());
 	CHECK("1234567|*|*" == Who(rules, 1234567, ""));
-	CHECK("N0CALL|*|*" == Who(rules, 1234567, "N0CALL"));	// both whole: the earlier rule
-	CHECK("N0CALL|*|*" == Who(rules, 0, "N0CALL"));
-	CHECK("N0CALL|*|*" == Who(rules, 7654321, "N0CALL-7"));
+	CHECK("N0CAL|*|*" == Who(rules, 1234567, "N0CALL"));	// both whole: the earlier rule
+	CHECK("N0CAL|*|*" == Who(rules, 0, "N0CALL"));
+	CHECK("N0CAL|*|*" == Who(rules, 0, "N0CAL"));	// as CCallsign shortens it
+	CHECK("N0CAL|*|*" == Who(rules, 7654321, "N0CALL-7"));
 	CHECK("N0C*|*|*" == Who(rules, 0, "N0CXX"));
 	CHECK("N0*|*|*" == Who(rules, 0, "N0ABC"));
 	CHECK("1234*|*|*" == Who(rules, 1234999, ""));
 	CHECK("*|*|*" == Who(rules, 99, "DL1ABC"));
 	CHECK("*|*|*" == Who(rules, 0, ""));
-	CHECK("N0CALL|*|*" == Who(rules, 0, "n0call/p"));
-	CHECK("N0CALL|*|*" == Who(rules, 0, "N0CALL.1"));
-	CHECK("N0CALL|*|*" == Who(rules, 0, "N0CALL  "));
+	CHECK("N0CAL|*|*" == Who(rules, 0, "n0call/p"));
+	CHECK("N0CAL|*|*" == Who(rules, 0, "N0CALL.1"));
+	CHECK("N0CAL|*|*" == Who(rules, 0, "N0CALL  "));
 }
 
 static void PatternAgainstIdAndCall()
@@ -82,7 +83,7 @@ static void SeveralIds()
 	CHECK("1234568" == who(two, 1234568, "N0CALL", false));
 	CHECK("1234567" == who(two, 1234568, "N0CALL", true));	// not sent: the earlier one
 	two.Add(Rule("N0CALL"));
-	CHECK("N0CALL" == who(two, 1234568, "N0CALL", true));	// the callsign itself is more exact
+	CHECK("N0CAL" == who(two, 1234568, "N0CALL", true));	// the callsign itself is more exact
 	CHECK("1234568" == who(two, 1234568, "N0CALL", false));
 
 	CAccessRules mode;	// who counts before mode, also for an ID by the callsign
@@ -99,14 +100,14 @@ static void ModeAndModules()
 	rules.Add(Rule("N0CALL; mode=M17"));
 	rules.Add(Rule("N0CALL; mode=DMR; modules=S"));
 	rules.Add(Rule("N0CALL; mode=DMR; modules=A"));
-	CHECK("N0CALL|*|ST" == Who(rules, 0, "N0CALL", "YSF", 'S'));
-	CHECK("N0CALL|*|*" == Who(rules, 0, "N0CALL", "YSF", 'B'));
-	CHECK("N0CALL|*|ST" == Who(rules, 0, "N0CALL", "YSF", 'T'));	// modules over *, when no mode is named
-	CHECK("N0CALL|M17|*" == Who(rules, 0, "N0CALL", "M17", 'T'));	// a mode over modules
-	CHECK("N0CALL|M17|*" == Who(rules, 0, "N0CALL", "m17", 'S'));
-	CHECK("N0CALL|DMR|S" == Who(rules, 0, "N0CALL", "DMR", 'S'));
-	CHECK("N0CALL|DMR|A" == Who(rules, 0, "N0CALL", "dmr", 'a'));
-	CHECK("N0CALL|*|*" == Who(rules, 0, "N0CALL", "DMR", 'B'));
+	CHECK("N0CAL|*|ST" == Who(rules, 0, "N0CALL", "YSF", 'S'));
+	CHECK("N0CAL|*|*" == Who(rules, 0, "N0CALL", "YSF", 'B'));
+	CHECK("N0CAL|*|ST" == Who(rules, 0, "N0CALL", "YSF", 'T'));	// modules over *, when no mode is named
+	CHECK("N0CAL|M17|*" == Who(rules, 0, "N0CALL", "M17", 'T'));	// a mode over modules
+	CHECK("N0CAL|M17|*" == Who(rules, 0, "N0CALL", "m17", 'S'));
+	CHECK("N0CAL|DMR|S" == Who(rules, 0, "N0CALL", "DMR", 'S'));
+	CHECK("N0CAL|DMR|A" == Who(rules, 0, "N0CALL", "dmr", 'a'));
+	CHECK("N0CAL|*|*" == Who(rules, 0, "N0CALL", "DMR", 'B'));
 }
 
 static void WhoBeatsMode()
@@ -114,7 +115,7 @@ static void WhoBeatsMode()
 	CAccessRules rules;
 	rules.Add(Rule("*; mode=M17; modules=S"));
 	rules.Add(Rule("N0CALL"));
-	CHECK("N0CALL|*|*" == Who(rules, 0, "N0CALL", "M17", 'S'));
+	CHECK("N0CAL|*|*" == Who(rules, 0, "N0CALL", "M17", 'S'));
 	CHECK("*|M17|S" == Who(rules, 0, "DL1ABC", "M17", 'S'));
 }
 
@@ -133,8 +134,8 @@ static void Time()
 	rules.Add(Rule("N0CALL; talk=no; from=1970-01-01T00:20:00; until=1970-01-01 00:40:00"));
 	rules.Add(Rule("*; listen=ask"));
 	CHECK("*|*|*" == Who(rules, 0, "N0CALL", "M17", 'S', 1199));
-	CHECK("N0CALL|*|*" == Who(rules, 0, "N0CALL", "M17", 'S', 1200));
-	CHECK("N0CALL|*|*" == Who(rules, 0, "N0CALL", "M17", 'S', 2399));
+	CHECK("N0CAL|*|*" == Who(rules, 0, "N0CALL", "M17", 'S', 1200));
+	CHECK("N0CAL|*|*" == Who(rules, 0, "N0CALL", "M17", 'S', 2399));
 	CHECK("*|*|*" == Who(rules, 0, "N0CALL", "M17", 'S', 2400));	// until is exclusive
 
 	CAccessRules empty;
