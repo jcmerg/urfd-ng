@@ -43,6 +43,16 @@ class Problem(Exception):
     pass
 
 
+class Hotspot(MMDVMClient):
+    def config_packet(self):
+        """RPTC as urfd's [MMDVMClient] sends it, which BrandMeister takes: duplex, RX and TX
+        apart, coordinates with their sign"""
+        return b"RPTC" + self._id() + (
+            "%-8.8s%09u%09u%02u%02u%+08.4f%+09.4f%03d%-20.20s%-19.19s%c%-124.124s%-40.40s%-40.40s" % (
+                self.callsign, 430412500, 439812500, 1, 1, 0.0, 0.0, 0, "private call check",
+                "private call check", "3", "", "20261203_URFD", "MMDVM_URFD_Virtual")).encode()
+
+
 def read_config(path):
     try:
         mode = os.stat(path).st_mode
@@ -124,8 +134,8 @@ def main(argv=None):
     except Problem as e:
         print(e)
         return 2
-    c = MMDVMClient(conf["master"], conf["port"], callsign=conf["callsign"], dmrid=conf["dmr_id"],
-                    repeater_id=conf["hotspot_id"], password=conf["password"], slot=2, autolink=False)
+    c = Hotspot(conf["master"], conf["port"], callsign=conf["callsign"], dmrid=conf["dmr_id"],
+                    repeater_id=conf["hotspot_id"], password=conf["password"], slot=2, duplex=True, autolink=False)
     try:
         ok, text = check(c, conf, a.seconds, a.wait)
     except KeyboardInterrupt:
