@@ -318,17 +318,17 @@ def nodes(protocol, callsign):
 def test_dplus_shows_no_refused_module():
     """A DPlus station has the module it talked on last, not one it may no longer listen on."""
     with Links() as on:
-        c = on.add(DPlusClient(HOST, callsign="DL1FFF", module="S", gw_module="F"))
+        c = on.add(DPlusClient(HOST, callsign="DL1KKK", module="S", gw_module="F"))
         c.send_pcm(speech())
         time.sleep(1)
-        before = nodes("DPlus", "DL1FFF")
+        before = nodes("DPlus", "DL1KKK")
         gone = len(log_lines("may no longer listen on S", 1000))
-        with RELOAD.ini_changed("[Access]\n+Rule20 = DL1FFF; modules=S; listen=no\n"):
+        with RELOAD.ini_changed("[Access]\n+Rule20 = DL1KKK; modules=S; listen=no\n"):
             time.sleep(2)
-            during = nodes("DPlus", "DL1FFF")
+            during = nodes("DPlus", "DL1KKK")
             gone = len(log_lines("may no longer listen on S", 1000)) - gone
         time.sleep(2)
-        after = nodes("DPlus", "DL1FFF")
+        after = nodes("DPlus", "DL1KKK")
         linked = c.linked
     save("dplus_node", {"before": before, "during": during, "after": after, "lines": gone})
     assert [n["modules"] for n in before + during + after] == ["S", "", "S"]
