@@ -24,7 +24,7 @@ from clients.dmr_master import DmrMaster
 from clients.dmr_text import ACK, NACK_FINAL, Radio, motorola, standard
 from clients.m17 import M17Client
 from clients.service import ServiceClient
-from reload import Reload
+from reload import Reload, ini_patch
 from test_private import assert_call, background, m17_packets, speech
 
 HOST = env_host("URFD_A")
@@ -747,6 +747,58 @@ def test_call_example_echo():
         log.seek(0)
         out = log.read()
     assert "Traceback" not in out and "error" not in out, out
+
+
+@contextlib.contextmanager
+def restarted(patch):
+    """urfd-a started again with its urfd.ini patched (what a reload does not take over), and back"""
+    path = RELOAD.ini()
+    with open(path) as f:
+        orig = f.read()
+
+    def restart(text):
+        with open(path, "w") as f:
+            f.write(text)
+        RELOAD.ask("term")
+        time.sleep(2)
+
+        def started():
+            try:
+                return len(connected()) == len(TOKENS)
+            except (OSError, KeyError, ValueError):
+                return False
+        assert wait_for(started, 20)
+    try:
+        restart(ini_patch.apply(orig, patch))
+        yield
+    finally:
+        restart(orig)
+
+
+@ambe
+def test_call_one_channel():
+    """Channels = 1: a talk that is over leaves the channel at once, to the answer and to the next talk."""
+    with restarted("[Private]\nChannels = 1"), hotspot() as h, service("echo") as s:
+        made = []       # up once tcd is there again
+        assert wait_for(lambda: made.append(calls(s, ALICE)) or made[-1]["state"] == "up", 20), made[-1]
+        call = made[-1]["call"]
+        s.talk(call, tone(1), ahead=0)
+        assert wait_for(lambda: h.streams)      # she has its end
+        time.sleep(0.1)
+        radio_call(h, 4713, speech(1))
+        assert s.wait("talk_start", call=call) and s.wait("talk_end", call=call)
+        assert len(s.pcm(call)) >= 7000
+        heard(h)
+
+        # the next talk while the last one is on its way through tcd
+        for gap in (0.03, 0.05):
+            for _ in range(2):
+                s.talk(call, tone(1), ahead=0)
+                time.sleep(gap)
+        got = heard(h, 4)
+        assert all(len(x.frames) >= 50 for x in got.streams), got.summary()
+        assert not s.messages, s.messages
+        assert not log_lines("it talks itself")
 
 
 @ambe

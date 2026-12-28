@@ -54,10 +54,10 @@ void CServiceProtocol::Task(void)
 	CheckCalls();
 }
 
-// until the next audio of a program is due
+// until the next audio of a program is due, or a stream that is over can close
 int CServiceProtocol::WaitTime(void) const
 {
-	auto wait = std::chrono::milliseconds(1000);
+	auto wait = std::chrono::milliseconds(m_Streams.empty() ? 1000 : PROTOCOL_TICK);
 	const auto now = CServicePacer::Clock::now();
 	for (const auto &[number, call] : m_Calls)
 		if (call.out)
@@ -407,6 +407,13 @@ void CServiceProtocol::StartTalk(SCall &call)
 	{
 		call.pacer.GoOn();	// its last one still goes out
 		return;
+	}
+	// the last talk between the two may still be on its way through tcd: its end goes out before
+	// this one takes the slot, and its channel is free again
+	for (auto it = m_Streams.begin(); it != m_Streams.end(); )
+	{
+		const auto route = g_Private.GetRoute(it->second->GetModule(), it->first);
+		it = route && route->pair == call.pair ? CloseStreamAt(it) : std::next(it);
 	}
 	const uint16_t streamId = FreeStreamId([this] { return uint16_t(0x5E00 | m_StreamCounter++); });
 	// g_Private.Open sets who calls
