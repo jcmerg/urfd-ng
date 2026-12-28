@@ -25,6 +25,7 @@ from test_private import (ALICE, BOB, CALLSIGNS, CAROL, CONFIRMED, DL1AAA, DL1GG
                           m17_call, m17_packets, message, message_log, sms, speech, terminators, to_dmr, to_m17)
 
 NINA, OTTO, PAUL = 1234014, 1234015, 1234016
+JUDY = 1234010          # heard nowhere
 NOBODY = 1234567
 TG1, TG2 = 9101, 9102
 NET1_ID, NET2_ID = 1234018, 1234019
@@ -287,7 +288,7 @@ def test_link_private_ids(masters):
             time.sleep(HANG + 1)                # one at a time on the module
             key_up(air.net1, tg=TG1, src=PAUL)
             time.sleep(HANG + 1)
-            for to, net in ((NINA, air.net2), (PAUL, air.net1), (1234013, air.net2), (NOBODY, air.net1)):
+            for to, net in ((NINA, air.net2), (PAUL, air.net1), (JUDY, air.net2), (NOBODY, air.net1)):
                 air.again()
                 call(air.alice, to, speech(1))
                 air.quiet(net)
