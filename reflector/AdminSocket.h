@@ -12,6 +12,8 @@
 #include <thread>
 #include <nlohmann/json.hpp>
 
+#include "LoginPause.h"
+
 class CAdminSocket
 {
 public:
@@ -108,8 +110,7 @@ private:
 
 	// Auth tokens
 	mutable std::mutex m_TokenMutex;
-	struct SAuthFailures { unsigned count = 0; std::chrono::steady_clock::time_point last; };
-	std::unordered_map<std::string, SAuthFailures> m_AuthFailures;   // by address, guarded by m_TokenMutex
+	CLoginPause m_Pause;	// by address
 	std::unordered_map<std::string, std::chrono::steady_clock::time_point> m_Tokens;
 
 	// Thread

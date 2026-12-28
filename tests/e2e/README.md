@@ -72,6 +72,7 @@ cd tests/e2e
 | `tcdcodecs` | P25 and M17 on tcd's built-in vocoders, per tcd-a configuration `op25`, `nop25`, `nobuiltin` (`tools/tcdcodecs_run.sh`) |
 | `modaccess` | per-module protocol access and `HideUnlisted` |
 | `access` | `[Access]`: who may link, listen and talk, `until` and reloads (`tools/access_run.sh`) |
+| `service` | the operator's own programs (`[Service.<id>]`) on the WebSocket path `/service`: login, broken messages, reloads (`tools/service_run.sh`) |
 | `aprs` | the `[APRS]` upload to a pretend APRS-IS server in the runner (`tools/fake_aprsis.py`, `tools/aprs_run.sh`) |
 | `private` | private calls and messages (`[Private]`) between hotspots and M17 clients, and over MMDVMClient connections to two simulated masters: who hears them, the slots, late entry, logouts, and that nothing about them shows; without tcd, with a frozen one, a standby one, one for both reflectors and one with a pretend AMBE device (`tools/private_run.sh`, in phases) |
 | `ipv6` | every protocol over IPv6, audio between IPv4 and IPv6 clients |

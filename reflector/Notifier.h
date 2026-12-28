@@ -69,6 +69,9 @@ public:
 			Defer(type, std::function<nlohmann::json()>(std::forward<F>(payload)));
 	}
 
+	// from any thread: a program's connection has something to send or is to be closed (ServiceHub.h)
+	void Wake(void);
+
 	const std::string &ReflectorName(void) const { return m_ReflectorName; }
 	bool IsRunning(void) const { return m_Running; }
 

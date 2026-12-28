@@ -204,6 +204,12 @@ void CNotifierManager::Stop(void)
 		m_Ws->Stop();
 }
 
+void CNotifierManager::Wake(void)
+{
+	if (m_Running)
+		m_Ws->Wake();
+}
+
 #define DEFER_MAX 4096	// events waiting; more means the thread is stuck, a dashboard catches up with its next snapshot
 
 void CNotifierManager::Defer(const std::string &type, std::function<nlohmann::json()> payload)

@@ -1,10 +1,10 @@
-# Unit tests of pure logic from reflector/ (no urfd globals, no network)
+# Unit tests of logic from reflector/ (no network; no urfd globals but in t_service_hub)
 #   make check CXX=clang++
 
 CXX = g++
 CXXFLAGS = -O1 -W -Werror -std=c++17 -I../../reflector -I.
 
-TESTS = t_station_table t_private_pool t_slot_owner t_message_state t_dmr_relay t_dmr_data t_dmr_text t_dmr_exchange t_conn_log t_private_ids t_access_rules
+TESTS = t_station_table t_private_pool t_slot_owner t_message_state t_dmr_relay t_dmr_data t_dmr_text t_dmr_exchange t_conn_log t_private_ids t_access_rules t_service_message t_login_pause t_service_hub
 
 all : $(TESTS)
 
@@ -44,13 +44,25 @@ t_private_ids : t_private_ids.cpp ../../reflector/PrivateIds.h check.h
 t_access_rules : t_access_rules.cpp ../../reflector/AccessRules.cpp ../../reflector/AccessRules.h check.h
 	$(CXX) $(CXXFLAGS) -o $@ t_access_rules.cpp ../../reflector/AccessRules.cpp
 
-# the [Private] and [Access] sections need reflector/inicheck, built beforehand
+t_service_message : t_service_message.cpp ../../reflector/ServiceMessage.cpp ../../reflector/ServiceMessage.h check.h
+	$(CXX) $(CXXFLAGS) -o $@ t_service_message.cpp ../../reflector/ServiceMessage.cpp
+
+t_login_pause : t_login_pause.cpp ../../reflector/LoginPause.h check.h
+	$(CXX) $(CXXFLAGS) -o $@ t_login_pause.cpp
+
+# the one with urfd's headers and configuration, a listener of its own (needs the libraries' headers)
+SERVICE_HUB = $(addprefix ../../reflector/,ServiceHub.cpp ServiceMessage.cpp RejectLog.cpp Version.cpp Configure.cpp CurlGet.cpp ExternalIp.cpp AccessRules.cpp)
+t_service_hub : t_service_hub.cpp $(SERVICE_HUB) $(addprefix ../../reflector/,ServiceHub.h ServiceMessage.h LoginPause.h) check.h
+	$(CXX) $(CXXFLAGS) -DNO_DHT -o $@ t_service_hub.cpp $(SERVICE_HUB) -pthread -lcurl
+
+# the [Private], [Access] and [Service.<id>] sections need reflector/inicheck, built beforehand
 INICHECK = ../../reflector/inicheck
 
 check : $(TESTS)
 	@for t in $(TESTS); do ./$$t || exit 1; done
 	@./inicheck_private.sh $(INICHECK)
 	@./inicheck_access.sh $(INICHECK)
+	@./inicheck_service.sh $(INICHECK)
 	@echo all checks passed
 
 clean :

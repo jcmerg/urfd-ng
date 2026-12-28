@@ -146,6 +146,10 @@ struct SJsonKeys {
 	struct ACCESS { const std::string enable, backend, fallback, rules, path, host, port, database, user, password, table, timeout, refresh; }
 	access { "accessEnable", "accessBackend", "accessDefault", "accessRules",
 		"accessPath", "accessHost", "accessPort", "accessDatabase", "accessUser", "accessPassword", "accessTable", "accessTimeout", "accessRefresh" };
+
+	// the [Service.<id>] sections (ServiceHub.h), an object: id to an object of its keys and values
+	struct SERVICE { const std::string sections; }
+	service { "services" };
 };
 
 // [APRS] Sources<M> and Precision<M>: a module's own value, before Sources and Precision

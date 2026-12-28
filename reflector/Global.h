@@ -27,6 +27,7 @@
 #include "CredentialStore.h"
 #include "PrivateCalls.h"
 #include "Access.h"
+#include "ServiceHub.h"
 
 extern CReflector   g_Reflector;
 extern CGateKeeper  g_GateKeeper;
@@ -41,3 +42,4 @@ extern CAdminSocket g_AdminSocket;
 extern CCredentialStore g_Credentials;
 extern CPrivateCalls g_Private;
 extern CAccess g_Access;
+extern CServiceHub g_Services;

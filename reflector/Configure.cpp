@@ -25,9 +25,11 @@
 #include <iomanip>
 #include <fstream>
 #include <cstring>
+#include <strings.h>
 #include <vector>
 #include <list>
 #include <map>
+#include <set>
 #include <algorithm>
 #include <regex>
 #include <stdexcept>
@@ -242,6 +244,8 @@ bool CConfigure::ReadData(const std::string &path)
 	unsigned cliNamed = 0;		// [MMDVMClient.<name>] sections so far, instances 2, 3, ...
 	bool cliNumbered = false;	// an [MMDVMClient2] ... [MMDVMClient9] seen
 	std::map<unsigned, std::pair<unsigned, std::string>> accessRules;	// [Access] Rule<n>: line, text
+	std::map<std::string, SServiceSection> services;	// [Service.<id>], by id
+	std::string serviceId;		// the one being read
 	CIniSections extra;			// the sections urfd does not know, for the plugins
 	std::string extraName;
 
@@ -384,6 +388,20 @@ bool CConfigure::ReadData(const std::string &path)
 			{
 				section = ESection::access;
 				data[g_Keys.access.enable] = true;
+			}
+			else if (0 == hname.compare(0, 8, "Service."))
+			{
+				section = ESection::service;
+				serviceId = hname.substr(8);
+				const bool twice = std::any_of(services.begin(), services.end(), [&](const auto &s) { return 0 == strcasecmp(s.first.c_str(), serviceId.c_str()); });
+				if (twice || !IsServiceId(serviceId))
+				{
+					std::cerr << "ERROR: line #" << counter << ": [" << hname << "] " << (twice ? "is there twice" : "needs a name of letters, digits, '-' and '_'") << std::endl;
+					rval = true;
+					serviceId.clear();
+				}
+				else
+					services[serviceId].line = counter;
 			}
 			else if (0 == hname.compare(JDCSCLIENT))
 				section = ESection::dcsclient;
@@ -1299,6 +1317,17 @@ bool CConfigure::ReadData(const std::string &path)
 				else
 					badParam(key);
 				break;
+			case ESection::service:
+				if (serviceId.empty())
+					break;	// refused above
+				if (IsServiceKey(key))
+				{
+					services[serviceId].keys[key] = value;
+					services[serviceId].lines[key] = counter;
+				}
+				else
+					badParam(key);
+				break;
 			case ESection::dashboard:
 				if (0 == key.compare("Motd"))
 					data[g_Keys.dashboard.motd] = value;
@@ -1953,6 +1982,9 @@ bool CConfigure::ReadData(const std::string &path)
 
 	// private calls: the defaults of an omitted section or key
 	checkPrivate();
+
+	// [Service.<id>]: after [WebSocket], [Private] and the talkgroups
+	checkServices(services, rval);
 
 	// TS1 / TS2 = <modules> in an MMDVMClient section: each module's talkgroup
 	// ([Modules] TG<M>) on that timeslot, as if written TG<number> = <module>,TS<n>
@@ -2675,6 +2707,68 @@ void CConfigure::checkAccess(const std::map<unsigned, std::pair<unsigned, std::s
 	data[k.rules] = list;
 }
 
+void CConfigure::checkServices(const std::map<std::string, SServiceSection> &sections, bool &rval)
+{
+	const std::string mods = data.contains(g_Keys.modules.modules) && data[g_Keys.modules.modules].is_string() ? data[g_Keys.modules.modules].get<std::string>() : std::string();
+	// the DMR talkgroups: of the modules, and the TG lines
+	std::set<uint32_t> tgs;
+	for (char m = 'A'; m <= 'Z'; m++)
+		if (data.contains(ModuleTGKey(m)))
+			tgs.insert(data[ModuleTGKey(m)].get<unsigned>());
+	std::vector<std::string> prefixes = { "mmdvmTG", "obpTG" };
+	for (unsigned n = 1; n <= MMDVMCLI_MAX_INSTANCES; n++)
+		prefixes.push_back(MmdvmClientPrefix(n) + "TG");
+	for (const auto &[key, value] : data.items())
+		for (const auto &p : prefixes)
+			if (key.size() > p.size() && key.size() <= p.size() + 8 && 0 == key.compare(0, p.size(), p) && std::all_of(key.begin() + p.size(), key.end(), [](unsigned char c) { return std::isdigit(c); }))
+				tgs.insert(uint32_t(std::stoul(key.substr(p.size()))));
+
+	nlohmann::json list = nlohmann::json::object();
+	std::map<uint32_t, std::string> numbers;		// whose they are
+	std::map<std::string, std::string> names, rights;
+	for (const auto &[id, section] : sections)
+	{
+		SService service;
+		ServiceRemarks errors, warnings;
+		ParseService(id, section.keys, mods, service, errors, warnings);
+		const auto once = [&, &sid = id](auto &owners, const auto &what, const char *key, const std::string &text) {
+			const auto [it, first] = owners.emplace(what, sid);
+			if (!first)
+				errors.emplace_back(key, text + " [Service." + it->second + "] already");
+		};
+		for (const uint32_t n : service.numbers)
+		{
+			if (tgs.count(n))
+				errors.emplace_back("Numbers", "Numbers: " + std::to_string(n) + " is a mapped talkgroup");
+			once(numbers, n, "Numbers", "Numbers: " + std::to_string(n) + " belongs to");
+		}
+		if (!service.name.empty())
+			once(names, service.name, "Name", "Name: " + service.name + " belongs to");
+		if (service.access)
+			once(rights, std::string("access"), "Allow", "Allow: only one service has access,");
+		if (service.credentials)
+			once(rights, std::string("credentials"), "Allow", "Allow: only one service has credentials,");
+		if ((service.text || service.voice) && !GetBoolean(g_Keys.priv.enable))
+			errors.emplace_back("Allow", std::string("Allow: text and voice need [") + JPRIVATE + "] Enable = true");
+		if (!GetBoolean(g_Keys.ws.enable))
+			errors.emplace_back("", std::string("needs [") + JWEBSOCKET + "] Enable = true");
+
+		const auto where = [&, &sid = id, &sec = section](const std::string &key) {
+			const auto it = sec.lines.find(key);
+			return "line #" + std::to_string(it != sec.lines.end() ? it->second : sec.line) + ": [Service." + sid + "] ";
+		};
+		for (const auto &[key, text] : warnings)
+			std::cout << "WARNING: " << where(key) << text << std::endl;
+		for (const auto &[key, text] : errors)
+		{
+			std::cerr << "ERROR: " << where(key) << text << std::endl;
+			rval = true;
+		}
+		list[id] = section.keys;
+	}
+	data[g_Keys.service.sections] = list;
+}
+
 // "host:port", "[v6]:port": true when it is one
 bool CConfigure::SplitAprsServer(const std::string &server, std::string &host, uint16_t &port)
 {
@@ -2769,6 +2863,9 @@ void CConfigure::Dump(bool justpublic) const
 {
 	std::shared_lock<std::shared_mutex> lock(m_Lock);
 	nlohmann::json tmpjson = data;
+	if (tmpjson.contains(g_Keys.service.sections))
+		for (auto &service : tmpjson[g_Keys.service.sections])
+			service.erase("Token");
 	if (justpublic)
 	{
 		for (auto &it : data.items())

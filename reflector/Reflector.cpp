@@ -167,7 +167,7 @@ bool CReflector::Start(void)
 	}
 
 	// who may listen and talk, before the protocols that ask
-	if (g_Access.Start())
+	if (g_Services.Start() || g_Access.Start())
 		return true;
 
 	// echo module
@@ -389,6 +389,7 @@ void CReflector::ReloadConfig(const std::string &configPath)
 				}
 
 		g_Private.Reload();
+		g_Services.Reload();
 		g_Access.Reload();
 
 		std::cout << "Configuration reloaded successfully" << std::endl;
@@ -406,6 +407,7 @@ void CReflector::Stop(void)
 	// stop admin socket and WebSocket
 	g_AdminSocket.Stop();
 	CNotifierManager::Instance().Stop();
+	g_Services.Stop();
 	g_Access.Stop();
 
 	// stop & delete all threads

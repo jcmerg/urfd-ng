@@ -1,0 +1,95 @@
+"""A program of the operator ([Service.<id>]) on urfd's WebSocket path /service.
+
+    with ServiceClient(host, "status", token) as s:     # logs in, s.welcome is the answer
+        s.send({"type": "send_text", ...})
+        s.wait("text_result")
+"""
+import json
+import struct
+import threading
+import time
+
+from websockets.exceptions import ConnectionClosed
+from websockets.sync.client import connect
+
+from base import ConnectError
+
+PORT = 10102
+
+
+class ServiceClient:
+    """hello: another first message, None for no login at all; path: another path."""
+
+    def __init__(self, host, service="", token="", port=PORT, path="/service", hello=True):
+        self.url = f"ws://{host}:{port}{path}"
+        self.service, self.token, self.hello = service, token, hello
+        self.messages = []      # (monotonic time, message)
+        self.audio = []         # (monotonic time, call, 320 bytes)
+        self.closed = None      # (code, reason) once the connection is over
+        self.welcome = None
+        self.ws = None
+        self.cv = threading.Condition()
+
+    def __enter__(self):
+        self.connect()
+        return self
+
+    def __exit__(self, *exc):
+        self.disconnect()
+
+    def connect(self, timeout=5.0):
+        self.ws = connect(self.url, open_timeout=timeout, close_timeout=1, max_size=None).__enter__()
+        self.rx = threading.Thread(target=self._receive, daemon=True)
+        self.rx.start()
+        if self.hello is None:
+            return
+        self.send({"type": "hello", "version": 1, "service": self.service, "token": self.token})
+        self.welcome = self.wait("welcome", timeout)
+        if not self.welcome:
+            raise ConnectError(f"{self.service}: no welcome, closed: {self.closed}")
+
+    def disconnect(self):
+        if self.ws:
+            self.ws.close()
+
+    def _receive(self):
+        try:
+            while True:
+                data = self.ws.recv()
+                with self.cv:
+                    if isinstance(data, bytes):
+                        self.audio.append((time.monotonic(), struct.unpack("<I", data[:4])[0], data[4:]))
+                    else:
+                        self.messages.append((time.monotonic(), json.loads(data)))
+                    self.cv.notify_all()
+        except ConnectionClosed as e:
+            with self.cv:
+                self.closed = (e.rcvd.code, e.rcvd.reason) if e.rcvd else (1006, "")
+                self.cv.notify_all()
+
+    def send(self, message):
+        """A dict as JSON, text and bytes as they are."""
+        self.ws.send(json.dumps(message) if isinstance(message, dict) else message)
+
+    def send_audio(self, call, pcm):
+        """20 ms: 160 samples, 16 bit."""
+        self.ws.send(struct.pack("<I", call) + pcm.astype("<i2").tobytes())
+
+    def wait(self, kind, timeout=5.0, **fields):
+        """The first message of that type with those fields, taken out of messages; None without one."""
+        end = time.monotonic() + timeout
+        with self.cv:
+            while True:
+                for i, (_, m) in enumerate(self.messages):
+                    if m.get("type") == kind and all(m.get(k) == v for k, v in fields.items()):
+                        return self.messages.pop(i)[1]
+                left = end - time.monotonic()
+                if left <= 0 or self.closed:
+                    return None
+                self.cv.wait(left)
+
+    def wait_closed(self, timeout=5.0):
+        """(code, reason) of the end of the connection, None when it stays."""
+        with self.cv:
+            self.cv.wait_for(lambda: self.closed, timeout)
+            return self.closed

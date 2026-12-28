@@ -35,10 +35,6 @@
 
 #define ADMIN_TOKEN_TTL_SECONDS   3600   // a login ends after an hour without a command
 #define ADMIN_MAX_MSG_SIZE        8192
-#define ADMIN_AUTH_FAIL_DELAY     2      // seconds without logins from that address after a wrong password,
-#define ADMIN_AUTH_FAIL_MAX       300    // doubling with every further one up to this
-#define ADMIN_AUTH_FAIL_KEEP      3600   // seconds an address's failures are remembered
-#define ADMIN_AUTH_FAIL_ENTRIES   4096   // addresses remembered at most
 
 static const auto &s_NameToProto = ProtocolNames();
 
@@ -414,6 +410,8 @@ nlohmann::json CAdminSocket::HandleCommand(const nlohmann::json &cmd, const std:
 		return CmdCredentialsStatus();
 	else if (command == "access_status")
 		return CmdAccessStatus();
+	else if (command == "services_status")
+		return {{"status", "ok"}, {"services", g_Services.GetStatus()}};
 	else if (command == "clear_users")
 	{
 		auto *users = g_Reflector.GetUsers();
@@ -463,58 +461,27 @@ nlohmann::json CAdminSocket::CmdAuth(const nlohmann::json &cmd, const std::strin
 
 	std::string pw = cmd["password"];
 
-	// after a wrong password, refuse every attempt from there for a while,
-	// longer with every further one, so that passwords can't be guessed at any speed
-	const auto now = std::chrono::steady_clock::now();
-	{
-		std::lock_guard<std::mutex> lock(m_TokenMutex);
-		auto it = m_AuthFailures.find(clientAddr);
-		if (it != m_AuthFailures.end())
-		{
-			const unsigned shift = std::min(it->second.count - 1, 16u);
-			const auto pause = std::chrono::seconds(std::min<long>(long(ADMIN_AUTH_FAIL_DELAY) << shift, ADMIN_AUTH_FAIL_MAX));
-			if (now - it->second.last < pause)
-				return {{"status", "error"}, {"message", "too many attempts, try again later"}};
-		}
-	}
+	if (m_Pause.IsPaused(clientAddr))
+		return {{"status", "error"}, {"message", "too many attempts, try again later"}};
 
-	// compare in constant time; with an [Admin] User the user as well
-	auto same = [](const std::string &given, const std::string &secret) {
-		size_t diff = given.size() ^ secret.size();	// no early return: the time tells no length
-		for (size_t i = 0; i < given.size(); i++)
-			diff |= (unsigned char)given[i] ^ (unsigned char)(i < secret.size() ? secret[i] : 0);
-		return 0 == diff;
-	};
+	// with an [Admin] User the user as well
 	const std::string user = cmd.contains("user") && cmd["user"].is_string() ? cmd["user"].get<std::string>() : std::string();
-	const bool userOk = same(user, m_User) || m_User.empty();
-	const bool match = !m_Password.empty() && same(pw, m_Password) && userOk;
+	const bool userOk = SameSecret(user, m_User) || m_User.empty();
+	const bool match = !m_Password.empty() && SameSecret(pw, m_Password) && userOk;
 	if (!match)
 	{
-		std::lock_guard<std::mutex> lock(m_TokenMutex);
-		// forget old failures, and the oldest ones when too many addresses tried
-		for (auto it = m_AuthFailures.begin(); it != m_AuthFailures.end(); )
-		{
-			if (now - it->second.last > std::chrono::seconds(ADMIN_AUTH_FAIL_KEEP))
-				it = m_AuthFailures.erase(it);
-			else
-				++it;
-		}
-		while (m_AuthFailures.size() >= ADMIN_AUTH_FAIL_ENTRIES)
-			m_AuthFailures.erase(std::min_element(m_AuthFailures.begin(), m_AuthFailures.end(),
-				[](const auto &a, const auto &b) { return a.second.last < b.second.last; }));
-		auto &f = m_AuthFailures[clientAddr];
-		f.count++;
-		f.last = now;
+		m_Pause.Failed(clientAddr);
 		std::cerr << "Admin: authentication failed from " << clientAddr << std::endl;
 		return {{"status", "error"}, {"message", m_User.empty() ? "invalid password" : "invalid user or password"}};
 	}
 
+	m_Pause.Passed(clientAddr);
 	std::string token = GenerateToken();
 
 	{
+		const auto now = std::chrono::steady_clock::now();
 		std::lock_guard<std::mutex> lock(m_TokenMutex);
-		m_AuthFailures.erase(clientAddr);
-		m_Tokens[token] = std::chrono::steady_clock::now() + std::chrono::seconds(ADMIN_TOKEN_TTL_SECONDS);
+		m_Tokens[token] = now + std::chrono::seconds(ADMIN_TOKEN_TTL_SECONDS);
 
 		// Purge expired tokens (now: of this login, above)
 		for (auto it = m_Tokens.begin(); it != m_Tokens.end(); )
