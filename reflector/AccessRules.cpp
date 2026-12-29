@@ -41,8 +41,15 @@ static constexpr int kWholeRank = 1000;	// more than any pattern's fixed charact
 // 0 = no match, else the exactness: kWholeRank for the whole ID or callsign, one less for an ID
 // that is the station's by its callsign, the number of fixed characters of a pattern plus one,
 // 1 for '*'
-static int WhoRank(const std::string &who, const SAccessWho &station, const std::string &base, const std::function<bool(uint32_t)> &hasId)
+static int WhoRank(const SAccessRule &rule, const SAccessWho &station, const std::string &base, const std::function<bool(uint32_t)> &hasId)
 {
+	const std::string &who = rule.who;
+	if (rule.id)
+	{
+		if (rule.id == station.dmrid && !station.guessed)
+			return kWholeRank;
+		return hasId && !base.empty() && hasId(rule.id) ? kWholeRank - 1 : 0;
+	}
 	if (who == "*")
 		return 1;
 	if (who.back() == '*')
@@ -51,12 +58,6 @@ static int WhoRank(const std::string &who, const SAccessWho &station, const std:
 		const bool call = base.compare(0, fixed.size(), fixed) == 0 && !base.empty();
 		const bool id = station.dmrid && std::to_string(station.dmrid).compare(0, fixed.size(), fixed) == 0;
 		return call || id ? 1 + static_cast<int>(fixed.size()) : 0;
-	}
-	if (IsDigits(who))
-	{
-		if (station.dmrid && !station.guessed && std::to_string(station.dmrid) == who)
-			return kWholeRank;
-		return hasId && !base.empty() && hasId(static_cast<uint32_t>(std::stoul(who))) ? kWholeRank - 1 : 0;
 	}
 	return !base.empty() && base == who ? kWholeRank : 0;
 }
@@ -70,6 +71,7 @@ void CAccessRules::Add(const SAccessRule &rule)
 {
 	SAccessRule r = rule;
 	r.who = r.who.find('*') == std::string::npos && !IsDigits(r.who) ? BaseCall(r.who) : Upper(r.who);
+	r.id = IsDigits(r.who) ? static_cast<uint32_t>(std::stoul(r.who)) : 0;
 	r.modules = Upper(r.modules);
 	if (r.listen == EAccess::no)
 		r.talk = EAccess::no;
@@ -88,7 +90,7 @@ const SAccessRule *CAccessRules::Find(const SAccessWho &who, const std::string &
 			continue;
 		if ((r.mode != "*" && !SameMode(r.mode, mode)) || (r.modules != "*" && r.modules.find(mod) == std::string::npos))
 			continue;
-		const int w = WhoRank(r.who, who, base, hasId);
+		const int w = WhoRank(r, who, base, hasId);
 		if (!w)
 			continue;
 		const std::tuple<int, int, int> rank{ w, r.mode != "*", r.modules != "*" };

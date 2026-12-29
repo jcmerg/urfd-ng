@@ -27,6 +27,7 @@ struct SAccessRule
 	EAccess talk = EAccess::yes;
 	std::time_t from = 0;			// UTC, 0 = open
 	std::time_t until = 0;			// UTC, exclusive, 0 = open
+	uint32_t id = 0;				// who when it is a whole ID; CAccessRules::Add sets it
 };
 
 // a row of the rules' table in a database (CredentialStore.h), as the text of its columns; an
