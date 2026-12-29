@@ -60,7 +60,7 @@ Path = /usr/local/etc/urfd/credentials.db   # sqlite, Standard: neben der urfd.i
 # Service = gate           # bei api: der Dienst, der antwortet
 ```
 
-Mit einer Datenbank startet `[SVXServer]` auch ohne Benutzer in der `urfd.ini`. Änderungen an
+Mit einer Datenbank oder einem Programm startet `[SVXServer]` auch ohne Benutzer in der `urfd.ini`. Änderungen an
 `[Credentials]` brauchen einen Neustart; ein Neuladen (SIGHUP) leert den Zwischenspeicher.
 
 Mit Docker ist `/usr/local/etc/urfd` das Konfigurationsverzeichnis (`/opt/urfd/config` auf dem Host), und

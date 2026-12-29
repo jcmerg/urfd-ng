@@ -3,6 +3,7 @@
 // Copyright (C) 2026
 // Licensed under the GNU General Public License v3 or later
 
+#include "IniLine.h"
 #include "ServiceMessage.h"
 #include <algorithm>
 #include <cctype>
@@ -154,10 +155,7 @@ bool ParseService(const std::string &id, const ServiceKeys &keys, const std::str
 		service.modules += m;
 	}
 	if (has("Links"))
-	{
-		const char c = get("Links").empty() ? ' ' : get("Links")[0];
-		service.links = 't' == c || 'T' == c || '1' == c;
-	}
+		service.links = IniBool(get("Links"));
 	const auto range = [&](const char *key, unsigned max, unsigned &value) {
 		if (!has(key))
 			return;

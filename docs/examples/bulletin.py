@@ -8,7 +8,7 @@ In urfd.ini (the module needs a tcd; Numbers, text and [Private] Enable = true o
     Allow = announce,text
     Callsign = N0CALL
     Modules = A
-    Numbers = 9990101
+    Numbers = 9990102
 
 Then, for each Sunday at 19:00 (needs ffmpeg):
 

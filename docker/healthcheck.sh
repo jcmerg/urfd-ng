@@ -19,7 +19,7 @@ ws() {
 
 check() {
     pgrep -x urfd > /dev/null || return 0      # not running: supervisord restarts it, nothing to judge
-    case "$(ws Enable)" in ""|[tT1]*) ;; *) return 0;; esac   # as urfd reads it, on by default
+    case "$(ws Enable)" in ""|[tT1]*|[yY]|[yY][eE][sS]|[oO][nN]) ;; *) return 0;; esac   # as urfd reads it, on by default
     local port host
     port=$(ws Port); port=${port:-10102}
     host=$(ws BindingAddress); case "$host" in ""|0.0.0.0) host=127.0.0.1;; ::) host=::1;; esac

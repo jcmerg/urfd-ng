@@ -4,7 +4,7 @@ urfd pushes its state to WebSocket clients, so the dashboard sees links, peers a
 
 ## Setup
 
-urfd is always built with it (needs `libwebsockets-dev`). The dashboard needs it on, as the template and `setup.sh` have it:
+urfd is always built with it (needs `libwebsockets-dev`). The dashboard needs it. It is on by default, also without the section; these are the defaults:
 
 ```ini
 [WebSocket]
@@ -17,7 +17,7 @@ Port = 10102
 # IdleTimeout = 90             # seconds without an answer before hanging up
 ```
 
-Changes need a restart. The events are public (IP addresses only masked, as `[Dashboard]` says, see below); the admin commands need a login with the `[Admin] Password`. It stays on loopback by default: let the web server pass it through, e.g. nginx:
+Changes need a restart. The events are public (IP addresses only masked, as `[Dashboard]` says, see below); the admin commands need a login as `[Admin]` sets it. It stays on loopback by default: let the web server pass it through, e.g. nginx:
 
 ```nginx
 location /ws {
@@ -53,6 +53,7 @@ Every message from the server is a JSON object with the following shape:
 {
   "event_type": "initial_connect",
   "timestamp": 1730000000,
+  "reflector_name": "URF123",
   "payload": {
     "server_started": 1730000000,
     "current_time": 1730000000,
@@ -317,12 +318,12 @@ libwebsockets pings a client that sent nothing for `PingInterval` seconds and ha
 A client sends a JSON object with `cmd` and any `id` of its own; the answer is an event `reply` with that `id` and the result as `payload`, only to this client:
 
 ```json
-{ "id": 7, "cmd": "auth", "password": "..." }
+{ "id": 7, "cmd": "auth", "user": "admin", "password": "..." }
 { "event_type": "reply", "id": 7, "timestamp": 1730000000, "payload": { "status": "ok", "token": "3f2a..." } }
 ```
 
 - `snapshot`: a new `state_snapshot` (the last heard times of links and peers, a node changing its module and transcoding change without an event; the dashboard asks every 10 s). At most one every 2 seconds per connection, else a `reply` with an error.
-- `auth`: logs this connection in to the admin commands, with `password` (the `[Admin] Password`) or a `token` from an earlier login, e.g. after a reload of the page. A wrong password pauses logins from that browser's address for 2 seconds, doubling with every further one up to 5 minutes (the address comes from `X-Forwarded-For` when urfd's peer is on loopback, i.e. nginx; a TLS proxy in front passes `X-Real-IP` to it, or all browsers share one pause); a token is valid until an hour after its last command. Answers `admin page disabled` without `[Admin] Enable = true` and `[Dashboard] Admin = true`.
+- `auth`: logs this connection in to the admin commands, with `password` (the `[Admin] Password`), and `user` when `[Admin] User` is set, or a `token` from an earlier login, e.g. after a reload of the page. A wrong password pauses logins from that browser's address for 2 seconds, doubling with every further one up to 5 minutes (the address comes from `X-Forwarded-For` when urfd's peer is on loopback, i.e. nginx; a TLS proxy in front passes `X-Real-IP` to it, or all browsers share one pause); a token is valid until an hour after its last command. Answers `admin page disabled` without `[Admin] Enable = true` and `[Dashboard] Admin = true`.
 - `logout`: ends the login and makes its token invalid.
 - every command of the admin socket, with the same fields and answers (`status`, `tg_list`, `tg_add`, `log`, `mmdvm_user_add`, `plugin`, ...; see `reflector/AdminSocket.cpp`), without a `token`: the connection's login counts. Without one the answer is `authentication required`, with `"code": "auth"`. The commands run one after another in a thread of their own, so a slow one never holds up the events; at most 64 wait, 8 of them from one connection, else the answer is `busy, try again`.
 

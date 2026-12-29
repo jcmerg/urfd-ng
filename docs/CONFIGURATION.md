@@ -2,7 +2,7 @@
 
 **English** | [Deutsch](CONFIGURATION.de.md)
 
-Each feature of urfd-ng with its settings in `urfd.ini`. The commented template [config/urfd.ini](../config/urfd.ini) lists every key; `inicheck` checks a file (see the [README](../README.md#inicheck)). The transcoder's `tcd.ini` is described in [tcd/README.md](../tcd/README.md).
+Each feature of urfd-ng with its settings in `urfd.ini`. [config/urfd.ini](../config/urfd.ini) is a short one to start with, [config/urfd.full.ini](../config/urfd.full.ini) lists every key to copy from (`setup.sh` puts it beside your `urfd.ini`); `inicheck` checks a file (see the [README](../README.md#inicheck)). The transcoder's `tcd.ini` is described in [tcd/README.md](../tcd/README.md).
 
 - [Basics](#basics), [transmission time limit](#transmission-time-limit)
 - [XLX directory registration (CallingHome)](#xlx-directory-registration-callinghome), [Ham-DHT](#ham-dht), [APRS-IS](#aprs-is)
@@ -16,6 +16,13 @@ Each feature of urfd-ng with its settings in `urfd.ini`. The commented template 
 
 ## Basics
 
+`urfd.ini` only needs `[Names]` with `Callsign` and `DashboardUrl`, and `[Modules]` with `Modules`. Everything else has a default: the usual ports, the lists and ID databases beside `urfd.ini`, the protocols as in [enabled protocols](#enabled-protocols).
+
+- A line is `Key = value`; section and key names are case-sensitive. A module is a letter, a list of modules letters without separators.
+- **Comments**: `#` or `;` at the start of a line, or `#` with a space before or after it behind a value. A `#` inside a value belongs to it (`Password = ab#cd`); a value cannot start with one. There are no quotes.
+- **Switches**: `true`, `yes`, `on` or `1`, and `false`, `no`, `off` or `0`. In a plugin's section only `Enable` takes `yes` and `on`.
+- **Checks**: `inicheck -q urfd.ini`, and urfd at its start, name the line of what is wrong. Errors stop urfd; warnings do not, such as an unknown key, a key or section that is there twice (the last value counts; a named connection, a service or an access rule that is there twice is an error), two protocols on one port, or the `changeme` of the examples as a password. In `[MMDVM]` and `[SVXServer]` an unknown key counts as a user, so a typing mistake there gets no warning.
+
 ### Names and modules
 
 ```ini
@@ -25,11 +32,11 @@ SysopEmail = me@example.com    # shown in the dashboard's footer
 Country = DE
 Sponsor = My Club
 DashboardUrl = https://my-reflector.example.com   # required
-Bootstrap = xrf757.openquad.net  # required with the DHT on: a nearby reflector to join it
+Bootstrap = xrf757.openquad.net  # a nearby reflector to join the DHT, default this one
 
 [Modules]
 Modules = ADFRSZ               # up to 26 modules, A-Z
-DescriptionA = All Modes       # shown in the dashboard
+DescriptionA = All Modes       # shown in the dashboard, default Module A
 TGD = 262                      # module talkgroups, see below
 TGF = 26363
 ```
@@ -40,9 +47,9 @@ TGF = 26363
 
 ```ini
 [Transcoder]
-Port = 10100                   # 0 = no transcoder
+Port = 10100                   # default; 0, or no [Transcoder] at all = no transcoder
 BindingAddress = 127.0.0.1     # 0.0.0.0 for a tcd on another host
-Modules = auto                 # or the letters of the transcoded modules
+Modules = auto                 # default; or the letters of the transcoded modules
 # Password =                   # the same as Password in tcd.ini, for a tcd on another host
 ```
 
@@ -54,7 +61,7 @@ One tcd can also transcode for several reflectors, each with a `Reflector` line 
 
 ### Enabled protocols
 
-Every protocol can be switched on or off. Without `Enable`, DCS, DExtra, DPlus, DMRPlus, M17, YSF and URF are on (NXDN and P25 when they have a `Port`); MMDVM, OpenBridge, SvxReflector, SVXServer, Echo, Admin and the client connectors are off; XLXPeer, G3 and USRP need the line. A disabled protocol needs no `Port`.
+Every protocol can be switched on or off. Without `Enable`, DCS, DExtra, DPlus, DMRPlus, M17, YSF and URF are on (NXDN and P25 when they have a `Port`), everything else is off; a section with settings but no `Enable = true` gets a note in the log. `Port` may be left out, the default is the one in [config/urfd.full.ini](../config/urfd.full.ini).
 
 ```ini
 [DPlus]
@@ -64,7 +71,7 @@ Port = 20001
 
 ### External address
 
-Clients and directories need the address urfd is reached at on the internet, which behind NAT is not the bound one. `IPv4External` / `IPv6External` set it by hand; a public IPv6 address in `IPv6Binding` is taken as `IPv6External` (IPv6 has no NAT). Without them urfd asks the services in `IPCheckUrl` (by default icanhazip.com, ifconfig.me, ipify.org and ident.me; the first well-formed answer wins), at start and every `IPCheckInterval` seconds (default 300, at least 30, 0 = only at start). A changed address, e.g. after a switch to a fallback line, counts when a second check 10 s later confirms it; it is logged, goes to the XLX directory at once and into the DHT, and G3 and the plugins tell it to their clients. A check without answer changes nothing. When no service answers at the start (e.g. no DNS yet right after a boot), urfd starts with a warning and asks every 10 s until one does.
+Clients and directories need the address urfd is reached at on the internet, which behind NAT is not the bound one. `IPv4External` / `IPv6External` set it by hand; a public IPv6 address in `IPv6Binding` is taken as `IPv6External` (IPv6 has no NAT). Without them urfd asks the services in `IPCheckUrl` (by default icanhazip.com, ifconfig.me, ipify.org and ident.me; the first well-formed answer wins), at start and every `IPCheckInterval` seconds (default 300, at least 30, 0 = only at start). A changed address, e.g. after a switch to a fallback line, counts when a second check 10 s later confirms it; it is logged, goes to the XLX directory at once and into the DHT, and G3 and the plugins tell it to their clients. A check without answer changes nothing. When no service answers at the start (e.g. no DNS yet right after a boot), urfd starts with a warning and asks every 10 s until one does (with `IPCheckInterval = 0` it does not start).
 
 ```ini
 [IP Addresses]
@@ -95,7 +102,7 @@ The DMR ID, NXDN ID and YSF TX/RX databases give callsigns, names and frequencie
 
 ```ini
 [DMR ID DB]
-Mode = http
+Mode = both                    # http, file or both (default)
 FilePath = /usr/local/etc/urfd/dmrid.dat
 # comma separated: the first is primary, the rest are tried in order
 URL = https://radioid.net/static/user.csv, http://www.pistar.uk/downloads/DMRIds.dat, http://xlxapi.rlx.lu/api/exportdmr.php
@@ -118,7 +125,7 @@ InterlinkPath = /usr/local/etc/urfd/urfd.interlink
 G3TerminalPath = /usr/local/etc/urfd/urfd.terminal
 ```
 
-Where urfd keeps its PID and finds its lists. White-, blacklist and interlink are read again on SIGHUP and within 30 s after the file changes, the G3 terminal file when it changes. A deleted file keeps its list until a restart. A new path of these three counts on SIGHUP once its file is there, the PID and G3 terminal paths need a restart.
+Where urfd keeps its PID and finds its lists; without a path the lists are beside `urfd.ini`. White-, blacklist and interlink are read again on SIGHUP and within 30 s after the file changes, the G3 terminal file when it changes. A deleted file keeps its list until a restart. A new path of these three counts on SIGHUP once its file is there, the PID and G3 terminal paths need a restart.
 
 ### White- and blacklist
 
@@ -230,7 +237,7 @@ Off, urfd runs no DHT node (no port 17171/udp) and `Bootstrap` in `[Names]` is n
 
 ## APRS-IS
 
-urfd uploads the positions of the stations talking on chosen modules, and those that DMR radios [send to a number](#positions-from-dmr-radios), to APRS-IS, where aprs.fi and other APRS maps show them. It only sends and reads nothing back. Off unless switched on:
+urfd uploads the positions of the stations talking on chosen modules, and those that DMR radios [send to a number](#positions-from-dmr-radios), to APRS-IS, where aprs.fi and other APRS maps show them. It sends, and of what comes back it takes only the text messages to radios (with `Numbers` and `Messages`). Off unless switched on:
 
 ```ini
 [APRS]
@@ -481,7 +488,7 @@ TG91 = W,TS1                        # Worldwide on module W
 
 [MMDVMClient.02]                    # hotspot 123456702
 TS1 = F                             # the module talkgroup of F ([Modules] TGF)
-TS2 = D,R                           # several modules on one timeslot
+TS2 = R,S                           # several modules on one timeslot
 
 [MMDVMClient.TGIF]                  # another network: its own master, password and ID
 MasterAddress = tgif.network
@@ -490,7 +497,7 @@ DmrId = 123456790
 TG31665 = T,TS2
 ```
 
-- **Names**: `[MMDVMClient.<name>]`, the name of letters, digits, `-` and `_`. A named connection takes what it leaves out from `[MMDVMClient]`: master, port, password, callsign, `FallbackDmrId`, `PrivateCalls`, `Software`, `Firmware`, the location and frequency keys, `Network` with the master, and in that network `PrivateIds` and the `BrandMeisterApiKey` (it covers all hotspots of the account; BrandMeister ignores the TGs of the login options, only the API makes them static). `LocalPort`, `BlockProtocols` and `Enable` stay per connection. A `DmrId` of one or two digits is a suffix to the `DmrId` of `[MMDVMClient]`, a longer one the whole ID; without a `DmrId` a name of digits is the suffix (`[MMDVMClient.50]` is hotspot `<DmrId>50`). `[MMDVMClient]` with TGs of its own is a connection too. The numbered `[MMDVMClient2]` to `[MMDVMClient9]` work as well; a file uses named or numbered sections, not both. Adding, removing or reordering connections needs a restart.
+- **Names**: `[MMDVMClient.<name>]`, the name of letters, digits, `-` and `_`. A named connection takes what it leaves out from `[MMDVMClient]`: master, port, password, callsign, `FallbackDmrId`, `PrivateCalls`, `Software`, `Firmware`, the location and frequency keys, `Network` with the master, and in that network `PrivateIds` and the `BrandMeisterApiKey` (it covers all hotspots of the account; BrandMeister ignores the TGs of the login options, only the API makes them static). `LocalPort`, `BlockProtocols` and `Enable` stay per connection. A `DmrId` of one or two digits is a suffix to the `DmrId` of `[MMDVMClient]`, a longer one the whole ID; without a `DmrId` a name of digits is the suffix (`[MMDVMClient.50]` is hotspot `<DmrId>50`). `[MMDVMClient]` with TGs of its own is a connection too. The numbered `[MMDVMClient2]` to `[MMDVMClient9]` work as well; a file uses named or numbered sections, not both. A named connection is on unless it has `Enable = false`, a numbered one needs `Enable = true`. Adding, removing or reordering connections needs a restart.
 - **Network**: every connection belongs to the network in its `Network` key. Without it every BrandMeister master (`*.brandmeister.network`) is `brandmeister.network`, any other master a network of its own (its host). Set `Network` for two masters of another network, or for a BrandMeister master given by its IP address.
 - **Bridging**: a call never goes back to the connection it came from, nor to another connection in the same network. Between networks a module that both map is bridged; `BlockProtocols = MMDVMClient.TGIF` switches that off for this pair.
 - **Protocol names**: in `BlockProtocols` and the admin `block`/`unblock` commands `MMDVMClient` means every connection, a connection's name (`MMDVMClient.TGIF`, or `MMDVMClient1` to `MMDVMClient9` for numbered ones; `MMDVMClient1` is `[MMDVMClient]`) one of them.
@@ -502,7 +509,7 @@ TG31665 = T,TS2
 
 ## OpenBridge
 
-Links urfd server to server with a DMR network: HBlink3, HBlink4, FreeDMR and BrandMeister (a bridge to BrandMeister needs a ticket and their review). There is no login and no timeslot: every talkgroup the link maps runs at the same time as the others, one call per module, so one link carries as many calls as it has modules mapped. Both ends configure the link: the other end needs urfd's address, `LocalPort`, `NetworkId` and the passphrase. See `[OpenBridge]` in [config/urfd.ini](../config/urfd.ini).
+Links urfd server to server with a DMR network: HBlink3, HBlink4, FreeDMR and BrandMeister (a bridge to BrandMeister needs a ticket and their review). There is no login and no timeslot: every talkgroup the link maps runs at the same time as the others, one call per module, so one link carries as many calls as it has modules mapped. Both ends configure the link: the other end needs urfd's address, `LocalPort`, `NetworkId` and the passphrase. See `[OpenBridge]` in [config/urfd.full.ini](../config/urfd.full.ini).
 
 ```ini
 [OpenBridge]
@@ -643,7 +650,7 @@ RegistrationDescription = URF Reflector  # max 16 characters
 ```
 
 - **DG-ID**: with `EnableDGID = true` users switch modules by DG-ID, and the reflector sends each module with its DG-ID, so radios that filter on it hear the module.
-- **Back after a DG-ID switch**: `DGIDReturn = <minutes>` (default 0, never; up to 1440) sends a hotspot that a DG-ID moved to another module back to the module it was on before, once it has not transmitted on the new one for that long; traffic of others does not keep it there, as with the MMDVM server's [dynamic talkgroups](#dynamic-talkgroups). Moving on by DG-ID keeps the first module as the one to go back to; coming back to it by DG-ID or choosing a module by Wires-X ends the wait. The log says `YSF: DG-ID return of <callsign> from <module> to <module>`.
+- **Back after a DG-ID switch**: `DGIDReturn = <minutes>` (default 0, never; up to 1440) sends a hotspot that a DG-ID moved to another module back to the module it was on before, once it has not transmitted on the new one for that long; traffic of others does not keep it there, as with the dynamic module of the [MMDVM server](#mmdvm-server). Moving on by DG-ID keeps the first module as the one to go back to; coming back to it by DG-ID or choosing a module by Wires-X ends the wait. The log says `YSF: DG-ID return of <callsign> from <module> to <module>`.
 - **Radio id and GPS**: a DN talker's data channel (the radio id, the GPS position) goes to the YSF listeners as the radio sent it, so their radios show who talks from where; a talker from another mode gets the usual fill values.
 - **DN and VW**: DN and V/D mode 1 are taken like DMR's AMBE+2. VW (Voice Wide, IMBE full rate) is P25's codec: the transcoder makes the other modes from it as from P25, P25 listeners get the very frames, YSF listeners on a transcoded module get DN. On a module without transcoder an IMBE stream (VW or P25) goes to YSF as VW. VW speech reaches the other modes about 85 ms later than DN. The YSF client connector carries no VW.
 - **VW on transcoded modules**: `VWModules = <modules>` (default none) lets two stations talk in VW on a transcoded module and hear each other in VW: the sender's IMBE frames, not transcoded, levelled by tcd as P25 → P25 is (`P25GainMode`, see [docs/AUDIO.md](AUDIO.md#even-levels-across-all-modes)); radios with AMS follow the sender's mode, and a station answering in DN is heard in DN. The other modes keep getting the transcoded audio. What YSF listeners get on such a module:
@@ -706,6 +713,8 @@ ReflectorID = 26363
 # FallbackNxdnId = 8970        # NXDN ID for unknown callers (0 or omit = drop)
 ModuleDstIdBase = 4000         # dstId 4001-4026 = A-Z (omit to disable)
 ```
+
+`ReflectorID` is required.
 
 **By RAN**: RAN 1-26 is module A-Z, with RAN 1 and the AutoLinkModule's own RAN swapped: RAN 1 always reaches the AutoLinkModule, and module A takes the AutoLinkModule's RAN. RAN 0 goes to the AutoLinkModule as well. With `AutoLinkModule = S`:
 
@@ -790,7 +799,7 @@ Port = 5300                         # TCP and UDP port (same)
 # N0CALL-HS = changeme
 ```
 
-**Users**: statically in `urfd.ini`, on the admin page or from the [credential database](#credential-database). Each node logs in with callsign and password (HMAC-SHA1).
+**Users**: statically in `urfd.ini`, on the admin page or from the [credential database](#credential-database). Each node logs in with callsign and password (HMAC-SHA1). With neither a user in `urfd.ini` nor a credential database urfd does not start while the SVXServer is on.
 
 **TG selection, as on SvxReflector**: a node has one selected TG (`MsgSelectTG`) and the TGs it monitors (`MsgTgMonitor`). A TG has one talker at a time. The other nodes on the TG get the talker's Opus packets as they came (no transcoding), also on TGs not mapped to a module; mapped TGs also go to and come from their module. Nodes must speak protocol 2.0, which SvxLink with an `AUTH_KEY` does, current versions included. A node set up for certificates only uses protocol 3 (TLS), which urfd does not support: it is asked to downgrade and urfd logs that it can't.
 
@@ -1134,7 +1143,7 @@ sudo pkill -HUP -x urfd
 
 **Reloaded on SIGHUP:**
 - TG mappings (MMDVMClient, OpenBridge, SvxReflector, SVXServer); dynamic TGs are kept, the MMDVMClient connections reconnect
-- `[MMDVM] DynamicTimeout`
+- `[MMDVM] DynamicTimeout`, `[YSF] VWModules`
 - Whitelist, blacklist and interlink files
 - Transcoded modules (`[Transcoder] Modules`, also to and from `auto`); a tcd connection for a module no longer listed is closed
 - Module access by protocol and hidden talkers (`[Modules] Protocols<M>`, `HideUnlisted`)
@@ -1143,12 +1152,13 @@ sudo pkill -HUP -x urfd
 - `[APRS]`, see [APRS-IS](#aprs-is)
 - `[Service.<name>]`, see [docs/SERVICES.md](SERVICES.md) (a service that was changed is disconnected and logs in again), and `[Access]`, see [docs/ACCESS.md](ACCESS.md) (its table is read at once)
 - The plugins' sections, and logins changed in the credential database (its cache is flushed; `[Credentials]` itself needs a restart)
-- `[Dashboard]` and the reflector metadata (sponsor, country, URLs) for dashboards that connect from then on; the XLX directory keeps `DashboardUrl` until a restart
+- `[Dashboard]`, the module names (`Description<M>`) and the reflector metadata (sponsor, country, URLs) for dashboards that connect from then on; the XLX directory keeps `DashboardUrl` until a restart
 
 **Needs a restart:**
 - Callsign, database settings (Mode, URL, RefreshMin)
 - `[MMDVM]` talkgroups, users, `FallbackDmrId` and `RequireAuth`; `[SVXServer]` users (users can be changed at runtime on the admin page)
-- `[Files]`
+- `[Files]` `PidPath` and `G3TerminalPath` (new paths of the lists count on SIGHUP)
+- All other settings of the protocols and connections (address, ID, password, callsign, gain, `BlockProtocols`, `Map`), `[CallingHome]`, `[WebSocket]`, `[DHT]` and `[Credentials]`
 - Adding or removing modules
 - Enabling or disabling protocols, ports
 - IP address binding

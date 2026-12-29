@@ -202,7 +202,7 @@ ask_reflector() {
     echo
     bold "Reflector"
     echo "Reflector callsigns are URF plus 3 letters or digits, e.g. URF123."
-    echo "Pick one that is not taken yet, see https://xlxapi.rlx.lu/api/exportreflectors."
+    echo "Pick one that is not taken yet, see http://xlxapi.rlx.lu/api.php?do=GetReflectorList."
     ask CALLSIGN "Reflector callsign" "" '^URF[A-Z0-9]{3}$' "Use URF followed by 3 capital letters or digits, e.g. URF123."
     ask EMAIL "Sysop e-mail address" "" '^[^@ ]+@[^@ ]+\.[^@ ]+$' "Please enter a valid e-mail address."
     ask COUNTRY "Country code (2 letters, e.g. DE, AT, US)" "" '^[A-Z]{2}$' "Two capital letters, e.g. DE."
@@ -326,7 +326,7 @@ ask_transcoder() {
 # A codec plugin does D-Star and DMR/YSF (and P25) in software. None is part of
 # this repository: software AMBE/AMBE2+ may touch patents ("Codec plugins" in
 # tcd/README.md), so using one is the operator's decision and setup.sh fetches
-# tcd-mbelib-neo-plugin only when asked to. Docker and tcd/build.sh build every
+# tcd-mbelib-neo-plugin or tcd-xombe-plugin only when asked to. Docker and tcd/build.sh build every
 # tcd/plugins/<name>/ with tcd, write_tcd_config loads them, update pulls them.
 ask_codec_plugin() {
     local d
@@ -339,14 +339,20 @@ ask_codec_plugin() {
     echo
     echo "This needs a codec plugin, a software vocoder for D-Star and DMR/YSF. None is part"
     echo "of this repository: software AMBE and AMBE2+ may touch patents, so using one is your"
-    echo "decision (see 'Codec plugins' in tcd/README.md). One with mbelib-neo is"
-    echo "https://github.com/jcmerg/tcd-mbelib-neo-plugin, read its patent notice first."
-    if ask_yn "Fetch tcd-mbelib-neo-plugin into tcd/plugins/mbelib-neo now?" n; then
-        repo_git clone -q https://github.com/jcmerg/tcd-mbelib-neo-plugin.git tcd/plugins/mbelib-neo \
-            || die "could not fetch tcd-mbelib-neo-plugin"
-        info "tcd-mbelib-neo-plugin fetched, it is built with tcd and loaded in $TCD_INI"
+    echo "decision (see 'Codec plugins' in tcd/README.md). Read the patent notice first:"
+    echo "  1) mbelib-neo: D-Star, DMR/YSF and P25   https://github.com/jcmerg/tcd-mbelib-neo-plugin"
+    echo "  2) xombe: D-Star and DMR/YSF, encodes 60 to 80 ms later"
+    echo "                                           https://github.com/jcmerg/tcd-xombe-plugin"
+    echo "  3) none"
+    local choice name=""
+    ask choice "Fetch a codec plugin into tcd/plugins/ now" "3" '^[123]$' "Please enter 1, 2 or 3."
+    case "$choice" in 1) name=mbelib-neo ;; 2) name=xombe ;; esac
+    if [ -n "$name" ]; then
+        repo_git clone -q "https://github.com/jcmerg/tcd-$name-plugin.git" "tcd/plugins/$name" \
+            || die "could not fetch tcd-$name-plugin"
+        info "tcd-$name-plugin fetched, it is built with tcd and loaded in $TCD_INI"
     else
-        warn "without a codec plugin tcd does not start for these modules. Put one into $REPO_DIR/tcd/plugins/<name>/, add 'CodecPlugin = /usr/local/lib/tcd/<file>.so' to $TCD_INI and run 'sudo ./setup.sh update'"
+        warn "without a codec plugin D-Star and DMR/YSF are not transcoded, or tcd does not start when the sticks are too few. Put one into $REPO_DIR/tcd/plugins/<name>/, add 'CodecPlugin = /usr/local/lib/tcd/<file>.so' to $TCD_INI and run 'sudo ./setup.sh update'"
         ask_yn "Continue?" y || exit 0
     fi
 }
@@ -364,11 +370,17 @@ built_codec_plugins() {
 # configuration
 # ---------------------------------------------------------------------------
 
+# every setting with its default beside urfd.ini, to copy from; urfd does not read it
+copy_full_ini() {
+    cp "$REPO_DIR/config/urfd.full.ini" "$CFG_DIR/urfd.full.ini"
+}
+
 write_urfd_config() {
     info "Writing the reflector configuration to $CFG_DIR"
     mkdir -p "$CFG_DIR"
     local ini="$CFG_DIR/urfd.ini"
     cp "$REPO_DIR/config/urfd.ini" "$ini"
+    copy_full_ini
     for f in urfd.interlink urfd.whitelist urfd.blacklist urfd.terminal; do
         [ -f "$CFG_DIR/$f" ] || cp "$REPO_DIR/config/$f" "$CFG_DIR/$f"
     done
@@ -409,9 +421,9 @@ write_urfd_config() {
         set_ini "$ini" Echo Enable false
     fi
 
-    set_ini "$ini" YSF RegistrationID "$((RANDOM % 90000 + 10000))"
-    set_ini "$ini" YSF RegistrationName "$COUNTRY $CALLSIGN"
-    set_ini "$ini" YSF RegistrationDescription "URF Reflector"
+    # where YSF, P25 and NXDN hotspots land
+    local s
+    for s in YSF P25 NXDN; do set_ini "$ini" "$s" AutoLinkModule "${MODULES:0:1}"; done
 
     if [ -n "$ADMIN_PASSWORD" ]; then
         set_ini "$ini" Admin Enable true
@@ -420,32 +432,14 @@ write_urfd_config() {
         set_ini "$ini" Dashboard Admin true
     fi
 
-    # the dashboard reads everything from here (loopback, nginx passes /ws)
-    set_ini "$ini" WebSocket Enable true
-
-    # paths inside the container
-    local c=/usr/local/etc/urfd
-    set_ini "$ini" "DMR ID DB" Mode both
-    set_ini "$ini" "DMR ID DB" FilePath "$c/dmrid.dat"
-    set_ini "$ini" "NXDN ID DB" Mode both
-    set_ini "$ini" "NXDN ID DB" FilePath "$c/nxdn.dat"
-    set_ini "$ini" "YSF TX/RX DB" Mode both
-    set_ini "$ini" "YSF TX/RX DB" FilePath "$c/ysfnode.dat"
-    set_ini "$ini" Files PidPath /var/run/xlxd.pid
-    set_ini "$ini" Files WhitelistPath "$c/urfd.whitelist"
-    set_ini "$ini" Files BlacklistPath "$c/urfd.blacklist"
-    set_ini "$ini" Files InterlinkPath "$c/urfd.interlink"
-    set_ini "$ini" Files G3TerminalPath "$c/urfd.terminal"
-
     # the reflector registers itself in the XLX directory ([CallingHome] in urfd.ini)
     if [ "$CALLHOME" = true ]; then
         set_ini "$ini" CallingHome Enable true
         set_ini "$ini" CallingHome Country "$CH_COUNTRY"
         set_ini "$ini" CallingHome Comment "${CH_COMMENT:0:100}"
     fi
-    # private calls between stations ([Private] in urfd.ini); the template has the section commented out
+    # private calls between stations ([Private] in urfd.ini)
     if [ "$PRIVATE" = true ]; then
-        sed -i 's/^# \[Private\]$/[Private]/' "$ini"
         set_ini "$ini" Private Enable true
     fi
     secure_files
@@ -727,17 +721,14 @@ PY
 migrate_websocket() {
     local ini="$CFG_DIR/urfd.ini"
     [ -f "$ini" ] || return 0
-    if ! grep -q '^\[WebSocket\]' "$ini"; then
-        info "Enabling the WebSocket for the dashboard ([WebSocket] in urfd.ini)"
-        set_ini "$ini" WebSocket Enable true
-        set_ini "$ini" WebSocket Port 10102
-    elif python3 - "$ini" <<'PY'
+    # (without the section it is on)
+    if python3 - "$ini" <<'PY'
 import re, sys
 s = open(sys.argv[1]).read()
 m = re.search(r'^\[WebSocket\]\s*$(.*?)(?=^\[|\Z)', s, re.M | re.S)
 e = re.search(r'^\s*Enable\s*=\s*(\S+)', m.group(1), re.M) if m else None
-# urfd takes only t, T or 1 as true
-sys.exit(0 if not e or e.group(1)[0] not in 'tT1' else 1)
+# as urfd reads it
+sys.exit(0 if e and not re.match(r'(t|1|y$|yes$|on$)', e.group(1), re.I) else 1)
 PY
     then
         info "Enabling the WebSocket, the dashboard reads everything from it ([WebSocket] Enable in urfd.ini)"
@@ -844,6 +835,7 @@ Put the changes aside and run the update again:
         migrate_callinghome
         migrate_websocket
         migrate_dashboard
+        copy_full_ini
         secure_files
     fi
     if [ "$have_urfd" = true ] || [ "$TCD_DOCKER" = true ]; then

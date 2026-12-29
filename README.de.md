@@ -4,7 +4,7 @@
 
 Basiert auf [urfd](https://github.com/n7tae/urfd) von Thomas Early N7TAE, mit erweiterten Funktionen, dem hybriden Transcoder [tcd](tcd/) und einem Setup-Script, das beides installiert.
 
-**Version 4.50.7** (urfd, tcd und Dashboard)
+**Version 4.50.8** (urfd, tcd und Dashboard)
 
 **Neu hier? Mit dem Setup-Script installieren, siehe [docs/INSTALL.de.md](docs/INSTALL.de.md):**
 
@@ -98,7 +98,7 @@ Die Konfiguration des Reflektors liegt in `/opt/urfd/config/` (Docker, in den Co
 | `urfd.terminal` | G3 (Icom Terminal- / Access-Point-Modus), neu geladen, wenn sich die Datei ändert |
 | `tcd.ini` | Der Transcoder, in `/opt/urfd/tcd/` (Docker) oder `/usr/local/etc/` (nativ), siehe [tcd/README.de.md](tcd/README.de.md) |
 
-Die Vorlagen in [`config/`](config/) führen jeden Schlüssel mit einem kurzen Hinweis auf. **[docs/CONFIGURATION.de.md](docs/CONFIGURATION.de.md)** beschreibt jede Funktion mit Beispielen:
+Die Vorlagen in [`config/`](config/) sind kommentiert: eine kurze `urfd.ini` für den Anfang und jeder Schlüssel in der `urfd.full.ini`. **[docs/CONFIGURATION.de.md](docs/CONFIGURATION.de.md)** beschreibt jede Funktion mit Beispielen:
 
 - [Grundlagen](docs/CONFIGURATION.de.md#grundlagen): Namen, Module und ihre Sprechgruppen, Transcoder, eingeschaltete Protokolle, externe Adresse, ID-Datenbanken, Modulzugang je Protokoll
 - [Eintrag im XLX-Verzeichnis](docs/CONFIGURATION.de.md#xlx-verzeichnis-callinghome)

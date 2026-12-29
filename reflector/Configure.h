@@ -42,6 +42,7 @@ using CIniSection = std::vector<std::pair<std::string, std::string>>;
 // the sections ReadData does not know, by name
 using CIniSections = std::map<std::string, CIniSection>;
 
+// for the plugins, which read their switches with it; urfd itself uses getBool
 #define IS_TRUE(a) ((a)=='t' || (a)=='T' || (a)=='1')
 
 class CConfigure
@@ -95,6 +96,11 @@ private:
 	std::string getDataRefreshType(ERefreshType t) const;
 	unsigned getUnsigned(const std::string &value, const std::string &label, unsigned min, unsigned max, unsigned defaultvalue) const;
 	std::string getGain(const std::string &value, const std::string &label) const;
+	bool getBool(const std::string &value, const std::string &key) const;	// a warning on anything but true and false, the key in it
+	std::string getTGModule(const std::string &value, const std::string &key) const;
+	void setDefaults(const std::map<std::string, std::map<std::string, unsigned>> &keys, bool namedClients);	// keys: of each section, with their lines
+	void checkPorts() const;
+	void checkPasswords() const;
 	bool isDecimal(const std::string &value, const std::string &label) const;
 	void badParam(const std::string &param) const;
 	bool checkModules(std::string &m) const;

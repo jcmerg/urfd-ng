@@ -44,7 +44,7 @@ defines no `unix_http_server` socket. Restart with `docker restart urfd`.
 
 ### Health check
 
-Every 30 s `healthcheck.sh` connects to urfd's WebSocket (`[WebSocket]`, on by default) and waits for the state urfd sends. That state needs urfd's client list, so a hung reflector does not answer even though its process still runs. After three misses in a row the script stops urfd (KILL when TERM does not end it within 5 s), supervisord starts it again, and the container log shows `healthcheck: urfd did not answer on its WebSocket 3 times in a row, restarting it`. With `[WebSocket] Enable = false` the check only looks for the process.
+Every 30 s `healthcheck.sh` connects to urfd's WebSocket (`[WebSocket]`, on by default) and waits for the state urfd sends. That state needs urfd's client list, so a hung reflector does not answer even though its process still runs. After three misses in a row the script stops urfd (KILL when TERM does not end it within 5 s), supervisord starts it again, and the container log shows `healthcheck: urfd did not answer on its WebSocket 3 times in a row, restarting it`. With `[WebSocket] Enable = false` the check always passes: supervisord restarts a urfd that ended, but nothing notices one that hangs.
 
 ## Files
 

@@ -76,6 +76,7 @@ INICHECK = ../../reflector/inicheck
 
 check : $(TESTS)
 	@for t in $(TESTS); do ./$$t || exit 1; done
+	@./inicheck_ini.sh $(INICHECK)
 	@./inicheck_private.sh $(INICHECK)
 	@./inicheck_access.sh $(INICHECK)
 	@./inicheck_service.sh $(INICHECK)

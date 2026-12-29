@@ -4,7 +4,7 @@
 
 Based on [urfd](https://github.com/n7tae/urfd) by Thomas Early N7TAE, with extended features, the hybrid transcoder [tcd](tcd/) and a setup script that installs both.
 
-**Version 4.50.7** (urfd, tcd and dashboard)
+**Version 4.50.8** (urfd, tcd and dashboard)
 
 **New to this? Install with the setup script, see [docs/INSTALL.md](docs/INSTALL.md):**
 
@@ -98,7 +98,7 @@ The reflector's configuration is in `/opt/urfd/config/` (Docker, mounted into th
 | `urfd.terminal` | G3 (Icom Terminal / Access Point mode), reloaded when the file changes |
 | `tcd.ini` | The transcoder, in `/opt/urfd/tcd/` (Docker) or `/usr/local/etc/` (native), see [tcd/README.md](tcd/README.md) |
 
-The templates in [`config/`](config/) list every key with a short note. **[docs/CONFIGURATION.md](docs/CONFIGURATION.md)** describes each feature with examples:
+The templates in [`config/`](config/) are commented: a short `urfd.ini` to start with, and every key in `urfd.full.ini`. **[docs/CONFIGURATION.md](docs/CONFIGURATION.md)** describes each feature with examples:
 
 - [Basics](docs/CONFIGURATION.md#basics): names, modules and their talkgroups, transcoder, enabled protocols, external address, ID databases, module access by protocol
 - [XLX directory registration](docs/CONFIGURATION.md#xlx-directory-registration-callinghome)

@@ -14,8 +14,8 @@ Diese Anleitung richtet mit dem Setup-Script einen URF-Reflektor mit Web-Dashboa
 - **Internetzugang** für diesen Rechner, und die Möglichkeit, Ports in deinem Router oder deiner Firewall freizugeben (siehe [Ports](#ports)).
 - **Für den Transcoder** eines davon:
   - **DVSI-AMBE-USB-Sticks** (DV3000/ThumbDV oder DV3003), eingesteckt in den Rechner, auf dem tcd läuft. Ein Gerät: 1 transcodiertes Modul, DMR/YSF braucht dann ein Codec-Plugin. DV3000 + DV3003: 2 Module. Zwei DV3000: 1 Modul. Zwei DV3003: bis zu 3 Module.
-  - **Ein Codec-Plugin**, ein Software-Vocoder für D-Star und DMR/YSF: keine Sticks nötig, so viele Module, wie die CPU schafft, auch neben Sticks für die Module, die sie nicht abdecken. Keines ist Teil dieses Repositorys, weil AMBE und AMBE2+ in Software Patente berühren können: Ob du eines nutzt, entscheidest du (siehe [Codec-Plugins](../tcd/README.de.md#codec-plugins)). Das Setup-Script bietet an, [tcd-mbelib-neo-plugin](https://github.com/jcmerg/tcd-mbelib-neo-plugin) zu holen; lies vorher dessen Patenthinweis. M17 und P25 brauchen keines von beiden: tcd bringt Codec2 und einen eigenen IMBE-Vocoder mit.
-- **Ein Reflektor-Rufzeichen**: `URF` plus drei Buchstaben oder Ziffern, z.B. `URF999`. Prüfe in der [Reflektorliste](https://xlxapi.rlx.lu/api/exportreflectors), dass es noch frei ist.
+  - **Ein Codec-Plugin**, ein Software-Vocoder für D-Star und DMR/YSF: keine Sticks nötig, so viele Module, wie die CPU schafft, auch neben Sticks für die Module, die sie nicht abdecken. Keines ist Teil dieses Repositorys, weil AMBE und AMBE2+ in Software Patente berühren können: Ob du eines nutzt, entscheidest du (siehe [Codec-Plugins](../tcd/README.de.md#codec-plugins)). Das Setup-Script bietet an, [tcd-mbelib-neo-plugin](https://github.com/jcmerg/tcd-mbelib-neo-plugin) (D-Star, DMR/YSF und P25) oder [tcd-xombe-plugin](https://github.com/jcmerg/tcd-xombe-plugin) (D-Star und DMR/YSF) zu holen; lies vorher den Patenthinweis. M17 und P25 brauchen weder Sticks noch Plugin: tcd bringt Codec2 und einen eigenen IMBE-Vocoder mit.
+- **Ein Reflektor-Rufzeichen**: `URF` plus drei Buchstaben oder Ziffern, z.B. `URF999`. Prüfe in der [Reflektorliste](http://xlxapi.rlx.lu/api.php?do=GetReflectorList), dass es noch frei ist.
 
 ## Welcher Aufbau?
 
@@ -66,7 +66,7 @@ Das Script stellt seine Fragen nacheinander (auf Englisch). Ein Wert in `[eckige
 | Run the transcoder | 1 in Docker (der Vorschlag), 2 nativ mit systemd |
 | IP address or host name of the reflector, Transcoded modules, Transcoder password | Nur bei 3 (nur Transcoder): IP oder Hostname des Reflektors, die zu transcodierenden Module und sein `[Transcoder] Password` |
 | AMBE hardware | 1 für ein einzelnes Gerät (DV3000 oder DV3003), 2 für zwei Geräte, 3 für keines (ein Codec-Plugin macht alles in Software) |
-| Fetch tcd-mbelib-neo-plugin | Kommt, wenn ein Codec-Plugin nötig ist: ohne Sticks, mit einem einzelnen Gerät oder für mehr Module, als die Geräte abdecken. **yes** holt es nach `tcd/plugins/mbelib-neo`, es wird mit tcd gebaut und in `tcd.ini` eingetragen (`CodecPlugin`). Lies vorher den Patenthinweis. Mit **no** startet tcd für diese Module nicht, bis du ein Plugin ergänzt. Ein Plugin, das schon in `tcd/plugins/<name>/` liegt, wird ohne Frage genommen |
+| Fetch a codec plugin | Kommt, wenn ein Codec-Plugin nötig ist: ohne Sticks, mit einem einzelnen Gerät oder für mehr Module, als die Geräte abdecken. **1** holt tcd-mbelib-neo-plugin, **2** tcd-xombe-plugin nach `tcd/plugins/<name>`, es wird mit tcd gebaut und in `tcd.ini` eingetragen (`CodecPlugin`). Lies vorher den Patenthinweis. xombe schaut voraus: Was es aus Audio codiert, kommt 60 ms (DMR) oder 80 ms (D-Star) später. Mit **3** und ohne Sticks läuft tcd zwar, transcodiert aber D-Star und DMR/YSF nicht; mit zu wenigen Sticks hält er beim Start an, bis du ein Plugin ergänzt. Ein Plugin, das schon in `tcd/plugins/<name>/` liegt, wird ohne Frage genommen |
 | Serial numbers | Nur mit Sticks. Das Script listet die angeschlossenen seriellen USB-Geräte. Gib die Seriennummern deiner AMBE-Sticks ein, oder drück Enter, dann nimmt tcd die AMBE-Sticks, die er erkennt. In Docker neben einem Codec-Plugin braucht es mindestens eine, erst dann bekommt der Container die Sticks |
 
 Das Bauen dauert ein paar Minuten, auf einem Raspberry Pi bis zu einer halben Stunde. Am Ende zeigt das Script die Dashboard-Adresse, das Admin-Passwort und die freizugebenden Ports. Alles, was es ausgibt, steht auch in `/var/log/urfd-setup.log`.
@@ -130,7 +130,7 @@ Das Update behält deine Konfiguration. Es holt die neue Version, baut neu und s
 
 | Datei | Was drinsteht |
 |---|---|
-| `/opt/urfd/config/urfd.ini` | Reflektor: Module, Protokolle, Eintrag im XLX-Verzeichnis, BrandMeister-Anbindung, D-Star- und YSF-Verbindungen, Kopplungen, und das Dashboard (`[Dashboard]`: Banner-Text, Anzeige der IP-Adressen; `[Admin]`: Admin-Seite). Jede Einstellung ist in der Datei erklärt |
+| `/opt/urfd/config/urfd.ini` | Reflektor: Module, Protokolle, Eintrag im XLX-Verzeichnis, BrandMeister-Anbindung, D-Star- und YSF-Verbindungen, Kopplungen, und das Dashboard (`[Dashboard]`: Banner-Text, Anzeige der IP-Adressen; `[Admin]`: Admin-Seite). Darin steht nur, was vom Standard abweicht; jede Einstellung zum Herauskopieren steht in der `urfd.full.ini` daneben |
 | `/opt/urfd/config/urfd.interlink` | Kopplungen mit anderen Reflektoren |
 | `/opt/urfd/config/urfd.blacklist`, `urfd.whitelist` | Rufzeichen, die sich verbinden dürfen oder nicht |
 | `/opt/urfd/tcd/tcd.ini` (nativ `/usr/local/etc/tcd.ini`) | Transcoder: Adresse des Reflektors, Module, Seriennummern der AMBE-Geräte, Codec-Plugins (`CodecPlugin`) und welcher Vocoder neue Streams bekommt (`CodecDStar`, `CodecDMR`; im Transcoder-Monitor im Betrieb umschaltbar), Pegel |
@@ -151,7 +151,7 @@ Die transcodierten Module stehen in der `tcd.ini` (`Modules`); in der `urfd.ini`
 
 **Nutzer können sich nicht verbinden.** Der Port ihres Protokolls ist nicht freigegeben oder weitergeleitet, siehe [Ports](#ports). Teste von außerhalb deines Netzes, z.B. mit einem Hotspot am Handy-Hotspot.
 
-**Module werden nicht transcodiert.** `docker logs urfd | grep -i transcoder` zeigt, ob sich tcd verbunden hat. Auf dem tcd-Rechner zeigt `docker logs tcd` (nativ `journalctl -u tcd`), ob er die AMBE-Sticks gefunden hat; `docker exec tcd tcd --list-devices` (nativ `tcd --list-devices`) listet sie. Ohne Sticks oder für mehr Module, als sie abdecken, braucht tcd ein Codec-Plugin: Ohne `CodecPlugin`-Zeile, die die `.so` eines Plugins nennt, in `tcd.ini` (`op25` und `codec2` sind die eigenen P25- und M17-Vocoder von tcd) hält er beim Start an und schreibt das ins Log. Ein später ergänztes Plugin kommt nach `~/urfd/tcd/plugins/<name>/`, seine Zeile `CodecPlugin = /usr/local/lib/tcd/<datei>.so` in `tcd.ini`, dann baut `sudo ~/urfd/setup.sh update` es. Läuft tcd auf einem anderen Rechner, muss `ServerAddress` in `tcd.ini` die Adresse des Reflektors sein, und Port 10100/tcp muss von dort erreichbar sein; `Password` in `tcd.ini` muss das `[Transcoder] Password` des Reflektors sein (das Setup-Script zeigt es am Ende der Reflektor-Installation). Ein falsches steht als `refused: wrong password` in `docker logs urfd`.
+**Module werden nicht transcodiert.** `docker logs urfd | grep -i transcoder` zeigt, ob sich tcd verbunden hat. Auf dem tcd-Rechner zeigt `docker logs tcd` (nativ `journalctl -u tcd`), ob er die AMBE-Sticks gefunden hat; `docker exec tcd tcd --list-devices` (nativ `tcd --list-devices`) listet sie. Ohne Sticks oder für mehr Module, als sie abdecken, braucht tcd ein Codec-Plugin, also eine `CodecPlugin`-Zeile in `tcd.ini`, die die `.so` eines Plugins nennt (`op25` und `codec2` sind die eigenen P25- und M17-Vocoder von tcd). Ohne Sticks und ohne Plugin läuft er, schreibt `WARNING: No vocoder for D-Star and DMR` ins Log und transcodiert diese nicht; reichen die Sticks für die Module nicht oder fehlt ein in `DeviceSerial` genannter, hält er beim Start an und schreibt das ins Log. Ein später ergänztes Plugin kommt nach `~/urfd/tcd/plugins/<name>/`, seine Zeile `CodecPlugin = /usr/local/lib/tcd/<datei>.so` in `tcd.ini`, dann baut `sudo ~/urfd/setup.sh update` es. Läuft tcd auf einem anderen Rechner, muss `ServerAddress` in `tcd.ini` die Adresse des Reflektors sein, und Port 10100/tcp muss von dort erreichbar sein; `Password` in `tcd.ini` muss das `[Transcoder] Password` des Reflektors sein (das Setup-Script zeigt es am Ende der Reflektor-Installation). Ein falsches steht als `refused: wrong password` in `docker logs urfd`.
 
 **Das Setup noch einmal ausführen.** `sudo ./setup.sh` bietet auf einem eingerichteten Rechner ein Update an. Um neu anzufangen, das Update ablehnen und dem Neu-Einrichten zustimmen: Das überschreibt `urfd.ini` und `tcd.ini`.
 
@@ -162,7 +162,7 @@ Ohne Setup-Script oder ohne Docker: [INSTALL-ADVANCED.de.md](INSTALL-ADVANCED.de
 ## Alles entfernen
 
 ```bash
-cd ~/urfd/docker && sudo docker compose --profile tcd down --rmi all -v
+cd ~/urfd/docker && sudo docker compose --profile tcd --profile caddy down --rmi all -v
 sudo rm -rf /opt/urfd
 # ein nativer Transcoder:
 sudo systemctl disable --now tcd

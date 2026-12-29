@@ -85,9 +85,9 @@ Jeder Dienst hat einen Abschnitt `[Service.<Name>]`. Der Name besteht aus Buchst
 | `access` | entscheiden, wer hören und sprechen darf | [`[Access]`](ACCESS.de.md); nur ein Dienst |
 | `credentials` | Passwörter prüfen | [`[Credentials]`](CREDENTIALS.de.md#ein-programm-statt-einer-datenbank); nur ein Dienst |
 
-- Jeder Dienst braucht `[WebSocket] Enable = true`.
-- `inicheck` findet Fehler schon vor dem Neuladen. Ein Schlüssel, mit dem `Allow` nichts anfangen
-  kann, gibt eine Warnung und wird übergangen. Ein Token wird nie ausgegeben.
+- Jeder Dienst braucht den WebSocket (`[WebSocket] Enable`, im Standard an).
+- `inicheck` findet Fehler schon vor dem Neuladen. `Numbers`, `Name`, `Modules` oder `Callsign`,
+  mit denen `Allow` nichts anfangen kann, geben eine Warnung und werden übergangen. Ein Token wird nie ausgegeben.
 - **Anrufe brauchen Kanäle.** Jeder Anruf, in dem gesprochen wird, belegt einen privaten Kanal des
   Transcoders. `[Private] Channels` (Standard 8) sollte mindestens um eins größer sein als die Zahl
   der gleichzeitigen Anrufe.
@@ -108,7 +108,7 @@ den ersten 5 Sekunden sagt es, wer es ist:
 ```
 
 ```json
-{"type": "welcome", "version": 1, "urfd": "4.50.7", "numbers": [9990100], "allow": ["text", "voice"]}
+{"type": "welcome", "version": 1, "urfd": "4.50.8", "numbers": [9990100], "allow": ["text", "voice"]}
 ```
 
 Danach schicken beide Seiten Nachrichten, wenn es etwas zu sagen gibt. Jede ist ein JSON-Objekt mit
@@ -128,7 +128,7 @@ nennt urfd, wenn es eine Verbindung schließt:
 | Code | Grund | Bedeutung |
 |---|---|---|
 | 1008 | `login refused` | falscher Name (Groß- und Kleinschreibung zählt) oder falsches Token; das Log sagt, welches von beiden |
-| 1008 | `too many attempts, try again later` | eine Pause nach falschen Token: 2 s, verdoppelt bis 5 Minuten, für diese Adresse und diesen Dienst; ein Neuladen beendet sie |
+| 1008 | `too many attempts, try again later` | eine Pause nach falschem Namen oder Token: 2 s, verdoppelt bis 5 Minuten, für diese Adresse und diesen Dienst; ein Neuladen beendet sie |
 | 1008 | `no hello`, `hello comes first` | 5 s lang nichts, oder zuerst etwas anderes |
 | 1008 | `replaced by another login` | derselbe Dienst hat sich noch einmal angemeldet |
 | 1008 | `the service was changed` | ein Neuladen hat seinen Abschnitt geändert oder gelöscht |
@@ -136,7 +136,7 @@ nennt urfd, wenn es eine Verbindung schließt:
 | 1008 | `too fast` | 512 Nachrichten des Programms warten auf ihre Bearbeitung |
 | 1008 | `credentials need a direct connection from this host` | ein Dienst mit `credentials` läuft auf demselben Rechner und verbindet sich direkt |
 | 1007 | `no JSON object with a type`, `binary message of a wrong length` | nicht in diesem Format |
-| 1009 | `message too long` | JSON mit mehr als 16 KiB |
+| 1009 | `message too long` | JSON mit mehr als 16 KiB oder eine Binärnachricht mit mehr als 324 Byte |
 
 **Das Log** sagt dem Betreiber dasselbe: warum eine Anmeldung oder Verbindung abgelehnt wurde, jeden
 `error`, den das Programm bekam, warum eine Durchsage nicht begann oder vorzeitig endete, und

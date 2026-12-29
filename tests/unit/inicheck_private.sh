@@ -2,7 +2,7 @@
 # The [Private] section as inicheck reads it: the keys and ranges, the defaults.
 # usage: inicheck_private.sh [path of inicheck]
 INICHECK=${1:-../../reflector/inicheck}
-EXAMPLE=../../config/urfd.ini
+EXAMPLE=../../config/urfd.full.ini
 TMP=$(mktemp -d) || exit 1
 trap 'rm -rf "$TMP"' EXIT
 fails=0

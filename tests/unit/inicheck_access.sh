@@ -2,7 +2,7 @@
 # The [Access] section as inicheck reads it: the keys, the rules with their lines, the defaults.
 # usage: inicheck_access.sh [path of inicheck]
 INICHECK=${1:-../../reflector/inicheck}
-EXAMPLE=../../config/urfd.ini
+EXAMPLE=../../config/urfd.full.ini
 TMP=$(mktemp -d) || exit 1
 trap 'rm -rf "$TMP"' EXIT
 fails=0

@@ -26,7 +26,7 @@ Diese Anleitung ist für alle, die sich mit Linux auskennen und selbst einrichte
 
 Voraussetzungen: Debian 12, Ubuntu 22.04 oder neuer oder Raspberry Pi OS; x86_64, arm64 oder armhf. Die zu öffnenden Ports stehen in [INSTALL.de.md](INSTALL.de.md#ports).
 
-Die Vorlagen in [`config/`](../config/) erklären jeden Schlüssel. Vor dem Start `urfd.ini` mit `inicheck -q urfd.ini` prüfen: Es zeigt Warnungen und Fehler und endet bei Fehlern mit einem Fehlercode.
+Die Vorlagen in [`config/`](../config/) sind kommentiert; `urfd.ini` ist kurz, `urfd.full.ini` hat jeden Schlüssel. Vor dem Start `urfd.ini` mit `inicheck -q urfd.ini` prüfen: Es zeigt Warnungen und Fehler und endet bei Fehlern mit einem Fehlercode.
 
 ## Was gebaut wird
 
@@ -72,7 +72,7 @@ Das Image wird aus dem Checkout gebaut; Konfiguration und Zustand liegen außerh
 git clone https://github.com/jcmerg/urfd-ng.git urfd
 cd urfd
 
-# Konfiguration; die Pfade in der Vorlage sind schon die im Container
+# Konfiguration
 sudo mkdir -p /opt/urfd/config
 sudo cp config/urfd.ini config/urfd.interlink config/urfd.whitelist config/urfd.blacklist config/urfd.terminal /opt/urfd/config/
 
@@ -80,7 +80,7 @@ sudo cp config/urfd.ini config/urfd.interlink config/urfd.whitelist config/urfd.
 sudo chmod 600 /opt/urfd/config/urfd.ini
 ```
 
-`/opt/urfd/config/urfd.ini` anpassen (mindestens `[Names]`, `[IP Addresses]`, `[Modules]`, `[Transcoder]`, und `[Dashboard]` für das Dashboard), dann bauen und starten:
+`/opt/urfd/config/urfd.ini` anpassen (mindestens `[Names]`, `[Modules]` und `[Transcoder]`), dann bauen und starten:
 
 ```bash
 sudo docker/build.sh start     # oder: cd docker && sudo docker compose build && sudo docker compose up -d
@@ -106,7 +106,7 @@ sudo bash reflector/build.sh            # mit OpenDHT
 sudo bash reflector/build.sh --no-dht   # wo es libopendht-dev nicht gibt
 ```
 
-`build.sh` installiert die Pakete zum Bauen (`build-essential`, `nlohmann-json3-dev`, `libcurl4-gnutls-dev`, `libopus-dev`, `libssl-dev`, `libwebsockets-dev`, `libopendht-dev`, dazu `pkg-config`, `libsqlite3-dev`, `libmariadb-dev`, `libpq-dev` für die Zugangsdaten-Datenbank), baut als Besitzer des Checkouts und installiert `urfd`, `inicheck` und `dbutil` nach `/usr/local/bin` sowie die systemd-Unit `urfd` mit Echtzeit-Scheduling. Der erste Lauf legt die Vorlagen in `/usr/local/etc/urfd/` ab, mit Pfaden dorthin und `urfd.ini` nur für root lesbar; spätere Läufe behalten die Konfiguration.
+`build.sh` installiert die Pakete zum Bauen (`build-essential`, `nlohmann-json3-dev`, `libcurl4-gnutls-dev`, `libopus-dev`, `libssl-dev`, `libwebsockets-dev`, `libopendht-dev`, dazu `pkg-config`, `libsqlite3-dev`, `libmariadb-dev`, `libpq-dev` für die Zugangsdaten-Datenbank), baut als Besitzer des Checkouts und installiert `urfd`, `inicheck` und `dbutil` nach `/usr/local/bin` sowie die systemd-Unit `urfd` mit Echtzeit-Scheduling. Der erste Lauf legt die Vorlagen in `/usr/local/etc/urfd/` ab, `urfd.ini` nur für root lesbar (urfd sucht seine Listen und Datenbanken daneben); spätere Läufe behalten die Konfiguration und erneuern nur `urfd.full.ini`, die Liste aller Einstellungen.
 
 Die Build-Optionen stehen in `reflector/urfd.mk`, beim ersten Bauen aus [`config/urfd.mk`](../config/urfd.mk) kopiert und danach behalten: `BINDIR`, `debug`, `DHT` und die Datenbank-Backends `CRED_*`. `build.sh` installiert nach `/usr/local/bin` und setzt `DHT` selbst (`--no-dht`), `BINDIR` und `DHT = false` dort gelten also für ein einfaches `make` / `make install`. Ohne DHT wird urfd ohne OpenDHT gebaut; es meldet dann beim Start `DHT: not built in`, und Interlinks brauchen eine IP in der Interlink-Datei. Das Docker-Image nimmt es aus `URFD_DHT=false` (`URFD_DHT=false docker/build.sh start`).
 
@@ -160,7 +160,7 @@ sudo nano /usr/local/etc/tcd.ini     # ServerAddress, Port, Password, Modules, G
 sudo systemctl start tcd
 ```
 
-Die Module in `tcd.ini` müssen zu `[Transcoder] Modules` in `urfd.ini` passen, oder dort steht `auto`, dann entscheidet tcd allein. Läuft tcd auf einem anderen Rechner, dasselbe lange Zufallspasswort als `Password` in `tcd.ini` und in `[Transcoder]` von `urfd.ini` eintragen (nur Buchstaben und Ziffern: beide schneiden einen Wert bei `#` ab, tcd auch bei `=`): ohne Passwort kann jeder, der Port 10100 erreicht, die transcodierten Module übernehmen. Geräte, Verstärkungen, AGC und Monitoring: [tcd/README.de.md](../tcd/README.de.md).
+Die Module in `tcd.ini` müssen zu `[Transcoder] Modules` in `urfd.ini` passen, oder dort steht `auto`, dann entscheidet tcd allein. Läuft tcd auf einem anderen Rechner, dasselbe lange Zufallspasswort als `Password` in `tcd.ini` und in `[Transcoder]` von `urfd.ini` eintragen (nicht mit `#` am Anfang und ohne Leerzeichen neben einem `#`: dort beginnt ein Kommentar): ohne Passwort kann jeder, der Port 10100 erreicht, die transcodierten Module übernehmen. Geräte, Verstärkungen, AGC und Monitoring: [tcd/README.de.md](../tcd/README.de.md).
 
 ## Aktualisieren
 
@@ -176,4 +176,4 @@ cd ~/urfd && git pull
 | Dashboard von Hand | `sudo cp -r ~/urfd/dashboard/. /var/www/urfd-dashboard/` (seine Einstellungen stehen in `urfd.ini`) |
 | `tcd/build.sh` | `sudo bash tcd/build.sh` (startet einen laufenden tcd neu) |
 
-Neue Schlüssel erscheinen in den Vorlagen in `config/` und `tcd/config/`; `inicheck -q` zeigt, was in `urfd.ini` fehlt oder falsch ist.
+Neue Schlüssel erscheinen in `config/urfd.full.ini` und `tcd/config/`; `inicheck -q` zeigt, was in `urfd.ini` fehlt oder falsch ist.

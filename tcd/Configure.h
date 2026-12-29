@@ -36,7 +36,6 @@ namespace AgcRange
 	constexpr SRange target{-60, 0}, attack{1, 1000}, release{10, 10000}, maxgain{0, 60}, gate{-90, 0}, floor{-60, 0}, noisesuppress{-40, 0};
 }
 
-#define IS_TRUE(a) ((a)=='t' || (a)=='T' || (a)=='1')
 
 class CConfigure
 {
@@ -198,6 +197,7 @@ private:
 
 	// a number of the ini file; def, with a warning, when the value is no number
 	int getSigned(const std::string &key, const std::string &value, int def) const;
+	bool getBool(const std::string &key, const std::string &value) const;
 	unsigned getUnsigned(const std::string &key, const std::string &value, unsigned lo, unsigned hi, unsigned def) const;
 	float getFloat(const std::string &key, const std::string &value, SRange range, float def) const;
 };
