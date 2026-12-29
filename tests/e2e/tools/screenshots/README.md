@@ -10,8 +10,8 @@ example.org) and, as codec plugin, mbelib-neo.
 cd tests/e2e/tools/screenshots
 npm install                              # ws, playwright-core
 npx playwright-core install chromium     # once; without it shoot.js uses the installed Chrome
-node mock.js &                           # dashboard on :8081, tcd monitor on :8082 (default: this checkout)
-node shoot.js out                        # ten PNGs into out/
+MOCK_PRIVATE=1 node mock.js &            # dashboard on :8081, tcd monitor on :8082 (default: this checkout)
+node shoot.js out                        # eleven PNGs into out/
 python3 -I shrink.py out small           # down to 256 colours, about a third of the size
 command cp -f small/*.png ../../../../docs/images/
 kill %1
@@ -28,6 +28,7 @@ kill %1
   `SHOOT=multi node shoot.js out` take the monitor on the desktop and at 390 px, light and
   dark, with fixed channels and with balance. For checking only, not for `docs/images`.
   `MOCK_CLUB=hamclub1` in addition gives the second reflector a long name.
-- Private channels in the tcd monitor: `MOCK_PRIVATE=1 node mock.js &` (with `MOCK_MULTI=1` for two
+- `MOCK_PRIVATE=1` adds private channels to the tcd monitor, `tcd-monitor.png` shows the card of one.
+- More pictures of private channels: `MOCK_PRIVATE=1 node mock.js &` (with `MOCK_MULTI=1` for two
   reflectors) and `SHOOT=private node shoot.js out`: desktop and phone width, light and dark, cards
   and compact, and the settings. For checking only, not for `docs/images`.

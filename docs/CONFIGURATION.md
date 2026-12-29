@@ -1030,6 +1030,8 @@ The admin page (π in the dashboard's footer or `?show=admin`, shown with `[Admi
 - **Transcoder**: connection, codec, packet counts and round-trip time per module
 - **Log**: the last 2000 lines, the new ones fetched every 10 s, with a search that shows only the lines with its text; lines colored by kind (errors, refused, warnings, logins, logouts, transmissions, admin), the legend shows how many and filters by a kind; **clear last heard**
 
+<img src="images/dashboard-admin-services.png" alt="The admin page with services, access rules and APRS">
+
 **Socket protocol**: line-delimited JSON over TCP. Authenticate first, then send commands with the token returned:
 ```json
 {"cmd": "auth", "user": "admin", "password": "..."}

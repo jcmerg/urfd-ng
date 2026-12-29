@@ -1030,6 +1030,8 @@ Die Admin-Seite (π in der Fußzeile des Dashboards oder `?show=admin`, sichtbar
 - **Transcoder**: Verbindung, Codec, Paketzähler und Laufzeit je Modul
 - **Log**: die letzten 2000 Zeilen, die neuen alle 10 s geholt, mit einer Suche, die nur die Zeilen mit ihrem Text zeigt; Zeilen nach Art eingefärbt (Fehler, abgewiesen, Warnungen, Anmeldungen, Abmeldungen, Aussendungen, Admin), die Legende zeigt die Anzahl und filtert nach einer Art; **Last heard leeren**
 
+<img src="images/dashboard-admin-services.png" alt="Die Admin-Seite mit Diensten, Zugangsregeln und APRS">
+
 **Socket-Protokoll**: zeilenweises JSON über TCP. Zuerst anmelden, dann Befehle mit dem zurückgegebenen Token schicken:
 ```json
 {"cmd": "auth", "user": "admin", "password": "..."}

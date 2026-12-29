@@ -69,9 +69,15 @@ fs.mkdirSync(out, { recursive: true });
   await shot(D, 'dashboard-last-heard-dark.png', { dark: true, height: 720 });
   await shot(D + '?show=modules', 'dashboard-modules.png', { height: 820 });
   await shot(D + '?show=admin', 'dashboard-admin.png', { init: () => sessionStorage.setItem('urf-admin-token', 'mock-token'), wait: 2500 });
+  await shot(D + '?show=admin', 'dashboard-admin-services.png', { init: () => sessionStorage.setItem('urf-admin-token', 'mock-token'), height: 4000, wait: 2500, element: true, before: async p => {
+    const first = await p.locator('#sec-services').boundingBox(), last = await p.locator('#sec-aprs').boundingBox();
+    await p.screenshot({ path: path.join(out, 'dashboard-admin-services.png'), fullPage: true, clip: { x: first.x - 16, y: first.y - 16, width: first.width + 32, height: last.y + last.height - first.y + 32 } });
+  } });
   await shot(D, 'dashboard-mobile.png', { width: 390, height: 844, scale: 2 });
-  await shot(T, 'tcd-monitor.png', { height: 960, wait: 2000 });
-  await shot(T, 'tcd-monitor-dark.png', { dark: true, height: 960, wait: 2000 });
+  // with the card of the first private call, open after a click on its key
+  const card = async p => { if (await p.locator('#privs .key').count()) { await p.locator('#privs .key').first().click(); await p.waitForTimeout(800); } };
+  await shot(T, 'tcd-monitor.png', { height: 1300, wait: 2000, before: card });
+  await shot(T, 'tcd-monitor-dark.png', { dark: true, height: 1300, wait: 2000, before: card });
   await shot(T, 'tcd-monitor-vocoders.png', { wait: 2000, element: true, before: async p => {
     const sec = p.locator('#devices').locator('xpath=ancestor::section[1]');
     await sec.screenshot({ path: path.join(out, 'tcd-monitor-vocoders.png') });
