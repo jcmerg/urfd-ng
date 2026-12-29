@@ -343,7 +343,7 @@ Numbers = 262999
 - `Numbers` takes the IDs a [service](SERVICES.md#settings) could have: no mapped talkgroup, not 4000 to 4026, not 9990, no number of a service. It needs `[Private] Enable = true` and `Messages`.
 - **BrandMeister and other networks**: registrations and positions to one of the `Numbers` stay here, they no longer reach the network. Texts that are neither a command nor a message to a station on APRS go on to it as before; when it cannot be reached, urfd answers with the list of commands. An encrypted text cannot be read and does not go on. A call to the number is dropped.
 - [`[Access]`](ACCESS.md) counts as for a text (module `-`).
-- The log says what a radio does at the number: registered, signed off, reports every so many seconds, has no position yet, refuses, does not answer, and as which callsign its position goes out. Positions are never in it.
+- The log says what a radio does at the number: registered, signed off, reports every so many seconds, has no position yet, still has an earlier request (urfd stops it and asks anew by itself), refuses, does not answer. For every station it says when its position goes out and where it came from, and once when it does not go out, with the source and the age of the last one (see Rate). Two radios with the same callsign and SSID are one station on APRS. Positions are never in it.
 - urfd keeps the settings that stations and the admin page made in `aprs.dat` beside `urfd.ini`, without positions or times. When the file cannot be read, nobody's position is sent until it is repaired and urfd reloaded. Positions are not in the log, on the dashboard or on the admin page.
 
 The admin page has a section "APRS" with the default and the stations that have settings of their own.

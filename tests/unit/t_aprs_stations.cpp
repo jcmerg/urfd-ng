@@ -258,11 +258,9 @@ static void Radio()
 	r.now += 100;
 	r.x.Registered(r.Time());
 	CHECK(r.Confirms(ESend::registered) && r.Confirms(ESend::start));
-	r.x.Refused();
-	r.x.Refused();
+	CHECK(r.x.Refused() && r.x.Refused());
 	CHECK(r.Confirms(ESend::stop) && r.Confirms(ESend::start));
-	r.x.Refused();
-	CHECK(ESend::nothing == r.Next(1000));
+	CHECK(!r.x.Refused() && ESend::nothing == r.Next(1000));
 	r.x.Registered(r.Time());
 	CHECK(r.Confirms(ESend::registered) && r.Confirms(ESend::start));
 

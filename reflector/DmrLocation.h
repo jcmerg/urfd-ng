@@ -25,6 +25,9 @@ DmrBytes EncodeRegistrationAck(void);
 // of the requests urfd sends and what the radios answer to them; one that reports by itself has another
 constexpr uint32_t kDmrLocationRequest = 0x7FFFFFFF;
 
+// results: the GPS receiver has no position (0x200: it has just started). The request runs all the same (Motorola R7)
+constexpr bool IsDmrNoPosition(uint32_t result) { return 0x10 == result || 0x200 == result; }
+
 struct SDmrPosition
 {
 	double lat = 0.0, lon = 0.0;	// degrees

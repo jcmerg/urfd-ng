@@ -604,6 +604,10 @@ def test_data_radio(aprsis, no_place_told):
             assert r.data(4005, REGISTER) == ACK
             r.expects((4005, bytes.fromhex("0002bf01")), (4001, start_request(300)))
             mark = len(aprsis.lines())
+            assert r.data(4001, bytes.fromhex("0b08" + REQUEST + "3710")) == ACK      # no fix yet, the request runs
+            r.expects(timeout=4)
+            assert r.data(4001, bytes.fromhex("0b08" + REQUEST + "3716")) == ACK      # it still has an earlier one
+            r.expects((4001, STOP_REQUEST), (4001, start_request(300)))
             assert r.data(4001, bytes.fromhex("0d08" + REQUEST + "3710")) == ACK      # no fix yet
             assert r.data(4001, report(), damaged=True) == NACK_CRC
             assert not positions(aprsis, mark)
@@ -612,6 +616,14 @@ def test_data_radio(aprsis, no_place_told):
             m = maps.wait("position", 3)
             assert m and m["from"] == {"id": 1234109, "call": "Q0API-10"} and m["precision"] == 0 and set(m) == {"type", "from", "lat", "lon", "precision"}, m
             assert abs(m["lat"] - PLACE[0]) < 1e-4 and abs(m["lon"] - PLACE[1]) < 1e-4, m
+
+            assert r.data(4001, report(place=(PLACE[0] + 0.0001, PLACE[1]))) == ACK      # it has not moved: only the log has it
+            log = [l for l in Admin(HOST).cmd("log", lines=200)["lines"] if "Q0API-10 (1234109): its position" in l]
+            assert len(log) == 1 and log[0].endswith("goes out, from MMDVM"), log
+            dmr_gps(1234109, "B", repeater_id=1234102)      # the same station from elsewhere: not sent, and the log says why
+            time.sleep(1)
+            log = [l for l in Admin(HOST).cmd("log", lines=200)["lines"] if "Q0API-10 (1234109): its position" in l]
+            assert len(log) == 2 and re.search(r"from a call on module B does not go out, it was sent \d+ s ago from MMDVM$", log[1]), log
 
             r.command("APRS", f"APRS on, every 5 min, Q0API-10, via {name}")
             r.command("aprs int 10", f"APRS on, every 10 min, Q0API-10, via {name}", (4001, STOP_REQUEST), (4001, start_request(600)))

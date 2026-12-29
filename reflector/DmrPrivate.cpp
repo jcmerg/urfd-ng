@@ -1369,21 +1369,20 @@ void CDmrPrivateProtocol::TakeLocation(SMessage &m, SExchange &e, const SDmrData
 	{
 		if ( SDmrLocation::EType::report == location.type )
 			radio().x.Reported();
-		else if ( location.result && r )
+		else if ( location.result && !IsDmrNoPosition(location.result) && r )
 		{
-			r->x.Refused();
-			LogAprs(*r, "refuses to report its position");
+			std::ostringstream code;
+			code << " (code " << std::hex << location.result << ")";
+			LogAprs(*r, (r->x.Refused() ? "still has an earlier request, asked anew" : "refuses to report its position") + code.str());
 		}
 	}
 	if ( location.position )
 	{
-		const auto source = g_Reflector.GetAprs().Report(e.radio, *location.position);
+		g_Reflector.GetAprs().Report(e.radio, *location.position, CPrivateCalls::SideName(*e.client));
 		if ( auto *known = FindAprsRadio(e) )
 			known->noPlace = false;
-		if ( !source.empty() )
-			LogAprs({ e.client, e.slot, e.radio, e.station, e.pair }, "its position goes out as " + source);
 	}
-	else if ( SDmrLocation::EType::report == location.type && location.result )
+	else if ( IsDmrNoPosition(location.result) || (SDmrLocation::EType::report == location.type && location.result) )
 		if ( auto *known = FindAprsRadio(e); known && !known->noPlace )
 		{
 			known->noPlace = true;
