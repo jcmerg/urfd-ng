@@ -141,6 +141,20 @@ bool CServiceHub::IsConnected(const std::string &id) const
 	return it != m_Logins.end() && !it->second->closing;
 }
 
+std::vector<CServiceHub::SNumber> CServiceHub::GetNumbers(void) const
+{
+	std::vector<SNumber> list;
+	std::lock_guard<std::mutex> lock(m_Mutex);
+	for (const auto &[id, service] : m_Services)
+	{
+		const auto it = m_Logins.find(id);
+		if (service->text || service->voice)
+			for (const uint32_t n : service->numbers)
+				list.push_back({ n, service->name.empty() ? id : service->name, it != m_Logins.end() && !it->second->closing });
+	}
+	return list;
+}
+
 bool CServiceHub::Send(uint32_t login, const nlohmann::json &message)
 {
 	return Queue(login, ServiceText(message), false);

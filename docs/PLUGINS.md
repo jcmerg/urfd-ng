@@ -102,6 +102,7 @@ A protocol can carry [private calls](CONFIGURATION.md#private-calls) between two
 |---|---|
 | `CarriesPrivate()` | `true`: the protocol takes part |
 | `TakePrivateSlot(client, slot, code, pair, own)` | whether the slot (1 or 2, 0 without slots) of the client takes a private call of this pair now, and takes it; `own`: the client itself talks there, which always wins |
+| `IsPrivateSlotFree(client, slot, pair)` | whether `TakePrivateSlot` would take a call that comes to the client now, without taking it; by default yes. A service that calls gets `busy` otherwise |
 | `FindStation(id, slot)` | the client a DMR ID or callsign could have without having been heard, and its slot; `nullptr` for none |
 | `LinkClient(slot)` | for a link to another network: the client through which a station known nowhere is called, and the slot; `nullptr` for a protocol that is none, or whose link is down or carries no private calls. What comes in through a client with `IsLink()` never goes out through another |
 | `CarriesTexts()` | `true`: the protocol reads its text messages and takes those of other protocols; between two protocols without it no message goes. Two that derive from `CDmrPrivateProtocol` do not read them for each other, their bursts go on as they are |
@@ -112,8 +113,8 @@ A protocol that carries them:
 
 - calls `g_Private.Heard(id, client, slot)` for every transmission it accepted, with the clients locked
 - opens a private call with `g_Private.Open(header, from, to, client, slot)` (clients locked), keeps the stream it returns in `m_Streams` like any other, and drops the rest of a transmission `Open` refused
-- logs a call it refuses itself with `SPrivateLog{...}.Drop(reason)`, and ends a running one with `g_Private.Cut(code, how)`: one line with both stations for every call that is not delivered
-- sends the packets whose module is a private code (`IsPrivateCode`) to the target of `g_Private.GetRoute(code)` alone, the route names the target and the stations as its side knows them; a private call never goes to a module
+- logs a call it refuses itself with `SPrivateLog{...}.Drop(reason)`, and ends a running one with `g_Private.Cut(code, how, streamId)`: one line with both stations for every call that is not delivered
+- sends the packets whose module is a private code (`IsPrivateCode`) to the target of `g_Private.GetRoute(code, streamId)` alone (a code is used again at once, the stream ID tells the calls apart), the route names the target and the stations as its side knows them; a private call never goes to a module
 
 Locks: the clients first, then `g_Private`'s own mutex, never the other way round. `TakePrivateSlot`, `FindStation` and `LinkClient` run on the caller's protocol thread with the clients locked: they may use `g_Reflector.GetLockedClients()` (never `GetClients()`), constants, atomics and data under a lock of their own that is never held while waiting for the clients, and of `g_Private` only `GetRoute`, `IsOpen` and `IsEnabled`. They must not wait, all protocols wait for the clients meanwhile; they touch neither `m_Streams` nor sockets.
 

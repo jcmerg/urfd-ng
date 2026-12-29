@@ -26,6 +26,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 #include <nlohmann/json.hpp>
 
 #include "LoginPause.h"
@@ -46,6 +47,14 @@ public:
 	std::shared_ptr<const SService> Find(uint32_t number) const;
 	std::shared_ptr<const SService> Find(const std::string &name) const;
 	bool IsConnected(const std::string &id) const;
+	// what can be called or texted, for a protocol's contact list; a service without a Name has its id there
+	struct SNumber
+	{
+		uint32_t number;
+		std::string name;
+		bool connected;
+	};
+	std::vector<SNumber> GetNumbers(void) const;
 	// To the login a handler was called for, never to a later one of the same service. false
 	// when that is over, or too slow, which ends its connection
 	bool Send(uint32_t login, const nlohmann::json &message);

@@ -406,6 +406,7 @@ void CServiceProtocol::MakeCall(const Client &client, const nlohmann::json &ref,
 	{
 		const uint32_t number = ++m_LastCall;
 		m_Calls.emplace(number, SCall { number, client, route->pair, t.from, t.to, route->target->GetId() });
+		m_Calls.at(number).open = true;
 		m["call"] = number;
 	}
 	else
@@ -630,6 +631,26 @@ void CServiceProtocol::EndCallsOf(const Client &client)
 		it = it->second->GetOwnerClient() == client ? CloseStreamAt(it) : std::next(it);
 	g_Reflector.GetClients()->RemoveClient(client);
 	g_Reflector.ReleaseClients();
+}
+
+void CServiceProtocol::StationAnswered(uint64_t pair)
+{
+	Do([this, pair] {
+		for (auto &[number, call] : m_Calls)
+			if (call.pair == pair && call.open)
+			{
+				call.open = false;
+				g_Services.Send(call.client->GetLogin(), { { "type", "call_state" }, { "call", number }, { "state", "answered" } });
+			}
+	});
+}
+
+void CServiceProtocol::StationHungUp(uint64_t pair)
+{
+	Do([this, pair] {
+		for (auto it = m_Calls.begin(); it != m_Calls.end(); )
+			it = it->second.pair == pair ? EndCall(it, "hangup") : std::next(it);
+	});
 }
 
 void CServiceProtocol::StopService(const std::string &id)

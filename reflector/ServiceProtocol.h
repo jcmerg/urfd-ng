@@ -25,6 +25,7 @@
 //   {"type":"talk_end","call":7}  {"type":"talk_start","call":7}  it has ended, talks again; also from the program
 //   {"type":"call","ref":2,"from":4711,"to":1234567}              the program calls
 //   {"type":"call_state","ref":2,"state":"up","call":8}           or "busy", "unreachable" with a reason and no call
+//   {"type":"call_state","call":8,"state":"answered"}             where the station's protocol can tell
 //   {"type":"hangup","call":8}  {"type":"reject","call":7}
 //   {"type":"call_end","call":7,"reason":"timeout"}               or "hangup", "rejected", "gone"
 //
@@ -87,6 +88,10 @@ public:
 	bool Listens(char module) const { return m_Listened & (1u << (module - 'A')); }
 	// a transmission of the module begins, or its last packet is out
 	void ModuleTalks(char module, bool talks);
+	// from a protocol whose radios answer and end a call themselves: the station of the call
+	// between the two of pair (SPrivateRoute) has done so. Nothing without a call of a program
+	void StationAnswered(uint64_t pair);
+	void StationHungUp(uint64_t pair);
 	// for the admin socket: ends the calls and announcements of a service
 	void StopService(const std::string &id);
 
@@ -117,6 +122,7 @@ private:
 		char code = 0;
 		STalk talk {};		// the program's
 		CServicePacer::Clock::time_point quiet = CServicePacer::Clock::now();	// nobody has talked since
+		bool open = false;	// the program called, the station has not answered
 	};
 	using Calls = std::map<uint32_t, SCall>;
 	struct SAnnouncement

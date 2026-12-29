@@ -111,6 +111,9 @@ int main()
 
 	Configure({ { "status", Section("text", "4711,4712") }, { "gate", Section("access,credentials") } });
 	hub.Reload();
+	// for a contact list: what takes texts or calls
+	const auto numbers = hub.GetNumbers();
+	CHECK(numbers.size() == 2 && numbers[1].number == 4712 && numbers[1].name == "status" && !numbers[1].connected);
 	hub.SetHandler("hello", [](const SService &s, uint32_t login, const nlohmann::json &m) { s_Login = login; Note(s.id + ":hello" + (m.contains("token") ? "!" : "")); });
 	hub.SetHandler("send_text", [&hub](const SService &s, uint32_t, const nlohmann::json &m) { hub.IsConnected(s.id); Note(s.id + ":" + m.at("text").get<std::string>()); });
 	hub.SetAudioHandler([](const SService &s, uint32_t, uint32_t call, const int16_t *pcm) { Note(s.id + ":" + std::to_string(call) + "/" + std::to_string(pcm[159])); });
@@ -123,6 +126,7 @@ int main()
 	CHECK(Hub::ETodo::nothing == hub.Todo(a));
 	CHECK(Hello(hub, a, "status"));
 	CHECK(hub.IsConnected("status") && Hub::ETodo::write == hub.Todo(a) && hub.CheckHello(a));
+	CHECK(hub.GetNumbers()[0].connected);
 	CHECK(Next(hub, a) == "{\"allow\":[\"text\"],\"numbers\":[4711,4712],\"type\":\"welcome\",\"urfd\":\"9.8.7\",\"version\":1}");
 	CHECK(Next(hub, a).empty());
 	CHECK(hub.GetStatus().dump() == "[{\"allow\":[\"access\",\"credentials\"],\"connected\":false,\"name\":\"gate\"},"
