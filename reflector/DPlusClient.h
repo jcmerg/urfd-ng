@@ -33,15 +33,15 @@ public:
 	virtual ~CDplusClient() {};
 
 	// identity
-	EProtocol GetProtocol(void) const           { return EProtocol::dplus; }
-	const char *GetProtocolName(void) const     { return "DPlus"; }
-	bool IsNode(void) const                     { return true; }
-	bool IsDextraDongle(void) const             { return m_bDextraDongle; }
-	void SetDextraDongle(void)                  { m_bDextraDongle = true; }
+	EProtocol GetProtocol(void) const override  { return EProtocol::dplus; }
+	const char *GetProtocolName(void) const override { return "DPlus"; }
+	bool IsNode(void) const override            { return true; }
+	bool IsDextraDongle(void) const override    { return m_bDextraDongle; }
+	void SetDextraDongle(void) override         { m_bDextraDongle = true; }
 
 	// status
-	bool IsAlive(void) const;
-	void SetMasterOfModule(char);
+	bool IsAlive(void) const override;
+	void SetMasterOfModule(char) override;
 
 	// it gets every module's streams, but those of the ones it may not listen on ([Access]);
 	// its module is the one it talked on last
