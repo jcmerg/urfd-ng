@@ -425,8 +425,9 @@ location = /service {
 | Durchsagen | 1 zur Zeit je Dienst |
 | Verbindungen | die Zahl der Dienste und 16 |
 
-Für Stationen auf D-Star, YSF, NXDN und P25 gibt es keine Dienste: Diese Betriebsarten haben in urfd
-keine privaten Rufe und Texte. Durchsagen hören sie wie alle auf dem Modul.
+Durchsagen auf einem Modul, einen Rundspruch zum Beispiel, hören Stationen aller Betriebsarten. Einem
+Dienst schreiben und ihn privat anrufen geht dagegen nicht mit D-Star, YSF, NXDN und P25: Diese
+Betriebsarten haben in urfd keine privaten Rufe und Texte.
 
 Die Admin-Seite führt die Dienste mit ihrer Verbindung und dem, was sie dürfen, auf und hat für
 diejenigen, die sprechen, einen Stop-Knopf. Für Scripte gibt es `services_status` und `service_stop`,

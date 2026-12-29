@@ -416,8 +416,9 @@ location = /service {
 | Announcements | 1 at a time for each service |
 | Connections | the number of services and 16 |
 
-There are no services for D-Star, YSF, NXDN and P25 stations: these modes have no private calls or
-texts in urfd. They hear announcements like everybody on the module.
+Announcements on a module, a bulletin for example, are heard by stations of every mode. Writing to a
+service and calling it privately does not work with D-Star, YSF, NXDN and P25: these modes have no
+private calls or texts in urfd.
 
 The admin page lists the services with their connection and what they may do, and has a Stop button
 for those that talk. For scripts there are `services_status` and `service_stop`, see
