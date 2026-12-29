@@ -77,7 +77,7 @@ public:
 
 	// for the admin page, all but List with an error or an empty string
 	nlohmann::json List(void) const;	// "default", and "stations" by ID; settings and who made them
-	std::string SetAdmin(uint32_t id, const SAprsSettings &);	// in place of its earlier ones, empty: none
+	std::string SetAdmin(uint32_t id, const SAprsSettings &);	// in place of its earlier ones and the station's own but its "off", empty: none
 	std::string SetDefault(const SAprsSettings &);	// on and interval, empty: urfd.ini's
 
 private:

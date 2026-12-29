@@ -322,8 +322,9 @@ Numbers = 262999
 | `APRS INT 10` | a report every 10 minutes (1 to 60) |
 | `APRS SSID 9` | the SSID after the callsign (0 to 15, 0 for none) |
 | `APRS TXT On the road` | the comment, up to 27 characters; without a text the default again |
+| `APRS RESET` | removes what the station has set by text |
 
-**Which setting counts**: that of the station's own text, then that of the admin page, then `Id<n>`, then the default (that of the admin page before `Default` and `Interval`). So **the operator cannot lift an `APRS OFF`**, only a text from the same ID can. Switched off for one ID, also by the operator, nothing is sent of that callsign from the modules either. SSID and comment hold for the reports from the modules too.
+**Which setting counts**: the later one of the station's own text and the admin page (Edit and Delete there replace what the station set), then `Id<n>`, then the default (that of the admin page before `Default` and `Interval`). **The operator cannot lift an `APRS OFF`**, also not with Edit or Delete, only a text from the same ID can. Switched off for one ID, also by the operator, nothing is sent of that callsign from the modules either. SSID and comment hold for the reports from the modules too.
 
 **Anybody can set a foreign DMR ID in a radio** and then send a position for it or change its settings, also lift its `APRS OFF`. urfd cannot tell.
 

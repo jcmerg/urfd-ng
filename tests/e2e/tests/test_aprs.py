@@ -629,7 +629,7 @@ def test_data_radio(aprsis, no_place_told):
     admin = Admin(HOST)
     assert admin.cmd("aprs_set", dmrid=1234109, on=True, interval=900)["status"] == "ok"
     s = listed(1234109)
-    assert (s["on"], s["on_by"], s["interval"], s["interval_by"], s["call"], s["admin"]) == (False, "station", 600, "station", "Q0API", True), s
+    assert (s["on"], s["on_by"], s["interval"], s["interval_by"], s["call"], s["admin"]) == (False, "station", 900, "admin", "Q0API", True), s
     logins = len(aprsis.lines())
     RELOAD.ask("term")
     assert aprsis.wait_for(lambda l: l.startswith("user "), 30, logins), "urfd did not come back"
@@ -740,5 +740,5 @@ def test_data_texts(aprsis, network):
         time.sleep(4)
         network.go_down()
         time.sleep(1)
-        r.command("Q0APA Hello again", "APRS, APRS ON, APRS OFF, APRS INT 1-60 (minutes), APRS SSID 0-15, APRS TXT <text>")
+        r.command("Q0APA Hello again", "APRS, APRS ON, APRS OFF, APRS INT 1-60 (minutes), APRS SSID 0-15, APRS TXT <text>, APRS RESET")
         network.come_up()

@@ -322,8 +322,9 @@ Numbers = 262999
 | `APRS INT 10` | alle 10 Minuten eine Meldung (1 bis 60) |
 | `APRS SSID 9` | die SSID hinter dem Rufzeichen (0 bis 15, 0 für keine) |
 | `APRS TXT Unterwegs` | der Kommentar, bis zu 27 Zeichen; ohne Text wieder der Standard |
+| `APRS RESET` | löscht, was die Station per Text eingestellt hat |
 
-**Welche Einstellung gilt**: die aus dem Text der Station selbst, dann die der Admin-Seite, dann `Id<n>`, dann der Standard (der von der Admin-Seite vor `Default` und `Interval`). **Ein `APRS OFF` kann der Betreiber also nicht aufheben**, nur ein Text von derselben ID. Ist eine ID abgeschaltet, auch vom Betreiber, geht auch von den Modulen nichts mehr mit diesem Rufzeichen hinaus. SSID und Kommentar gelten auch für die Meldungen von den Modulen.
+**Welche Einstellung gilt**: die spätere aus dem Text der Station und der Admin-Seite (Edit und Delete dort ersetzen, was die Station eingestellt hat), dann `Id<n>`, dann der Standard (der von der Admin-Seite vor `Default` und `Interval`). **Ein `APRS OFF` kann der Betreiber nicht aufheben**, auch nicht mit Edit oder Delete, nur ein Text von derselben ID. Ist eine ID abgeschaltet, auch vom Betreiber, geht auch von den Modulen nichts mehr mit diesem Rufzeichen hinaus. SSID und Kommentar gelten auch für die Meldungen von den Modulen.
 
 **In einem Funkgerät lässt sich eine fremde DMR-ID einstellen,** und damit kann jemand für sie eine Position senden oder ihre Einstellungen ändern, auch ihr `APRS OFF` aufheben. urfd merkt es nicht.
 
