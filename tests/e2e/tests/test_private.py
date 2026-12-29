@@ -1053,7 +1053,7 @@ def test_group_text():
     """A text to a talkgroup goes to every other hotspot on the module, on its own slot and talkgroup, in the
     sender's format. No other data does, and no hotspot off the module sends or gets one."""
     slot1 = Air.hotspot(DAVE, send_options="TS1=9001")
-    other = MMDVMClient(HOST, dmrid=GRACE, callsign=DL1GGG, module="B", autolink=True)
+    other = MMDVMClient(HOST, dmrid=DAVE, repeater_id=123400402, callsign=CALLSIGNS[DAVE], module="B", autolink=True)
     with Air("group_text", slot1, other) as air:
         tg, others = air.alice.tg, [air.bob, air.carol, air.bob2, slot1]
         for port in (4007, 5016):
