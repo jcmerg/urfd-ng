@@ -304,6 +304,7 @@ void CDmrmmdvmProtocol::Task(void)
 			CClients *clients = g_Reflector.GetClients();
 			auto it = clients->begin();
 			std::shared_ptr<CClient>client = nullptr;
+			bool known = false;
 			while ( (client = clients->FindNextClient(Callsign, Ip, EProtocol::dmrmmdvm, it)) != nullptr )
 			{
 				// acknowledge
@@ -312,8 +313,15 @@ void CDmrmmdvmProtocol::Task(void)
 
 				// and mark as alive
 				client->Alive();
+				known = true;
 			}
 			g_Reflector.ReleaseClients();
+			if ( !known )
+			{
+				// a hotspot from before a restart: it logs in again at once, not only after its own timeout
+				EncodeNackPacket(&Buffer, Callsign);
+				Send(Buffer, Ip);
+			}
 		}
 		else if ( IsValidRssiPacket(Buffer, &Callsign, &iRssi) )
 		{

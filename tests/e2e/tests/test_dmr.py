@@ -205,6 +205,23 @@ def test_login_unknown_id():
         d.stop()
 
 
+def test_ping_unknown():
+    """A hotspot that urfd does not know (any more, after a restart) is told so: MMDVMHost logs in again then."""
+    c = mk(1234002, autolink=False)
+    ping = b"RPTPING" + c._id()
+    try:
+        c.start()
+        c.send(ping)
+        r = c._expect(2.0)
+        assert r and r.startswith(b"MSTNAK"), r
+        assert c.login() == "ok"
+        n = c.pongs
+        c.send(ping)
+        assert c._expect(1.0) is None and c.pongs == n + 1
+    finally:
+        c.disconnect()
+
+
 @pytest.mark.needs_ambe
 def test_login_extended_id(admin):
     """A 9 digit hotspot id (base 1234001 + 01) logs in with the base id's password,
