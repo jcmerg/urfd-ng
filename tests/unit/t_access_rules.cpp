@@ -179,6 +179,37 @@ static void Parse()
 	CHECK(r.talk == EAccess::no);
 	CHECK(ParseAccessRule("*; modules=S; talk=login", r, err) && r.talk == EAccess::login && r.listen == EAccess::yes);
 	CHECK(ParseAccessRule("*; listen=login", r, err) && r.listen == EAccess::login && r.talk == EAccess::login);
+	// link: only its own rules, and they are for nobody else
+	{
+		CAccessRules set;
+		CHECK(!set.HasLinks());
+		for (const char *text : { "link; modules=P; listen=no", "Link; mode=URF,XLXPeer; talk=no", "link; mode=URF; modules=B", "link; modules=C; talk=no; until=1970-01-01T00:10", "*; talk=no" })
+		{
+			CHECK(ParseAccessRule(text, r, err));
+			set.Add(r);
+		}
+		const auto on = [&set](const char *mode, char m, std::time_t now = 1000)
+		{
+			const auto *l = set.FindLink(mode, m, now);
+			return !l ? std::string("none") : std::string(l->listen == EAccess::yes ? "l" : "") + (l->talk == EAccess::yes ? "t" : "");
+		};
+		CHECK(set.HasLinks() && set.Size() == 5);
+		CHECK(on("DCSClient", 'P').empty() && on("DCSClient", 'A') == "none" && on("URF", 'A') == "l" && on("URF", 'B') == "lt");
+		CHECK(on("URF", 'P') == "l");	// a mode over modules
+		CHECK(on("DCSClient", 'C', 599) == "l" && on("DCSClient", 'C', 600) == "none");
+		CHECK(set.Find(SAccessWho{ 0, "N0CALL" }, "M17", 'P', 1000)->who == "*");
+		for (const char *text : { "link; ip=192.0.2.7", "link; listen=ask", "link; talk=login" })
+			CHECK(!ParseAccessRule(text, r, err) && err == "link: no ip=, and listen and talk only yes or no");
+	}
+	// several modes
+	{
+		CAccessRules set;
+		CHECK(ParseAccessRule("*; mode=DCS, dextra DPlus; talk=no", r, err));
+		set.Add(r);
+		const auto counts = [&set](const char *mode) { return nullptr != set.Find(SAccessWho{ 0, "N0CALL" }, mode, 'S', 1000); };
+		CHECK(counts("DCS") && counts("DExtra") && counts("DPLUS") && !counts("DPl") && !counts("M17") && !counts(""));
+		CHECK(!ParseAccessRule("*; mode=,", r, err) && err == "mode is empty");
+	}
 	// ip=: after who, before the mode; the smaller network wins
 	{
 		CAccessRules set;
@@ -198,7 +229,7 @@ static void Parse()
 		CHECK(talk("N1CALL", "DCS", "") == EAccess::no);
 		CHECK(talk("N0CALL", "DCS", "192.0.2.8") == EAccess::ask);
 	}
-	CHECK(ParseAccessRule("*; ip=192.0.2.128/25", r, err) && r.bits == 121);
+	CHECK(ParseAccessRule("*; ip=192.0.2.128/25", r, err) && r.ip.bits == 121);
 	for (const char *bad : { "", "192.0.2", "192.0.2.0/33", "192.0.2.0/", "2001:db8::/129", "example.org", "192.0.2.7,192.0.2.8" })
 		CHECK(!ParseAccessRule(std::string("*; ip=") + bad, r, err) && AccessReason(err) == "ip is no address or network");
 	CHECK(ParseAccessRule("*; listen=login; talk=no", r, err) && r.listen == EAccess::login && r.talk == EAccess::no);
@@ -270,8 +301,8 @@ static void Row()
 	CHECK(r.from == 1798761600 && r.until == 1799604000);
 	CHECK(ParseAccessRow({ "1234567", "", "", "", " ", "", "", "2" }, r, err));	// as if the keys were missing
 	CHECK(r.mode == "*" && r.modules == "*" && r.listen == EAccess::yes && r.talk == EAccess::yes && r.from == 0 && r.until == 0);
-	CHECK(r.bits == -1);
-	CHECK(ParseAccessRow({ "*", "", "", "", "", "", "", "9", "192.0.2.0/24" }, r, err) && r.bits == 120);
+	CHECK(r.ip.bits == -1);
+	CHECK(ParseAccessRow({ "*", "", "", "", "", "", "", "9", "192.0.2.0/24" }, r, err) && r.ip.bits == 120);
 	CHECK(!ParseAccessRow({ "*", "", "", "", "", "", "", "9", "192.0.2" }, r, err) && AccessReason(err) == "ip is no address or network");
 	CHECK(ParseAccessRow({ "*", "*", "*", "no", "yes", "", "", "3" }, r, err));
 	CHECK(r.talk == EAccess::no);

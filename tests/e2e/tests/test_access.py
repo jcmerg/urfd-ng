@@ -23,8 +23,9 @@ from base import Admin, ConnectError, env_host
 from clients.dmr import DMRPlusClient, MMDVMClient
 from clients.dmr_text import ACK, Radio
 from clients.dstar import DCSClient, DExtraClient, DPlusClient
-from clients.m17 import M17Client
+from clients.m17 import M17Client, M17Reflector
 from clients.nxdn import NXDNClient
+from clients.openbridge import OBPPeer
 from clients.p25 import P25Client
 from clients.service import ServiceClient
 from clients.svx import SvxClient
@@ -331,14 +332,93 @@ def test_listen_needs_a_login():
         time.sleep(12)     # the protocols look at their links meanwhile
         res["poll"] = getattr(dcs, "poll", b"")[7:8].decode()    # a gateway answers only for its module
         res["still"] = [len(nodes(p, "DL1DDD")) for p in ("M17", "DCS")]
+        res["needed"] = [n.get("login_needed") for n in nodes("DCS", "DL1DDD")]
         on.hotspot(1234004, "DL1DDD", "I")
         time.sleep(3)
+        res["needed"] += [n.get("login_needed") for n in nodes("DCS", "DL1DDD")]
         res["hears with"] = heard(lambda: free.send_pcm(pcm), talker, dcs)
         res["talks with"] = heard(lambda: talker.send_pcm(pcm), free)
     save("listen_login", res)
-    assert res["linked"] == [True, True] and res["still"] == [1, 1] and res["poll"] == "I", res
+    assert res["linked"] == [True, True] and res["still"] == [1, 1] and res["poll"] == "I" and res["needed"] == ["I", None], res
     assert res["hears without"] == [0, 0] and res["talks without"] == [0], res
     assert min(res["hears with"]) > 1 and res["talks with"][0] > 1, res
+
+
+def test_rule_with_modes():
+    """mode= with several names: those and no others."""
+    pcm = speech()
+    with RELOAD.ini_changed("[Access]\n+Rule20 = *; mode=M17,DCS; modules=I; talk=no\n"), Links() as on:
+        listener = on.m17("DL1HHH", "I", listen=True)
+        m17 = on.m17("DL1KKK", "I")
+        dcs = on.add(DCSClient(HOST, module="I", callsign="DL1JJJ", gw_module="J"))
+        dextra = on.add(DExtraClient(HOST, module="I", callsign="DL1LLL", gw_module="L"))
+        secs = [heard(lambda: c.send_pcm(pcm), listener)[0] for c in (m17, dcs, dextra)]
+    assert secs[:2] == [0, 0] and secs[2] > 1, secs
+
+
+@pytest.mark.needs_ambe
+def test_rule_for_links():
+    """link: what a link to another network gets and brings; Default is not for it."""
+    pcm = speech()
+    res = {}
+    with Links() as on:
+        alice = on.hotspot(1234001, "DL1AAA", "S")
+        peer = on.add(OBPPeer(HOST, tg=9101))
+        peer.dmrid = 1234002    # DL1BBB: the rules for a station on S are not for a link
+
+        def both():
+            t0 = time.monotonic()
+            heard(lambda: alice.send_pcm(pcm, tg=TG_S), peer)
+            out = len(peer.received("DMRD", "DMRE", since=t0)) > 5
+            return out, heard(lambda: peer.send_pcm(pcm, tg=9101), alice)[0] > 1
+
+        res["none"] = both()
+        for name, rule in (("talk", "link; mode=OpenBridge; modules=S; talk=no"), ("listen", "link; modules=S; listen=no"),
+                           ("other", "link; mode=URF,DCSClient; listen=no")):
+            with RELOAD.ini_changed(f"[Access]\n+Rule20 = {rule}\n"):
+                res[name] = both()
+        with RELOAD.ini_changed("[Access]\nDefault = deny\n+Rule20 = 1234001\n"):
+            res["deny"] = both()
+    save("links", res)
+    assert res == {"none": (True, True), "talk": (True, False), "listen": (False, False), "other": (True, True), "deny": (True, True)}, res
+
+
+def test_rule_for_m17_links():
+    """An M17 reflector linked by the protocol that has stations as well: voice and texts to it."""
+    pcm = speech(1.0)
+    res = {}
+    interlink = os.path.join(os.path.dirname(RELOAD.ini()), "urfd.interlink")
+    with open(interlink) as f:
+        orig = f.read()
+    try:
+        with open(interlink, "a") as f:
+            f.write(f"\nM17-TST {socket.gethostbyname(socket.gethostname())} T 17001\n")
+        RELOAD.sighup()
+        with Links() as on:
+            peer = on.add(M17Reflector(HOST))
+            alice, bob = on.m17("DL1AAA", "T"), on.m17("DL1HHH", "T")
+
+            def out():
+                peer.voice.clear()
+                peer.packets.clear()
+                bob.packets.clear()
+                hears = heard(lambda: alice.send_pcm(pcm), bob)[0] > 0.5
+                alice.send_packet(b"hello\0")
+                time.sleep(0.5)
+                return hears, len(bob.packets) == 1, len(peer.voice) > 5, len(peer.packets) == 1
+
+            res["none"] = out()
+            with RELOAD.ini_changed("[Access]\n+Rule20 = link; mode=M17; modules=T; listen=no\n"):
+                res["listen"] = out()
+            with RELOAD.ini_changed("[Access]\n+Rule20 = link; modules=T; talk=no\n"):
+                res["talk"] = out()
+    finally:
+        with open(interlink, "w") as f:
+            f.write(orig)
+        RELOAD.sighup()
+    save("m17_links", res)
+    # the stations hear each other all the time
+    assert res == {"none": (True,) * 4, "listen": (True, True, False, False), "talk": (True,) * 4}, res
 
 
 def test_rule_with_an_address():
@@ -393,6 +473,13 @@ def test_login_page():
             assert r["links"][0]["proven"] and 0 < r["links"][0]["until"] - time.time() <= 2 * 86400, r
             res["allowed"] = heard(lambda: mine.send_pcm(pcm), listener)
             res["foreign"] = heard(lambda: foreign.send_pcm(pcm), listener)
+            # the ticket on another connection, as after a reload of the page
+            with connect(url, max_size=None) as other:
+                again = ask(other, "link_list", ticket=ticket)
+                assert (again["callsign"], again["days"], again["links"][0]["proven"]) == ("DL1CCC", 2, True), again
+                second = ask(other, "link_login", user="1234003", password="secret")["ticket"]
+                assert ask(other, "link_logout", ticket=second)["status"] == "ok"
+                assert ask(other, "link_list", ticket=second)["code"] == "auth"
             time.sleep(1.5)
             stored = os.path.join(os.path.dirname(RELOAD.ini()), "logins.dat")
             res["stored"] = os.path.exists(stored)

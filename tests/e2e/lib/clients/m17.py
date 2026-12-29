@@ -305,3 +305,41 @@ class M17Client(UdpClient):
         pkt = b"M17P" + bytes(lsf) + crc16(lsf).to_bytes(2, "big") + body + crc16(body).to_bytes(2, "big")
         self.send(pkt)
         return pkt
+
+
+class M17Reflector(UdpClient):
+    """Another M17 reflector (mrefd >= 1.0) interlinked with urfd: urfd connects to it, from its
+    urfd.interlink; what comes in carries the module in one more byte."""
+
+    name = "m17peer"
+
+    def __init__(self, host, port=17000, callsign="M17-TST", module="T", local_port=17001, **kw):
+        super().__init__(host, port, callsign=callsign, module=module, local_port=local_port, **kw)
+        self.linked = False
+        self.voice, self.packets = [], []
+
+    def connect(self, timeout=20.0):
+        self.start()
+        t0 = time.monotonic()
+        while not self.linked:
+            if time.monotonic() - t0 > timeout:
+                raise ConnectError(f"{self.callsign}: urfd does not connect")
+            time.sleep(0.05)
+
+    def disconnect(self):
+        self.send(b"DISC" + encode_callsign(self.callsign))
+        self.stop()
+
+    def handle(self, data, addr):
+        tag = data[:4]
+        if tag == b"CONN" and len(data) == 37:
+            self.send(b"ACKN" + encode_callsign(self.callsign) + data[10:])
+        elif tag == b"PING" and len(data) == 10:
+            self.send(b"PONG" + encode_callsign(self.callsign))
+            self.linked = True      # urfd pings its peers only
+        elif tag == b"M17 " and len(data) == 55:
+            self.voice.append(bytes(data))
+        elif tag == b"M17P":
+            self.packets.append(bytes(data))
+        else:
+            self.unknown += 1

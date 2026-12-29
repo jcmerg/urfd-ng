@@ -157,7 +157,7 @@ static nlohmann::json BuildInitialConnectPayload()
 	addProtocol("USRP", g_Keys.usrp.enable, g_Configure.Contains(g_Keys.usrp.rxport) ? std::optional<uint32_t>(g_Configure.GetUnsigned(g_Keys.usrp.rxport)) : std::nullopt);
 	addProtocol("SvxReflector", g_Keys.svx.enable, g_Configure.Contains(g_Keys.svx.port) ? std::optional<uint32_t>(g_Configure.GetUnsigned(g_Keys.svx.port)) : std::nullopt);
 	addProtocol("SVX", g_Keys.svxs.enable, g_Configure.Contains(g_Keys.svxs.port) ? std::optional<uint32_t>(g_Configure.GetUnsigned(g_Keys.svxs.port)) : std::nullopt);
-	addProtocol("G3", g_Keys.g3.enable, std::nullopt);
+	addProtocol("G3", g_Keys.g3.enable, G3_DV_PORT);	// and two more, all fixed
 	for (size_t i = 0; i < g_Plugins.Size(); i++)
 		if (g_Plugins.Get(i).IsEnabled())
 			payload["protocols"].push_back({{"name", g_Plugins.Get(i).GetName()}, {"port", g_Plugins.Get(i).GetPort()}, {"description", g_Plugins.Get(i).GetDescription()}});

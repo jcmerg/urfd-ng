@@ -101,6 +101,8 @@ nlohmann::json NodeJson(const CClient &client)
 		if (client.IsLinkedTo(m))
 			modules += m;
 	j["modules"] = modules;
+	if (client.IsMuted())	// ([Access] listen=login): the module it waits for, DPlus names none
+		j["login_needed"] = (' ' == client.GetSetModule()) ? std::string() : std::string(1, client.GetSetModule());
 	if (const auto *dmr = dynamic_cast<const CDmrmmdvmClient *>(&client))
 	{
 		// every module of the slot, the static ones (the hotspot's options) first

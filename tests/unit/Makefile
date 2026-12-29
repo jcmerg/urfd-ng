@@ -67,7 +67,7 @@ t_login_pause : t_login_pause.cpp ../../reflector/LoginPause.h check.h
 	$(CXX) $(CXXFLAGS) -o $@ t_login_pause.cpp
 
 t_link_logins : t_link_logins.cpp $(addprefix ../../reflector/,LinkLogins.cpp LinkLogins.h ListFile.cpp ListFile.h) check.h
-	$(CXX) $(CXXFLAGS) -o $@ t_link_logins.cpp ../../reflector/LinkLogins.cpp ../../reflector/ListFile.cpp
+	$(CXX) $(CXXFLAGS) -o $@ t_link_logins.cpp ../../reflector/LinkLogins.cpp ../../reflector/AccessRules.cpp ../../reflector/ListFile.cpp
 
 # the one with urfd's headers and configuration, a listener of its own (needs the libraries' headers)
 SERVICE_HUB = $(addprefix ../../reflector/,ServiceHub.cpp ServiceMessage.cpp RejectLog.cpp Version.cpp Configure.cpp CurlGet.cpp ExternalIp.cpp AccessRules.cpp AprsStations.cpp ListFile.cpp)

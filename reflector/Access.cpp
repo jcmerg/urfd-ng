@@ -83,6 +83,23 @@ static bool SameDatabase(const SCredConfig &a, const SCredConfig &b)
 	return a.backend == b.backend && a.path == b.path && a.host == b.host && a.port == b.port && a.database == b.database && a.table == b.table;
 }
 
+// the protocols of a rule by the names that ModeOf gives; the one there is not, or an empty string
+static std::string NameModes(SAccessRule &rule)
+{
+	if (rule.mode == "*")
+		return "";
+	std::string names;
+	for (const auto &name : SplitProtocolList(rule.mode))
+	{
+		const auto protocol = FindProtocolName(name);
+		if (EProtocol::none == protocol)
+			return name;
+		names += (names.empty() ? "" : ",") + ModeOf(protocol);
+	}
+	rule.mode = names;
+	return "";
+}
+
 void CAccess::Load(void)
 {
 	const auto &k = g_Keys.access;
@@ -143,6 +160,7 @@ void CAccess::Load(void)
 	}
 	m_Refresh = g_Configure.GetUnsigned(k.refresh);
 	m_LoginDays = g_Configure.GetUnsigned(k.logindays);
+	m_Logins.SetNets(g_Configure.GetString(k.loginnet));
 	if (!m_LoginsLoaded)
 	{
 		// once: after that urfd's own state is the newer one
@@ -162,8 +180,7 @@ void CAccess::Load(void)
 		SAccessRule rule;
 		if (!ParseAccessRule(line, rule, err))	// ReadData has checked them
 			continue;
-		if (rule.mode != "*")
-			rule.mode = ModeOf(FindProtocolName(rule.mode));
+		NameModes(rule);
 		m_IniRules.push_back(rule);
 	}
 	if ("ini" == db.backend)
@@ -272,13 +289,11 @@ void CAccess::TakeRows(std::vector<SAccessRow> &&rows)
 		std::string err;
 		if (ParseAccessRow(m_Rows[i], rule, err))
 		{
-			const auto protocol = FindProtocolName(rule.mode);
+			const std::string unknown = NameModes(rule);
 			if (m_Service.empty() && (EAccess::ask == rule.listen || EAccess::ask == rule.talk))
 				err = "ask needs Service";
-			else if (rule.mode != "*" && EProtocol::none == protocol)
-				err = "unknown protocol \"" + rule.mode + "\"";
-			else if (rule.mode != "*")
-				rule.mode = ModeOf(protocol);
+			else if (!unknown.empty())
+				err = "unknown protocol \"" + unknown + "\"";
 		}
 		if (err.empty())
 			m_DbRules.push_back(rule);
@@ -368,10 +383,27 @@ CAccess::EAnswer CAccess::MayTalk(const CCallsign &callsign, EProtocol protocol,
 	return m_Enabled ? Decide(callsign, protocol, module, true, ip, client) : EAnswer::yes;
 }
 
+bool CAccess::HasLinkRules(void) const
+{
+	const auto set = Rules();
+	return m_Enabled && set && set->rules.HasLinks();
+}
+
+bool CAccess::MayLink(EProtocol protocol, char module, bool talk) const
+{
+	const auto set = Rules();
+	if (!m_Enabled || !set || !set->rules.HasLinks())
+		return true;
+	const auto *rule = set->rules.FindLink(ModeOf(protocol), module, std::time(nullptr));
+	return !rule || EAccess::yes == (talk ? rule->talk : rule->listen);
+}
+
 CAccess::EAnswer CAccess::MayTalk(const CCallsign &callsign, const CClient &client, char module)
 {
-	if (!m_Enabled || client.IsPeer() || client.IsLink() || EProtocol::service == client.GetProtocol())
+	if (!m_Enabled || EProtocol::service == client.GetProtocol())
 		return EAnswer::yes;
+	if (client.IsPeer() || client.IsLink())
+		return MayLink(client.GetProtocol(), module, true) ? EAnswer::yes : EAnswer::no;
 	if (module != '-')
 	{
 		const auto listen = MayListen(client.GetCallsign(), client.GetProtocol(), module, client.GetIp(), false, &client);
@@ -522,7 +554,7 @@ void CAccess::SaveLogins(void)
 nlohmann::json CAccess::LinksOf(const std::string &callsign, const std::string &address) const
 {
 	const auto now = std::time(nullptr);
-	const auto place = CLinkLogins::Place(address);
+	const auto place = m_Logins.Place(address);
 	auto links = nlohmann::json::array();
 	CClients *clients = g_Reflector.GetClients();
 	for (const auto &client : *clients)
@@ -531,15 +563,18 @@ nlohmann::json CAccess::LinksOf(const std::string &callsign, const std::string &
 			continue;
 		auto link = NodeJson(*client);	// the address as the dashboard shows it
 		const std::string ip = client->GetIp().GetAddress();
-		link["here"] = !place.empty() && place == CLinkLogins::Place(ip);
+		link["here"] = !place.empty() && place == m_Logins.Place(ip);
 		link["until"] = m_Logins.AllowedUntil(callsign, ip, now);	// 0: not by the page
 		link["proven"] = IsProven(*client);
 		if (client->IsMuted())
+		{
 			link["reflector_module"] = link["modules"] = std::string(1, client->GetSetModule());	// the one it waits for
+			link.erase("login_needed");
+		}
 		const auto *dmr = dynamic_cast<const CDmrmmdvmClient *>(client.get());
 		if (dmr && !link["proven"])
 			link["modules"] = link["modules"].get<std::string>() + dmr->GetRefusedModules();
-		link["possible"] = !CLinkLogins::Place(ip).empty();
+		link["possible"] = !m_Logins.Place(ip).empty();
 		links.push_back(link);
 	}
 	g_Reflector.ReleaseClients();
@@ -563,7 +598,7 @@ nlohmann::json CAccess::LoginPage(const nlohmann::json &request, const std::stri
 
 	if ("link_login" == cmd)
 	{
-		const std::string place = CLinkLogins::Place(address), who = place.empty() ? address : place;
+		const std::string who = CLinkLogins::Home(address);
 		const std::string user = text("user"), password = text("password");
 		if (m_LoginPause.IsPaused(who))
 			return error("too many attempts, try again later");
@@ -601,7 +636,7 @@ nlohmann::json CAccess::LoginPage(const nlohmann::json &request, const std::stri
 			std::lock_guard<std::mutex> lock(m_TicketMutex);
 			for (auto it = m_Tickets.begin(); it != m_Tickets.end(); )
 				it = now < it->second.until ? std::next(it) : m_Tickets.erase(it);
-			m_Tickets[ticket.str()] = { callsign, now + 600 };
+			m_Tickets[ticket.str()] = { callsign, now + kTicketTime };
 		}
 		return { { "status", "ok" }, { "ticket", ticket.str() }, { "callsign", callsign }, { "days", unsigned(m_LoginDays) }, { "links", LinksOf(callsign, address) } };
 	}
@@ -613,6 +648,12 @@ nlohmann::json CAccess::LoginPage(const nlohmann::json &request, const std::stri
 		if (it == m_Tickets.end() || now >= it->second.until)
 			return error("sign in again", "auth");
 		callsign = it->second.callsign;
+		if ("link_logout" == cmd)
+		{
+			m_Tickets.erase(it);
+			return { { "status", "ok" } };
+		}
+		it->second.until = now + kTicketTime;
 	}
 	if ("link_allow" == cmd || "link_end" == cmd)
 	{
@@ -624,7 +665,7 @@ nlohmann::json CAccess::LoginPage(const nlohmann::json &request, const std::stri
 				ip = client->GetIp().GetAddress();
 		g_Reflector.ReleaseClients();
 		if (ip.empty())
-			return error("this link is gone, sign in again to see those there are now");
+			return error("this link is gone, reload the page to see those there are now");
 		if ("link_end" == cmd)
 			m_Logins.Take(callsign, ip);
 		else if (!m_Logins.Allow(callsign, ip, now + std::time_t(m_LoginDays) * 86400))
@@ -632,7 +673,7 @@ nlohmann::json CAccess::LoginPage(const nlohmann::json &request, const std::stri
 		std::cout << "Access: " << callsign << " @ " << ip << ("link_end" == cmd ? " is no longer allowed" : " is allowed") << " by the dashboard's login page" << std::endl;
 		Changed();
 	}
-	return { { "status", "ok" }, { "links", LinksOf(callsign, address) } };
+	return { { "status", "ok" }, { "callsign", callsign }, { "days", unsigned(m_LoginDays) }, { "links", LinksOf(callsign, address) } };
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////

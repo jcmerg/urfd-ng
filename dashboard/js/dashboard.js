@@ -6,7 +6,7 @@
 (function () {
 'use strict';
 
-var DASHBOARD_VERSION = '4.50.9';   // the urfd-ng release (urfd, tcd and dashboard share one version)
+var DASHBOARD_VERSION = '4.50.10';   // the urfd-ng release (urfd, tcd and dashboard share one version)
 var REPO_URL = 'https://github.com/jcmerg/urfd-ng';
 
 var $ = function (id) { return document.getElementById(id); };
@@ -728,7 +728,7 @@ function mappingLabel(map) {
 // client protocols connect out to other reflectors, nobody connects to them here
 var hiddenProtos = ['MMDVMClient', 'DCSClient', 'DExtraClient', 'DPlusClient', 'YSFClient', 'SvxReflector'];
 var protoTypes = {
-    DExtra: 'D-Star', DPlus: 'D-Star', DCS: 'D-Star', G3: 'D-Star (Icom G3)',
+    DExtra: 'D-Star', DPlus: 'D-Star', DCS: 'D-Star', G3: 'D-Star (Icom G3), also 12345 and 12346',
     MMDVM: 'DMR hotspots and repeaters', DMRPlus: 'DMR+ masters', XLXPeer: 'XLX and BrandMeister peering',
     M17: 'M17', YSF: 'YSF and Wires-X', P25: 'P25', NXDN: 'NXDN',
     URF: 'URF peer reflectors', USRP: 'AllStar (USRP)', SVX: 'SvxLink nodes'
@@ -803,6 +803,10 @@ function nodeBand(n, c) {
 // a DMR hotspot: the modules of each timeslot (several with static TGs); the
 // dynamic one with the time until it expires (urfd 4.42.0), as on BrandMeister
 function nodeModules(n) {
+    // linked, but silent without a login
+    if (typeof n.login_needed === 'string')
+        return (n.login_needed ? '<span class="mod">' + h(n.login_needed) + '</span> ' : '')
+            + '<a href="./?show=login" data-nav="login" title="Linked, but it neither hears nor talks without a login">login needed</a>';
     var slot = function (mods, ts, key) {
         var dyn = n[key + '_dynamic'], until = n[key + '_expires'];
         return mods.split('').map(function (m) {

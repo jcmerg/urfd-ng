@@ -1405,6 +1405,21 @@ bool CConfigure::ReadData(const std::string &path)
 					data[g_Keys.access.asktimeout] = getUnsigned(value, "Access AskTimeout", 100, 30000, 1000);
 				else if (0 == key.compare("LoginDays"))
 					data[g_Keys.access.logindays] = getUnsigned(value, "Access LoginDays", 1, 365, 30);
+				else if (0 == key.compare("LoginNet"))
+				{
+					std::string nets;
+					SAccessNet net;
+					int bits6;
+					for (const auto &word : SplitProtocolList(value))
+						if (ParseLoginNet(word, net, bits6))
+							nets += (nets.empty() ? "" : " ") + word;
+						else
+						{
+							std::cerr << "ERROR: line #" << counter << ": Access LoginNet: \"" << word << "\" is no network, ipv6/<48-128> or none" << std::endl;
+							rval = true;
+						}
+					data[g_Keys.access.loginnet] = nets;
+				}
 				else if (0 == key.compare("OnTimeout"))
 				{
 					std::string o(value);
@@ -3063,7 +3078,7 @@ void CConfigure::checkAccess(const std::map<unsigned, std::pair<unsigned, std::s
 		{ k.path, data[c.path] }, { k.host, data[c.host] }, { k.port, data[c.port] }, { k.database, data[c.database] }, { k.user, data[c.user] },
 		{ k.password, data[c.password] }, { k.timeout, data[c.timeout] }, { k.table, "urfd_access" }, { k.refresh, 60u },
 		{ k.service, "" }, { k.asktimeout, 1000u }, { k.ontimeout, "last" },
-		{ k.logindays, 30u } };	// unsigned, for GetUnsigned()
+		{ k.logindays, 30u }, { k.loginnet, "ipv6/64" } };	// unsigned, for GetUnsigned()
 	for (const auto &[key, def] : defaults)
 	{
 		if (!data.contains(key))
@@ -3080,14 +3095,17 @@ void CConfigure::checkAccess(const std::map<unsigned, std::pair<unsigned, std::s
 		const bool parsed = ParseAccessRule(line.second, rule, err);
 		if (parsed && GetString(k.service).empty() && (EAccess::ask == rule.listen || EAccess::ask == rule.talk))
 			err = "ask needs Service";
-		else if (parsed && rule.mode != "*" && EProtocol::none == FindProtocolName(rule.mode))
-		{
-			// inicheck loads no plugin
-			if (PluginHook)
-				err = "unknown protocol " + rule.mode;
-			else
-				std::cout << "NOTE: " << where << rule.mode << " is no protocol of urfd, perhaps one of a plugin: not checked here" << std::endl;
-		}
+		else if (parsed && rule.mode != "*")
+			for (const auto &name : SplitProtocolList(rule.mode))
+			{
+				if (EProtocol::none != FindProtocolName(name))
+					continue;
+				// inicheck loads no plugin
+				if (PluginHook)
+					err = "unknown protocol " + name;
+				else
+					std::cout << "NOTE: " << where << name << " is no protocol of urfd, perhaps one of a plugin: not checked here" << std::endl;
+			}
 		if (!err.empty())
 		{
 			std::cerr << "ERROR: " << where << err << std::endl;

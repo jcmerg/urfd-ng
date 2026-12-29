@@ -64,6 +64,17 @@ done
 run "Rule1 = *; modules=S; talk=login" "LoginDays = 7"
 good login
 expect login '"accessLoginDays": 7'
+run "Rule1 = link; modules=S; listen=no" "LoginNet = 192.0.2.0/24, ipv6/56"
+good link
+expect link '"accessLoginNet": "192.0.2.0/24 ipv6/56"'
+run "Rule1 = *; listen=login" "LoginNet = none"
+good none
+for net in 24 ipv6 ipv6/32; do
+	run "Rule1 = *; listen=login" "LoginNet = $net"
+	bad "LoginNet $net" "LoginNet: .$net. is no network"
+done
+run "Rule1 = link; listen=login"
+bad link "Rule1: link: no ip="
 run "Rule1 = *; listen=login"
 good "login to listen"
 
@@ -132,7 +143,10 @@ run "Table = a;b"
 bad table "\[Access\] Table may only contain"
 
 # a protocol of no built-in name may be a plugin's
-run "Rule1 = *; mode=Foo; talk=no"
+run "Rule1 = *; mode=DCS,DExtra; talk=no"
+good modes
+expect_not modes "is no protocol"
+run "Rule1 = *; mode=DCS,Foo; talk=no"
 good mode
 expect mode "NOTE: line #$((lines + 2)): \[Access\] Rule1: Foo is no protocol of urfd"
 run "Foo = 1" "Rule = N0CALL"

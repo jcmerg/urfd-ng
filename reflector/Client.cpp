@@ -81,8 +81,8 @@ bool CClient::CheckAccess(bool fresh)
 {
 	bool login;
 	const bool refused = Refuses(m_ReflectorModule, !fresh && !m_Refused, login);
-	m_Muted = login;
-	return m_Refused.exchange(refused) != refused;
+	const bool other = m_Muted.exchange(login) != login;
+	return m_Refused.exchange(refused) != refused || other;
 }
 
 bool CClient::Refuses(char module, bool linked, bool &login) const

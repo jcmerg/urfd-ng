@@ -62,6 +62,8 @@ const links = [
   callsign: cs(c, s), protocol: p, reflector_module: m, modules: m, connect_time: T0 - age,
   last_heard_time: T0 - Math.floor(age / 7), ip: '*.*.' + (20 + age % 200) + '.' + (age % 250),
 }, extra || {}));
+// MOCK_LOGIN=1: two that are silent without a login
+if (process.env.MOCK_LOGIN) for (const i of [5, 6]) Object.assign(links[i], { login_needed: links[i].modules, modules: '', reflector_module: ' ' });
 modules.forEach(m => { m.linked_nodes = links.filter(l => l.modules.includes(m.name)).length; });
 
 const peers = [

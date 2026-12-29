@@ -18,6 +18,9 @@
 #include <mutex>
 #include <string>
 #include <utility>
+#include <vector>
+
+#include "AccessRules.h"
 
 class CLinkLogins
 {
@@ -25,9 +28,15 @@ public:
 	static constexpr std::time_t kGrace = 600;	// seconds a login counts after it is gone
 	static constexpr size_t kEntries = 10000;	// allowed by the page at most
 
-	// what stands for a connection: an IPv4 address, or the /64 network of an IPv6 one, whose
-	// devices change the rest. Empty: no address that tells one from another
-	static std::string Place(const std::string &address);
+	// what stands for a connection: the network of SetNets the address is in, else the address itself.
+	// Empty: no address that tells one from another
+	std::string Place(const std::string &address) const;
+	// the address or the /64 network of an IPv6 one whatever LoginNet says, else the text itself: for
+	// counting wrong passwords
+	static std::string Home(const std::string &address);
+	// [Access] LoginNet, with blanks between: what counts as one connection beside the same address;
+	// what the page allowed goes along
+	void SetNets(const std::string &list);
 
 	// address: as text, in all of them
 	bool Seen(const std::string &callsign, const std::string &address, std::time_t now);	// true: it did not count before
@@ -46,8 +55,13 @@ public:
 
 private:
 	using Key = std::pair<std::string, std::string>;	// callsign, place
+	static void Keep(std::map<Key, std::time_t> &allowed, const Key &key, std::time_t until);
 
 	mutable std::mutex m_Mutex;
+	std::string m_NetList = "ipv6/64";
+	mutable std::mutex m_NetsMutex;	// taken after m_Mutex, or alone
+	std::vector<std::pair<std::string, SAccessNet>> m_Nets;
+	int m_Bits6 = 64;
 	std::map<Key, std::time_t> m_Seen;		// when last
 	std::map<Key, std::time_t> m_Allowed;	// until when
 	bool m_Changed = false;

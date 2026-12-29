@@ -51,6 +51,21 @@ fs.mkdirSync(out, { recursive: true });
       await shot(D + '?show=login', 'login' + d + '.png', { dark, height: 560 });
       await shot(D + '?show=login', 'login-links' + d + '.png', { dark, height: 560, before: fill('secret') });
     }
+    // away and back, then a reload: still signed in; signed out: the form
+    const stays = async p => {
+      await fill('secret')(p);
+      const signedIn = async what => { await p.waitForTimeout(700); console.log(what, await p.locator('#link-out').count() ? 'signed in' : 'NOT signed in'); };
+      await p.locator('nav a, nav button').filter({ hasText: 'Modules' }).first().click(); await p.waitForTimeout(300);
+      await p.locator('nav a, nav button').filter({ hasText: 'Hotspot login' }).first().click(); await signedIn('back on the page:');
+      await p.reload(); await signedIn('after a reload:');
+      await p.click('#link-out'); await p.waitForTimeout(300); console.log('signed out:', await p.locator('#link-form').count() ? 'form' : 'NO form');
+      await p.reload(); await p.waitForTimeout(700); console.log('reload after that:', await p.locator('#link-form').count() ? 'form' : 'NO form');
+    };
+    await shot(D + '?show=login', 'login-stays.png', { height: 560, before: stays });
+    await shot(D + '?show=repeaters', 'login-needed.png', { height: 720 });
+    await shot(D + '?show=repeaters', 'login-needed-dark.png', { dark: true, height: 720 });
+    await shot(D + '?show=repeaters', 'login-needed-mobile.png', { width: 390, height: 844, scale: 2 });
+    await shot(D + '?show=repeaters', 'login-needed-click.png', { height: 560, before: async p => { await p.locator('#main a, main a').filter({ hasText: 'login needed' }).first().click(); await p.waitForTimeout(500); console.log('login needed leads to:', p.url()); } });
     await shot(D + '?show=login', 'login-wrong.png', { height: 560, before: fill('wrong') });
     await shot(D + '?show=login', 'login-allowed.png', { height: 560, before: allow });
     await shot(D + '?show=login', 'login-mobile.png', { width: 390, height: 844, scale: 2, before: fill('secret') });
