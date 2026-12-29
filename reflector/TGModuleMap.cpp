@@ -1,6 +1,7 @@
 // TGModuleMap -- Maps DMR Talkgroups to URFD Modules and vice versa
 // Part of the MMDVMClient protocol extension for urfd
 
+#include <algorithm>
 #include <iostream>
 #include <sstream>
 #include "Global.h"
@@ -8,6 +9,21 @@
 
 CTGModuleMap::CTGModuleMap()
 {
+}
+
+// the talkgroups of a section as in the file: the first of a module is its primary one. The
+// configuration has them sorted by name, and their lines next to it (a plugin's have none)
+static std::vector<std::string> ConfiguredTGs(const std::string &keyPrefix)
+{
+	const auto &jdata = g_Configure.GetData();
+	const auto lines = jdata.find("tgLines");
+	auto line = [&](const std::string &key) { return lines == jdata.end() ? 0u : lines->value(key, 0u); };
+	std::vector<std::string> keys;
+	for (auto it = jdata.begin(); it != jdata.end(); ++it)
+		if (0 == it.key().compare(0, keyPrefix.size(), keyPrefix))
+			keys.push_back(it.key());
+	std::stable_sort(keys.begin(), keys.end(), [&](const std::string &a, const std::string &b) { return line(a) < line(b); });
+	return keys;
 }
 
 bool CTGModuleMap::LoadFromConfig(const std::string &prefix, const std::string &label)
@@ -19,59 +35,55 @@ bool CTGModuleMap::LoadFromConfig(const std::string &prefix, const std::string &
 	m_ModuleToAllTGs.clear();
 
 	const auto &jdata = g_Configure.GetData();
-	for (auto it = jdata.begin(); it != jdata.end(); ++it)
+	for (const auto &key : ConfiguredTGs(keyPrefix))
 	{
-		const std::string &key = it.key();
-		if (key.substr(0, keyPrefix.size()) == keyPrefix)
+		try
 		{
-			try
+			uint32_t tg = std::stoul(key.substr(keyPrefix.size()));
+			std::string val = jdata[key].get<std::string>();
+
+			char mod = ' ';
+			uint8_t ts = 2;
+
+			if (val.size() >= 1 && val[0] >= 'A' && val[0] <= 'Z')
+				mod = val[0];
+
+			auto comma = val.find(',');
+			if (comma != std::string::npos)
 			{
-				uint32_t tg = std::stoul(key.substr(keyPrefix.size()));
-				std::string val = it.value().get<std::string>();
+				std::string tsStr = val.substr(comma + 1);
+				if (tsStr == "TS1" || tsStr == "ts1")
+					ts = 1;
+				else if (tsStr == "TS2" || tsStr == "ts2")
+					ts = 2;
+			}
 
-				char mod = ' ';
-				uint8_t ts = 2;
+			if (mod >= 'A' && mod <= 'Z')
+			{
+				// First TG for a module becomes primary, additional ones become secondary
+				bool isPrimary = (m_ModuleToTG.find(mod) == m_ModuleToTG.end());
 
-				if (val.size() >= 1 && val[0] >= 'A' && val[0] <= 'Z')
-					mod = val[0];
+				m_TGtoEntry[tg] = { mod, ts, true, isPrimary, {} };
+				m_ModuleToAllTGs[mod].insert(tg);
 
-				auto comma = val.find(',');
-				if (comma != std::string::npos)
+				if (isPrimary)
 				{
-					std::string tsStr = val.substr(comma + 1);
-					if (tsStr == "TS1" || tsStr == "ts1")
-						ts = 1;
-					else if (tsStr == "TS2" || tsStr == "ts2")
-						ts = 2;
-				}
-
-				if (mod >= 'A' && mod <= 'Z')
-				{
-					// First TG for a module becomes primary, additional ones become secondary
-					bool isPrimary = (m_ModuleToTG.find(mod) == m_ModuleToTG.end());
-
-					m_TGtoEntry[tg] = { mod, ts, true, isPrimary, {} };
-					m_ModuleToAllTGs[mod].insert(tg);
-
-					if (isPrimary)
-					{
-						m_ModuleToTG[mod] = tg;
-						std::cout << label << " TG mapping: TG" << tg << " <-> Module " << mod << (m_Timeslots ? " on TS" + std::to_string(ts) : std::string()) << " (primary)" << std::endl;
-					}
-					else
-					{
-						std::cout << label << " TG mapping: TG" << tg << " -> Module " << mod << (m_Timeslots ? " on TS" + std::to_string(ts) : std::string()) << " (secondary, inbound only)" << std::endl;
-					}
+					m_ModuleToTG[mod] = tg;
+					std::cout << label << " TG mapping: TG" << tg << " <-> Module " << mod << (m_Timeslots ? " on TS" + std::to_string(ts) : std::string()) << " (primary)" << std::endl;
 				}
 				else
 				{
-					std::cerr << label << ": invalid module '" << val << "' for TG" << tg << std::endl;
+					std::cout << label << " TG mapping: TG" << tg << " -> Module " << mod << (m_Timeslots ? " on TS" + std::to_string(ts) : std::string()) << " (secondary, inbound only)" << std::endl;
 				}
 			}
-			catch (const std::exception &e)
+			else
 			{
-				std::cerr << label << ": failed to parse TG mapping key '" << key << "': " << e.what() << std::endl;
+				std::cerr << label << ": invalid module '" << val << "' for TG" << tg << std::endl;
 			}
+		}
+		catch (const std::exception &e)
+		{
+			std::cerr << label << ": failed to parse TG mapping key '" << key << "': " << e.what() << std::endl;
 		}
 	}
 
@@ -100,14 +112,12 @@ void CTGModuleMap::ReloadStaticFromConfig(const std::string &prefix, const std::
 	m_ModuleToAllTGs.clear();
 
 	const auto &jdata = g_Configure.GetData();
-	for (auto it = jdata.begin(); it != jdata.end(); ++it)
+	for (const auto &key : ConfiguredTGs(keyPrefix))
 	{
-		const std::string &key = it.key();
-		if (key.substr(0, keyPrefix.size()) != keyPrefix) continue;
 		try
 		{
 			uint32_t tg = std::stoul(key.substr(keyPrefix.size()));
-			std::string val = it.value().get<std::string>();
+			std::string val = jdata[key].get<std::string>();
 			char mod = (val.size() >= 1 && val[0] >= 'A' && val[0] <= 'Z') ? val[0] : ' ';
 			uint8_t ts = 2;
 			auto comma = val.find(',');

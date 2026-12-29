@@ -106,7 +106,7 @@ sudo bash reflector/build.sh            # with OpenDHT
 sudo bash reflector/build.sh --no-dht   # where libopendht-dev is not available
 ```
 
-`build.sh` installs the build packages (`build-essential`, `nlohmann-json3-dev`, `libcurl4-gnutls-dev`, `libopus-dev`, `libssl-dev`, `libwebsockets-dev`, `libopendht-dev`, and `pkg-config`, `libsqlite3-dev`, `libmariadb-dev`, `libpq-dev` for the credential database), builds as the owner of the checkout and installs `urfd`, `inicheck` and `dbutil` to `/usr/local/bin` and the systemd unit `urfd`, with realtime scheduling. The first run puts the templates into `/usr/local/etc/urfd/` with the paths pointing there and `urfd.ini` readable by root only; later runs keep the configuration.
+`build.sh` installs the build packages (`build-essential`, `nlohmann-json3-dev`, `libcurl4-gnutls-dev`, `libopus-dev`, `libssl-dev`, `libwebsockets-dev`, `libopendht-dev`, and `pkg-config`, `libsqlite3-dev`, `libmariadb-dev`, `libpq-dev` for the credential database), builds as the owner of the checkout and installs `urfd`, `inicheck` and `dbutil` to `/usr/local/bin` and the systemd unit `urfd`, with realtime scheduling. The first run puts the templates into `/usr/local/etc/urfd/`, `urfd.ini` readable by root only (urfd looks for its lists and databases beside it); later runs keep the configuration and only renew `urfd.full.ini`, the list of every setting.
 
 The build options are in `reflector/urfd.mk`, copied from [`config/urfd.mk`](../config/urfd.mk) at the first build and kept afterwards: `BINDIR`, `debug`, `DHT` and the `CRED_*` database backends. `build.sh` installs to `/usr/local/bin` and sets `DHT` itself (`--no-dht`), so `BINDIR` and `DHT = false` there apply to a plain `make` / `make install`. Without DHT urfd is built without OpenDHT; it then logs `DHT: not built in` at the start, and interlinks need an IP in the interlink file. The Docker image takes it from `URFD_DHT=false` (`URFD_DHT=false docker/build.sh start`).
 
@@ -160,7 +160,7 @@ sudo nano /usr/local/etc/tcd.ini     # ServerAddress, Port, Password, Modules, d
 sudo systemctl start tcd
 ```
 
-The modules in `tcd.ini` must match `[Transcoder] Modules` in `urfd.ini`, or that says `auto` and tcd decides alone. If tcd runs on another machine, set the same long random `Password` in `tcd.ini` and in `[Transcoder]` of `urfd.ini` (letters and digits only: both cut a value at `#`, tcd also at `=`): without it, anyone who reaches port 10100 can take over the transcoded modules. Devices, gains, AGC and monitoring: [tcd/README.md](../tcd/README.md).
+The modules in `tcd.ini` must match `[Transcoder] Modules` in `urfd.ini`, or that says `auto` and tcd decides alone. If tcd runs on another machine, set the same long random `Password` in `tcd.ini` and in `[Transcoder]` of `urfd.ini` (not beginning with `#`, and without a space beside one: a comment starts there): without it, anyone who reaches port 10100 can take over the transcoded modules. Devices, gains, AGC and monitoring: [tcd/README.md](../tcd/README.md).
 
 ## Updates
 

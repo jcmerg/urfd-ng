@@ -70,16 +70,12 @@ uint32_t CSvxReflectorProtocol::ModuleToTG(char module) const
 void CSvxReflectorProtocol::RefreshActivityByModule(char module)
 {
 	std::lock_guard<std::mutex> lock(m_TGMutex);
-	auto modIt = m_ModuleToTG.find(module);
-	if (modIt == m_ModuleToTG.end())
-		return;
-	uint32_t tg = modIt->second;
-	auto dynIt = m_DynTGs.find(tg);
-	if (dynIt != m_DynTGs.end())
+	const auto now = std::chrono::steady_clock::now();
+	for (auto &[tg, info] : m_DynTGs)
 	{
-		auto newExpiry = std::chrono::steady_clock::now() + std::chrono::seconds(dynIt->second.ttl);
-		if (newExpiry > dynIt->second.expires)
-			dynIt->second.expires = newExpiry;
+		const auto mod = m_TGToModule.find(tg);
+		if (mod != m_TGToModule.end() && mod->second == module)
+			info.expires = std::max(info.expires, now + std::chrono::seconds(info.ttl));
 	}
 }
 

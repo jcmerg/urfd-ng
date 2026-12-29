@@ -405,7 +405,7 @@ def main():
             continue
         if args.codec and args.codec.lower() not in r["codec"].lower():
             continue
-        if args.module and r["module"] != args.module.upper():
+        if args.module and r["module"].upper() != args.module.upper():
             continue
         results.append(r)
 

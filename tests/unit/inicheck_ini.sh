@@ -85,6 +85,10 @@ run "[Admin]" "Enable = true" "Password = changeme"; good example; expect exampl
 run "[Admin]" "Enable = false" "Password = changeme"; quiet unused
 run "[MMDVM]" "Enable = true" "TG9 = a, ts1" "TG8 = A,TS3"; good tg; expect tg '"mmdvmTG9": "A,TS1"'; expect tg "line #14: TG8 = A,TS3: after the module only TS1 or TS2"
 run "[MMDVM]" "Enable = true" "TG9ABC = Secret99"; quiet prefix; expect prefix '"mmdvmUsr_TG9ABC": "Secret99"'
+run "[MMDVM]" "Enable = true" "2E0ABC = Secret99"; quiet digit; expect digit '"mmdvmUsr_2E0ABC": "Secret99"'
+# the lines of the talkgroups: the first of a module in the file is its primary one
+run "[Modules]" "TGD = 262" "[MMDVMClient]" "Enable = true" "MasterAddress = 192.0.2.2" "DmrId = 1234567" "Password = x" "Callsign = N0CALL" "TG91 = A" "TG263 = A" "TS1 = D" "TG8 = D"
+good order; expect order '"mmdvmcliTG91": 19'; expect order '"mmdvmcliTG263": 20'; expect order '"mmdvmcliTG262": 21'; expect order '"mmdvmcliTG8": 22'; expect order ': 62031'
 run "[YSF]" "AutoLinkModule =" "[Echo]" "Enable = true" "Module = z"; quiet modules; expect modules '"EchoModule": "Z"'
 
 [ $fails -eq 0 ] && echo "inicheck_ini: ok"

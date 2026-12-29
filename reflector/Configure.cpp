@@ -259,6 +259,7 @@ bool CConfigure::ReadData(const std::string &path)
 	std::map<std::string, SServiceSection> services;	// [Service.<id>], by id
 	std::string serviceId;		// the one being read
 	std::set<uint32_t> aprsIds;	// of the [APRS] Id<n>
+	std::map<std::string, unsigned> tgLines;	// the line of each talkgroup: the first of a module in the file is its primary one
 	CIniSections extra;			// the sections urfd does not know, for the plugins
 	std::string extraName;
 	std::string sectionName;	// the one being read, as written
@@ -691,7 +692,7 @@ bool CConfigure::ReadData(const std::string &path)
 					if (7 == cs.size() && 0 == cs.compare(0, 4, "M17-"))
 						data[g_Keys.m17.callsign] = cs;
 					else
-						std::cerr << "ERROR: [M17] Callsign '" << value << "' is not an M17 reflector designator like M17-XXX, M17 interlinking stays off" << std::endl;
+						std::cerr << "WARNING: [M17] Callsign '" << value << "' is not an M17 reflector designator like M17-XXX, M17 interlinking stays off" << std::endl;
 				}
 				else
 					badParam(key);
@@ -706,9 +707,9 @@ bool CConfigure::ReadData(const std::string &path)
 				else if (0 == key.compare("TGs"))
 					data["mmdvmAutoTGs"] = value;	// auto[,TS<1|2>]: every module with a talkgroup, resolved below
 				else if (0 == key.compare("TS1") || 0 == key.compare("TS2"))
-					data["mmdvm" + key] = value;	// the modules' talkgroups on this timeslot, resolved below
+					tgLines["mmdvm" + key] = counter, data["mmdvm" + key] = value;	// the modules' talkgroups on this timeslot, resolved below
 				else if (isTGKey(key))
-					data["mmdvmTG" + key.substr(2)] = getTGModule(value, key);  // TG mapping: TG<N> = <Module>[,TS<1|2>]
+					tgLines["mmdvm" + key] = counter, data["mmdvm" + key] = getTGModule(value, key);  // TG mapping: TG<N> = <Module>[,TS<1|2>]
 				else if (0 == key.compare("BlockProtocols"))
 					data["mmdvmBlockProtocols"] = value;
 				else if (0 == key.compare("RequireAuth"))
@@ -721,9 +722,9 @@ bool CConfigure::ReadData(const std::string &path)
 					bool isUser = false;
 					if (!key.empty())
 					{
-						// numeric keys are DMR IDs, alpha keys are callsigns
+						// numeric keys are DMR IDs, others are callsigns (some begin with a digit)
 						bool isNumeric = std::all_of(key.begin(), key.end(), ::isdigit);
-						bool isCallsign = !isNumeric && key.size() >= 3 && std::isalpha(key[0]);
+						bool isCallsign = !isNumeric && key.size() >= 3 && (std::isalpha((unsigned char)key[0]) || std::all_of(key.begin(), key.end(), [](unsigned char c) { return std::isalnum(c); }));
 						if (isNumeric || isCallsign)
 						{
 							data["mmdvmUsr_" + key] = value;
@@ -925,12 +926,13 @@ bool CConfigure::ReadData(const std::string &path)
 				else if (0 == key.compare("PrivateIds"))
 					setPrivateIds(data, value, ck.privateids);
 				else if (0 == key.compare("TS1") || 0 == key.compare("TS2"))
-					data[MmdvmClientPrefix(cliInstance) + key] = value;	// the modules' talkgroups on this timeslot, resolved below
+					tgLines[MmdvmClientPrefix(cliInstance) + key] = counter, data[MmdvmClientPrefix(cliInstance) + key] = value;	// the modules' talkgroups on this timeslot, resolved below
 				else if (isTGKey(key))
 				{
 					// TG<number> = <Module>[,TS<1|2>]
 					// e.g. TG26363 = F,TS2 or TG26363 = F
 					std::string tgkey = MmdvmClientPrefix(cliInstance) + "TG" + key.substr(2);
+					tgLines[tgkey] = counter;
 					data[tgkey] = getTGModule(value, key);
 				}
 				else
@@ -971,7 +973,7 @@ bool CConfigure::ReadData(const std::string &path)
 					if (d == "classic" || d == "freedmr")
 						data[ok.dialect] = d;
 					else
-						std::cerr << "ERROR: [" << JOPENBRIDGE << "] Dialect = " << value << ": only classic or freedmr is known, classic it is" << std::endl;
+						std::cerr << "WARNING: [" << JOPENBRIDGE << "] Dialect = " << value << ": only classic or freedmr is known, classic it is" << std::endl;
 				}
 				else if (0 == key.compare("AutoUpgrade"))
 					data[ok.autoupgrade] = getBool(value, key);
@@ -990,9 +992,9 @@ bool CConfigure::ReadData(const std::string &path)
 				else if (0 == key.compare("TGs"))
 					data["obpAutoTGs"] = value;	// auto: every module with a talkgroup, resolved below
 				else if (0 == key.compare("Modules"))
-					data["obpModules"] = value;	// these modules' talkgroups, resolved below
+					tgLines["obpModules"] = counter, data["obpModules"] = value;	// these modules' talkgroups, resolved below
 				else if (isTGKey(key))
-					data["obpTG" + key.substr(2)] = getTGModule(value, key);	// TG<number> = <Module>
+					tgLines["obp" + key] = counter, data["obp" + key] = getTGModule(value, key);	// TG<number> = <Module>
 				else
 					badParam(key);
 				break;
@@ -1682,7 +1684,11 @@ bool CConfigure::ReadData(const std::string &path)
 					rval = true;
 				}
 				else if (!mapsModule(prefix + "TG", m) && !data.contains(prefix + "TG" + std::to_string(data[ModuleTGKey(m)].get<unsigned>())))
-					data[prefix + "TG" + std::to_string(data[ModuleTGKey(m)].get<unsigned>())] = std::string(1, m) + suffix;
+				{
+					const std::string tgKey = prefix + "TG" + std::to_string(data[ModuleTGKey(m)].get<unsigned>());
+					data[tgKey] = std::string(1, m) + suffix;
+					tgLines[tgKey] = tgLines[listKey];
+				}
 			}
 		};
 		for (const char *ts : { "TS1", "TS2" })
@@ -2115,9 +2121,12 @@ bool CConfigure::ReadData(const std::string &path)
 					continue;
 				}
 				data[tgKey] = std::string(1, m) + "," + ts;
+				tgLines[tgKey] = tgLines[key];
 			}
 		}
 	}
+
+	data["tgLines"] = tgLines;
 
 	// named MMDVMClient connections: what they leave out comes from [MMDVMClient],
 	// a DmrId of one or two digits (or a name of digits without a DmrId) is a
@@ -2236,7 +2245,8 @@ bool CConfigure::ReadData(const std::string &path)
 			if (data.contains(ck.privateids) && !(data.contains(ck.privatecalls) && GetBoolean(ck.privatecalls)))
 				std::cerr << "WARNING: [" << name << "] PrivateIds does nothing without PrivateCalls" << std::endl;
 			isDefined(ErrorLevel::fatal, name, "MasterAddress", ck.address, rval);
-			isDefined(ErrorLevel::fatal, name, "MasterPort", ck.port, rval);
+			if (!data.contains(ck.port))
+				data[ck.port] = 62031u;
 			isDefined(ErrorLevel::fatal, name, "DmrId", ck.dmrid, rval);
 			isDefined(ErrorLevel::fatal, name, "Password", ck.password, rval);
 			isDefined(ErrorLevel::fatal, name, "Callsign", ck.callsign, rval);
@@ -2278,7 +2288,8 @@ bool CConfigure::ReadData(const std::string &path)
 			if (data.contains(ok.privateids) && !(data.contains(ok.privatecalls) && GetBoolean(ok.privatecalls)))
 				std::cerr << "WARNING: [" << JOPENBRIDGE << "] PrivateIds does nothing without PrivateCalls" << std::endl;
 			isDefined(ErrorLevel::fatal, JOPENBRIDGE, "TargetAddress", ok.address, rval);
-			isDefined(ErrorLevel::fatal, JOPENBRIDGE, "TargetPort", ok.port, rval);
+			if (!data.contains(ok.port))
+				data[ok.port] = 62035u;
 			isDefined(ErrorLevel::fatal, JOPENBRIDGE, "NetworkId", ok.networkid, rval);
 			isDefined(ErrorLevel::fatal, JOPENBRIDGE, "Passphrase", ok.passphrase, rval);
 			if (!data.contains(ok.localport))

@@ -16,12 +16,12 @@ Jede Funktion von urfd-ng mit ihren Einstellungen in der `urfd.ini`. [config/urf
 
 ## Grundlagen
 
-Die `urfd.ini` braucht nur `[Names]` mit `Callsign` und `DashboardUrl` und `[Modules]` mit `Modules`. Alles andere hat einen Standard: die üblichen Ports, die Listen und ID-Datenbanken neben der `urfd.ini`, die Protokolle wie unter `Enable` beschrieben.
+Die `urfd.ini` braucht nur `[Names]` mit `Callsign` und `DashboardUrl` und `[Modules]` mit `Modules`. Alles andere hat einen Standard: die üblichen Ports, die Listen und ID-Datenbanken neben der `urfd.ini`, die Protokolle wie unter [Eingeschaltete Protokolle](#eingeschaltete-protokolle).
 
 - Eine Zeile ist `Schlüssel = Wert`; bei Abschnitten und Schlüsseln zählt Groß- und Kleinschreibung. Ein Modul ist ein Buchstabe, eine Modulliste Buchstaben ohne Trennzeichen.
 - **Kommentare**: `#` oder `;` am Zeilenanfang, oder hinter einem Wert `#` mit einem Leerzeichen davor oder danach. Ein `#` im Wert gehört dazu (`Password = ab#cd`); ein Wert kann nicht damit anfangen. Anführungszeichen gibt es nicht.
 - **Schalter**: `true`, `yes`, `on` oder `1`, und `false`, `no`, `off` oder `0`. Im Abschnitt eines Plugins gelten `yes` und `on` nur bei `Enable`.
-- **Prüfung**: `inicheck -q urfd.ini` und urfd beim Start nennen die Zeile, in der etwas nicht stimmt. Fehler halten urfd an, Warnungen nicht, etwa ein unbekannter Schlüssel, ein doppelter Schlüssel oder Abschnitt (der letzte Wert zählt), zwei Protokolle auf einem Port oder das `changeme` der Beispiele als Passwort.
+- **Prüfung**: `inicheck -q urfd.ini` und urfd beim Start nennen die Zeile, in der etwas nicht stimmt. Fehler halten urfd an, Warnungen nicht, etwa ein unbekannter Schlüssel, ein doppelter Schlüssel oder Abschnitt (der letzte Wert zählt; eine benannte Verbindung, ein Dienst oder eine Zugangsregel doppelt ist ein Fehler), zwei Protokolle auf einem Port oder das `changeme` der Beispiele als Passwort. In `[MMDVM]` und `[SVXServer]` gilt ein unbekannter Schlüssel als Benutzer, ein Tippfehler gibt dort also keine Warnung.
 
 ### Namen und Module
 
@@ -71,7 +71,7 @@ Port = 20001
 
 ### Externe Adresse
 
-Clients und Verzeichnisse brauchen die Adresse, unter der urfd im Internet erreichbar ist, und die ist hinter NAT nicht die gebundene. `IPv4External` / `IPv6External` setzen sie von Hand; eine öffentliche IPv6-Adresse in `IPv6Binding` gilt als `IPv6External` (IPv6 kennt kein NAT). Ohne sie fragt urfd die Dienste in `IPCheckUrl` (standardmäßig icanhazip.com, ifconfig.me, ipify.org und ident.me; die erste gültige Antwort gilt), beim Start und alle `IPCheckInterval` Sekunden (Standard 300, mindestens 30, 0 = nur beim Start). Eine geänderte Adresse, etwa nach dem Wechsel auf eine Ersatzleitung, gilt, wenn eine zweite Prüfung 10 s später sie bestätigt; sie wird protokolliert, geht sofort an das XLX-Verzeichnis und in die DHT, und G3 und die Plugins nennen sie ihren Clients. Eine Prüfung ohne Antwort ändert nichts. Antwortet beim Start kein Dienst (z.B. direkt nach dem Booten noch kein DNS), startet urfd mit einer Warnung und fragt alle 10 s, bis einer antwortet.
+Clients und Verzeichnisse brauchen die Adresse, unter der urfd im Internet erreichbar ist, und die ist hinter NAT nicht die gebundene. `IPv4External` / `IPv6External` setzen sie von Hand; eine öffentliche IPv6-Adresse in `IPv6Binding` gilt als `IPv6External` (IPv6 kennt kein NAT). Ohne sie fragt urfd die Dienste in `IPCheckUrl` (standardmäßig icanhazip.com, ifconfig.me, ipify.org und ident.me; die erste gültige Antwort gilt), beim Start und alle `IPCheckInterval` Sekunden (Standard 300, mindestens 30, 0 = nur beim Start). Eine geänderte Adresse, etwa nach dem Wechsel auf eine Ersatzleitung, gilt, wenn eine zweite Prüfung 10 s später sie bestätigt; sie wird protokolliert, geht sofort an das XLX-Verzeichnis und in die DHT, und G3 und die Plugins nennen sie ihren Clients. Eine Prüfung ohne Antwort ändert nichts. Antwortet beim Start kein Dienst (z.B. direkt nach dem Booten noch kein DNS), startet urfd mit einer Warnung und fragt alle 10 s, bis einer antwortet (mit `IPCheckInterval = 0` startet es nicht).
 
 ```ini
 [IP Addresses]
@@ -134,7 +134,7 @@ Wo urfd seine PID ablegt und seine Listen findet; ohne Pfad liegen die Listen ne
 - **Whitelist**: leer, sind alle zugelassen; mit Einträgen nur die gelisteten Rufzeichen (ein Eintrag, der mit `*` beginnt, lässt alle zu).
 - Geprüft werden die mit diesem Reflektor und über seine D-Star- und YSF-Verbindungen verbundenen Stationen und der Absender jeder Aussendung über einen URF- oder XLX-Interlink. MMDVMClient, OpenBridge und SvxReflector werden nicht geprüft.
 - Eine Änderung gilt sofort für neue Verbindungen und jede Aussendung. Schon verbundene Stationen bleiben verbunden; M17 trennt sie beim nächsten Keepalive.
-- Die Admin-Seite zeigt und ändert beide (**Zugangslisten**); urfd braucht Schreibrecht auf ihr Verzeichnis, eine einzeln gemountete Datei lässt sich dort nicht ändern. Eine Änderung in einer Datei zeigt die Seite nach ihrem Refresh.
+- Die Admin-Seite zeigt und ändert beide (**Access lists**); urfd braucht Schreibrecht auf ihr Verzeichnis, eine einzeln gemountete Datei lässt sich dort nicht ändern. Eine Änderung in einer Datei zeigt die Seite nach ihrem Refresh.
 - Eine Liste, die beim Start da, aber nicht lesbar ist, wird als Fehler gemeldet: eine Whitelist lässt dann niemanden zu, eine Blacklist sperrt niemanden, bis sie lesbar ist.
 
 ### Modulzugang je Protokoll
@@ -237,7 +237,7 @@ Aus betreibt urfd keinen DHT-Knoten (kein Port 17171/udp), und `Bootstrap` in `[
 
 ## APRS-IS
 
-urfd lädt die Positionen der Stationen, die auf ausgewählten Modulen sprechen, und die, die DMR-Funkgeräte [an eine Nummer senden](#positionen-von-dmr-funkgeräten), zu APRS-IS hoch, wo aprs.fi und andere APRS-Karten sie zeigen. Es sendet nur und liest nichts zurück. Aus, solange es nicht eingeschaltet ist:
+urfd lädt die Positionen der Stationen, die auf ausgewählten Modulen sprechen, und die, die DMR-Funkgeräte [an eine Nummer senden](#positionen-von-dmr-funkgeräten), zu APRS-IS hoch, wo aprs.fi und andere APRS-Karten sie zeigen. Es sendet, und von dem, was zurückkommt, nimmt es nur die Textnachrichten an Funkgeräte (mit `Numbers` und `Messages`). Aus, solange es nicht eingeschaltet ist:
 
 ```ini
 [APRS]
@@ -465,7 +465,7 @@ TG91 = A,TS2                        # Worldwide -> module A (primary)
 
 **FallbackDmrId**: gilt für einen Sprecher, dessen Rufzeichen keine DMR-ID hat. Ohne sie (oder 0) geht der Stream nicht an den Master.
 
-**PrivateCalls**: `true` trägt [private Rufe und Textnachrichten](#über-ein-dmr-netz) zwischen den Stationen dieses Reflektors und denen des Netzes. Ohne den Schlüssel wird ein privater Ruf vom Master verworfen. `in` ist wie `true`, nur werden Stationen, die urfd nicht kennt, nicht über diese Verbindung gerufen. **PrivateIds** nennt die IDs, für die das doch gilt, siehe [Über ein DMR-Netz](#über-ein-dmr-netz).
+**PrivateCalls**: `true` trägt [private Rufe und Textnachrichten](#über-ein-dmr-netz) zwischen den Stationen dieses Reflektors und denen des Netzes. Ohne den Schlüssel wird ein privater Ruf vom Master verworfen. `in` ist wie `true`, nur werden Stationen, die urfd nicht kennt, nicht über diese Verbindung gerufen. **PrivateIds** nennt die IDs, die trotzdem darüber gerufen werden, siehe [Über ein DMR-Netz](#über-ein-dmr-netz).
 
 **BrandMeisterApiKey** (optional; BrandMeister SelfCare → Profile → Security → API Keys): Damit gleicht urfd beim Start die statischen TGs ab (entfernt die, die nicht in der Konfiguration stehen, ergänzt fehlende), meldet eine dynamische TG bei BrandMeister als statisch an und entfernt sie dort wieder, wenn sie entfernt wird oder abläuft. Ohne ihn aktiviert urfd eine TG durch eine kurze Aussendung (Kerchunk).
 
@@ -488,7 +488,7 @@ TG91 = W,TS1                        # Worldwide on module W
 
 [MMDVMClient.02]                    # hotspot 123456702
 TS1 = F                             # the module talkgroup of F ([Modules] TGF)
-TS2 = D,R                           # several modules on one timeslot
+TS2 = R,S                           # several modules on one timeslot
 
 [MMDVMClient.TGIF]                  # another network: its own master, password and ID
 MasterAddress = tgif.network
@@ -497,7 +497,7 @@ DmrId = 123456790
 TG31665 = T,TS2
 ```
 
-- **Namen**: `[MMDVMClient.<Name>]`, der Name aus Buchstaben, Ziffern, `-` und `_`. Eine benannte Verbindung nimmt, was sie weglässt, aus `[MMDVMClient]`: Master, Port, Passwort, Rufzeichen, `FallbackDmrId`, `PrivateCalls`, `Software`, `Firmware`, die Orts- und Frequenzschlüssel, `Network` mit dem Master und in diesem Netz `PrivateIds` und den `BrandMeisterApiKey` (er gilt für alle Hotspots des Kontos; BrandMeister ignoriert die TGs der Anmeldeoptionen, nur die API macht sie statisch). `LocalPort`, `BlockProtocols` und `Enable` gelten je Verbindung. Eine `DmrId` mit ein oder zwei Ziffern ist eine Endung zur `DmrId` von `[MMDVMClient]`, eine längere die ganze ID; ohne `DmrId` ist ein Name aus Ziffern die Endung (`[MMDVMClient.50]` ist Hotspot `<DmrId>50`). `[MMDVMClient]` mit eigenen TGs ist ebenfalls eine Verbindung. Die nummerierten `[MMDVMClient2]` bis `[MMDVMClient9]` gehen auch; eine Datei nutzt benannte oder nummerierte Abschnitte, nicht beides. Verbindungen hinzufügen, entfernen oder umordnen braucht einen Neustart.
+- **Namen**: `[MMDVMClient.<Name>]`, der Name aus Buchstaben, Ziffern, `-` und `_`. Eine benannte Verbindung nimmt, was sie weglässt, aus `[MMDVMClient]`: Master, Port, Passwort, Rufzeichen, `FallbackDmrId`, `PrivateCalls`, `Software`, `Firmware`, die Orts- und Frequenzschlüssel, `Network` mit dem Master und in diesem Netz `PrivateIds` und den `BrandMeisterApiKey` (er gilt für alle Hotspots des Kontos; BrandMeister ignoriert die TGs der Anmeldeoptionen, nur die API macht sie statisch). `LocalPort`, `BlockProtocols` und `Enable` gelten je Verbindung. Eine `DmrId` mit ein oder zwei Ziffern ist eine Endung zur `DmrId` von `[MMDVMClient]`, eine längere die ganze ID; ohne `DmrId` ist ein Name aus Ziffern die Endung (`[MMDVMClient.50]` ist Hotspot `<DmrId>50`). `[MMDVMClient]` mit eigenen TGs ist ebenfalls eine Verbindung. Die nummerierten `[MMDVMClient2]` bis `[MMDVMClient9]` gehen auch; eine Datei nutzt benannte oder nummerierte Abschnitte, nicht beides. Eine benannte Verbindung ist an, solange sie nicht `Enable = false` hat, eine nummerierte braucht `Enable = true`. Verbindungen hinzufügen, entfernen oder umordnen braucht einen Neustart.
 - **Netz**: Jede Verbindung gehört zum Netz in ihrem Schlüssel `Network`. Ohne ihn ist jeder BrandMeister-Master (`*.brandmeister.network`) `brandmeister.network`, jeder andere Master ein eigenes Netz (sein Host). `Network` setzen für zwei Master eines anderen Netzes oder für einen BrandMeister-Master, der per IP-Adresse angegeben ist.
 - **Brücken**: Ein Ruf geht nie zurück an die Verbindung, von der er kam, noch an eine andere Verbindung im selben Netz. Zwischen Netzen wird ein Modul, das beide zuordnen, verbunden; `BlockProtocols = MMDVMClient.TGIF` schaltet das für dieses Paar ab.
 - **Protokollnamen**: In `BlockProtocols` und den Admin-Befehlen `block`/`unblock` meint `MMDVMClient` jede Verbindung, der Name einer Verbindung (`MMDVMClient.TGIF`, oder `MMDVMClient1` bis `MMDVMClient9` für nummerierte; `MMDVMClient1` ist `[MMDVMClient]`) eine davon.
@@ -650,7 +650,7 @@ RegistrationDescription = URF Reflector  # max 16 characters
 ```
 
 - **DG-ID**: Mit `EnableDGID = true` wechseln Benutzer das Modul per DG-ID, und der Reflektor sendet jedes Modul mit seiner DG-ID, so hören Geräte, die darauf filtern, das Modul.
-- **Zurück nach einem DG-ID-Wechsel**: `DGIDReturn = <Minuten>` (Standard 0, nie; bis 1440) schickt einen Hotspot, den eine DG-ID auf ein anderes Modul gebracht hat, auf das Modul davor zurück, sobald er auf dem neuen so lange nicht gesendet hat; Verkehr anderer hält ihn dort nicht, wie bei den [dynamischen Sprechgruppen](#dynamische-sprechgruppen) des MMDVM-Servers. Ein weiterer Wechsel per DG-ID behält das erste Modul als Ziel; zurück per DG-ID oder eine Modulwahl per Wires-X beendet das Warten. Im Log steht `YSF: DG-ID return of <Rufzeichen> from <Modul> to <Modul>`.
+- **Zurück nach einem DG-ID-Wechsel**: `DGIDReturn = <Minuten>` (Standard 0, nie; bis 1440) schickt einen Hotspot, den eine DG-ID auf ein anderes Modul gebracht hat, auf das Modul davor zurück, sobald er auf dem neuen so lange nicht gesendet hat; Verkehr anderer hält ihn dort nicht, wie beim dynamischen Modul des [MMDVM-Servers](#mmdvm-server). Ein weiterer Wechsel per DG-ID behält das erste Modul als Ziel; zurück per DG-ID oder eine Modulwahl per Wires-X beendet das Warten. Im Log steht `YSF: DG-ID return of <Rufzeichen> from <Modul> to <Modul>`.
 - **Geräte-ID und GPS**: Der Datenkanal eines DN-Sprechers (Geräte-ID, GPS-Position) geht so an die YSF-Hörer, wie das Gerät ihn gesendet hat, so zeigen ihre Geräte, wer von wo spricht; ein Sprecher aus einer anderen Betriebsart bekommt die üblichen Füllwerte.
 - **DN und VW**: DN und V/D-Modus 1 werden wie DMRs AMBE+2 angenommen. VW (Voice Wide, IMBE Full Rate) ist der Codec von P25: Der Transcoder macht daraus die anderen Betriebsarten wie aus P25, P25-Hörer bekommen genau diese Frames, YSF-Hörer auf einem transcodierten Modul DN. Auf einem Modul ohne Transcoder geht ein IMBE-Stream (VW oder P25) als VW an YSF. VW-Sprache erreicht die anderen Betriebsarten etwa 85 ms später als DN. Die YSF-Client-Anbindung trägt kein VW.
 - **VW auf transcodierten Modulen**: Mit `VWModules = <Module>` (Standard keines) sprechen zwei Stationen auf einem transcodierten Modul in VW und hören sich in VW: die IMBE-Frames des Senders, nicht transcodiert, von tcd im Pegel angeglichen wie P25 → P25 (`P25GainMode`, siehe [docs/AUDIO.de.md](AUDIO.de.md#gleicher-pegel-in-allen-betriebsarten)); Geräte mit AMS folgen der Betriebsart des Senders, und wer in DN antwortet, wird in DN gehört. Die anderen Betriebsarten bekommen weiter den transcodierten Ton. Was YSF-Hörer auf so einem Modul bekommen:
@@ -713,6 +713,8 @@ ReflectorID = 26363
 # FallbackNxdnId = 8970        # NXDN ID for unknown callers (0 or omit = drop)
 ModuleDstIdBase = 4000         # dstId 4001-4026 = A-Z (omit to disable)
 ```
+
+`ReflectorID` ist Pflicht.
 
 **Per RAN**: RAN 1-26 ist Modul A-Z, wobei RAN 1 und die eigene RAN des AutoLinkModule getauscht sind: RAN 1 erreicht immer das AutoLinkModule, und Modul A bekommt dafür dessen RAN. RAN 0 geht ebenfalls an das AutoLinkModule. Mit `AutoLinkModule = S`:
 
@@ -797,7 +799,7 @@ Port = 5300                         # TCP and UDP port (same)
 # N0CALL-HS = changeme
 ```
 
-**Benutzer**: fest in der `urfd.ini`, auf der Admin-Seite oder aus der [Zugangsdatenbank](#zugangsdatenbank). Jeder Knoten meldet sich mit Rufzeichen und Passwort an (HMAC-SHA1).
+**Benutzer**: fest in der `urfd.ini`, auf der Admin-Seite oder aus der [Zugangsdatenbank](#zugangsdatenbank). Jeder Knoten meldet sich mit Rufzeichen und Passwort an (HMAC-SHA1). Ohne Benutzer in der `urfd.ini` und ohne Zugangsdatenbank startet urfd bei eingeschaltetem SVXServer nicht.
 
 **TG-Wahl wie bei SvxReflector**: Ein Knoten hat eine gewählte TG (`MsgSelectTG`) und die TGs, die er überwacht (`MsgTgMonitor`). Eine TG hat einen Sprecher zur Zeit. Die anderen Knoten auf der TG bekommen die Opus-Pakete des Sprechers, wie sie kamen (ohne Transcodierung), auch auf TGs, die keinem Modul zugeordnet sind; zugeordnete TGs gehen außerdem an ihr Modul und kommen von dort. Knoten müssen Protokoll 2.0 sprechen, was SvxLink mit `AUTH_KEY` tut, aktuelle Versionen eingeschlossen. Ein Knoten, der nur für Zertifikate eingerichtet ist, nutzt Protokoll 3 (TLS), das urfd nicht unterstützt: Er wird gebeten, herunterzuschalten, und urfd protokolliert, dass es nicht geht.
 
@@ -1051,7 +1053,7 @@ Die Admin-Seite (π in der Fußzeile des Dashboards oder `?show=admin`, sichtbar
 **Was sie kann:**
 - **Sprechgruppen**: TGs im laufenden Betrieb mit Timeout hinzufügen und entfernen, auch sekundäre (nur Empfang); mit BrandMeister-API-Schlüssel werden sie bei BrandMeister als statisch angemeldet, ohne aktiviert sie ein **Kerchunk**
 - **Protokollsperren**: Protokollpaare im laufenden Betrieb sperren und entsperren (beim Neustart zurückgesetzt)
-- **Zugangslisten**: Rufzeichen mit optionaler Notiz in White- und Blacklist eintragen oder entfernen (`*` allein nur in der Datei); siehe [White- und Blacklist](#white--und-blacklist)
+- **Zugangslisten** (Access lists): Rufzeichen mit optionaler Notiz in White- und Blacklist eintragen oder entfernen (`*` allein nur in der Datei); siehe [White- und Blacklist](#white--und-blacklist)
 - **D-Star- und YSF-Verbindungen**: DCS-, DExtra-, DPlus- und YSF-Reflektorverbindungen hinzufügen und entfernen
 - **MMDVM-Server und SVXServer**: Benutzer, TG-Zuordnungen und verbundene Knoten (DMR-ID, Frequenzen, Standort, Software)
 - **Neu verbinden**: MMDVMClient, SvxReflector und die Client-Anbindungen
@@ -1141,7 +1143,7 @@ sudo pkill -HUP -x urfd
 
 **Per SIGHUP neu geladen:**
 - TG-Zuordnungen (MMDVMClient, OpenBridge, SvxReflector, SVXServer); dynamische TGs bleiben, die MMDVMClient-Verbindungen verbinden sich neu
-- `[MMDVM] DynamicTimeout`
+- `[MMDVM] DynamicTimeout`, `[YSF] VWModules`
 - Whitelist, Blacklist und Interlink-Datei
 - Transcodierte Module (`[Transcoder] Modules`, auch von und zu `auto`); eine tcd-Verbindung für ein nicht mehr genanntes Modul wird geschlossen
 - Modulzugang je Protokoll und verborgene Sprecher (`[Modules] Protocols<M>`, `HideUnlisted`)
@@ -1150,12 +1152,13 @@ sudo pkill -HUP -x urfd
 - `[APRS]`, siehe [APRS-IS](#aprs-is)
 - `[Service.<Name>]`, siehe [docs/SERVICES.de.md](SERVICES.de.md) (ein geänderter Dienst wird getrennt und meldet sich neu an), und `[Access]`, siehe [docs/ACCESS.de.md](ACCESS.de.md) (seine Tabelle wird sofort gelesen)
 - Die Abschnitte der Plugins und in der Zugangsdatenbank geänderte Logins (ihr Zwischenspeicher wird geleert; `[Credentials]` selbst braucht einen Neustart)
-- `[Dashboard]` und die Metadaten des Reflektors (Sponsor, Land, URLs) für Dashboards, die sich danach verbinden; das XLX-Verzeichnis behält `DashboardUrl` bis zum Neustart
+- `[Dashboard]`, die Modulnamen (`Description<M>`) und die Metadaten des Reflektors (Sponsor, Land, URLs) für Dashboards, die sich danach verbinden; das XLX-Verzeichnis behält `DashboardUrl` bis zum Neustart
 
 **Braucht einen Neustart:**
 - Rufzeichen, Datenbank-Einstellungen (Mode, URL, RefreshMin)
 - `[MMDVM]`-Sprechgruppen, -Benutzer, `FallbackDmrId` und `RequireAuth`; `[SVXServer]`-Benutzer (Benutzer lassen sich im laufenden Betrieb auf der Admin-Seite ändern)
-- `[Files]`
+- `[Files]` `PidPath` und `G3TerminalPath` (neue Pfade der Listen gelten per SIGHUP)
+- Alle übrigen Einstellungen der Protokolle und Verbindungen (Adresse, ID, Passwort, Rufzeichen, Pegel, `BlockProtocols`, `Map`), `[CallingHome]`, `[WebSocket]`, `[DHT]` und `[Credentials]`
 - Module hinzufügen oder entfernen
 - Protokolle ein- oder ausschalten, Ports
 - IP-Bindung

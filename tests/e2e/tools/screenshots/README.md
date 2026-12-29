@@ -12,7 +12,7 @@ npm install                              # ws, playwright-core
 npx playwright-core install chromium     # once; without it shoot.js uses the installed Chrome
 MOCK_PRIVATE=1 node mock.js &            # dashboard on :8081, tcd monitor on :8082 (default: this checkout)
 node shoot.js out                        # eleven PNGs into out/
-python3 -I shrink.py out small           # down to 256 colours, about a third of the size
+python3 -I shrink.py out small           # needs Pillow; down to 256 colours, about a third of the size
 command cp -f small/*.png ../../../../docs/images/
 kill %1
 ```

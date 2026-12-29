@@ -9,7 +9,7 @@
 #
 # Installs urfd, inicheck and dbutil to /usr/local/bin and the unit to
 # /etc/systemd/system/urfd.service. The first install puts the configuration
-# templates into /usr/local/etc/urfd, with the paths pointing there; later
+# templates into /usr/local/etc/urfd; later
 # runs keep the configuration and restart a running urfd after checking
 # urfd.ini with inicheck.
 

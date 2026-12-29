@@ -2,7 +2,7 @@
 
 **English** | [Deutsch](README.de.md)
 
-**Version 4.50.8** — the transcoder of [urfd-ng](../README.md), in the `tcd/` folder of the same repository. Based on [n7tae/tcd](https://github.com/n7tae/tcd). What changed from version to version is in the [release notes](https://github.com/jcmerg/urfd-ng/releases).
+**Version 4.50.8** — the transcoder of [urfd-ng](../README.md), in the `tcd/` folder of the same repository. Based on tcd by Thomas Early N7TAE. What changed from version to version is in the [release notes](https://github.com/jcmerg/urfd-ng/releases).
 
 tcd converts voice between the digital modes on a URF reflector, so a D-Star user hears a DMR user and the other way round. The reflector hands the audio of its transcoded modules to tcd over TCP and gets every other mode back.
 
@@ -267,7 +267,7 @@ sudo docker/build.sh start
 
 `docker/build.sh` builds and starts what this machine has a configuration for: urfd with `$URFD_DATA/config/urfd.ini`, tcd with `$URFD_DATA/tcd/tcd.ini`, so it also serves a machine with only tcd. A `tcd.ini` with a `DeviceSerial` other than `none`, or without a codec plugin (a `CodecPlugin` line other than `op25` and `codec2`), means AMBE sticks: the container then gets the host's `/dev` read only and the USB serial devices (`docker/docker-compose.tcd-sticks.yml`). tcd finds the sticks by `/dev/serial/by-id` as natively and sets their USB latency timer itself. Inside the container: `docker exec -it tcd tcdmon`.
 
-In `tcd.ini`: `ServerAddress = 127.0.0.1` next to urfd (the container uses the host's network), else the reflector's address; with sticks `DeviceSerial` as natively, in software `CodecPlugin = /usr/local/lib/tcd/mbelib_neo_codec.so` and no `DeviceSerial`; a `MonitorHttpPort` that is free on the host. In `urfd.ini`: `[Transcoder] Modules = auto`, so tcd's list alone decides. The image builds every `tcd/plugins/<name>/` with a `Makefile`; `tcd.ini` is writable for the monitor's Save. To update: `sudo ./setup.sh update`, or by hand `git pull` in the checkout and in each plugin clone, then `docker/build.sh`. The images are built locally, so the containers carry a label that keeps watchtower away.
+In `tcd.ini`: `ServerAddress = 127.0.0.1` next to urfd (the container uses the host's network), else the reflector's address; with sticks `DeviceSerial` as natively, in software `CodecPlugin = /usr/local/lib/tcd/mbelib_neo_codec.so` (xombe: `xombe_codec.so`) and no `DeviceSerial`; a `MonitorHttpPort` that is free on the host. In `urfd.ini`: `[Transcoder] Modules = auto`, so tcd's list alone decides. The image builds every `tcd/plugins/<name>/` with a `Makefile`; `tcd.ini` is writable for the monitor's Save. To update: `sudo ./setup.sh update`, or by hand `git pull` in the checkout and in each plugin clone, then `docker/build.sh`. The images are built locally, so the containers carry a label that keeps watchtower away.
 
 Next to urfd, the urfd container's nginx passes `/tcd/` to the monitor, so it is reachable as `https://<reflector>/tcd/` through the TLS proxy in front (pass `/tcd/` with the same Upgrade headers as `/ws`, `X-Real-IP` and `X-Forwarded-Proto`). `docker/build.sh` reads the port from `MonitorHttpPort` and hands it to the urfd container as `TCD_MONITOR_PORT` (default 8080; with `docker compose` by hand, set it in the environment). `MonitorBindAddress = 127.0.0.1` is enough then; set `MonitorPassword`.
 
@@ -409,7 +409,7 @@ A device that cannot be opened or does not answer is left out with a warning, an
 
 ### Gains
 
-All gains are in dB, -40 to +40 (the web dashboard's sliders: output gains -24 to +10, the DVSI gains -24 to +24).
+All gains are in dB, -40 to +40, `OutputGainYSF` -36 to +24, the `*Bitstream` keys -24 to 0 (the web dashboard's sliders: output gains -24 to +10, DMR and YSF DN -36 to 0, the DVSI gains -24 to +24).
 
 | Key | Template | Applied to |
 |---|---|---|
@@ -570,7 +570,7 @@ With `StatsLog = true`, tcd writes one CSV file per stream to `StatsLogDir` (e.g
 ```bash
 agc-analyze               # details, default directory /tmp/tcd-stats
 agc-analyze -s            # one line per stream
-agc-analyze -s -c dmr     # by codec: dstar, dmr, p25, usrp, svx
+agc-analyze -s -c dmr     # by codec: dstar, dmr, imbe (P25, YSF VW), codec2 (M17), usrp, svx, pcm (services)
 agc-analyze -s -m F       # by module
 agc-analyze file.csv      # one file
 ```
@@ -601,7 +601,7 @@ journalctl -u tcd -f
 
 ## Changes from upstream
 
-What tcd does beyond [n7tae/tcd](https://github.com/n7tae/tcd); the details of each version are in the [release notes](https://github.com/jcmerg/urfd-ng/releases).
+What tcd does beyond the original tcd; the details of each version are in the [release notes](https://github.com/jcmerg/urfd-ng/releases).
 
 - **Devices**: serial access through the kernel's `ftdi_sio` driver instead of libftd2xx (POSIX backend by Jason Kendall), device type from the chip, exact device selection, macOS support, mixed mode (DV3000 + DV3003, or a lone DV3003), three devices and more, channel pool, lost devices handed to the codec plugins and reopened, recovery from lost serial answers, `DeviceCompand`
 - **Vocoders**: codec plugins with a plain C interface, switchable at run time, direct transcoding between the MBE codecs; OP25 and Codec2 as built-in plugins; no MD380 firmware in tcd

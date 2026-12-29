@@ -104,7 +104,7 @@ ID-Datenbank steht.
 - Nach dem **Hören** wird für den Client gefragt, der sich verbindet: die Anmeldung des Hotspots, das
   Rufzeichen des M17- oder D-Star-Clients. Nach dem **Sprechen** wird für die Station gefragt, die sendet;
   auch ihr Hotspot muss hören dürfen.
-- M17-, DCS- und DExtra-Clients werden abgewiesen oder getrennt. Ein DMR-Hotspot bleibt angemeldet und
+- M17-, DCS-, DExtra- und DMR+-Clients werden abgewiesen oder getrennt. Ein DMR-Hotspot bleibt angemeldet und
   bekommt nur dieses Modul nicht. YSF-, NXDN-, P25- und SvxLink-Clients bleiben verbunden und hören
   nichts. Eine DPlus-Anmeldung nennt kein Modul: Sie wird abgewiesen, wenn der Client auf keinem hören
   darf, sonst bekommt er die, auf denen er es darf.

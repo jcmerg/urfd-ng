@@ -102,7 +102,7 @@ In another mode than DMR a rule for an ID works only when the station is in the 
 - **Listening** is asked about the client that links: the login of the hotspot, the callsign of the
   M17 or D-Star client. **Talking** is asked about the station that transmits, whose hotspot has to be
   allowed to listen as well.
-- M17, DCS and DExtra clients are refused or disconnected. A DMR hotspot stays logged in and only does
+- M17, DCS, DExtra and DMR+ clients are refused or disconnected. A DMR hotspot stays logged in and only does
   not get that module. YSF, NXDN, P25 and SvxLink clients stay connected and hear nothing. A DPlus login
   names no module: it is refused when the client may not listen on any, else it gets those it may.
 - A transmission that is not allowed is dropped, nobody hears it.

@@ -85,9 +85,9 @@ the program logs in with it. Without a section nobody can connect.
 | `access` | decide who may listen and talk | [`[Access]`](ACCESS.md); one service only |
 | `credentials` | check passwords | [`[Credentials]`](CREDENTIALS.md#a-program-instead-of-a-database); one service only |
 
-- Any service needs `[WebSocket] Enable = true`.
-- `inicheck` finds mistakes before a reload does. A key that `Allow` has no use for gives a warning
-  and is ignored. Tokens are never printed.
+- Any service needs the WebSocket (`[WebSocket] Enable`, on by default).
+- `inicheck` finds mistakes before a reload does. `Numbers`, `Name`, `Modules` or `Callsign`
+  without a use in `Allow` give a warning and are ignored. Tokens are never printed.
 - **Calls need channels.** Each call that talks takes a private channel of the transcoder. Give
   `[Private] Channels` (default 8) at least one more than there are calls at the same time.
 - **A module closed to some protocols** (`Protocols<M>`) has to name `Service` for `announce` and
@@ -127,7 +127,7 @@ closes a connection:
 | Code | Reason | Meaning |
 |---|---|---|
 | 1008 | `login refused` | wrong name (upper and lower case count) or token; the log says which |
-| 1008 | `too many attempts, try again later` | a pause after wrong tokens: 2 s, doubling up to 5 minutes, for this address and service; a reload ends it |
+| 1008 | `too many attempts, try again later` | a pause after a wrong name or token: 2 s, doubling up to 5 minutes, for this address and service; a reload ends it |
 | 1008 | `no hello`, `hello comes first` | nothing in 5 s, or something else first |
 | 1008 | `replaced by another login` | the same service logged in again |
 | 1008 | `the service was changed` | a reload changed or removed its section |
@@ -135,7 +135,7 @@ closes a connection:
 | 1008 | `too fast` | 512 messages of the program wait to be handled |
 | 1008 | `credentials need a direct connection from this host` | a service with `credentials` runs on the same machine and connects directly |
 | 1007 | `no JSON object with a type`, `binary message of a wrong length` | not in this format |
-| 1009 | `message too long` | JSON of more than 16 KiB |
+| 1009 | `message too long` | JSON of more than 16 KiB, or a binary message of more than 324 bytes |
 
 **The log** says the same to the operator: why a login or a connection was refused, every `error` the
 program got, why an announcement did not start or ended early, and messages of a type urfd does not

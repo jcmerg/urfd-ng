@@ -5,7 +5,7 @@ Questions and bugs go into an issue; a vulnerability goes in private, see [SECUR
 ## Pull requests
 
 - `main` changes only through a pull request: no direct pushes, no force pushes.
-- A pull request is merged when its checks pass: **Build ok** (urfd and tcd with gcc and clang, the dashboard and scripts), **Sanitizers ok** (ThreadSanitizer and Address/UndefinedBehaviorSanitizer runs of two linked reflectors under load) and **CodeQL ok**. A pull request that changes only `docs/` and Markdown files skips the builds; the checks then pass at once.
+- A pull request is merged when its checks pass: **Build ok** (urfd and tcd with gcc and clang, the scripts), **Sanitizers ok** (ThreadSanitizer and Address/UndefinedBehaviorSanitizer runs of two linked reflectors under load) and **CodeQL ok**. A pull request that changes only `docs/` and Markdown files skips the builds; the checks then pass at once.
 - One topic per pull request, with a commit message that says what changed and why.
 - urfd, tcd and the dashboard share one version, set in [`reflector/Version.h`](reflector/Version.h); the maintainer sets it for a release.
 - Docs and examples use placeholders, not real stations: `N0CALL`, DMR ID `1234567`, `URF123`, `example.org`.

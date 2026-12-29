@@ -68,7 +68,7 @@ Path = /usr/local/etc/urfd/credentials.db   # sqlite, default: next to urfd.ini
 # Service = gate           # with api: the service that answers
 ```
 
-With a database, `[SVXServer]` starts without any user in
+With a database or a program, `[SVXServer]` starts without any user in
 `urfd.ini`. `[Credentials]` changes need a restart; a reload (SIGHUP) flushes
 the cache.
 
