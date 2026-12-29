@@ -94,7 +94,8 @@ class Service:
         """What became of announce(): message["state"] is "up" (message["call"] is its number), "busy"
         (not now, wait for on_module_free) or "ended". That one has a reason when it was not the end
         of the audio: "maxtx" (longer than the module allows), "operator" (stopped there), "no
-        audio" or "cut"."""
+        audio" or "cut". "operator" also comes when nothing is on the air, with call 0: leave out
+        what was still to come."""
 
     def on_module_start(self, message):
         """Allow = listen: somebody talks on message["module"]. message["stream"] is the number of the

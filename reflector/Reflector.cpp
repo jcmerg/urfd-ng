@@ -946,7 +946,7 @@ static bool IsLinkProtocol(EProtocol p)
 	{
 	case EProtocol::mmdvmclient: case EProtocol::openbridge: case EProtocol::svxreflector:
 	case EProtocol::dcsclient: case EProtocol::dextraclient: case EProtocol::dplusclient: case EProtocol::ysfclient:
-	case EProtocol::urf: case EProtocol::xlxpeer:
+	case EProtocol::urf: case EProtocol::xlxpeer: case EProtocol::usrp:
 		return true;
 	default:
 		return false;
@@ -964,6 +964,7 @@ void CReflector::RouterThread(const char ThisModule)
 	}
 	const auto streamIn = pitem->second;
 	auto *services = static_cast<CServiceProtocol *>(m_Protocols.FindByType(EProtocol::service));
+	std::set<EProtocol> linkPlugins;	// of the transmission: the plugins with a link on the module
 	while (keep_running)
 	{
 		// wait until something shows up, nullptr when shutting down
@@ -1006,6 +1007,14 @@ void CReflector::RouterThread(const char ThisModule)
 		}
 		// what a service sends, without Links: the reflector's own stations only
 		const bool forStations = EProtocol::service == srcProto && !static_cast<const CServiceClient &>(*ownerClient).GetService().links;
+		if (forStations && packet->IsDvHeader())
+		{
+			linkPlugins.clear();
+			for (const auto &client : *GetClients())
+				if (IsPluginProtocol(client->GetProtocol()) && client->IsLink() && client->IsLinkedTo(ThisModule))
+					linkPlugins.insert(client->GetProtocol());
+			ReleaseClients();
+		}
 
 		// iterate on all protocols
 		m_Protocols.Lock();
@@ -1020,7 +1029,7 @@ void CReflector::RouterThread(const char ThisModule)
 			EProtocol dstProto = (*it)->GetProtocolType();
 			if (EProtocol::service == dstProto && !services->Listens(ThisModule))
 				continue;
-			if (forStations && IsLinkProtocol(dstProto))
+			if (forStations && (IsLinkProtocol(dstProto) || linkPlugins.count(dstProto)))
 				continue;
 			if ((*it)->IsSourceBlocked(srcProto))
 			{
@@ -1109,8 +1118,9 @@ void CReflector::RouterThread(const char ThisModule)
 			services->ModuleTalks(ThisModule, false);
 		}
 
-		// echo: buffer packets for echo module (skip echo playback packets)
-		if (ThisModule == m_EchoModule && !echoPlayback)
+		// echo: buffer packets for echo module (skip echo playback packets, and a service's: the
+		// playback has no owner, so it would go to links and back to the program)
+		if (ThisModule == m_EchoModule && !echoPlayback && EProtocol::service != srcProto)
 		{
 			std::lock_guard<std::mutex> lock(m_EchoMutex);
 			if (packet->IsDvHeader())

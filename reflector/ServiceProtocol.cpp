@@ -637,8 +637,21 @@ void CServiceProtocol::StopService(const std::string &id)
 	Do([this, id] {
 		for (auto it = m_Calls.begin(); it != m_Calls.end(); )
 			it = it->second.client->GetService().id == id ? EndCall(it, "operator") : std::next(it);
+		bool sent = false;
 		for (auto it = m_Announcements.begin(); it != m_Announcements.end(); )
-			it = it->second.client->GetService().id == id ? EndAnnouncement(it, "operator") : std::next(it);
+		{
+			const bool its = it->second.client->GetService().id == id;
+			sent |= its;
+			it = its ? EndAnnouncement(it, "operator") : std::next(it);
+		}
+		if (sent)
+			return;
+		// between two pieces of one: the program must not go on
+		g_Reflector.GetClients();
+		const auto it = m_Clients.find(id);
+		if (it != m_Clients.end() && it->second->GetService().announce)
+			g_Services.Send(it->second->GetLogin(), { { "type", "announce_state" }, { "call", 0 }, { "state", "ended" }, { "reason", "operator" } });
+		g_Reflector.ReleaseClients();
 	});
 }
 

@@ -26,6 +26,7 @@ from clients.dmr_text import ACK, NACK_FINAL, Radio, motorola, standard
 from clients.m17 import M17Client
 from clients.service import ServiceClient
 from clients.svx import SvxClient
+from clients.usrp import USRPClient
 from reload import Reload, ini_patch
 from test_module_access import ws_snapshot
 from test_private import assert_call, background, m17_packets, speech
@@ -783,10 +784,11 @@ def test_announce(network):
     dstar = DExtraClient(HOST, callsign="DL1CCC", module="A")
     m17 = M17Client(HOST, callsign="DL1GGG", module="A")
     fm = SvxClient(HOST, callsign="DL1BBB", tg=9001)
+    node = USRPClient(HOST, module="A")
     pcm = speech(3)
-    with hotspot(BOB, send_options="TS2=9001") as dmr, on_module(dstar, m17, fm), \
+    with hotspot(BOB, send_options="TS2=9001") as dmr, on_module(dstar, m17, fm, node), \
             service("rundspruch") as s, service("studio") as studio:
-        assert {(m["module"], m["free"]) for m in (s.wait("module_free") for _ in range(3))} == {("A", True), ("B", True), ("E", True)}
+        assert {(m["module"], m["free"]) for m in (s.wait("module_free") for _ in range(4))} == {(x, True) for x in "ABEZ"}
         network.start_capture()
         m = s.announce("A", pcm, ref=5)
         assert m == {"type": "announce_state", "ref": 5, "module": "A", "state": "up", "call": m["call"]}
@@ -797,7 +799,7 @@ def test_announce(network):
             q = audio.quality(pcm, got.pcm(0))
             assert q["coverage"] > 0.9 and q["env_corr"] > 0.8, (c.name, q)
             assert "DL1PPP" in str(got.streams[0].src) or 1234016 in (got.streams[0].src, got.streams[0].meta.get("src_id")), (c.name, got.summary())
-        assert not network.stop_capture().streams
+        assert not network.stop_capture().streams and not node.stop_capture().streams
         free(s, "A")
 
         # a station first
@@ -816,9 +818,11 @@ def test_announce(network):
         assert [studio.wait("module_start") for _ in range(2)][0]["from"]["callsign"] == "DL1PPP"
         studio.wait("module_end"), studio.wait("module_end")
         network.start_capture()
+        node.start_capture()
         assert studio.announce("A", tone(2))["state"] == "up"
         got = heard(network).streams[0]
         assert got.meta["src_id"] == 1234015, got.meta
+        assert len(node.stop_capture().streams) == 1
         heard(m17)
         assert not studio.wait("module_start", 0.5)
 
@@ -827,6 +831,7 @@ def test_announce_ends():
     """MaxTx, the operator, and what is refused."""
     m17 = M17Client(HOST, callsign="DL1GGG", module="B")
     with on_module(m17), service("rundspruch") as s, service("status") as text:
+        free(s, "B")        # as it is at the login
         for module in ("T", "", "AB"):
             assert s.announce(module) is None
             assert s.wait("error", ref=1)["reason"] == "module: one of this service's Modules"
@@ -844,8 +849,30 @@ def test_announce_ends():
         got = heard(m17).streams[0]
         assert got.t_end - got.t_start < 2.5
         assert connected()["rundspruch"]
+
+        # between two pieces: it is told all the same
+        free(s, "B")
+        s.announce("B", tone(0.5), ref=3)
+        assert "reason" not in s.wait("announce_state", state="ended")
+        time.sleep(1.0)
+        assert Admin(HOST).cmd("service_stop", name="rundspruch")["status"] == "ok"
+        assert s.wait("announce_state") == {"type": "announce_state", "call": 0, "state": "ended", "reason": "operator"}
         assert Admin(HOST).cmd("service_stop", name="gate")["status"] == "error"
         assert "name" in Admin(HOST).cmd("service_stop")["message"]
+
+
+def test_announce_no_echo():
+    """The echo module plays a station's transmission back, no announcement."""
+    m17 = M17Client(HOST, callsign="DL1GGG", module="Z")
+    station = M17Client(HOST, callsign="DL1HHH", module="Z")
+    with on_module(m17, station), service("rundspruch") as s:
+        assert s.announce("Z", tone(1))["state"] == "up"
+        time.sleep(6)
+        assert [x.src.split()[0] for x in m17.stop_capture().streams] == ["DL1PPP"]
+        m17.start_capture()
+        station.send_pcm(tone(1))
+        time.sleep(6)
+        assert len(m17.stop_capture().streams) == 2
 
 
 @ambe

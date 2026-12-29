@@ -23,6 +23,7 @@ ends it with Stop on the admin page.
 import argparse
 import datetime
 import hashlib
+import http.client
 import subprocess
 import urllib.request
 from array import array
@@ -62,6 +63,8 @@ class Bulletin(Service):
 
     def on_welcome(self):
         self.free, self.on_air = False, None    # a piece that was on the air comes again
+        if self.asked:
+            self.send_text(self.args.ask, self.question)    # it may have been lost with the connection
 
     def on_tick(self):
         now = datetime.datetime.now()
@@ -69,9 +72,10 @@ class Bulletin(Service):
             self.args.now, self.once = False, True
             self.begin()
         elif self.args.time and not self.left:
-            start = datetime.datetime.combine(now.date(), self.args.time)
-            if now.weekday() == self.args.day and max(self.seen, now - LATE) < start <= now:
-                self.begin()
+            for day in (now.date(), now.date() - datetime.timedelta(days=1)):   # LATE may reach over midnight
+                start = datetime.datetime.combine(day, self.args.time)
+                if day.weekday() == self.args.day and max(self.seen, now - LATE) < start <= now:
+                    self.begin()
         self.seen = now
         if self.asked and now > self.asked:
             self.finish("no answer, left out")
@@ -89,7 +93,7 @@ class Bulletin(Service):
                 return self.finish("the file is the one of the last time, left out")
             pcm = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", "pipe:0", "-f", "s16le", "-ar", "8000", "-ac", "1", "pipe:1"],
                                  input=data, stdout=subprocess.PIPE, check=True).stdout
-        except (OSError, subprocess.CalledProcessError) as e:
+        except (OSError, http.client.HTTPException, subprocess.CalledProcessError) as e:
             return self.finish(f"no file: {e}")
         self.digest = digest
         self.left = pieces(pcm, self.args.piece)
@@ -97,7 +101,8 @@ class Bulletin(Service):
             return self.finish("no audio in the file")
         if self.args.ask:
             self.asked = datetime.datetime.now() + datetime.timedelta(minutes=self.args.wait)
-            self.send_text(self.args.ask, f"Bulletin on module {self.args.module}, {len(pcm) // SECOND // 60 + 1} min: START or STOP?")
+            self.question = f"Bulletin on module {self.args.module}, {len(pcm) // SECOND // 60 + 1} min: START or STOP?"
+            self.send_text(self.args.ask, self.question)
 
     def last(self):
         try:

@@ -42,6 +42,8 @@
 //   {"type":"announce_end","call":9}
 //   {"type":"announce_state","call":9,"module":"S","state":"ended"}   with a reason unless the program
 //                                     ended it: "maxtx", "operator" (StopService), "no audio", "cut"
+//                                     "operator" also without one on the air, with "call":0: it may be
+//                                     between two pieces
 //
 // With the right to listen it gets the transmissions of these modules, but its own, from their begin:
 //
