@@ -179,7 +179,7 @@ function urfdWs(ws) {
     let m; try { m = JSON.parse(raw); } catch (e) { return; }
     let p = admin[m.cmd] || { status: 'ok' };
     if (m.cmd.startsWith('link_')) {   // the login page: MOCK_LOGIN=1
-      const node = (id, protocol, mod, ip, here, proven, until) => ({ id, callsign: 'N0CALL  B', protocol, modules: mod, reflector_module: mod, ip, here, proven, until, possible: true, connect_time: now() - 5400 });
+      const node = (id, protocol, mod, ip, here, proven, until) => ({ id, callsign: 'N0CALL  B', protocol, modules: mod, reflector_module: mod, ip, here, proven, login: proven && protocol === 'MMDVM', until, possible: true, connect_time: now() - 5400 });
       const until = m.cmd === 'link_allow' ? now() + 30 * 86400 : 0;
       p = m.password === 'wrong' ? { status: 'error', message: 'wrong DMR ID or password' }
         : { status: 'ok', ticket: 'mock', callsign: 'N0CALL', days: 30, links: [

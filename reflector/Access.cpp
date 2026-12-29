@@ -566,6 +566,7 @@ nlohmann::json CAccess::LinksOf(const std::string &callsign, const std::string &
 		link["here"] = !place.empty() && place == m_Logins.Place(ip);
 		link["until"] = m_Logins.AllowedUntil(callsign, ip, now);	// 0: not by the page
 		link["proven"] = IsProven(*client);
+		link["login"] = HasLogin(*client);	// its own; proven without it: that of another link
 		if (client->IsMuted())
 		{
 			link["reflector_module"] = link["modules"] = std::string(1, client->GetSetModule());	// the one it waits for
