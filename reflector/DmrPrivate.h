@@ -389,7 +389,6 @@ private:
 		std::shared_ptr<CClient> client;
 		uint8_t slot;
 		uint32_t src, tg;
-		uint64_t pair;
 		SPrivateLog log;
 		CDmrDataAssembler data { true };
 		CTimer time {};

@@ -1116,11 +1116,11 @@ void CDmrPrivateProtocol::OnGroupData(const CBuffer &Buffer, const CIp &Ip, uint
 	}
 	if ( m_GroupsIn.end() == it )
 	{
-		m_GroupsIn.push_back({ client, slot, log.from.dmrid, log.to.dmrid, CPrivateCalls::PairOf("group", std::to_string(m_Rng())), log });
+		m_GroupsIn.push_back({ client, slot, log.from.dmrid, log.to.dmrid, log });
 		it = std::prev(m_GroupsIn.end());
 	}
 	it->time.start();
-	TakePrivateSlot(*client, slot, kPrivateData, it->pair, true);
+	// its slot is not taken: a position is no reason to end what the slot is busy with
 	SGroupText text;
 	bool goes = false;
 	if ( DMR_DT_CSBK != dataType && it->data.Add(dataType, burst) )
@@ -1156,8 +1156,6 @@ void CDmrPrivateProtocol::OnGroupData(const CBuffer &Buffer, const CIp &Ip, uint
 			log.Write("taken");
 			goes = true;
 		}
-		if ( auto *owner = SlotOwner(*client, slot); owner && owner->HasMessage(it->pair) )
-			owner->Set(' ');
 		m_GroupsIn.erase(it);
 	}
 	g_Reflector.ReleaseClients();
@@ -1453,16 +1451,25 @@ void CDmrPrivateProtocol::CheckAprs(void)
 		return;
 	m_NextAprs = now + std::chrono::seconds(1);
 	g_Reflector.GetClients();
-	m_AprsRadios.erase(std::remove_if(m_AprsRadios.begin(), m_AprsRadios.end(), [](const SAprsRadio &r) { return !g_Reflector.GetLockedClients().IsClient(r.client); }), m_AprsRadios.end());
+	m_AprsRadios.erase(std::remove_if(m_AprsRadios.begin(), m_AprsRadios.end(), [this](const SAprsRadio &r) {
+		if ( g_Reflector.GetLockedClients().IsClient(r.client) )
+			return false;
+		g_Reflector.GetAprs().RadioGone(this, r.radio);
+		return true;
+	}), m_AprsRadios.end());
+	std::vector<bool> free;		// the slot of each
+	for ( const auto &r : m_AprsRadios )
+		free.push_back(IsPrivateSlotFree(*r.client, r.slot, r.pair));
 	g_Reflector.ReleaseClients();
 	if ( !AreMessagesOn() )
 		return;
-	for ( auto &r : m_AprsRadios )
+	for ( size_t i = 0; i < m_AprsRadios.size(); i++ )
 	{
+		auto &r = m_AprsRadios[i];
 		const auto *old = FindExchange(r.client, r.slot, r.radio, r.station);
 		if ( old && old->IsActive() )
 			continue;
-		if ( const auto message = g_Reflector.GetAprs().NextMessage(this, r.radio) )
+		if ( const auto message = g_Reflector.GetAprs().NextMessage(this, r.radio, r.station, free[i]) )
 		{
 			SPrivateLog log { "Private message", "APRS", { r.station, "" }, { r.radio, "" } };
 			log.target = CPrivateCalls::SideName(*r.client);

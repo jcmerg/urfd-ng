@@ -70,9 +70,11 @@ public:
 	std::optional<std::string> Command(uint32_t dmrid, const std::string &callsign, const std::string &text);
 	// Messages: a text of the station to another one on APRS, as CAprsMessages::Send
 	std::optional<std::string> Message(uint32_t dmrid, const std::string &callsign, const std::string &text);
-	// what came for the radio, which is at this protocol (asked every second), then Done
-	std::optional<CAprsMessages::SText> NextMessage(const void *where, uint32_t dmrid);
-	void MessageDone(uint64_t key, bool confirmed) { m_Messages.Done(key, confirmed); }
+	// what came for the radio, which is at this protocol and uses that number (asked every
+	// second). ready: it can get one now, then Done
+	std::optional<CAprsMessages::SText> NextMessage(const void *where, uint32_t dmrid, uint32_t number, bool ready);
+	void RadioGone(const void *where, uint32_t dmrid) { m_Messages.Gone(where, dmrid); }
+	void MessageDone(uint64_t key, bool confirmed) { m_Messages.Done(key, confirmed, Now()); }
 	// {"enabled","connected","server","sent","last_sent"}: last_sent unix seconds or null
 	nlohmann::json Status(void) const;
 	// the modules whose stations are reported now, empty when [APRS] is off

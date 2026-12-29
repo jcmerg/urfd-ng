@@ -10,6 +10,9 @@
 static constexpr int64_t kHere = 600;		// seconds without Here until nothing is asked for any more
 static constexpr int64_t kRemembered = 1800;	// one that comes again within it is the same
 static constexpr int64_t kUnnumbered = 300;	// without a number to tell it by
+// so often a radio gets one that it does not confirm, and the pause between
+static constexpr unsigned kDeliveries = 3;
+static constexpr int64_t kDeliverAgain = 60;
 static constexpr int64_t kWaits = 600;		// for the radio
 static constexpr size_t kMaxWaiting = 10;	// for a radio, and of a radio
 static constexpr size_t kMaxIn = 1000;
@@ -97,6 +100,12 @@ void CAprsMessages::Gone(const void *where, uint32_t id)
 	m_Here.erase({ where, id });
 }
 
+void CAprsMessages::Cancel(uint32_t id)
+{
+	std::lock_guard<std::mutex> lock(m_Mutex);
+	m_Out.erase(std::remove_if(m_Out.begin(), m_Out.end(), [id](const SOut &o) { return o.id == id; }), m_Out.end());
+}
+
 void CAprsMessages::Clear(void)
 {
 	std::lock_guard<std::mutex> lock(m_Mutex);
@@ -179,7 +188,8 @@ std::optional<std::string> CAprsMessages::Send(uint32_t id, const std::string &s
 	if (!Find(to, now).empty())
 	{
 		for (const auto &part : parts)
-			Receive(source, to, "", part, now);
+			if (!Receive(source, to, "", part, now, true))
+				return refused("Too many messages wait");
 		return "";
 	}
 	if (size_t(std::count_if(m_Out.begin(), m_Out.end(), [id](const SOut &o) { return o.id == id; })) + parts.size() > kMaxWaiting)
@@ -253,27 +263,33 @@ void CAprsMessages::Line(const std::string &raw, int64_t now)
 	Receive(from, to, number, text, now);
 }
 
-void CAprsMessages::Receive(const std::string &from, const std::string &to, const std::string &number, const std::string &raw, int64_t now)
+bool CAprsMessages::Receive(const std::string &from, const std::string &to, const std::string &number, const std::string &raw, int64_t now, bool local)
 {
 	const auto radios = Find(to, now);
 	const std::string text = Trimmed(FromAprs(raw));
 	if (radios.empty() || text.empty())
-		return;
+		return true;
 	m_In.erase(std::remove_if(m_In.begin(), m_In.end(), [&](const SIn &m) { return now - m.came >= (m.number.empty() ? kUnnumbered : kRemembered); }), m_In.end());
 	const SIn *same = nullptr;
 	for (const auto &m : m_In)
-		if (m.from == from && m.to == to && m.number == number && m.text == text && (!same || SIn::done == m.state))
+		if (!local && m.from == from && m.to == to && m.number == number && m.text == text && (!same || SIn::done == m.state))
 			same = &m;
 	if (same)
 	{
 		// again as our acknowledgement did not get there, or no radio had it yet
 		if (SIn::done == same->state)
 			Acknowledge(*same);
-		return;
+		return true;
 	}
+	bool taken = false;
+	const uint64_t message = m_Key + 1;
 	for (const auto &radio : radios)
 		if (m_In.size() < kMaxIn && size_t(std::count_if(m_In.begin(), m_In.end(), [&](const SIn &m) { return m.radio == radio && SIn::done != m.state; })) < kMaxWaiting)
-			m_In.push_back({ ++m_Key, radio, from, to, number, text, SIn::waiting, now });
+		{
+			m_In.push_back({ ++m_Key, message, radio, from, to, number, text, SIn::waiting, now });
+			taken = true;
+		}
+	return taken;
 }
 
 void CAprsMessages::Acknowledge(const SIn &m)
@@ -286,25 +302,31 @@ std::optional<CAprsMessages::SText> CAprsMessages::Take(const void *where, uint3
 {
 	std::lock_guard<std::mutex> lock(m_Mutex);
 	m_In.erase(std::remove_if(m_In.begin(), m_In.end(), [&](const SIn &m) { return SIn::waiting == m.state && now - m.came >= kWaits; }), m_In.end());
-	const auto it = std::find_if(m_In.begin(), m_In.end(), [&](const SIn &m) { return m.radio == Radio(where, id) && SIn::waiting == m.state; });
+	const auto it = std::find_if(m_In.begin(), m_In.end(), [&](const SIn &m) { return m.radio == Radio(where, id) && SIn::waiting == m.state && now >= m.next; });
 	if (it == m_In.end())
 		return std::nullopt;
 	it->state = SIn::taken;
 	return SText { it->key, it->from, it->text };
 }
 
-void CAprsMessages::Done(uint64_t key, bool confirmed)
+void CAprsMessages::Done(uint64_t key, bool confirmed, int64_t now)
 {
 	std::lock_guard<std::mutex> lock(m_Mutex);
 	const auto it = std::find_if(m_In.begin(), m_In.end(), [key](const SIn &m) { return m.key == key; });
 	if (it == m_In.end())
 		return;
+	const bool other = std::any_of(m_In.begin(), m_In.end(), [&](const SIn &m) { return SIn::done == m.state && m.message == it->message; });
 	if (!confirmed)
 	{
-		m_In.erase(it);	// the sender tries again
+		if (other || ++it->tries >= kDeliveries)
+			m_In.erase(it);
+		else
+		{
+			it->state = SIn::waiting;
+			it->next = now + kDeliverAgain;
+		}
 		return;
 	}
-	const bool other = std::any_of(m_In.begin(), m_In.end(), [&](const SIn &m) { return SIn::done == m.state && m.from == it->from && m.to == it->to && m.number == it->number && m.text == it->text; });
 	it->state = SIn::done;
 	if (!other)
 		Acknowledge(*it);

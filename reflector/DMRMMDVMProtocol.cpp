@@ -622,7 +622,7 @@ char CDmrmmdvmProtocol::GroupTextModule(const CClient &client, uint8_t slot, uin
 	const auto &mmdvm = static_cast<const CDmrmmdvmClient &>(client);
 	if ( 4000 == tg )
 		return ' ';
-	char mod = DmrDstIdToModule(tg);
+	char mod = CallTGToModule(tg);
 	if ( ' ' == mod )
 		mod = SlotActiveModule(&mmdvm, slot);
 	return (' ' != mod && mmdvm.SlotOfModule(mod)) ? mod : ' ';

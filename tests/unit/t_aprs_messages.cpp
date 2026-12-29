@@ -100,30 +100,40 @@ static void Received()
 	m.Line(From(HIM, ME, "Hello \xFF{12"), 2);
 	auto t = m.Take(P, ID, 2);
 	CHECK(t && HIM == t->from && "Hello ?" == t->text && !m.Take(P, ID, 2) && !m.Take(P, ID + 1, 2) && m.Due(2).empty());
-	m.Done(t->key, true);
+	m.Done(t->key, true, 0);
 	CHECK((Lines { Ours(HIM, "ack12") }) == m.Due(3) && m.Due(3).empty());
 	// our acknowledgement was lost
 	m.Line(From(HIM, ME, "Hello \xFF{12"), 30);
 	CHECK(!m.Take(P, ID, 30) && (Lines { Ours(HIM, "ack12") }) == m.Due(30));
 
-	// the radio did not have it: none, and once more when it comes again
-	m.Line(From(HIM, ME, "Gr\xC3\xBC\xC3\x9F" "e{MM}AA"), 40);
+	// the radio did not have it: once more a minute later, three times at most, whatever the sender does
+	const std::string gruesse = "Gr\xC3\xBC\xC3\x9F" "e";
+	m.Line(From(HIM, ME, gruesse + "{MM}AA"), 40);
 	t = m.Take(P, ID, 40);
-	CHECK(t && "Gr\xC3\xBC\xC3\x9F" "e" == t->text);
-	m.Done(t->key, false);
-	CHECK(m.Due(50).empty() && !m.Take(P, ID, 50));
-	m.Line(From(HIM, ME, "Gr\xC3\xBC\xC3\x9F" "e{MM}AA"), 60);
-	t = m.Take(P, ID, 60);
+	CHECK(t && gruesse == t->text);
+	m.Done(t->key, false, 41);
+	m.Line(From(HIM, ME, gruesse + "{MM}AA"), 45);
+	CHECK(m.Due(50).empty() && !m.Take(P, ID, 100));
+	t = m.Take(P, ID, 101);
 	CHECK(t);
-	m.Done(t->key, true);
-	CHECK((Lines { Ours(HIM, "ackMM}AA") }) == m.Due(61));
+	m.Done(t->key, true, 102);
+	CHECK((Lines { Ours(HIM, "ackMM}AA") }) == m.Due(102));
+	m.Line(From(HIM, ME, "never{77"), 103);
+	int tries = 0;
+	for (int64_t now = 103; now < 600; now++)
+		if ((t = m.Take(P, ID, now)))
+		{
+			tries++;
+			m.Done(t->key, false, now);
+		}
+	CHECK(3 == tries && m.Due(600).empty());
 
 	// without a number; a word that begins like an acknowledgement
-	m.Line(From(HIM, ME, "acknowledged"), 70);
-	t = m.Take(P, ID, 70);
+	m.Line(From(HIM, ME, "acknowledged"), 599);
+	t = m.Take(P, ID, 599);
 	CHECK(t && "acknowledged" == t->text);
-	m.Done(t->key, true);
-	CHECK(m.Due(71).empty());
+	m.Done(t->key, true, 0);
+	CHECK(m.Due(599).empty());
 
 	// nobody asks for it any more; the radio is gone
 	m.Line(From(HIM, ME, "late{5"), 100);
@@ -153,18 +163,33 @@ static void Here()
 	CHECK("" == *m.Send(ID, ME, "N0CALL-9 Hello", 0) && m.Due(0).empty());
 	const auto t = m.Take(P, ID + 1, 0);
 	CHECK(t && ME == t->from && "Hello" == t->text);
-	m.Done(t->key, true);
+	m.Done(t->key, true, 0);
 	CHECK(m.Due(1).empty());
+	// the same again is no repeat, and it waits when the radio does not have it
+	CHECK("" == *m.Send(ID, ME, "N0CALL-9 Hello", 2));
+	const auto again = m.Take(P, ID + 1, 2);
+	CHECK(again);
+	m.Done(again->key, false, 3);
+	CHECK(!m.Take(P, ID + 1, 4) && m.Take(P, ID + 1, 63));
+	for (int i = 0; i < 9; i++)
+		CHECK("" == *m.Send(ID, ME, "N0CALL-9 Hello", 64));
+	CHECK("Too many messages wait" == *m.Send(ID, ME, "N0CALL-9 Hello", 64));
+	// after APRS OFF nothing goes out any more
+	m.Send(ID, ME, "N0CALL-1 x", 64);
+	m.Send(ID + 1, HIM, "N0CALL-1 x", 64);
+	m.Cancel(ID);
+	CHECK(1 == m.Due(64).size());
+	m.Cancel(ID + 1);
 	// two radios of his, one ID at another protocol: both get it, one acknowledgement
 	m.Here(P, ID + 2, ME, 5);
 	m.Here(Q, ID, ME, 5);
 	m.Line(From("N0CALL-1", ME, "x{1"), 6);
 	const auto a = m.Take(P, ID, 6), b = m.Take(P, ID + 2, 6), c = m.Take(Q, ID, 6);
 	CHECK(a && b && c);
-	m.Done(a->key, false);
+	m.Done(a->key, false, 0);
 	CHECK(m.Due(6).empty());
-	m.Done(b->key, true);
-	m.Done(c->key, true);
+	m.Done(b->key, true, 0);
+	m.Done(c->key, true, 0);
 	CHECK((Lines { Ours("N0CALL-1", "ack1") }) == m.Due(6));
 	m.Line(From("N0CALL-1", ME, "x{1"), 7);
 	CHECK(!m.Take(P, ID, 7) && (Lines { Ours("N0CALL-1", "ack1") }) == m.Due(7));

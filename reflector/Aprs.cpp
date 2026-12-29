@@ -354,16 +354,17 @@ std::optional<std::string> CAprs::Message(uint32_t dmrid, const std::string &cal
 	return answer;
 }
 
-std::optional<CAprsMessages::SText> CAprs::NextMessage(const void *where, uint32_t dmrid)
+std::optional<CAprsMessages::SText> CAprs::NextMessage(const void *where, uint32_t dmrid, uint32_t number, bool ready)
 {
-	const std::string source = MessageSource(dmrid, CCallsign("", dmrid).GetBase());
+	const std::string source = IsNumber(number) ? MessageSource(dmrid, CCallsign("", dmrid).GetBase()) : "";
 	if (source.empty())
 	{
 		m_Messages.Gone(where, dmrid);
+		m_Messages.Cancel(dmrid);	// what it wrote before its APRS OFF
 		return std::nullopt;
 	}
 	m_Messages.Here(where, dmrid, source, Now());
-	return m_Messages.Take(where, dmrid, Now());
+	return ready ? m_Messages.Take(where, dmrid, Now()) : std::nullopt;
 }
 
 std::string CAprs::Numbers(void) const
