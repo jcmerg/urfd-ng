@@ -20,7 +20,7 @@ Each feature of urfd-ng with its settings in `urfd.ini`. [config/urfd.ini](../co
 
 - A line is `Key = value`; section and key names are case-sensitive. A module is a letter, a list of modules letters without separators.
 - **Comments**: `#` or `;` at the start of a line, or `#` with a space before or after it behind a value. A `#` inside a value belongs to it (`Password = ab#cd`); a value cannot start with one. There are no quotes.
-- **Switches**: `true`, `yes`, `on` or `1`, and `false`, `no`, `off` or `0`.
+- **Switches**: `true`, `yes`, `on` or `1`, and `false`, `no`, `off` or `0`. In a plugin's section only `Enable` takes `yes` and `on`.
 - **Checks**: `inicheck -q urfd.ini`, and urfd at its start, name the line of what is wrong. Errors stop urfd; warnings do not, such as an unknown key, a key or section that is there twice (the last value counts), two protocols on one port, or the `changeme` of the examples as a password.
 
 ### Names and modules
@@ -125,7 +125,7 @@ InterlinkPath = /usr/local/etc/urfd/urfd.interlink
 G3TerminalPath = /usr/local/etc/urfd/urfd.terminal
 ```
 
-Where urfd keeps its PID and finds its lists; without a path they are beside `urfd.ini`. White-, blacklist and interlink are read again on SIGHUP and within 30 s after the file changes, the G3 terminal file when it changes. A deleted file keeps its list until a restart. A new path of these three counts on SIGHUP once its file is there, the PID and G3 terminal paths need a restart.
+Where urfd keeps its PID and finds its lists; without a path the lists are beside `urfd.ini`. White-, blacklist and interlink are read again on SIGHUP and within 30 s after the file changes, the G3 terminal file when it changes. A deleted file keeps its list until a restart. A new path of these three counts on SIGHUP once its file is there, the PID and G3 terminal paths need a restart.
 
 ### White- and blacklist
 
@@ -509,7 +509,7 @@ TG31665 = T,TS2
 
 ## OpenBridge
 
-Links urfd server to server with a DMR network: HBlink3, HBlink4, FreeDMR and BrandMeister (a bridge to BrandMeister needs a ticket and their review). There is no login and no timeslot: every talkgroup the link maps runs at the same time as the others, one call per module, so one link carries as many calls as it has modules mapped. Both ends configure the link: the other end needs urfd's address, `LocalPort`, `NetworkId` and the passphrase. See `[OpenBridge]` in [config/urfd.ini](../config/urfd.ini).
+Links urfd server to server with a DMR network: HBlink3, HBlink4, FreeDMR and BrandMeister (a bridge to BrandMeister needs a ticket and their review). There is no login and no timeslot: every talkgroup the link maps runs at the same time as the others, one call per module, so one link carries as many calls as it has modules mapped. Both ends configure the link: the other end needs urfd's address, `LocalPort`, `NetworkId` and the passphrase. See `[OpenBridge]` in [config/urfd.full.ini](../config/urfd.full.ini).
 
 ```ini
 [OpenBridge]

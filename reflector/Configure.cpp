@@ -126,6 +126,12 @@
 
 // PrivateCalls of a connection to a DMR network: true, false or "in", which is true but takes
 // no station that is known nowhere
+// TG<number>; anything else that begins with TG may be the callsign of a login
+static bool isTGKey(const std::string &key)
+{
+	return key.size() > 2 && 0 == key.compare(0, 2, "TG") && std::all_of(key.begin() + 2, key.end(), [](unsigned char c) { return std::isdigit(c); });
+}
+
 static bool isPrivateIn(const std::string &value)
 {
 	return value.size() == 2 && std::tolower((unsigned char)value[0]) == 'i' && std::tolower((unsigned char)value[1]) == 'n';
@@ -701,7 +707,7 @@ bool CConfigure::ReadData(const std::string &path)
 					data["mmdvmAutoTGs"] = value;	// auto[,TS<1|2>]: every module with a talkgroup, resolved below
 				else if (0 == key.compare("TS1") || 0 == key.compare("TS2"))
 					data["mmdvm" + key] = value;	// the modules' talkgroups on this timeslot, resolved below
-				else if (0 == key.compare(0, 2, "TG"))
+				else if (isTGKey(key))
 					data["mmdvmTG" + key.substr(2)] = getTGModule(value, key);  // TG mapping: TG<N> = <Module>[,TS<1|2>]
 				else if (0 == key.compare("BlockProtocols"))
 					data["mmdvmBlockProtocols"] = value;
@@ -920,7 +926,7 @@ bool CConfigure::ReadData(const std::string &path)
 					setPrivateIds(data, value, ck.privateids);
 				else if (0 == key.compare("TS1") || 0 == key.compare("TS2"))
 					data[MmdvmClientPrefix(cliInstance) + key] = value;	// the modules' talkgroups on this timeslot, resolved below
-				else if (0 == key.compare(0, 2, "TG"))
+				else if (isTGKey(key))
 				{
 					// TG<number> = <Module>[,TS<1|2>]
 					// e.g. TG26363 = F,TS2 or TG26363 = F
@@ -985,7 +991,7 @@ bool CConfigure::ReadData(const std::string &path)
 					data["obpAutoTGs"] = value;	// auto: every module with a talkgroup, resolved below
 				else if (0 == key.compare("Modules"))
 					data["obpModules"] = value;	// these modules' talkgroups, resolved below
-				else if (0 == key.compare(0, 2, "TG") && key.size() > 2 && std::all_of(key.begin() + 2, key.end(), ::isdigit))
+				else if (isTGKey(key))
 					data["obpTG" + key.substr(2)] = getTGModule(value, key);	// TG<number> = <Module>
 				else
 					badParam(key);
@@ -1010,7 +1016,7 @@ bool CConfigure::ReadData(const std::string &path)
 					data[g_Keys.svx.txgain] = getGain(value, "SvxReflector TxGain");
 				else if (0 == key.compare("Software"))
 					data[g_Keys.svx.software] = value;
-				else if (0 == key.compare(0, 2, "TG"))
+				else if (isTGKey(key))
 				{
 					std::string tgkey = "svxTG" + key.substr(2);
 					data[tgkey] = getTGModule(value, key);
@@ -1031,7 +1037,7 @@ bool CConfigure::ReadData(const std::string &path)
 					data[g_Keys.svxs.txgain] = getGain(value, "SVXServer TxGain");
 				else if (0 == key.compare("TGs"))
 					data["svxsAutoTGs"] = value;	// auto: every module with a talkgroup, resolved below
-				else if (0 == key.compare(0, 2, "TG"))
+				else if (isTGKey(key))
 				{
 					std::string tgkey = "svxsTG" + key.substr(2);
 					data[tgkey] = getTGModule(value, key);
@@ -1054,7 +1060,8 @@ bool CConfigure::ReadData(const std::string &path)
 					badParam(key);
 				break;
 			case ESection::extra:
-				extra[extraName].emplace_back(key, value);
+				// (a plugin looks for true)
+				extra[extraName].emplace_back(key, 0 == key.compare(JENABLE) && IniBool(value) ? "true" : value);
 				break;
 			case ESection::ysfclient:
 				if (0 == key.compare(JENABLE))

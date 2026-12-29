@@ -42,6 +42,9 @@ using CIniSection = std::vector<std::pair<std::string, std::string>>;
 // the sections ReadData does not know, by name
 using CIniSections = std::map<std::string, CIniSection>;
 
+// for the plugins, which read their switches with it; urfd itself uses getBool
+#define IS_TRUE(a) ((a)=='t' || (a)=='T' || (a)=='1')
+
 class CConfigure
 {
 public:

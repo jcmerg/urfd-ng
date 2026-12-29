@@ -98,7 +98,7 @@ The reflector's configuration is in `/opt/urfd/config/` (Docker, mounted into th
 | `urfd.terminal` | G3 (Icom Terminal / Access Point mode), reloaded when the file changes |
 | `tcd.ini` | The transcoder, in `/opt/urfd/tcd/` (Docker) or `/usr/local/etc/` (native), see [tcd/README.md](tcd/README.md) |
 
-The templates in [`config/`](config/) list every key with a short note. **[docs/CONFIGURATION.md](docs/CONFIGURATION.md)** describes each feature with examples:
+The templates in [`config/`](config/) are commented: a short `urfd.ini` to start with, and every key in `urfd.full.ini`. **[docs/CONFIGURATION.md](docs/CONFIGURATION.md)** describes each feature with examples:
 
 - [Basics](docs/CONFIGURATION.md#basics): names, modules and their talkgroups, transcoder, enabled protocols, external address, ID databases, module access by protocol
 - [XLX directory registration](docs/CONFIGURATION.md#xlx-directory-registration-callinghome)

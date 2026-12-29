@@ -84,6 +84,7 @@ run "[SVXServer]" "Enable = true" "N0CALL-HS = changeme" "Port = 10102" "[Transc
 run "[Admin]" "Enable = true" "Password = changeme"; good example; expect example "\[Admin\] Password is still changeme"
 run "[Admin]" "Enable = false" "Password = changeme"; quiet unused
 run "[MMDVM]" "Enable = true" "TG9 = a, ts1" "TG8 = A,TS3"; good tg; expect tg '"mmdvmTG9": "A,TS1"'; expect tg "line #14: TG8 = A,TS3: after the module only TS1 or TS2"
+run "[MMDVM]" "Enable = true" "TG9ABC = Secret99"; quiet prefix; expect prefix '"mmdvmUsr_TG9ABC": "Secret99"'
 run "[YSF]" "AutoLinkModule =" "[Echo]" "Enable = true" "Module = z"; quiet modules; expect modules '"EchoModule": "Z"'
 
 [ $fails -eq 0 ] && echo "inicheck_ini: ok"

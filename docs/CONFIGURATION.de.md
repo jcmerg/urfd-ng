@@ -20,7 +20,7 @@ Die `urfd.ini` braucht nur `[Names]` mit `Callsign` und `DashboardUrl` und `[Mod
 
 - Eine Zeile ist `Schlüssel = Wert`; bei Abschnitten und Schlüsseln zählt Groß- und Kleinschreibung. Ein Modul ist ein Buchstabe, eine Modulliste Buchstaben ohne Trennzeichen.
 - **Kommentare**: `#` oder `;` am Zeilenanfang, oder hinter einem Wert `#` mit einem Leerzeichen davor oder danach. Ein `#` im Wert gehört dazu (`Password = ab#cd`); ein Wert kann nicht damit anfangen. Anführungszeichen gibt es nicht.
-- **Schalter**: `true`, `yes`, `on` oder `1`, und `false`, `no`, `off` oder `0`.
+- **Schalter**: `true`, `yes`, `on` oder `1`, und `false`, `no`, `off` oder `0`. Im Abschnitt eines Plugins gelten `yes` und `on` nur bei `Enable`.
 - **Prüfung**: `inicheck -q urfd.ini` und urfd beim Start nennen die Zeile, in der etwas nicht stimmt. Fehler halten urfd an, Warnungen nicht, etwa ein unbekannter Schlüssel, ein doppelter Schlüssel oder Abschnitt (der letzte Wert zählt), zwei Protokolle auf einem Port oder das `changeme` der Beispiele als Passwort.
 
 ### Namen und Module
@@ -125,7 +125,7 @@ InterlinkPath = /usr/local/etc/urfd/urfd.interlink
 G3TerminalPath = /usr/local/etc/urfd/urfd.terminal
 ```
 
-Wo urfd seine PID ablegt und seine Listen findet; ohne Pfad liegen sie neben der `urfd.ini`. White-, Blacklist und Interlink werden per SIGHUP und spätestens 30 s nach einer Änderung der Datei neu gelesen, die G3-Terminaldatei, wenn sie sich ändert. Eine gelöschte Datei behält ihre Liste bis zum Neustart. Ein neuer Pfad dieser drei gilt per SIGHUP, sobald seine Datei da ist, die Pfade für PID und G3-Terminaldatei brauchen einen Neustart.
+Wo urfd seine PID ablegt und seine Listen findet; ohne Pfad liegen die Listen neben der `urfd.ini`. White-, Blacklist und Interlink werden per SIGHUP und spätestens 30 s nach einer Änderung der Datei neu gelesen, die G3-Terminaldatei, wenn sie sich ändert. Eine gelöschte Datei behält ihre Liste bis zum Neustart. Ein neuer Pfad dieser drei gilt per SIGHUP, sobald seine Datei da ist, die Pfade für PID und G3-Terminaldatei brauchen einen Neustart.
 
 ### White- und Blacklist
 
@@ -509,7 +509,7 @@ TG31665 = T,TS2
 
 ## OpenBridge
 
-Verbindet urfd von Server zu Server mit einem DMR-Netz: HBlink3, HBlink4, FreeDMR und BrandMeister (eine Brücke zu BrandMeister braucht ein Ticket und deren Prüfung). Es gibt keine Anmeldung und keinen Zeitschlitz: Jede Sprechgruppe, die die Verbindung zuordnet, läuft gleichzeitig mit den anderen, ein Ruf je Modul, so trägt eine Verbindung so viele Rufe, wie sie Module zuordnet. Beide Seiten richten die Verbindung ein: Die andere Seite braucht urfds Adresse, `LocalPort`, `NetworkId` und die Passphrase. Siehe `[OpenBridge]` in [config/urfd.ini](../config/urfd.ini).
+Verbindet urfd von Server zu Server mit einem DMR-Netz: HBlink3, HBlink4, FreeDMR und BrandMeister (eine Brücke zu BrandMeister braucht ein Ticket und deren Prüfung). Es gibt keine Anmeldung und keinen Zeitschlitz: Jede Sprechgruppe, die die Verbindung zuordnet, läuft gleichzeitig mit den anderen, ein Ruf je Modul, so trägt eine Verbindung so viele Rufe, wie sie Module zuordnet. Beide Seiten richten die Verbindung ein: Die andere Seite braucht urfds Adresse, `LocalPort`, `NetworkId` und die Passphrase. Siehe `[OpenBridge]` in [config/urfd.full.ini](../config/urfd.full.ini).
 
 ```ini
 [OpenBridge]
