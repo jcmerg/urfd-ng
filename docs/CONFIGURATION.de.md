@@ -329,7 +329,7 @@ Numbers = 262999
 
 - Das Funkgerät bekommt Nachrichten, solange es an diesem Reflektor ist: ab seiner Anmeldung, einer Position oder dem ersten Text an die Nummer, bis sein Hotspot geht. Mit `APRS OFF` geht nichts hinaus und kommt nichts an.
 - Eine Nachricht hat bis zu 67 Zeichen; ein längerer Text geht in bis zu drei. Umlaute werden zu `ae`, `oe`, `ue`, `ss`, andere Zeichen außerhalb von ASCII zu `?`.
-- urfd sendet sie innerhalb von vier Minuten bis zu viermal, bis die Gegenstation sie bestätigt. Eine Nachricht an das Funkgerät bestätigt urfd, wenn das Funkgerät sie bestätigt hat.
+- urfd sendet sie innerhalb von vier Minuten bis zu viermal, bis die Gegenstation sie bestätigt. Eine Nachricht an das Funkgerät bestätigt urfd, wenn das Funkgerät sie bestätigt hat. Sie wartet bis zu 10 Minuten auf einen freien Zeitschlitz und kommt, wenn das Funkgerät sie nicht bestätigt, im Abstand von einer Minute noch bis zu zweimal.
 - **Nachrichten auf APRS sind öffentlich**, jeder kann sie lesen. Im Log stehen die Stationen und die Länge, nie der Text.
 - Der Server muss einer mit Filter-Port sein (14580), wie der Standard.
 - Hat BrandMeister vorher dasselbe Rufzeichen mit derselben SSID gemeldet, kann eine Nachricht auch von dort kommen.

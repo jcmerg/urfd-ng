@@ -329,7 +329,7 @@ Numbers = 262999
 
 - The radio gets messages while it is at this reflector: from its registration, position or first text to the number, until its hotspot leaves. With `APRS OFF` none go out or come in.
 - A message has up to 67 characters; a longer text goes in up to three. Umlauts become `ae`, `oe`, `ue`, `ss`, other letters outside ASCII `?`.
-- urfd sends it up to four times within four minutes until the other station acknowledges it. A message for the radio is acknowledged when the radio has confirmed it.
+- urfd sends it up to four times within four minutes until the other station acknowledges it. A message for the radio is acknowledged when the radio has confirmed it. It waits up to 10 minutes for a free timeslot, and when the radio does not confirm it, it comes up to twice more, a minute apart.
 - **Messages on APRS are public**, everybody can read them. The log has the stations and the length, never the text.
 - The server has to be one with a filter port (14580), like the default.
 - When BrandMeister has reported the same callsign and SSID before, it may deliver a message as well.
