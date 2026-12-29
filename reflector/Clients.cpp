@@ -44,6 +44,21 @@ CClients::~CClients()
 ////////////////////////////////////////////////////////////////////////////////////////
 // manage Clients
 
+static void Log(const char *who, const CClient &client, const char *what)
+{
+	// the address of a service is none, its port the number of the login (ServiceClient.h)
+	const bool service = EProtocol::service == client.GetProtocol();
+	std::cout << who << client.GetCallsign();
+	if (!service)
+		std::cout << " at " << client.GetIp();
+	std::cout << what << " with protocol " << client.GetProtocolName();
+	if (service)
+		std::cout << " (login " << client.GetIp().GetPort() << ")";
+	if (client.GetReflectorModule() != ' ')
+		std::cout << " on module " << client.GetReflectorModule();
+	std::cout << std::endl;
+}
+
 void CClients::AddClient(std::shared_ptr<CClient> client)
 {
 	// first check if client already exists
@@ -63,12 +78,7 @@ void CClients::AddClient(std::shared_ptr<CClient> client)
 	client->CheckAccess(true);
 	m_Clients.push_back(client);
 	m_ByProtocol[client->GetProtocol()].push_back(client);
-	std::cout << "New client " << client->GetCallsign() << " at " << client->GetIp() << " added with protocol " << client->GetProtocolName();
-	if ( client->GetReflectorModule() != ' ' )
-	{
-		std::cout << " on module " << client->GetReflectorModule();
-	}
-	std::cout << std::endl;
+	Log("New client ", *client, " added");
 
 	// only real nodes: not the pseudo clients of connectors
 	// and bridges (MMDVMClient, SvxReflector, USRP, ...) nor the clients of peers
@@ -93,12 +103,7 @@ void CClients::RemoveClient(std::shared_ptr<CClient> client)
 			if ( !(*it)->IsAMaster() && !(*it)->InPrivateCall() )
 			{
 				// remove it
-				std::cout << "Client " << (*it)->GetCallsign() << " at " << (*it)->GetIp() << " removed with protocol " << (*it)->GetProtocolName();
-				if ( (*it)->GetReflectorModule() != ' ' )
-				{
-					std::cout << " on module " << (*it)->GetReflectorModule();
-				}
-				std::cout << std::endl;
+				Log("Client ", **it, " removed");
 				if ((*it)->IsNode() && !(*it)->IsLink())
 					CNotifierManager::Instance().Dispatch("client_removed", [&]() -> nlohmann::json { return NodeJson(**it); });
 				auto &same = m_ByProtocol[client->GetProtocol()];

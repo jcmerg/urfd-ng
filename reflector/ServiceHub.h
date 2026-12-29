@@ -7,8 +7,8 @@
 //   {"type":"hello","version":1,"service":"<id>","token":"..."}
 //   {"type":"welcome","version":1,"urfd":"...","numbers":[...],"allow":[...]}
 // A wrong token, a broken message and a queue that is full end its connection, the reason is
-// in the closing frame; types nobody handles are ignored. A second login of a service takes
-// the place of the first.
+// in the closing frame and the log; types nobody handles are ignored. A second login of a
+// service takes the place of the first.
 // The listener's thread checks and queues what comes in. The handlers are called one after the
 // other by a thread of the hub's own, with no lock held, so they may wait for something. That
 // thread runs since there was a service first. Sending only queues.
@@ -58,6 +58,10 @@ public:
 	// To the login a handler was called for, never to a later one of the same service. false
 	// when that is over, or too slow, which ends its connection
 	bool Send(uint32_t login, const nlohmann::json &message);
+	// To the log, for the operator: what the program was refused. An error that is sent gets
+	// there by itself. The same thing once an hour, and again after the next login; it must have
+	// no text, position or token
+	void Report(uint32_t login, const std::string &what);
 	// to every service that is logged in and has this right
 	void SendAll(bool SService::*right, const nlohmann::json &message);
 	bool SendAudio(uint32_t login, uint32_t call, const int16_t *pcm);	// 160 samples

@@ -107,7 +107,7 @@ The program opens a WebSocket at the port of `[WebSocket]` (10102) with the path
 ```
 
 ```json
-{"type": "welcome", "version": 1, "urfd": "4.50.6", "numbers": [9990100], "allow": ["text", "voice"]}
+{"type": "welcome", "version": 1, "urfd": "4.50.7", "numbers": [9990100], "allow": ["text", "voice"]}
 ```
 
 From then on both sides send messages when they have something to say. Each is a JSON object with a
@@ -126,7 +126,7 @@ closes a connection:
 
 | Code | Reason | Meaning |
 |---|---|---|
-| 1008 | `login refused` | wrong name or token |
+| 1008 | `login refused` | wrong name (upper and lower case count) or token; the log says which |
 | 1008 | `too many attempts, try again later` | a pause after wrong tokens: 2 s, doubling up to 5 minutes, for this address and service; a reload ends it |
 | 1008 | `no hello`, `hello comes first` | nothing in 5 s, or something else first |
 | 1008 | `replaced by another login` | the same service logged in again |
@@ -136,6 +136,18 @@ closes a connection:
 | 1008 | `credentials need a direct connection from this host` | a service with `credentials` runs on the same machine and connects directly |
 | 1007 | `no JSON object with a type`, `binary message of a wrong length` | not in this format |
 | 1009 | `message too long` | JSON of more than 16 KiB |
+
+**The log** says the same to the operator: why a login or a connection was refused, every `error` the
+program got, why an announcement did not start or ended early, and messages of a type urfd does not
+know. The same thing of one program stands there once an hour, and again after its next login; never
+a token, a text or a position:
+
+```
+Service login refused from 127.0.0.1: no section [Service.bulletin]
+Service echo login refused from 127.0.0.1: wrong token
+Service echo connected from 127.0.0.1 (text, voice)
+Service echo: error: not allowed (Allow = announce)
+```
 
 A program should connect again by itself, urfd restarts now and then. `urfd_service.py` does.
 

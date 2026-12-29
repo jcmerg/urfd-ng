@@ -13,6 +13,7 @@
 #include "MmdvmClientConfig.h"
 #include "NXDNProtocol.h"
 #include "Plugins.h"
+#include "RejectLog.h"
 #include "websocket_lws_notifier.h"
 #include "ThreadName.h"
 
@@ -470,7 +471,11 @@ int CWebsocketLwsNotifier::Callback(struct lws *wsi, enum lws_callback_reasons r
 	switch (reason)
 	{
 	case LWS_CALLBACK_FILTER_PROTOCOL_CONNECTION:
-		return IsServicePath(wsi) && !g_Services.IsEnabled() ? -1 : 0;
+		if (!IsServicePath(wsi) || g_Services.IsEnabled())
+			return 0;
+		if (const auto address = ClientAddress(wsi); RejectLog("Services: connections without a service", address))
+			std::cerr << "Services: connection from " << address << " refused: no [Service.<Name>] in urfd.ini" << std::endl;
+		return -1;
 	case LWS_CALLBACK_ESTABLISHED:
 		if (IsServicePath(wsi))
 		{
