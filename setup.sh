@@ -326,7 +326,7 @@ ask_transcoder() {
 # A codec plugin does D-Star and DMR/YSF (and P25) in software. None is part of
 # this repository: software AMBE/AMBE2+ may touch patents ("Codec plugins" in
 # tcd/README.md), so using one is the operator's decision and setup.sh fetches
-# tcd-mbelib-neo-plugin only when asked to. Docker and tcd/build.sh build every
+# tcd-mbelib-neo-plugin or tcd-xombe-plugin only when asked to. Docker and tcd/build.sh build every
 # tcd/plugins/<name>/ with tcd, write_tcd_config loads them, update pulls them.
 ask_codec_plugin() {
     local d
@@ -339,12 +339,18 @@ ask_codec_plugin() {
     echo
     echo "This needs a codec plugin, a software vocoder for D-Star and DMR/YSF. None is part"
     echo "of this repository: software AMBE and AMBE2+ may touch patents, so using one is your"
-    echo "decision (see 'Codec plugins' in tcd/README.md). One with mbelib-neo is"
-    echo "https://github.com/jcmerg/tcd-mbelib-neo-plugin, read its patent notice first."
-    if ask_yn "Fetch tcd-mbelib-neo-plugin into tcd/plugins/mbelib-neo now?" n; then
-        repo_git clone -q https://github.com/jcmerg/tcd-mbelib-neo-plugin.git tcd/plugins/mbelib-neo \
-            || die "could not fetch tcd-mbelib-neo-plugin"
-        info "tcd-mbelib-neo-plugin fetched, it is built with tcd and loaded in $TCD_INI"
+    echo "decision (see 'Codec plugins' in tcd/README.md). Read the patent notice first:"
+    echo "  1) mbelib-neo: D-Star, DMR/YSF and P25   https://github.com/jcmerg/tcd-mbelib-neo-plugin"
+    echo "  2) xombe: D-Star and DMR/YSF, encodes 60 to 80 ms later"
+    echo "                                           https://github.com/jcmerg/tcd-xombe-plugin"
+    echo "  3) none"
+    local choice name=""
+    ask choice "Fetch a codec plugin into tcd/plugins/ now" "3" '^[123]$' "Please enter 1, 2 or 3."
+    case "$choice" in 1) name=mbelib-neo ;; 2) name=xombe ;; esac
+    if [ -n "$name" ]; then
+        repo_git clone -q "https://github.com/jcmerg/tcd-$name-plugin.git" "tcd/plugins/$name" \
+            || die "could not fetch tcd-$name-plugin"
+        info "tcd-$name-plugin fetched, it is built with tcd and loaded in $TCD_INI"
     else
         warn "without a codec plugin tcd does not start for these modules. Put one into $REPO_DIR/tcd/plugins/<name>/, add 'CodecPlugin = /usr/local/lib/tcd/<file>.so' to $TCD_INI and run 'sudo ./setup.sh update'"
         ask_yn "Continue?" y || exit 0

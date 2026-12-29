@@ -259,6 +259,7 @@ By hand, with the configuration in `$URFD_DATA/tcd/tcd.ini` (default `/opt/urfd/
 cd ~/urfd
 # only for software D-Star/DMR: the codec plugin, read its patent notice first
 git clone https://github.com/jcmerg/tcd-mbelib-neo-plugin.git tcd/plugins/mbelib-neo
+# or: git clone https://github.com/jcmerg/tcd-xombe-plugin.git tcd/plugins/xombe
 sudo mkdir -p /opt/urfd/tcd && sudo cp tcd/config/tcd.ini /opt/urfd/tcd/tcd.ini
 sudo nano /opt/urfd/tcd/tcd.ini
 sudo docker/build.sh start

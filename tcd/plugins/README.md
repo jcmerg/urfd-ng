@@ -6,10 +6,11 @@
 links statically (their `*/install/share/doc/`) in
 `/usr/local/share/doc/tcd-plugins/<name>/`. Git ignores everything here but this README, so a
 plugin from elsewhere can sit in its directory without ending up in the
-repository. For example, after reading its patent notice:
+repository. For example, after reading the patent notice:
 
 ```sh
 git clone https://github.com/jcmerg/tcd-mbelib-neo-plugin.git tcd/plugins/mbelib-neo
+# or: git clone https://github.com/jcmerg/tcd-xombe-plugin.git tcd/plugins/xombe
 ```
 
 Natively `tcd/build.sh` builds them the same way and installs them to
