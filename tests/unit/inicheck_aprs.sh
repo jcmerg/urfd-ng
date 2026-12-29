@@ -66,6 +66,12 @@ for ids in 262999 "262*"; do
 	good "in $ids"
 	expect "in $ids" "$NOTE of \[MMDVMClient.net\] as well"
 done
+# two connections with the list of [MMDVMClient]: one line
+run "Numbers = 262999" "$P" "$E" "[MMDVMClient]" "$E" "MasterAddress = 192.0.2.2" "MasterPort = 62031" "DmrId = 1234018" \
+	"Password = x" "Callsign = N0CALL" "PrivateCalls = true" "PrivateIds = 262999" "[MMDVMClient.50]" "$E" "[MMDVMClient.55]" "$E"
+good inherited
+expect inherited "$NOTE of \[MMDVMClient[^]]*\], \[MMDVMClient.*\] as well"
+[ "$(printf '%s\n' "$out" | grep -c "$NOTE")" = 1 ] || fail "inherited: not one line"
 
 [ $fails -eq 0 ] && echo "inicheck_aprs: ok"
 exit $fails

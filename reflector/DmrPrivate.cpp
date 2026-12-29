@@ -1208,7 +1208,9 @@ void CDmrPrivateProtocol::TakeLocation(SMessage &m, SExchange &e, const SDmrData
 	if ( r )
 	{
 		const size_t hash = std::hash<std::string>()(std::string(datagram.data.begin(), datagram.data.end()));
-		const bool again = hash == r->last && now - r->lastTime < std::chrono::seconds(10);
+		// a Motorola R7 repeats what was acknowledged 4 to 10 s later, more when the channel is busy. A refusal
+		// that counted twice would have it asked once more than needed
+		const bool again = hash == r->last && now - r->lastTime < std::chrono::seconds(30);
 		r->last = hash;
 		r->lastTime = now;
 		if ( again )

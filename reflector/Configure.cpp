@@ -2774,6 +2774,8 @@ void CConfigure::checkAprsNumbers(bool &rval)
 			bad(": " + number + " is a mapped talkgroup");
 		if (services.count(n))
 			bad(": " + number + " belongs to [Service." + services[n] + "]");
+		// one line for all: the connections take the list of [MMDVMClient]
+		std::string sections;
 		const auto listed = [&](const std::string &section, const std::string &enable, const std::string &ids)
 		{
 			if (!data.contains(enable) || !GetBoolean(enable) || !data.contains(ids))
@@ -2781,11 +2783,13 @@ void CConfigure::checkAprsNumbers(bool &rval)
 			CPrivateIds list;
 			list.Set(data[ids].get<std::string>());
 			if (list.Match(n))
-				std::cout << "NOTE: " << where << ": " << number << " is in PrivateIds of [" << section << "] as well: urfd takes the positions itself, only texts that are no APRS command still go there" << std::endl;
+				sections += (sections.empty() ? "[" : ", [") + section + "]";
 		};
 		for (unsigned i = 1; i <= MMDVMCLI_MAX_INSTANCES; i++)
 			listed(data.contains(MmdvmClientNameKey(i)) ? data[MmdvmClientNameKey(i)].get<std::string>() : MmdvmClientDefaultName(i), MmdvmClientKeys(i).enable, MmdvmClientKeys(i).privateids);
 		listed(JOPENBRIDGE, g_Keys.openbridge.enable, g_Keys.openbridge.privateids);
+		if (!sections.empty())
+			std::cout << "NOTE: " << where << ": " << number << " is in PrivateIds of " << sections << " as well: urfd takes the positions itself, only texts that are no APRS command still go there" << std::endl;
 	}
 }
 

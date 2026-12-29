@@ -249,6 +249,16 @@ Modules = AB                   # the modules whose stations are reported
 # Numbers = 262999             # DMR IDs that take positions, needs [Private]; see "Positions from DMR radios"
 ```
 
+**The passcode** is a number worked out from the callsign, without the SSID: `N0CALL` and `N0CALL-10` have the same one. Nobody has to apply for it; whoever used APRS-IS before, in a hotspot or an APRS program, can take that one. Else put your callsign in here for `N0CALL` (which gives 13023):
+
+```bash
+python3 -c 'c = "N0CALL"; h = 0x73e2
+for i, x in enumerate(c.upper()): h ^= ord(x) << (0 if i % 2 else 8)
+print(h & 0x7fff)'
+```
+
+It is only for licensed amateurs and their own callsign. When it is wrong, the log says `the server did not verify N0CALL-10, check [APRS] Passcode`, and no position gets out.
+
 `Callsign` (letters and digits, with an SSID of 0 to 15 or without, at most 9 characters in all: `N0CALL-10`) and `Passcode` (0 to 32767) are needed with `Enable = true`; an error stops urfd at start, `inicheck` shows it before. Without `Modules` and `Numbers` nothing is reported, with a warning. A key of a module urfd does not have is deleted with a warning. urfd logs in as `Callsign` with its version, reconnects after 5 s, doubling up to 5 minutes, and logs each change of the connection once. A station heard while it is not connected is dropped, not queued. Voice never waits for APRS-IS: a thread of its own does the network.
 
 **Sources.** On a module listed in `Modules`, the positions of D-Star (DPRS) and of DMR radios (GPS, from hotspots, DMR+, MMDVMClient, OpenBridge and plugins that read DMR GPS) always go out. YSF and M17 positions only where `Sources<M>` (or, without it, `Sources`) lists them: their hotspot gateways often upload them already, and APRS-IS would then show the station twice. A name other than `YSF` and `M17` there is an error. Never uploaded:
@@ -293,7 +303,7 @@ Enable = true
 Callsign = N0CALL-10
 Passcode = 12345
 Numbers = 262999
-# Default = on                 # on or off, for a station without settings of its own
+# Default = on                 # on: until the station sends APRS OFF; off: only after APRS ON
 # Interval = 300               # seconds between two reports the radio is asked for (60-3600)
 # Id1 = 1234567; interval=600; ssid=9; text=On the road
 # Id2 = 1234568; off

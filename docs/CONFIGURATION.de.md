@@ -249,6 +249,16 @@ Modules = AB                   # die Module, deren Stationen gemeldet werden
 # Numbers = 262999             # DMR-IDs, die Positionen annehmen, braucht [Private]; siehe „Positionen von DMR-Funkgeräten“
 ```
 
+**Der Passcode** ist eine Zahl, die sich aus dem Rufzeichen ohne SSID errechnet: `N0CALL` und `N0CALL-10` haben denselben. Beantragen muss man ihn nicht; wer APRS-IS schon benutzt, im Hotspot oder mit einem APRS-Programm, nimmt den von dort. Sonst hier das eigene Rufzeichen statt `N0CALL` einsetzen (das ergibt 13023):
+
+```bash
+python3 -c 'c = "N0CALL"; h = 0x73e2
+for i, x in enumerate(c.upper()): h ^= ord(x) << (0 if i % 2 else 8)
+print(h & 0x7fff)'
+```
+
+Er ist nur für Funkamateure und ihr eigenes Rufzeichen gedacht. Ist er falsch, steht im Log `the server did not verify N0CALL-10, check [APRS] Passcode`, und keine Position geht hinaus.
+
 `Callsign` (Buchstaben und Ziffern, mit einer SSID von 0 bis 15 oder ohne, insgesamt höchstens 9 Zeichen: `N0CALL-10`) und `Passcode` (0 bis 32767) sind mit `Enable = true` Pflicht; ein Fehler hält urfd beim Start an, `inicheck` zeigt ihn vorher. Ohne `Modules` und `Numbers` wird nichts gemeldet, mit einer Warnung. Ein Schlüssel für ein Modul, das urfd nicht hat, wird mit einer Warnung gelöscht. urfd meldet sich als `Callsign` mit seiner Version an, verbindet sich nach 5 s neu, verdoppelt bis 5 Minuten, und schreibt jede Änderung der Verbindung einmal ins Log. Eine Station, die gehört wird, während keine Verbindung besteht, wird verworfen, nicht gestaut. Sprache wartet nie auf APRS-IS: Ein eigener Thread erledigt das Netz.
 
 **Quellen.** Auf einem Modul aus `Modules` gehen die Positionen von D-Star (DPRS) und von DMR-Geräten (GPS, von Hotspots, DMR+, MMDVMClient, OpenBridge und Plugins, die DMR-GPS lesen) immer hinaus. YSF- und M17-Positionen nur, wo `Sources<M>` (ohne es `Sources`) sie nennt: Deren Hotspot-Gateways laden sie oft schon hoch, und APRS-IS zeigte die Station dann doppelt. Ein anderer Name als `YSF` und `M17` ist dort ein Fehler. Nie hochgeladen werden:
@@ -293,7 +303,7 @@ Enable = true
 Callsign = N0CALL-10
 Passcode = 12345
 Numbers = 262999
-# Default = on                 # on oder off, für eine Station ohne eigene Einstellungen
+# Default = on                 # on: bis die Station APRS OFF schickt; off: erst nach APRS ON
 # Interval = 300               # Sekunden zwischen zwei Meldungen, um die das Funkgerät gebeten wird (60-3600)
 # Id1 = 1234567; interval=600; ssid=9; text=Unterwegs
 # Id2 = 1234568; off
