@@ -14,6 +14,7 @@
 
 static constexpr size_t kQueue = 512;		// messages of a connection waiting, each way
 static constexpr unsigned kWaiting = 16;	// connections more than there are services
+static constexpr std::chrono::hours kReportAgain { 1 };
 
 // the codes of a closing frame (RFC 6455)
 enum : uint16_t { WS_AWAY = 1001, WS_BROKEN = 1007, WS_POLICY = 1008, WS_TOOLONG = 1009 };
@@ -35,6 +36,7 @@ struct CServiceHub::SConn
 	bool revoked = false;		// its messages in m_Events do not count any more
 	uint16_t code = WS_AWAY;
 	const char *reason = "";
+	std::map<std::string, std::chrono::steady_clock::time_point> reported;	// when the log said it last
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////
@@ -155,8 +157,24 @@ std::vector<CServiceHub::SNumber> CServiceHub::GetNumbers(void) const
 	return list;
 }
 
+void CServiceHub::Report(uint32_t login, const std::string &what)
+{
+	std::lock_guard<std::mutex> lock(m_Mutex);
+	const auto it = std::find_if(m_Logins.begin(), m_Logins.end(), [login](const auto &l) { return l.second->login == login; });
+	if (it == m_Logins.end())
+		return;
+	const auto now = std::chrono::steady_clock::now();
+	const auto last = it->second->reported.find(what);
+	if (last != it->second->reported.end() && now - last->second < kReportAgain)
+		return;
+	it->second->reported[what] = now;
+	std::cerr << "Service " << it->first << ": " << what << std::endl;
+}
+
 bool CServiceHub::Send(uint32_t login, const nlohmann::json &message)
 {
+	if (message["type"] == "error")
+		Report(login, "error: " + message.value("reason", ""));
 	return Queue(login, ServiceText(message), false);
 }
 
@@ -234,7 +252,11 @@ CServiceHub::Conn CServiceHub::Opened(const std::string &addr, bool local)
 {
 	std::lock_guard<std::mutex> lock(m_Mutex);
 	if (!m_Enabled || m_Open >= m_Services.size() + kWaiting)
+	{
+		if (m_Enabled && RejectLog("Services: too many connections", addr))
+			std::cerr << "Services: connection from " << addr << " refused: too many connections" << std::endl;
 		return nullptr;
+	}
 	m_Open++;
 	return std::make_shared<SConn>(addr, local);
 }
@@ -273,6 +295,8 @@ void CServiceHub::End(const Conn &conn)
 bool CServiceHub::Refuse(const Conn &conn, uint16_t code, const char *reason)
 {
 	std::lock_guard<std::mutex> lock(m_Mutex);
+	if (!conn->service && RejectLog("Services: connections without a login", conn->addr))
+		std::cerr << "Services: connection from " << conn->addr << " closed before a login: " << reason << std::endl;
 	Close(*conn, code, reason);
 	End(conn);
 	return false;
@@ -338,25 +362,31 @@ bool CServiceHub::Login(const Conn &conn, const nlohmann::json &hello)
 	// for each service by itself: the programs of one host share its address, and one with a
 	// wrong token must not keep the others out
 	const std::string who = conn->addr + ' ' + (service ? id : "");
+	const std::string log = "Service " + (service ? id + " " : "") + "login refused from " + conn->addr + ": ";
 	const char *refused = nullptr;
 	if (m_Pause.IsPaused(who))
+	{
 		refused = "too many attempts, try again later";
+		if (RejectLog(("Service " + (service ? id + ": " : "") + "logins during the pause").c_str(), conn->addr))
+			std::cerr << log << "pause after a wrong name or token, a reload ends it" << std::endl;
+	}
 	else if (!service || !SameSecret(field("token"), service->token))
 	{
 		m_Pause.Failed(who);
-		refused = "login refused";
-		std::cerr << "Service " << (service ? id + " " : "") << "login refused from " << conn->addr << std::endl;
+		refused = "login refused";	// not which of the two, that is for the log
+		// a token has at least 16 characters: one given as the name does not get into the log
+		std::cerr << log << (service ? "wrong token" : IsServiceId(id) && id.size() < 16 ? "no section [Service." + id + "]" : "no section [Service.<Name>] with the name it gave") << std::endl;
 	}
 	else if (service->credentials && !conn->local)
 	{
 		refused = "credentials need a direct connection from this host";
 		if (RejectLog("Services: logins with credentials from another host", conn->addr))
-			std::cerr << "Service " << id << " login refused from " << conn->addr << ": Allow = credentials needs a direct connection from this host" << std::endl;
+			std::cerr << log << "Allow = credentials needs a direct connection from this host" << std::endl;
 	}
 	if (refused)
 	{
-		lock.unlock();
-		return Refuse(conn, WS_POLICY, refused);
+		Close(*conn, WS_POLICY, refused);
+		return false;
 	}
 	m_Pause.Passed(who);
 
@@ -371,7 +401,10 @@ bool CServiceHub::Login(const Conn &conn, const nlohmann::json &hello)
 	conn->service = service;
 	conn->login = ++m_LastLogin;
 	m_Logins[id] = conn;
-	std::cout << "Service " << id << " connected from " << conn->addr << std::endl;
+	std::string rights;
+	for (const auto &right : service->Allow())
+		rights += (rights.empty() ? "" : ", ") + right;
+	std::cout << "Service " << id << " connected from " << conn->addr << " (" << rights << ")" << std::endl;
 	std::ostringstream version;
 	version << g_Version;
 	conn->out.emplace_back(false, ServiceText({ { "type", "welcome" }, { "version", 1 }, { "urfd", version.str() },
@@ -492,6 +525,8 @@ void CServiceHub::Handle(const SEvent &event)
 			lock.unlock();
 			if (handler)
 				handler(service, login, event.message);
+			else
+				Report(login, "ignored a message of an unknown type" + (IsServiceId(type) && type.size() < 16 ? ": " + type : ""));
 		}
 	}
 	catch (const nlohmann::json::exception &)

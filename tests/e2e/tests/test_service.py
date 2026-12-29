@@ -84,7 +84,7 @@ def test_login():
         assert s.wait_closed(1) is None
         assert not s.messages
     assert wait_for(lambda: not connected()["status"])
-    assert log_lines("Service status connected from ") and log_lines("Service status disconnected")
+    assert any("(text" in line for line in log_lines("Service status connected from ")) and log_lines("Service status disconnected")
 
 
 @pytest.mark.parametrize("data,code,reason", [
@@ -130,7 +130,12 @@ def test_wrong_token():
         pass
     with pytest.raises(ConnectError, match="login refused"):
         ServiceClient(HOST, "nobody", "wrong-0123456789").connect()
-    assert log_lines("Service status login refused from ") and log_lines("Service login refused from ")
+    # the token given as the name
+    with pytest.raises(ConnectError):
+        ServiceClient(HOST, "wrong-0123456789", "nobody").connect()
+    assert any(": wrong token" in line for line in log_lines("Service status login refused from "))
+    assert any(": pause after" in line for line in log_lines("Service status login refused from "))
+    assert any(": no section [Service.nobody]" in line for line in log_lines("Service login refused from "))
     assert not log_lines("0123456789")
     time.sleep(2.2)
     with service("status"):
@@ -687,6 +692,7 @@ def test_call_program_gone():
                 s.talk(call, tone(0.5))
             heard(h), heard(c)
             assert not s.messages, s.messages
+        assert not any(" at " in line for line in log_lines("added with protocol Service echo (login ", 2000))
         assert wait_for(lambda: len(log_lines("removed with protocol Service echo", 2000)) >= len(log_lines("added with protocol Service echo", 2000)))
 
 
@@ -864,9 +870,13 @@ def test_announce_ends():
             assert s.wait("error", ref=1)["reason"] == "module: one of this service's Modules"
         text.send({"type": "announce_start", "ref": 1, "module": "A"})
         assert text.wait("error", ref=1)["reason"] == "not allowed (Allow = announce)"
+        # three times the same error is one line of this login
+        assert wait_for(lambda: log_lines("Service status: error: not allowed (Allow = announce)"))
+        assert wait_for(lambda: log_lines("Service rundspruch: error: module: one of this service's Modules"))
 
         m = s.announce("E", tone(3))        # MaxTxE = 2
         assert s.wait("announce_state")["reason"] == "maxtx" and m["state"] == "up"
+        assert wait_for(lambda: log_lines("Service rundspruch: announcement on module E ended early: maxtx"))
 
         t = background(s.announce, "B", tone(3), ref=2)
         time.sleep(1.5)

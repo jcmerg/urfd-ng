@@ -108,7 +108,7 @@ den ersten 5 Sekunden sagt es, wer es ist:
 ```
 
 ```json
-{"type": "welcome", "version": 1, "urfd": "4.50.6", "numbers": [9990100], "allow": ["text", "voice"]}
+{"type": "welcome", "version": 1, "urfd": "4.50.7", "numbers": [9990100], "allow": ["text", "voice"]}
 ```
 
 Danach schicken beide Seiten Nachrichten, wenn es etwas zu sagen gibt. Jede ist ein JSON-Objekt mit
@@ -127,7 +127,7 @@ nennt urfd, wenn es eine Verbindung schließt:
 
 | Code | Grund | Bedeutung |
 |---|---|---|
-| 1008 | `login refused` | falscher Name oder falsches Token |
+| 1008 | `login refused` | falscher Name (Groß- und Kleinschreibung zählt) oder falsches Token; das Log sagt, welches von beiden |
 | 1008 | `too many attempts, try again later` | eine Pause nach falschen Token: 2 s, verdoppelt bis 5 Minuten, für diese Adresse und diesen Dienst; ein Neuladen beendet sie |
 | 1008 | `no hello`, `hello comes first` | 5 s lang nichts, oder zuerst etwas anderes |
 | 1008 | `replaced by another login` | derselbe Dienst hat sich noch einmal angemeldet |
@@ -137,6 +137,18 @@ nennt urfd, wenn es eine Verbindung schließt:
 | 1008 | `credentials need a direct connection from this host` | ein Dienst mit `credentials` läuft auf demselben Rechner und verbindet sich direkt |
 | 1007 | `no JSON object with a type`, `binary message of a wrong length` | nicht in diesem Format |
 | 1009 | `message too long` | JSON mit mehr als 16 KiB |
+
+**Das Log** sagt dem Betreiber dasselbe: warum eine Anmeldung oder Verbindung abgelehnt wurde, jeden
+`error`, den das Programm bekam, warum eine Durchsage nicht begann oder vorzeitig endete, und
+Nachrichten eines Typs, den urfd nicht kennt. Dasselbe steht bei einem Programm einmal in der Stunde
+da und nach seiner nächsten Anmeldung wieder; nie ein Token, ein Text oder eine Position:
+
+```
+Service login refused from 127.0.0.1: no section [Service.bulletin]
+Service echo login refused from 127.0.0.1: wrong token
+Service echo connected from 127.0.0.1 (text, voice)
+Service echo: error: not allowed (Allow = announce)
+```
 
 Ein Programm sollte sich von selbst neu verbinden, urfd startet ab und zu neu. `urfd_service.py` tut
 das.

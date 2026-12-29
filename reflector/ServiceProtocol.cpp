@@ -694,8 +694,10 @@ void CServiceProtocol::StartAnnouncement(const Client &client, const nlohmann::j
 	};
 	// one at a time, it is one station
 	const bool sends = std::any_of(m_Announcements.begin(), m_Announcements.end(), [&](const auto &a) { return a.second.client == client; });
+	const auto refused = [&](const std::string &why) { g_Services.Report(client->GetLogin(), std::string("announcement on module ") + module + " refused: " + why); };
 	if (sends || m_Busy.count(module))
 	{
+		refused(sends ? "busy, its last one still runs" : "busy, a station talks or did in the last " + std::to_string(kModuleQuiet.count()) + " s");
 		g_Services.Send(client->GetLogin(), answer("busy"));
 		return;
 	}
@@ -726,6 +728,8 @@ void CServiceProtocol::StartAnnouncement(const Client &client, const nlohmann::j
 	if (!stream)
 	{
 		// a station was faster, or the program is gone
+		if (there)
+			refused("busy, the module did not open");
 		g_Services.Send(client->GetLogin(), answer("busy"));
 		return;
 	}
@@ -749,7 +753,10 @@ CServiceProtocol::Announcements::iterator CServiceProtocol::EndAnnouncement(Anno
 		EndTalk(a.talk);
 	nlohmann::json m = { { "type", "announce_state" }, { "call", a.number }, { "module", std::string(1, a.module) }, { "state", "ended" } };
 	if (!reason.empty())
+	{
 		m["reason"] = reason;
+		g_Services.Report(a.client->GetLogin(), std::string("announcement on module ") + a.module + " ended early: " + reason);
+	}
 	g_Services.Send(a.client->GetLogin(), m);
 	return m_Announcements.erase(it);
 }

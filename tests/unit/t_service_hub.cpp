@@ -4,6 +4,7 @@
 #include <condition_variable>
 #include <iostream>
 #include <mutex>
+#include <sstream>
 #include <vector>
 
 #include "Global.h"
@@ -91,9 +92,46 @@ static std::string Next(Hub &hub, const Hub::Conn &conn)
 	return hub.Next(conn, data, binary) ? (binary ? "binary" : data) : std::string("closed: ") + Hub::CloseReason(conn);
 }
 
+// why a login is refused gets into the log, a token given as the name does not
+static void CheckLog(void)
+{
+	std::ostringstream log;
+	auto *const before = std::cerr.rdbuf(log.rdbuf());
+	std::cerr.clear();
+	const auto said = [&log](const std::string &what) { const bool found = std::string::npos != log.str().find(what); log.str(""); return found; };
+	Configure({ { "Status", Section("text", "4712") } });
+	{
+		Hub hub;
+		hub.Start();
+		CHECK(!Hello(hub, hub.Opened("192.0.2.21", false), "status") && said("Service login refused from 192.0.2.21: no section [Service.status]\n"));
+		CHECK(!Hello(hub, hub.Opened("192.0.2.22", false), kToken, "Status") && !log.str().empty() && !said(kToken));
+		CHECK(!Hello(hub, hub.Opened("192.0.2.23", false), "a\nb") && !said("a\nb"));
+		CHECK(!Hello(hub, hub.Opened("192.0.2.24", false), "Status", "wrong") && said("Service Status login refused from 192.0.2.24: wrong token\n"));
+		CHECK(!Hello(hub, hub.Opened("192.0.2.24", false), "Status") && said("pause"));
+		CHECK(!Receive(hub, hub.Opened("192.0.2.25", false), "x") && said("192.0.2.25 closed before a login: no JSON object with a type"));
+
+		const auto a = hub.Opened("192.0.2.26", false);
+		CHECK(Hello(hub, a, "Status") && log.str().empty());
+		hub.Report(1, "one");
+		hub.Report(1, "one");
+		hub.Report(2, "nobody");
+		CHECK(log.str() == "Service Status: one\n");
+		log.str("");
+		hub.Send(1, ServiceError(nullptr, "rate"));
+		CHECK(said("Service Status: error: rate\n"));
+		const auto b = hub.Opened("192.0.2.26", false);
+		CHECK(Hello(hub, b, "Status"));
+		hub.Report(2, "one");
+		CHECK(said("Service Status: one\n"));
+		hub.Stop();
+	}
+	std::cerr.rdbuf(before);
+}
+
 int main()
 {
 	std::cout.setstate(std::ios::failbit);	// the hub's log lines
+	CheckLog();
 	std::cerr.setstate(std::ios::failbit);
 	Hub hub;
 	Configure(nlohmann::json::object());
