@@ -108,7 +108,7 @@ den ersten 5 Sekunden sagt es, wer es ist:
 ```
 
 ```json
-{"type": "welcome", "version": 1, "urfd": "4.50.1", "numbers": [9990100], "allow": ["text", "voice"]}
+{"type": "welcome", "version": 1, "urfd": "4.50.2", "numbers": [9990100], "allow": ["text", "voice"]}
 ```
 
 Danach schicken beide Seiten Nachrichten, wenn es etwas zu sagen gibt. Jede ist ein JSON-Objekt mit
