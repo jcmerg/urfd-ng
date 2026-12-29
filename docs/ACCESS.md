@@ -48,9 +48,9 @@ A rule says first who it is for, then what holds, with `;` between:
 
 | Part | Missing | Meaning |
 |---|---|---|
-| who | required | a DMR ID, a callsign without a suffix, a beginning with `*` (`N0*`, `12345*`), or `*` for everybody |
+| who | required | a DMR ID, a callsign without a suffix, a beginning with `*` (`N0*`, `12345*`), `*` for everybody, or [`link`](#links-to-other-networks) |
 | `ip=` | any | the address of the link: one (`192.0.2.7`, `2001:db8::7`) or a network (`192.0.2.0/24`, `2001:db8:1:2::/64`) |
-| `mode=` | all | one protocol, by the names in [Blocking protocols](CONFIGURATION.md#blocking-protocols) (`MMDVM`, `M17`, `SVX`, `DCS` ...) |
+| `mode=` | all | one or more protocols, as in `DCS,DExtra,DPlus`, by the names in [Blocking protocols](CONFIGURATION.md#blocking-protocols) (`MMDVM`, `M17`, `SVX`, `DCS` ...) |
 | `modules=` | all | module letters; `-` stands for private calls and texts |
 | `listen=` | `yes` | `yes`, `no`, [`ask`](#a-program-decides) or [`login`](#only-with-a-login) |
 | `talk=` | `yes` | the same, or `login`; with `listen=no` it is `no` as well, with `listen=login` it is `login` |
@@ -61,6 +61,30 @@ A rule says first who it is for, then what holds, with `;` between:
 **`Default = deny` and `listen` also stop private calls and texts,** to other stations, to
 [services](SERVICES.md) and to the numbers of `[APRS]`. Who should be able to use them needs a rule
 that covers `-`: one without `modules=`, or one with it, like `modules=ABC-`.
+
+**A module for some protocols only** is better closed with [`Protocols<M>`](CONFIGURATION.md#module-access-by-protocol):
+no rule for a callsign opens it then, and it holds for links to other networks as well. Rules come after it.
+
+## Links to other networks
+
+The links urfd has to other reflectors and networks are nobody's station. Only a rule for `link` is for them;
+without one they may do everything, also with `Default = deny`:
+
+```ini
+[Access]
+Rule1 = link; mode=MMDVMClient; modules=A; talk=no
+Rule2 = link; modules=P; listen=no
+```
+
+The MMDVMClient connections get what is on A and bring nothing in. No link gets anything of P or brings
+anything there.
+
+- `listen` is what goes out to the link, `talk` what comes in from it. `listen=no` closes both ways.
+- These are links: `MMDVMClient`, `OpenBridge`, `DCSClient`, `DExtraClient`, `DPlusClient`, `YSFClient`,
+  `SvxReflector`, `USRP`, `URF`, `XLXPeer`, and the reflectors linked by `M17` or `DCS`.
+- `mode=`, `modules=` with `-` for private calls and texts, `from=` and `until=` work as above; `ip=`, `ask` and
+  `login` do not. One of several MMDVMClient connections cannot be named.
+- A link stays up, it only carries nothing there. What goes out to it changes with the next transmission.
 
 ## Which rule counts
 
@@ -111,8 +135,8 @@ In another mode than DMR a rule for an ID works only when the station is in the 
 - A transmission that is not allowed is dropped, nobody hears it.
 - A changed rule holds within a second, also for who is linked or talking.
 - Whitelist, blacklist, passwords and `Protocols<M>` come first. A rule cannot allow what they refuse.
-- **Not asked**: interlinked reflectors, connections to other networks, the client connectors and
-  announcements of a service. Whoever comes over one of them was let in at the other end.
+- **Who comes over a link** to another reflector or network was let in at the other end: no rule for a
+  callsign counts, only one for [`link`](#links-to-other-networks). Announcements of a service are not asked.
 
 ## Only with a login
 
@@ -132,7 +156,7 @@ Rule2 = N0CALL; modules=S
 | `*; listen=login` | the same on every module, and sends no private calls or messages |
 
 N0CALL is an exception here and needs no login. A link without a login stays connected; with `listen=login`
-it is silent. As soon as the login is there it hears and talks, without linking again.
+it is silent, and the dashboard says "login needed" there. As soon as the login is there it hears and talks, without linking again.
 
 A link counts as logged in when one of these is true:
 
@@ -144,14 +168,19 @@ A link counts as logged in when one of these is true:
   "Hotspot login". There
   one signs in with the DMR ID and password of `[MMDVM]` or the [credential database](CREDENTIALS.md),
   sees the links of the own callsign and picks one's own. The browser may be on another connection. It
-  holds for `LoginDays` days, or until the address of the link changes, and can be taken back there.
+  holds for `LoginDays` days, or until the address of the link changes, and can be taken back there. One stays signed in
+  for an hour after the last click, or until "Sign out".
 
 What to know:
 
 - **An empty password does not count**, nor does a login with `RequireAuth = false`: nothing was checked.
 - **The page needs HTTPS** ([HTTPS.md](HTTPS.md)); over plain HTTP it takes no password.
-- **The same connection** is the same IPv4 address, or the same /64 network with IPv6. Behind one address of a
-  mobile network there may be many people, so the callsign has to match as well.
+- **The same connection** is the same address, and with IPv6, where each device has its own, the same /64
+  network. `LoginNet` says what counts beside the same address, all of it: `ipv6/64`, the default, is each
+  IPv6 network of that size; `192.168.1.0/24` is this network, for hotspots in the operator's own one; `none`
+  is nothing. `LoginNet = 192.168.1.0/24, ipv6/64` is both, without `ipv6/64` IPv6 is no longer compared by
+  network. What was allowed on the page for a network taken out has to be allowed anew.
+- **The callsign has to match as well**: behind one address of a mobile network there may be many people.
 - **It proves the hotspot, not who speaks.** Whoever talks over a hotspot that is logged in can set any
   callsign, as with DMR.
 - **An exception** like that for N0CALL counts for the callsign that speaks, and anybody can set that one. Make
@@ -206,7 +235,7 @@ CREATE TABLE urfd_access (
 CREATE TABLE urfd_access (
   id          INT         NOT NULL AUTO_INCREMENT PRIMARY KEY,
   who         VARCHAR(16) NOT NULL,
-  mode        VARCHAR(32) NOT NULL DEFAULT '*',
+  mode        VARCHAR(255) NOT NULL DEFAULT '*',
   modules     VARCHAR(32) NOT NULL DEFAULT '*',
   listen      VARCHAR(8)  NOT NULL DEFAULT 'yes',
   talk        VARCHAR(8)  NOT NULL DEFAULT 'yes',
@@ -228,6 +257,9 @@ INSERT INTO urfd_access (who, talk) VALUES ('N0CALL', 'no');
 INSERT INTO urfd_access (who, mode, modules, valid_until) VALUES ('N0CALL', 'M17', 'ST', '2030-01-10T18:00');
 ```
 
+- **A table from before 4.50.10** has 32 characters for `mode`. For a longer list widen the column, in MySQL
+  `ALTER TABLE urfd_access MODIFY mode VARCHAR(255) NOT NULL DEFAULT '*';`, in PostgreSQL
+  `ALTER TABLE urfd_access ALTER COLUMN mode TYPE VARCHAR(255);`.
 - **A table without the column `ip`** works, its rows hold for every address. To use it, add the column:
   `ALTER TABLE urfd_access ADD COLUMN ip VARCHAR(64);`. urfd takes it at the next reading.
 - **A row with a mistake** is left out, the others count. The log names its `id` once, the admin page
@@ -359,5 +391,6 @@ which rows were left out and why. It does not say whom they are about. For scrip
 | `AskTimeout` | `1000` | milliseconds an answer may take (100 to 30000) |
 | `OnTimeout` | `last` | `last`, `deny` or `allow` |
 | `LoginDays` | `30` | days a link stays allowed by the dashboard's login page (1 to 365) |
+| `LoginNet` | `ipv6/64` | what counts as one connection beside the same address: `ipv6/64` (48 to 128), networks, `none` |
 
 A reload takes over all of it. `inicheck` finds a rule it cannot read.

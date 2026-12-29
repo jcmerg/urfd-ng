@@ -72,7 +72,7 @@ public:
 	bool CreateAccessTable(std::string &err) override
 	{
 		return Run("CREATE TABLE IF NOT EXISTS " + m_Cfg.table + " ("
-			"id INT NOT NULL AUTO_INCREMENT PRIMARY KEY, who VARCHAR(16) NOT NULL, mode VARCHAR(32) NOT NULL DEFAULT '*', modules VARCHAR(32) NOT NULL DEFAULT '*', "
+			"id INT NOT NULL AUTO_INCREMENT PRIMARY KEY, who VARCHAR(16) NOT NULL, mode VARCHAR(255) NOT NULL DEFAULT '*', modules VARCHAR(32) NOT NULL DEFAULT '*', "
 			"listen VARCHAR(8) NOT NULL DEFAULT 'yes', talk VARCHAR(8) NOT NULL DEFAULT 'yes', valid_from VARCHAR(32) NULL, valid_until VARCHAR(32) NULL, ip VARCHAR(64) NULL, "
 			"enabled SMALLINT NOT NULL DEFAULT 1) DEFAULT CHARSET = utf8mb4", err);
 	}

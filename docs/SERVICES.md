@@ -107,7 +107,7 @@ The program opens a WebSocket at the port of `[WebSocket]` (10102) with the path
 ```
 
 ```json
-{"type": "welcome", "version": 1, "urfd": "4.50.9", "numbers": [9990100], "allow": ["text", "voice"]}
+{"type": "welcome", "version": 1, "urfd": "4.50.10", "numbers": [9990100], "allow": ["text", "voice"]}
 ```
 
 From then on both sides send messages when they have something to say. Each is a JSON object with a

@@ -49,9 +49,9 @@ Eine Regel sagt zuerst, für wen sie ist, dann, was gilt, mit `;` dazwischen:
 
 | Teil | Fehlt er | Bedeutung |
 |---|---|---|
-| wer | Pflicht | eine DMR-ID, ein Rufzeichen ohne Zusatz, ein Anfang mit `*` (`N0*`, `12345*`) oder `*` für alle |
+| wer | Pflicht | eine DMR-ID, ein Rufzeichen ohne Zusatz, ein Anfang mit `*` (`N0*`, `12345*`), `*` für alle oder [`link`](#verbindungen-zu-anderen-netzen) |
 | `ip=` | alle | die Adresse der Verbindung: eine (`192.0.2.7`, `2001:db8::7`) oder ein Netz (`192.0.2.0/24`, `2001:db8:1:2::/64`) |
-| `mode=` | alle | ein Protokoll, mit den Namen aus [Protokolle sperren](CONFIGURATION.de.md#protokolle-sperren) (`MMDVM`, `M17`, `SVX`, `DCS` ...) |
+| `mode=` | alle | ein Protokoll oder mehrere, wie `DCS,DExtra,DPlus`, mit den Namen aus [Protokolle sperren](CONFIGURATION.de.md#protokolle-sperren) (`MMDVM`, `M17`, `SVX`, `DCS` ...) |
 | `modules=` | alle | Modulbuchstaben; `-` steht für private Rufe und Texte |
 | `listen=` | `yes` | hören: `yes`, `no`, [`ask`](#ein-programm-entscheidet) oder [`login`](#nur-mit-login) |
 | `talk=` | `yes` | sprechen, ebenso, oder `login`; bei `listen=no` ist es auch `no`, bei `listen=login` auch `login` |
@@ -62,6 +62,32 @@ Eine Regel sagt zuerst, für wen sie ist, dann, was gilt, mit `;` dazwischen:
 **`Default = deny` und `listen` halten auch private Rufe und Texte auf,** an andere Stationen, an
 [Dienste](SERVICES.de.md) und an die Nummern von `[APRS]`. Wer sie benutzen soll, braucht eine Regel, die
 `-` einschließt: eine ohne `modules=` oder eine damit, wie `modules=ABC-`.
+
+**Ein Modul nur für einige Protokolle** schließt man besser mit
+[`Protocols<M>`](CONFIGURATION.de.md#modulzugang-je-protokoll): Dann öffnet es keine Regel für ein Rufzeichen, und
+es gilt auch für Verbindungen zu anderen Netzen. Die Regeln kommen erst danach.
+
+## Verbindungen zu anderen Netzen
+
+Die Verbindungen von urfd zu anderen Reflektoren und Netzen sind keine Station. Für sie gilt nur eine Regel
+für `link`; ohne eine dürfen sie alles, auch bei `Default = deny`:
+
+```ini
+[Access]
+Rule1 = link; mode=MMDVMClient; modules=A; talk=no
+Rule2 = link; modules=P; listen=no
+```
+
+Die MMDVMClient-Verbindungen bekommen, was auf A läuft, und bringen nichts herein. Von P bekommt keine
+Verbindung etwas, und keine bringt dort etwas herein.
+
+- `listen` ist, was zur Verbindung hinausgeht, `talk`, was von ihr hereinkommt. `listen=no` schließt beides.
+- Verbindungen sind: `MMDVMClient`, `OpenBridge`, `DCSClient`, `DExtraClient`, `DPlusClient`, `YSFClient`,
+  `SvxReflector`, `USRP`, `URF`, `XLXPeer` und die mit `M17` oder `DCS` gekoppelten Reflektoren.
+- `mode=`, `modules=` mit `-` für private Rufe und Texte, `from=` und `until=` gelten wie oben; `ip=`, `ask` und
+  `login` gehen nicht. Eine einzelne von mehreren MMDVMClient-Verbindungen lässt sich nicht nennen.
+- Die Verbindung bleibt bestehen, sie überträgt dort nur nichts. Was zu ihr hinausgeht, ändert sich mit dem
+  nächsten Durchgang.
 
 ## Welche Regel gilt
 
@@ -115,9 +141,9 @@ ID-Datenbank steht.
 - Eine geänderte Regel gilt innerhalb einer Sekunde, auch für den, der schon verbunden ist oder spricht.
 - Whitelist, Blacklist, Passwörter und `Protocols<M>` kommen zuerst. Was sie ablehnen, kann keine Regel
   erlauben.
-- **Nicht gefragt** wird bei gekoppelten Reflektoren, Verbindungen zu anderen Netzen, den
-  Client-Anbindungen und den Durchsagen eines Dienstes. Wer darüber kommt, wurde am anderen Ende
-  hereingelassen.
+- **Wer über eine Verbindung** zu einem anderen Reflektor oder Netz kommt, wurde am anderen Ende
+  hereingelassen: Keine Regel für ein Rufzeichen gilt, nur eine für [`link`](#verbindungen-zu-anderen-netzen).
+  Bei den Durchsagen eines Dienstes wird nicht gefragt.
 
 ## Nur mit Login
 
@@ -137,7 +163,7 @@ Rule2 = N0CALL; modules=S
 | `*; listen=login` | dasselbe auf allen Modulen, dazu keine eigenen privaten Rufe und Texte |
 
 N0CALL ist hier eine Ausnahme und braucht keinen Login. Eine Verbindung ohne Login bleibt bestehen, mit
-`listen=login` ist sie stumm. Sobald der Login da ist, hört und sendet sie, ohne neu zu verbinden.
+`listen=login` ist sie stumm und im Dashboard steht „login needed“. Sobald der Login da ist, hört und sendet sie, ohne neu zu verbinden.
 
 Als angemeldet gilt eine Verbindung, wenn eines davon zutrifft:
 
@@ -151,14 +177,19 @@ Als angemeldet gilt eine Verbindung, wenn eines davon zutrifft:
   login“. Dort meldet man sich mit DMR-ID und Passwort aus `[MMDVM]` oder der
   [Zugangsdatenbank](CREDENTIALS.de.md) an, sieht die Verbindungen des eigenen Rufzeichens und wählt die
   eigene aus. Der Browser darf an einem anderen Anschluss sein. Es gilt `LoginDays` Tage oder bis sich die
-  Adresse der Verbindung ändert und lässt sich dort zurücknehmen.
+  Adresse der Verbindung ändert und lässt sich dort zurücknehmen. Angemeldet bleibt man bis eine Stunde nach dem
+  letzten Klick oder bis „Sign out“.
 
 Gut zu wissen:
 
 - **Ein leeres Passwort zählt nicht**, ebenso wenig ein Login mit `RequireAuth = false`: Da wurde nichts geprüft.
 - **Die Seite braucht HTTPS** ([HTTPS.de.md](HTTPS.de.md)); über einfaches HTTP nimmt sie kein Passwort an.
-- **Derselbe Anschluss** heißt: dieselbe IPv4-Adresse, bei IPv6 dasselbe /64-Netz. Hinter einer Adresse eines
-  Mobilfunknetzes können viele sein, deshalb muss auch das Rufzeichen passen.
+- **Derselbe Anschluss** heißt: dieselbe Adresse, und bei IPv6, wo jedes Gerät eine eigene hat, dasselbe
+  /64-Netz. `LoginNet` sagt vollständig, was neben derselben Adresse zählt: `ipv6/64`, der Standard, ist jedes
+  IPv6-Netz dieser Größe; `192.168.1.0/24` ist dieses eine Netz, für Hotspots im eigenen Netz des Betreibers;
+  `none` ist nichts. `LoginNet = 192.168.1.0/24, ipv6/64` ist beides, ohne `ipv6/64` wird IPv6 nicht mehr nach
+  Netzen verglichen. Was auf der Seite für ein herausgenommenes Netz erlaubt war, muss neu erlaubt werden.
+- **Das Rufzeichen muss auch passen**: Hinter einer Adresse eines Mobilfunknetzes können viele sein.
 - **Nachgewiesen ist der Hotspot, nicht wer spricht.** Wer über einen angemeldeten Hotspot spricht, kann jedes
   Rufzeichen einstellen, wie bei DMR.
 - **Eine Ausnahme** wie die für N0CALL gilt für das Rufzeichen, das spricht, und das kann jeder einstellen.
@@ -213,7 +244,7 @@ CREATE TABLE urfd_access (
 CREATE TABLE urfd_access (
   id          INT         NOT NULL AUTO_INCREMENT PRIMARY KEY,
   who         VARCHAR(16) NOT NULL,
-  mode        VARCHAR(32) NOT NULL DEFAULT '*',
+  mode        VARCHAR(255) NOT NULL DEFAULT '*',
   modules     VARCHAR(32) NOT NULL DEFAULT '*',
   listen      VARCHAR(8)  NOT NULL DEFAULT 'yes',
   talk        VARCHAR(8)  NOT NULL DEFAULT 'yes',
@@ -235,6 +266,9 @@ INSERT INTO urfd_access (who, talk) VALUES ('N0CALL', 'no');
 INSERT INTO urfd_access (who, mode, modules, valid_until) VALUES ('N0CALL', 'M17', 'ST', '2030-01-10T18:00');
 ```
 
+- **Eine Tabelle von vor 4.50.10** hat 32 Zeichen für `mode`. Für eine längere Liste die Spalte verbreitern, in
+  MySQL mit `ALTER TABLE urfd_access MODIFY mode VARCHAR(255) NOT NULL DEFAULT '*';`, in PostgreSQL mit
+  `ALTER TABLE urfd_access ALTER COLUMN mode TYPE VARCHAR(255);`.
 - **Eine Tabelle ohne die Spalte `ip`** geht, ihre Zeilen gelten dann für jede Adresse. Wer sie nutzen will,
   ergänzt sie: `ALTER TABLE urfd_access ADD COLUMN ip VARCHAR(64);`. urfd liest sie beim nächsten Mal mit.
 - **Eine Zeile mit einem Fehler** bleibt weg, die anderen gelten. Das Log nennt einmal ihre `id`, die
@@ -371,5 +405,6 @@ Zeilen aus welchem Grund wegblieben. Um wen es geht, steht dort nicht. Für Scri
 | `AskTimeout` | `1000` | Millisekunden, die eine Antwort dauern darf (100 bis 30000) |
 | `OnTimeout` | `last` | `last`, `deny` oder `allow` |
 | `LoginDays` | `30` | Tage, die eine Verbindung durch die Login-Seite erlaubt bleibt (1 bis 365) |
+| `LoginNet` | `ipv6/64` | was neben derselben Adresse als ein Anschluss zählt: `ipv6/64` (48 bis 128), Netze, `none` |
 
 Ein Neuladen übernimmt alles davon. `inicheck` findet eine Regel, die es nicht lesen kann.

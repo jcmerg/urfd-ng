@@ -982,7 +982,7 @@ void CM17Protocol::OnPacketModePacketIn(const CBuffer &Buffer, const CIp &Ip, ch
 
 			// forward it unchanged to all other M17 clients linked to the module, and from
 			// a local client also to interlinked reflectors (not legacy ones), as mrefd does
-			const bool fromPeer = std::static_pointer_cast<CM17Client>(sender)->IsReflector();
+			const bool toPeers = !std::static_pointer_cast<CM17Client>(sender)->IsReflector() && g_Access.MayLink(EProtocol::m17, module, false);
 			auto it = clients->begin();
 			std::shared_ptr<CClient>client = nullptr;
 			while ( (client = clients->FindNextClient(EProtocol::m17, it)) != nullptr )
@@ -992,7 +992,7 @@ void CM17Protocol::OnPacketModePacketIn(const CBuffer &Buffer, const CIp &Ip, ch
 				const auto type = std::static_pointer_cast<CM17Client>(client)->GetType();
 				if ( EM17ClientType::reflector == type )
 				{
-					if ( !fromPeer )
+					if ( toPeers )
 					{
 						CBuffer withModule(Buffer);
 						withModule.Append(uint8_t(module));

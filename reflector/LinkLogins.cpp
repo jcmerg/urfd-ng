@@ -3,33 +3,88 @@
 // Copyright (C) 2026
 // Licensed under the GNU General Public License v3 or later
 
+#include <algorithm>
 #include <arpa/inet.h>
 #include <cerrno>
 #include <cstring>
+#include <sstream>
 
 #include <nlohmann/json.hpp>
 
 #include "LinkLogins.h"
 #include "ListFile.h"
 
-std::string CLinkLogins::Place(const std::string &address)
+// the address, an IPv6 one cut to bits6; empty: none that tells one from another
+static std::string AddressText(AccessAddress a, int bits6)
 {
-	unsigned char b[16];
+	static const unsigned char mapped[12] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff };
+	static const unsigned char zero[8] = {};
 	char text[INET6_ADDRSTRLEN];
-	if (1 == inet_pton(AF_INET6, address.c_str(), b))
+	if (0 == memcmp(a.data(), mapped, sizeof(mapped)))
+		return a[12] && inet_ntop(AF_INET, a.data() + 12, text, sizeof(text)) ? text : "";
+	if (0 == memcmp(a.data(), zero, sizeof(zero)))
+		return "";
+	for (int i = 0; i < 16; i++)
+		a[i] &= bits6 >= 8 * (i + 1) ? 0xff : bits6 <= 8 * i ? 0 : 0xff << (8 * (i + 1) - bits6);
+	if (!inet_ntop(AF_INET6, a.data(), text, sizeof(text)))
+		return "";
+	return bits6 < 128 ? std::string(text) + "/" + std::to_string(bits6) : text;
+}
+
+std::string CLinkLogins::Place(const std::string &address) const
+{
+	AccessAddress a;
+	bool v4;
+	if (!ParseAccessAddress(address, a, v4))
+		return "";
+	int bits6;
 	{
-		static const unsigned char mapped[12] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff };
-		if (0 == memcmp(b, mapped, sizeof(mapped)))
-			return inet_ntop(AF_INET, b + 12, text, sizeof(text)) ? Place(text) : "";
-		memset(b + 8, 0, 8);
-		static const unsigned char zero[8] = {};
-		if (0 == memcmp(b, zero, sizeof(zero)) || !inet_ntop(AF_INET6, b, text, sizeof(text)))
-			return "";
-		return std::string(text) + "/64";
+		std::lock_guard<std::mutex> lock(m_NetsMutex);
+		for (const auto &[text, net] : m_Nets)
+			if (net.Has(a))
+				return text;
+		bits6 = m_Bits6;
 	}
-	if (1 == inet_pton(AF_INET, address.c_str(), b) && b[0] && inet_ntop(AF_INET, b, text, sizeof(text)))
-		return text;
-	return "";
+	return AddressText(a, bits6);
+}
+
+std::string CLinkLogins::Home(const std::string &address)
+{
+	AccessAddress a;
+	bool v4;
+	const std::string text = ParseAccessAddress(address, a, v4) ? AddressText(a, 64) : "";
+	return text.empty() ? address : text;
+}
+
+// two may have come into one network: the longer one
+void CLinkLogins::Keep(std::map<Key, std::time_t> &allowed, const Key &key, std::time_t until)
+{
+	auto &end = allowed[key];
+	end = std::max(end, until);
+}
+
+void CLinkLogins::SetNets(const std::string &list)
+{
+	std::lock_guard<std::mutex> lock(m_Mutex);
+	if (list == m_NetList)
+		return;
+	m_NetList = list;
+	{
+		std::lock_guard<std::mutex> nets(m_NetsMutex);
+		m_Nets.clear();
+		m_Bits6 = 128;
+		std::istringstream words(list);
+		SAccessNet net;
+		for (std::string word; words >> word; )
+			if (ParseLoginNet(word, net, m_Bits6) && net.bits >= 0)
+				m_Nets.emplace_back(word, net);
+	}
+	m_Seen.clear();		// soon seen again
+	std::map<Key, std::time_t> allowed;
+	for (const auto &[key, until] : m_Allowed)
+		Keep(allowed, { key.first, Place(key.second.substr(0, key.second.find('/'))) }, until);
+	m_Changed = m_Changed || allowed != m_Allowed;
+	m_Allowed.swap(allowed);
 }
 
 bool CLinkLogins::Seen(const std::string &callsign, const std::string &address, std::time_t now)
@@ -132,7 +187,8 @@ std::string CLinkLogins::Load(const std::string &path, std::time_t now)
 			for (const auto &[callsign, places] : j.items())
 				for (const auto &[place, until] : places.items())
 					if (now < until.get<std::time_t>())
-						allowed[{ callsign, place }] = until.get<std::time_t>();
+						// as the networks are now
+						Keep(allowed, { callsign, Place(place.substr(0, place.find('/'))) }, until.get<std::time_t>());
 		}
 		catch (const std::exception &)
 		{

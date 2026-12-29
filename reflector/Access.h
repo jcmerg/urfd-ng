@@ -80,12 +80,18 @@ public:
 	// for the ones that are not asked
 	EAnswer MayTalk(const CCallsign &, const CClient &, char module);
 
+	// a link to another reflector or network: whether it gets what is on the module (talk: may bring
+	// something in). Only a rule for link says no; '-': private calls and messages
+	bool MayLink(EProtocol, char module, bool talk) const;
+	bool HasLinkRules(void) const;
+
 	// the program with the right to access has logged in, 0: it is gone. On the hub's thread
 	void OnService(uint32_t login);
 
 	// the dashboard's login page, for everybody: "link_login" (user: a DMR ID, password: its own of
 	// the MMDVM server) answers with a ticket and the links of its callsign, "link_allow" and
-	// "link_end" (ticket, link: a client's id) change one. address: the browser's. It may wait for
+	// "link_end" (ticket, link: a client's id) change one, "link_list" (ticket) shows them again and
+	// "link_logout" ends the ticket, which else holds for an hour after its last use. address: the browser's. It may wait for
 	// the database of the logins
 	bool HasLoginPage(void) const { return m_Enabled && m_NeedsLogin; }
 	nlohmann::json LoginPage(const nlohmann::json &request, const std::string &address);
@@ -166,6 +172,7 @@ private:
 	std::atomic<unsigned> m_LoginDays { 30 };
 	bool m_LoginsLoaded = false;	// under m_Mutex
 	CLoginPause m_LoginPause;		// by the browser's place
+	static constexpr std::time_t kTicketTime = 3600;
 	struct STicket { std::string callsign; std::time_t until; };
 	std::mutex m_TicketMutex;
 	std::map<std::string, STicket> m_Tickets;	// of the page's logins

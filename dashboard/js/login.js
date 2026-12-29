@@ -8,7 +8,11 @@
 
 var URF = window.URF, h = URF.h;
 var q = function (id) { return document.getElementById(id); };
-var ticket = '', callsign = '', days = 0, links = [], message = null;
+// the ticket of a login, as long as the tab is open
+var KEY = 'urf-link-ticket';
+function keep(t) { try { if (t) sessionStorage.setItem(KEY, t); else sessionStorage.removeItem(KEY); } catch (e) { /* only for this page then */ } }
+function kept() { try { return sessionStorage.getItem(KEY) || ''; } catch (e) { return ''; } }
+var ticket = kept(), callsign = '', days = 0, links = [], message = null;
 
 // a password never over plain HTTP, but to this machine
 function isSafe() { return location.protocol === 'https:' || ['localhost', '127.0.0.1', '[::1]'].indexOf(location.hostname) >= 0; }
@@ -31,9 +35,17 @@ function row(l) {
         + '<td class="opt">' + URF.formatSpan(URF.now() - (l.connect_time | 0)) + '</td><td>' + state + (button ? ' ' + button : '') + '</td></tr>';
 }
 
+// what a redraw depends on; signed in also the connection: after a new one the links may be
+// others and urfd a new one
+var shown = '';
+function current() {
+    return String(!!URF.state.info) + String(!!((URF.state.info || {}).dashboard || {}).login_page) + (ticket ? URF.state.connected : '');
+}
+
 function draw() {
     var el = q('login-body');
     if (!el) return;
+    shown = current();
     var alert = message ? '<div class="alert ' + (message.ok ? 'ok' : 'bad') + '" role="status">' + h(message.text) + '</div>' : '';
     if (!URF.state.info) { el.innerHTML = '<p class="muted">Connecting to the reflector</p>'; return; }
     if (!(URF.state.info.dashboard || {}).login_page) { el.innerHTML = '<p>This reflector has no login page.</p>'; return; }
@@ -51,22 +63,32 @@ function draw() {
         + '<p class="lede">Allow only links you know. It holds for ' + (days | 0) + ' days, or until the internet address of the link changes.</p></div>'
         + '<button class="btn quiet" type="button" id="link-out">Sign out</button></div>' + alert
         + '<div class="scroll"><table class="t"><thead><tr><th>Mode</th><th>Module</th><th>Address</th><th class="opt">Linked for</th><th>Login</th></tr></thead><tbody>'
-        + (links.map(row).join('') || '<tr class="empty"><td colspan="5">No link of ' + h(callsign) + ' right now. Connect your hotspot, then sign in again.</td></tr>')
+        + (links.map(row).join('') || '<tr class="empty"><td colspan="5">No link of ' + h(callsign) + ' right now. Connect your hotspot, then reload the page.</td></tr>')
         + '</tbody></table></div></div>';
-    q('link-out').addEventListener('click', function () { signOut(); draw(); });
+    q('link-out').addEventListener('click', function () { URF.request('link_logout', { ticket: ticket }); forget(); draw(); });
     el.querySelectorAll('button[data-cmd]').forEach(function (b) {
         b.addEventListener('click', function () { b.disabled = true; change(b.dataset.cmd, Number(b.dataset.link)); });
     });
 }
 
-function signOut() { ticket = ''; callsign = ''; links = []; message = null; }
+function forget() { ticket = ''; callsign = ''; links = []; message = null; keep(''); }
+
+// signed in already: the links there are now
+function list() {
+    URF.request('link_list', { ticket: ticket }).then(function (r) {
+        if (r.code === 'auth') { forget(); message = { ok: false, text: 'Your login is over, sign in again' }; }
+        else if (r.status === 'ok') { callsign = r.callsign; days = r.days; links = r.links || []; }
+        else message = { ok: false, text: r.message || 'That did not work' };
+        draw();
+    });
+}
 
 function login(user, password, tries) {
     URF.request('link_login', { user: user, password: password }).then(function (r) {
         // a program that has the logins is only asked by the first try
         if (r.code === 'retry' && tries > 1) { setTimeout(function () { login(user, password, tries - 1); }, 1000); return; }
         message = null;
-        if (r.status === 'ok') { ticket = r.ticket; callsign = r.callsign; days = r.days; links = r.links || []; }
+        if (r.status === 'ok') { ticket = r.ticket; keep(ticket); callsign = r.callsign; days = r.days; links = r.links || []; }
         else message = { ok: false, text: r.message || 'Not accepted' };
         draw();
     });
@@ -74,21 +96,22 @@ function login(user, password, tries) {
 
 function change(cmd, link) {
     URF.request(cmd, { ticket: ticket, link: link }).then(function (r) {
-        if (r.code === 'auth') signOut();
+        if (r.code === 'auth') forget();
         message = r.status === 'ok' ? { ok: true, text: cmd === 'link_allow' ? 'This link counts as logged in now.' : 'Taken back.' } : { ok: false, text: r.message || 'That did not work' };
         if (r.status === 'ok') links = r.links || [];
         draw();
     });
 }
 
-var shown = '';
 URF.pages.login = {
     mount: function (el) { shown = ''; el.innerHTML = '<div id="login-body"></div>'; },
-    unmount: signOut,
-    // only when the connection came or the page was switched on or off: not while somebody types
+    unmount: function () { message = null; },
+    // only when something changed: not while somebody types
     update: function () {
-        var state = String(!!URF.state.info) + String(!!((URF.state.info || {}).dashboard || {}).login_page);
-        if (state !== shown) { shown = state; draw(); }
+        if (current() === shown) return;
+        shown = current();
+        if (ticket && URF.state.connected && URF.state.info && (URF.state.info.dashboard || {}).login_page && isSafe()) list();
+        else draw();
     }
 };
 })();

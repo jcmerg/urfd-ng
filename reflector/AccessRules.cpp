@@ -64,8 +64,7 @@ static int WhoRank(const SAccessRule &rule, const SAccessWho &station, const std
 	return !base.empty() && base == who ? kWholeRank : 0;
 }
 
-// an address as the 16 bytes of an IPv6 one, IPv4 as ::ffff:a.b.c.d
-static bool ParseAddress(const std::string &text, std::array<uint8_t, 16> &out, bool &v4)
+bool ParseAccessAddress(const std::string &text, AccessAddress &out, bool &v4)
 {
 	out.fill(0);
 	out[10] = out[11] = 0xff;
@@ -73,33 +72,55 @@ static bool ParseAddress(const std::string &text, std::array<uint8_t, 16> &out, 
 	return v4 || 1 == inet_pton(AF_INET6, text.c_str(), out.data());
 }
 
-// "192.0.2.7", "192.0.2.0/24", "2001:db8:1:2::/64"
-static bool ParseNet(const std::string &text, SAccessRule &r)
+bool SAccessNet::Parse(const std::string &text)
 {
 	const size_t slash = text.find('/');
 	bool v4;
-	if (!ParseAddress(text.substr(0, slash), r.net, v4))
+	if (!ParseAccessAddress(text.substr(0, slash), net, v4))
 		return false;
-	r.bits = 128;
+	bits = 128;
 	if (slash == std::string::npos)
 		return true;
 	const std::string len = text.substr(slash + 1);
 	const int most = v4 ? 32 : 128;
 	if (!IsDigits(len) || len.size() > 3 || std::stoi(len) > most)
 		return false;
-	r.bits = 128 - most + std::stoi(len);
+	bits = 128 - most + std::stoi(len);
 	return true;
 }
 
-static bool InNet(const SAccessRule &r, const std::array<uint8_t, 16> &address)
+bool SAccessNet::Has(const AccessAddress &address) const
 {
-	const int bytes = r.bits / 8, rest = r.bits % 8;
-	return 0 == memcmp(r.net.data(), address.data(), bytes) && (!rest || 0 == ((r.net[bytes] ^ address[bytes]) >> (8 - rest)));
+	const int bytes = bits / 8, rest = bits % 8;
+	return 0 == memcmp(net.data(), address.data(), bytes) && (!rest || 0 == ((net[bytes] ^ address[bytes]) >> (8 - rest)));
 }
 
-static bool SameMode(const std::string &a, const std::string &b)
+bool ParseLoginNet(const std::string &word, SAccessNet &net, int &bits6)
 {
-	return 0 == strcasecmp(a.c_str(), b.c_str());
+	net = SAccessNet();
+	const std::string w = Upper(word);
+	if (w == "NONE")
+		return true;
+	if (0 != w.compare(0, 5, "IPV6/"))
+		return net.Parse(word);
+	const std::string len = w.substr(5);
+	if (!IsDigits(len) || len.size() > 3 || std::stoi(len) < 48 || std::stoi(len) > 128)
+		return false;
+	bits6 = std::stoi(len);
+	return true;
+}
+
+static bool HasMode(const std::string &list, const std::string &mode)
+{
+	if (list == "*")
+		return true;
+	for (size_t end = 0, start; (start = list.find_first_not_of(", \t", end)) != std::string::npos; )
+	{
+		end = std::min(list.find_first_of(", \t", start), list.size());
+		if (end - start == mode.size() && 0 == strncasecmp(list.c_str() + start, mode.c_str(), mode.size()))
+			return true;
+	}
+	return false;
 }
 
 // who may not listen may not talk either, and who needs a login to listen needs it to talk
@@ -116,30 +137,51 @@ void CAccessRules::Add(const SAccessRule &rule)
 	r.id = IsDigits(r.who) ? static_cast<uint32_t>(std::stoul(r.who)) : 0;
 	r.modules = Upper(r.modules);
 	ListenLimitsTalk(r);
-	m_Rules.push_back(r);
+	(r.who == kAccessLink ? m_Links : m_Rules).push_back(r);
+}
+
+// whether the rule holds now, for this mode and module
+static bool Covers(const SAccessRule &r, const std::string &mode, char module, std::time_t now)
+{
+	return !(r.from && now < r.from) && !(r.until && now >= r.until) && HasMode(r.mode, mode)
+		&& (r.modules == "*" || r.modules.find(module) != std::string::npos);
+}
+
+const SAccessRule *CAccessRules::FindLink(const std::string &mode, char module, std::time_t now) const
+{
+	const SAccessRule *best = nullptr;
+	int bestRank = -1;
+	for (const auto &r : m_Links)
+	{
+		const int rank = 2 * (r.mode != "*") + (r.modules != "*");
+		if (rank > bestRank && Covers(r, mode, module, now))	// not >=: the earlier rule stays
+		{
+			best = &r;
+			bestRank = rank;
+		}
+	}
+	return best;
 }
 
 const SAccessRule *CAccessRules::Find(const SAccessWho &who, const std::string &mode, char module, std::time_t now, const std::function<bool(uint32_t)> &hasId, const std::string &address) const
 {
-	std::array<uint8_t, 16> from;
+	AccessAddress from;
 	bool v4;
-	const bool known = ParseAddress(address, from, v4);
+	const bool known = ParseAccessAddress(address, from, v4);
 	const std::string base = BaseCall(who.callsign);
 	const char mod = static_cast<char>(std::toupper(static_cast<unsigned char>(module)));
 	const SAccessRule *best = nullptr;
 	std::tuple<int, int, int, int> bestRank{ 0, 0, 0, 0 };
 	for (const auto &r : m_Rules)
 	{
-		if ((r.from && now < r.from) || (r.until && now >= r.until))
+		if (!Covers(r, mode, mod, now))
 			continue;
-		if ((r.mode != "*" && !SameMode(r.mode, mode)) || (r.modules != "*" && r.modules.find(mod) == std::string::npos))
-			continue;
-		if (r.bits >= 0 && (!known || !InNet(r, from)))
+		if (r.ip.bits >= 0 && (!known || !r.ip.Has(from)))
 			continue;
 		const int w = WhoRank(r, who, base, hasId);
 		if (!w)
 			continue;
-		const std::tuple<int, int, int, int> rank{ w, r.bits + 1, r.mode != "*", r.modules != "*" };
+		const std::tuple<int, int, int, int> rank{ w, r.ip.bits + 1, r.mode != "*", r.modules != "*" };
 		if (rank > bestRank)	// not >=: the earlier rule stays
 		{
 			best = &r;
@@ -206,14 +248,14 @@ static bool SetField(SAccessRule &r, const std::string &name, const std::string 
 		return ParseAnswer("talk", value, r.talk, err);
 	if (key == "IP")
 	{
-		if (ParseNet(value, r))
+		if (r.ip.Parse(value))
 			return true;
 		err = "ip \"" + value + "\" is no address or network";
 		return false;
 	}
 	if (key == "MODE")
 	{
-		if (value.empty())
+		if (value.find_first_not_of(", \t") == std::string::npos)
 		{
 			err = "mode is empty";
 			return false;
@@ -240,6 +282,19 @@ static bool SetField(SAccessRule &r, const std::string &name, const std::string 
 	}
 	err = "unknown key \"" + name + "\"";
 	return false;
+}
+
+// the end of both parsers
+static bool Finish(SAccessRule &r, std::string &err)
+{
+	const auto plain = [](EAccess a) { return EAccess::yes == a || EAccess::no == a; };
+	if (r.who == kAccessLink && (r.ip.bits >= 0 || !plain(r.listen) || !plain(r.talk)))
+	{
+		err = "link: no ip=, and listen and talk only yes or no";
+		return false;
+	}
+	ListenLimitsTalk(r);
+	return true;
 }
 
 bool ParseAccessRule(const std::string &text, SAccessRule &rule, std::string &err)
@@ -273,7 +328,8 @@ bool ParseAccessRule(const std::string &text, SAccessRule &rule, std::string &er
 		if (!SetField(r, Trim(part.substr(0, eq)), Trim(part.substr(eq + 1)), err))
 			return false;
 	}
-	ListenLimitsTalk(r);
+	if (!Finish(r, err))
+		return false;
 	rule = r;
 	return true;
 }
@@ -292,7 +348,8 @@ bool ParseAccessRow(const SAccessRow &row, SAccessRule &rule, std::string &err)
 		if (!value.empty() && !SetField(r, key, value, err))
 			return false;
 	}
-	ListenLimitsTalk(r);
+	if (!Finish(r, err))
+		return false;
 	rule = r;
 	return true;
 }

@@ -303,7 +303,8 @@ void CPrivateCalls::CheckAccess(void)
 			route = ch.route;
 			from = ch.from;
 		}
-		if (!CAccess::IsOver(g_Access.MayTalk(CallsignOf(from), *route->source, '-')))
+		if (!CAccess::IsOver(g_Access.MayTalk(CallsignOf(from), *route->source, '-'))
+			&& (!route->target->IsLink() || g_Access.MayLink(route->target->GetProtocol(), '-', false)))
 			continue;
 		std::lock_guard<std::mutex> lock(m_Mutex);
 		if (ch.route == route)
@@ -419,7 +420,7 @@ bool CPrivateCalls::FindOnLink(const SStationId &from, const SStationId &to, con
 	for (auto &p : g_Reflector.GetProtocols())
 	{
 		uint8_t slot = 0;
-		if (auto client = p->TakesUnknown() ? p->LinkClient(slot) : nullptr)
+		if (auto client = p->TakesUnknown() && g_Access.MayLink(p->GetProtocolType(), '-', false) ? p->LinkClient(slot) : nullptr)
 		{
 			route.target = client;
 			route.targetSlot = slot;
@@ -538,6 +539,8 @@ std::shared_ptr<SPrivateRoute> CPrivateCalls::FindRoute(SPrivateLog &log, const 
 		return log.Drop("not reachable");
 	if (source->IsLink() && route->target->IsLink())
 		return log.Drop("not reachable: it came in on a link and does not go out on one");
+	if (route->target->IsLink() && !g_Access.MayLink(route->target->GetProtocol(), '-', false))
+		return log.Drop("not reachable: the link gets no private calls (Access)");
 	if (sender && route->target->IsLink() && !sender->links)
 		return log.Drop("not reachable: service " + sender->id + " is not for stations on a link (Links)");
 

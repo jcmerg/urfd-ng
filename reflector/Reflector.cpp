@@ -965,6 +965,7 @@ void CReflector::RouterThread(const char ThisModule)
 	const auto streamIn = pitem->second;
 	auto *services = static_cast<CServiceProtocol *>(m_Protocols.FindByType(EProtocol::service));
 	std::set<EProtocol> linkPlugins;	// of the transmission: the plugins with a link on the module
+	std::set<EProtocol> closedLinks;	// of the transmission: whose links get nothing by a rule of [Access]
 	while (keep_running)
 	{
 		// wait until something shows up, nullptr when shutting down
@@ -1007,7 +1008,10 @@ void CReflector::RouterThread(const char ThisModule)
 		}
 		// what a service sends, without Links: the reflector's own stations only
 		const bool forStations = EProtocol::service == srcProto && !static_cast<const CServiceClient &>(*ownerClient).GetService().links;
-		if (forStations && packet->IsDvHeader())
+		if (packet->IsDvHeader())
+			closedLinks.clear();
+		const bool linkRules = packet->IsDvHeader() && g_Access.HasLinkRules();
+		if (linkRules || (forStations && packet->IsDvHeader()))
 		{
 			linkPlugins.clear();
 			for (const auto &client : *GetClients())
@@ -1029,7 +1033,11 @@ void CReflector::RouterThread(const char ThisModule)
 			EProtocol dstProto = (*it)->GetProtocolType();
 			if (EProtocol::service == dstProto && !services->Listens(ThisModule))
 				continue;
-			if (forStations && (IsLinkProtocol(dstProto) || linkPlugins.count(dstProto)))
+			// decided for the whole transmission: a link cannot begin or end in the middle of one
+			if (linkRules && !g_Access.MayLink(dstProto, ThisModule, false))
+				closedLinks.insert(dstProto);
+			const bool notLinks = forStations || closedLinks.count(dstProto);
+			if (notLinks && (IsLinkProtocol(dstProto) || linkPlugins.count(dstProto)))
 				continue;
 			if ((*it)->IsSourceBlocked(srcProto))
 			{
@@ -1081,7 +1089,7 @@ void CReflector::RouterThread(const char ThisModule)
 				continue;
 
 			auto copy = packet->Copy();
-			if (forStations)
+			if (notLinks)
 				copy->SetForStations();
 
 			// if packet is header, update RPT2 according to protocol
