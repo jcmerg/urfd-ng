@@ -30,6 +30,7 @@
 #include <list>
 #include <map>
 #include <set>
+#include <tuple>
 #include <algorithm>
 #include <regex>
 #include <stdexcept>
@@ -37,6 +38,7 @@
 #include <cerrno>
 #include <cmath>
 
+#include "IniLine.h"
 #include "ListFile.h"
 #include "Global.h"
 #include "CurlGet.h"
@@ -124,10 +126,14 @@
 
 // PrivateCalls of a connection to a DMR network: true, false or "in", which is true but takes
 // no station that is known nowhere
-static void setPrivateCalls(nlohmann::json &data, const std::string &value, const std::string &calls, const std::string &in)
+static bool isPrivateIn(const std::string &value)
 {
-	const bool isIn = value.size() == 2 && std::tolower((unsigned char)value[0]) == 'i' && std::tolower((unsigned char)value[1]) == 'n';
-	data[calls] = isIn || IS_TRUE(value[0]);
+	return value.size() == 2 && std::tolower((unsigned char)value[0]) == 'i' && std::tolower((unsigned char)value[1]) == 'n';
+}
+
+static void setPrivateCalls(nlohmann::json &data, bool isIn, bool on, const std::string &calls, const std::string &in)
+{
+	data[calls] = isIn || on;
 	data[in] = isIn;
 }
 
@@ -249,6 +255,9 @@ bool CConfigure::ReadData(const std::string &path)
 	std::set<uint32_t> aprsIds;	// of the [APRS] Id<n>
 	CIniSections extra;			// the sections urfd does not know, for the plugins
 	std::string extraName;
+	std::string sectionName;	// the one being read, as written
+	std::map<std::string, unsigned> sectionLines;	// each section and its line
+	std::map<std::string, std::map<std::string, unsigned>> keyLines;	// the keys of each section and their lines
 
 	data.clear();
 	inipath = path;
@@ -262,7 +271,8 @@ bool CConfigure::ReadData(const std::string &path)
 	std::string line;
 	while (std::getline(cfgfile, line))
 	{
-		counter++;
+		if (1 == ++counter)
+			DropBom(line);
 		trim(line);
 		if (3 > line.size())
 			continue;	// can't be anything
@@ -276,6 +286,11 @@ bool CConfigure::ReadData(const std::string &path)
 			auto pos = hname.find(']');
 			if (std::string::npos != pos)
 				hname.resize(pos);
+			sectionName = hname;
+			const auto first = sectionLines.emplace(hname, counter);
+			// (a named connection or a service that is there twice is an error, below)
+			if (!first.second && 0 != hname.compare(0, 8, "Service.") && 0 != hname.compare(0, 12, "MMDVMClient."))
+				std::cout << "WARNING: line #" << counter << ": [" << hname << "] is there a second time (first in line #" << first.first->second << "), both count" << std::endl;
 			section = ESection::none;
 			if (0 == hname.compare(JNAMES))
 				section = ESection::names;
@@ -440,24 +455,30 @@ bool CConfigure::ReadData(const std::string &path)
 			std::cout << "WARNING: line #" << counter << " does not contain an equal sign, skipping" << std::endl;
 			continue;
 		}
-		std::vector<std::string> tokens;
-		tokens.push_back(line.substr(0, eqpos));
-		tokens.push_back(eqpos + 1 < line.size() ? line.substr(eqpos + 1) : "");
-		auto pos = tokens[1].find('#');
-		if (std::string::npos != pos)
-		{
-			tokens[1].assign(tokens[1].substr(0, pos));
-			rtrim(tokens[1]); // whitespace between the value and the end-of-line comment
-		}
-		// trim whitespace from around the '='
-		rtrim(tokens[0]);
-		ltrim(tokens[1]);
-		const std::string key(tokens[0]);
-		const std::string value(tokens[1]);
+		std::string key(line.substr(0, eqpos));
+		rtrim(key);
+		bool hash = false;
+		const std::string value(IniValueOf(line.substr(eqpos + 1), &hash));
 		if (key.empty())
 		{
 			std::cout << "WARNING: line #" << counter << ": missing key" << std::endl;
 			continue;
+		}
+		// (never the value itself: it may be a password)
+		if (hash)
+			std::cout << "NOTE: line #" << counter << ": the '#' belongs to the value of " << key << ", a comment needs a space before or after it" << std::endl;
+		if (value.size() > 1 && (value.front() == '"' || value.front() == '\'') && value.back() == value.front())
+			std::cout << "WARNING: line #" << counter << ": the quotes belong to the value of " << key << ", urfd.ini has none" << std::endl;
+		// the last one counts; a plugin's section, [Plugins] Load, the rules and the IDs may repeat or say so themselves
+		if (ESection::none != section && ESection::extra != section && ESection::plugins != section)
+		{
+			const auto first = keyLines[sectionName].emplace(key, counter);
+			const bool numbered = (ESection::access == section && 0 == key.compare(0, 4, "Rule")) || (ESection::aprs == section && 0 == key.compare(0, 2, "Id"));
+			if (!first.second && !numbered)
+			{
+				std::cout << "WARNING: line #" << counter << ": [" << sectionName << "] " << key << " is there already in line #" << first.first->second << ", the last one counts" << std::endl;
+				first.first->second = counter;
+			}
 		}
 		switch (section)
 		{
@@ -509,7 +530,7 @@ bool CConfigure::ReadData(const std::string &path)
 				break;
 			case ESection::callinghome:
 				if (0 == key.compare(JENABLE))
-					data[g_Keys.callinghome.enable] = IS_TRUE(value[0]);
+					data[g_Keys.callinghome.enable] = getBool(value, key);
 				else if (0 == key.compare("Country"))
 					data[g_Keys.callinghome.country] = value;
 				else if (0 == key.compare("Comment"))
@@ -605,7 +626,7 @@ bool CConfigure::ReadData(const std::string &path)
 				if (0 == key.compare(JPORT))
 					data[g_Keys.xlxpeer.port] = getUnsigned(value, "XLXPeer Port", 1024, 65535, 10002);
 				else if (0 == key.compare(JENABLE))
-					data[g_Keys.xlxpeer.enable] = IS_TRUE(value[0]);
+					data[g_Keys.xlxpeer.enable] = getBool(value, key);
 				else if (0 == key.compare(JCALLSIGN))
 					data[g_Keys.xlxpeer.peercallsign] = value;
 				else
@@ -615,7 +636,7 @@ bool CConfigure::ReadData(const std::string &path)
 				if (0 == key.compare(JPORT))
 					data[g_Keys.dcs.port] = getUnsigned(value, "DCS Port", 1024, 65535, 30051);
 				else if (0 == key.compare(JENABLE))
-					data[g_Keys.dcs.enable] = IS_TRUE(value[0]);
+					data[g_Keys.dcs.enable] = getBool(value, key);
 				else if (0 == key.compare(JCALLSIGN))
 					data[g_Keys.dcs.peercallsign] = value;
 				else
@@ -625,13 +646,13 @@ bool CConfigure::ReadData(const std::string &path)
 				if (0 == key.compare(JPORT))
 					data[g_Keys.dextra.port] = getUnsigned(value, "DExtra Port", 1024, 65535, 30001);
 				else if (0 == key.compare(JENABLE))
-					data[g_Keys.dextra.enable] = IS_TRUE(value[0]);
+					data[g_Keys.dextra.enable] = getBool(value, key);
 				else
 					badParam(key);
 				break;
 			case ESection::g3:
 				if (0 == key.compare(JENABLE))
-					data[g_Keys.g3.enable] = IS_TRUE(value[0]);
+					data[g_Keys.g3.enable] = getBool(value, key);
 				else
 					badParam(key);
 				break;
@@ -639,7 +660,7 @@ bool CConfigure::ReadData(const std::string &path)
 				if (0 == key.compare(JPORT))
 					data[g_Keys.dmrplus.port] = getUnsigned(value, "DMRPlus Port", 1024, 65535, 8880);
 				else if (0 == key.compare(JENABLE))
-					data[g_Keys.dmrplus.enable] = IS_TRUE(value[0]);
+					data[g_Keys.dmrplus.enable] = getBool(value, key);
 				else
 					badParam(key);
 				break;
@@ -647,7 +668,7 @@ bool CConfigure::ReadData(const std::string &path)
 				if (0 == key.compare(JPORT))
 					data[g_Keys.dplus.port] = getUnsigned(value, "DPlus Port", 1024, 65535, 20001);
 				else if (0 == key.compare(JENABLE))
-					data[g_Keys.dplus.enable] = IS_TRUE(value[0]);
+					data[g_Keys.dplus.enable] = getBool(value, key);
 				else
 					badParam(key);
 				break;
@@ -655,7 +676,7 @@ bool CConfigure::ReadData(const std::string &path)
 				if (0 == key.compare(JPORT))
 					data[g_Keys.m17.port] = getUnsigned(value, "M17 Port", 1024, 65535, 17000);
 				else if (0 == key.compare(JENABLE))
-					data[g_Keys.m17.enable] = IS_TRUE(value[0]);
+					data[g_Keys.m17.enable] = getBool(value, key);
 				else if (0 == key.compare(JCALLSIGN))
 				{
 					// M17 designator used to interlink with mrefd reflectors
@@ -675,17 +696,17 @@ bool CConfigure::ReadData(const std::string &path)
 				else if (0 == key.compare(JDEFAULTID) || 0 == key.compare("FallbackDmrId"))
 					data[g_Keys.mmdvm.fallbackdmrid] = getUnsigned(value, "MMDVM FallbackDmrId", 0, 999999999, 0);
 				else if (0 == key.compare(JENABLE))
-					data[g_Keys.mmdvm.enable] = IS_TRUE(value[0]);
+					data[g_Keys.mmdvm.enable] = getBool(value, key);
 				else if (0 == key.compare("TGs"))
 					data["mmdvmAutoTGs"] = value;	// auto[,TS<1|2>]: every module with a talkgroup, resolved below
 				else if (0 == key.compare("TS1") || 0 == key.compare("TS2"))
 					data["mmdvm" + key] = value;	// the modules' talkgroups on this timeslot, resolved below
 				else if (0 == key.compare(0, 2, "TG"))
-					data["mmdvmTG" + key.substr(2)] = value;  // TG mapping: TG<N> = <Module>[,TS<1|2>]
+					data["mmdvmTG" + key.substr(2)] = getTGModule(value, key);  // TG mapping: TG<N> = <Module>[,TS<1|2>]
 				else if (0 == key.compare("BlockProtocols"))
 					data["mmdvmBlockProtocols"] = value;
 				else if (0 == key.compare("RequireAuth"))
-					data[g_Keys.mmdvm.requireauth] = IS_TRUE(value[0]);
+					data[g_Keys.mmdvm.requireauth] = getBool(value, key);
 				else if (0 == key.compare("DynamicTimeout"))
 					data[g_Keys.mmdvm.dynamictimeout] = getUnsigned(value, "MMDVM DynamicTimeout", 0, 1440, DMRMMDVM_DYNAMIC_TIMEOUT);	// minutes, 0 = never
 				else
@@ -715,7 +736,7 @@ bool CConfigure::ReadData(const std::string &path)
 				else if (0 == key.compare(JREFLECTORID))
 					data[g_Keys.nxdn.reflectorid] = getUnsigned(value, "NXDN ReflectorID", 0, 65535, 0);
 				else if (0 == key.compare(JENABLE))
-					data[g_Keys.nxdn.enable] = IS_TRUE(value[0]);
+					data[g_Keys.nxdn.enable] = getBool(value, key);
 				else if (0 == key.compare("FallbackNxdnId"))
 					data[g_Keys.nxdn.fallbacknxdnid] = getUnsigned(value, "NXDN FallbackNxdnId", 0, 65535, 0);
 				else if (0 == key.compare("ModuleDstIdBase"))
@@ -731,7 +752,7 @@ bool CConfigure::ReadData(const std::string &path)
 				else if (0 == key.compare(JREFLECTORID))
 					data[g_Keys.p25.reflectorid] = getUnsigned(value, "P25 ReflectorID", 0, 16777215, 0);
 				else if (0 == key.compare(JENABLE))
-					data[g_Keys.p25.enable] = IS_TRUE(value[0]);
+					data[g_Keys.p25.enable] = getBool(value, key);
 				else
 					badParam(key);
 				break;
@@ -739,7 +760,7 @@ bool CConfigure::ReadData(const std::string &path)
 				if (0 == key.compare(JPORT))
 					data[g_Keys.urf.port] = getUnsigned(value, "URF Port", 1024, 65535, 10017);
 				else if (0 == key.compare(JENABLE))
-					data[g_Keys.urf.enable] = IS_TRUE(value[0]);
+					data[g_Keys.urf.enable] = getBool(value, key);
 				else if (0 == key.compare("InterlinkVersion"))
 					data[g_Keys.urf.interlinkversion] = getUnsigned(value, "URF InterlinkVersion", 3, 4, 4);
 				else
@@ -747,7 +768,7 @@ bool CConfigure::ReadData(const std::string &path)
 				break;
 			case ESection::usrp:
 				if (0 == key.compare(JENABLE))
-					data[g_Keys.usrp.enable] = IS_TRUE(value[0]);
+					data[g_Keys.usrp.enable] = getBool(value, key);
 				else if (0 == key.compare(JIPADDRESS))
 					data[g_Keys.usrp.ip] = value;
 				else if (0 == key.compare(JTXPORT))
@@ -755,7 +776,10 @@ bool CConfigure::ReadData(const std::string &path)
 				else if (0 == key.compare(JRXPORT))
 					data[g_Keys.usrp.rxport] = getUnsigned(value, "USRP RxPort", 1024, 65535, 34000);
 				else if (0 == key.compare(JMODULE))
-					data[g_Keys.usrp.module] = value.substr(0, 1);
+				{
+					if (!value.empty())
+						data[g_Keys.usrp.module] = std::string(1, char(std::toupper((unsigned char)value[0])));
+				}
 				else if (0 == key.compare(JCALLSIGN))
 					data[g_Keys.usrp.callsign] = value;
 				else if (0 == key.compare(JFILEPATH))
@@ -773,7 +797,7 @@ bool CConfigure::ReadData(const std::string &path)
 				else if (0 == key.compare(JAUTOLINKMODULE))
 					setAutolink(JYSF, g_Keys.ysf.autolinkmod, value);
 				else if (0 == key.compare(JENABLEDGID))
-					data[g_Keys.ysf.enabledgid] = IS_TRUE(value[0]);
+					data[g_Keys.ysf.enabledgid] = getBool(value, key);
 				else if (0 == key.compare("DGIDReturn"))
 					data[g_Keys.ysf.dgidreturn] = getUnsigned(value, "YSF DGIDReturn", 0, 1440, 0);	// minutes, 0 = never
 				else if (0 == key.compare(JDEFAULTTXFREQ))
@@ -795,7 +819,7 @@ bool CConfigure::ReadData(const std::string &path)
 					data[g_Keys.ysf.ysfreflectordb.description] = desc;
 				}
 				else if (0 == key.compare(JENABLE))
-					data[g_Keys.ysf.enable] = IS_TRUE(value[0]);
+					data[g_Keys.ysf.enable] = getBool(value, key);
 				else if (0 == key.compare("VWModules"))
 				{
 					// the transcoded modules a VW talker reaches YSF on as VW; checked at the end
@@ -839,7 +863,7 @@ bool CConfigure::ReadData(const std::string &path)
 			{
 				const auto ck = MmdvmClientKeys(cliInstance);
 				if (0 == key.compare("Enable"))
-					data[ck.enable] = IS_TRUE(value[0]);
+					data[ck.enable] = getBool(value, key);
 				else if (0 == key.compare("MasterAddress"))
 					data[ck.address] = value;
 				else if (0 == key.compare("MasterPort"))
@@ -891,7 +915,7 @@ bool CConfigure::ReadData(const std::string &path)
 				else if (0 == key.compare("Network"))
 					data[ck.network] = value;
 				else if (0 == key.compare("PrivateCalls"))
-					setPrivateCalls(data, value, ck.privatecalls, ck.privatein);
+					setPrivateCalls(data, isPrivateIn(value), !isPrivateIn(value) && getBool(value, key), ck.privatecalls, ck.privatein);
 				else if (0 == key.compare("PrivateIds"))
 					setPrivateIds(data, value, ck.privateids);
 				else if (0 == key.compare("TS1") || 0 == key.compare("TS2"))
@@ -901,7 +925,7 @@ bool CConfigure::ReadData(const std::string &path)
 					// TG<number> = <Module>[,TS<1|2>]
 					// e.g. TG26363 = F,TS2 or TG26363 = F
 					std::string tgkey = MmdvmClientPrefix(cliInstance) + "TG" + key.substr(2);
-					data[tgkey] = value;
+					data[tgkey] = getTGModule(value, key);
 				}
 				else
 					badParam(key);
@@ -911,7 +935,7 @@ bool CConfigure::ReadData(const std::string &path)
 			{
 				const auto &ok = g_Keys.openbridge;
 				if (0 == key.compare(JENABLE))
-					data[ok.enable] = IS_TRUE(value[0]);
+					data[ok.enable] = getBool(value, key);
 				else if (0 == key.compare("TargetAddress"))
 					data[ok.address] = value;
 				else if (0 == key.compare("TargetPort"))
@@ -944,9 +968,9 @@ bool CConfigure::ReadData(const std::string &path)
 						std::cerr << "ERROR: [" << JOPENBRIDGE << "] Dialect = " << value << ": only classic or freedmr is known, classic it is" << std::endl;
 				}
 				else if (0 == key.compare("AutoUpgrade"))
-					data[ok.autoupgrade] = IS_TRUE(value[0]);
+					data[ok.autoupgrade] = getBool(value, key);
 				else if (0 == key.compare("PreserveSourcePeer"))
-					data[ok.preservesourcepeer] = IS_TRUE(value[0]);
+					data[ok.preservesourcepeer] = getBool(value, key);
 				else if (0 == key.compare("FallbackDmrId"))
 					data[ok.fallbackdmrid] = getUnsigned(value, "OpenBridge FallbackDmrId", 0, 16777215, 0);
 				else if (0 == key.compare("BlockProtocols"))
@@ -954,7 +978,7 @@ bool CConfigure::ReadData(const std::string &path)
 				else if (0 == key.compare("Network"))
 					data[ok.network] = value;
 				else if (0 == key.compare("PrivateCalls"))
-					setPrivateCalls(data, value, ok.privatecalls, ok.privatein);
+					setPrivateCalls(data, isPrivateIn(value), !isPrivateIn(value) && getBool(value, key), ok.privatecalls, ok.privatein);
 				else if (0 == key.compare("PrivateIds"))
 					setPrivateIds(data, value, ok.privateids);
 				else if (0 == key.compare("TGs"))
@@ -962,14 +986,14 @@ bool CConfigure::ReadData(const std::string &path)
 				else if (0 == key.compare("Modules"))
 					data["obpModules"] = value;	// these modules' talkgroups, resolved below
 				else if (0 == key.compare(0, 2, "TG") && key.size() > 2 && std::all_of(key.begin() + 2, key.end(), ::isdigit))
-					data["obpTG" + key.substr(2)] = value;	// TG<number> = <Module>
+					data["obpTG" + key.substr(2)] = getTGModule(value, key);	// TG<number> = <Module>
 				else
 					badParam(key);
 				break;
 			}
 			case ESection::svx:
 				if (0 == key.compare(JENABLE))
-					data[g_Keys.svx.enable] = IS_TRUE(value[0]);
+					data[g_Keys.svx.enable] = getBool(value, key);
 				else if (0 == key.compare("Host"))
 					data[g_Keys.svx.host] = value;
 				else if (0 == key.compare(JPORT))
@@ -989,14 +1013,14 @@ bool CConfigure::ReadData(const std::string &path)
 				else if (0 == key.compare(0, 2, "TG"))
 				{
 					std::string tgkey = "svxTG" + key.substr(2);
-					data[tgkey] = value;
+					data[tgkey] = getTGModule(value, key);
 				}
 				else
 					badParam(key);
 				break;
 			case ESection::svxserver:
 				if (0 == key.compare(JENABLE))
-					data[g_Keys.svxs.enable] = IS_TRUE(value[0]);
+					data[g_Keys.svxs.enable] = getBool(value, key);
 				else if (0 == key.compare(JPORT))
 					data[g_Keys.svxs.port] = getUnsigned(value, "SVXServer Port", 1024, 65535, 5300);
 				else if (0 == key.compare("BlockProtocols"))
@@ -1010,7 +1034,7 @@ bool CConfigure::ReadData(const std::string &path)
 				else if (0 == key.compare(0, 2, "TG"))
 				{
 					std::string tgkey = "svxsTG" + key.substr(2);
-					data[tgkey] = value;
+					data[tgkey] = getTGModule(value, key);
 				}
 				else
 				{
@@ -1034,7 +1058,7 @@ bool CConfigure::ReadData(const std::string &path)
 				break;
 			case ESection::ysfclient:
 				if (0 == key.compare(JENABLE))
-					data[g_Keys.ysfclient.enable] = IS_TRUE(value[0]);
+					data[g_Keys.ysfclient.enable] = getBool(value, key);
 				else if (0 == key.compare(JCALLSIGN))
 					data[g_Keys.ysfclient.callsign] = value;
 				else if (0 == key.compare("BlockProtocols"))
@@ -1049,7 +1073,7 @@ bool CConfigure::ReadData(const std::string &path)
 				break;
 			case ESection::dplusclient:
 				if (0 == key.compare(JENABLE))
-					data[g_Keys.dplusclient.enable] = IS_TRUE(value[0]);
+					data[g_Keys.dplusclient.enable] = getBool(value, key);
 				else if (0 == key.compare(JCALLSIGN))
 					data[g_Keys.dplusclient.callsign] = value;
 				else if (0 == key.compare("BlockProtocols"))
@@ -1064,7 +1088,7 @@ bool CConfigure::ReadData(const std::string &path)
 				break;
 			case ESection::dextraclient:
 				if (0 == key.compare(JENABLE))
-					data[g_Keys.dextraclient.enable] = IS_TRUE(value[0]);
+					data[g_Keys.dextraclient.enable] = getBool(value, key);
 				else if (0 == key.compare(JCALLSIGN))
 					data[g_Keys.dextraclient.callsign] = value;
 				else if (0 == key.compare("BlockProtocols"))
@@ -1079,7 +1103,7 @@ bool CConfigure::ReadData(const std::string &path)
 				break;
 			case ESection::dcsclient:
 				if (0 == key.compare(JENABLE))
-					data[g_Keys.dcsclient.enable] = IS_TRUE(value[0]);
+					data[g_Keys.dcsclient.enable] = getBool(value, key);
 				else if (0 == key.compare(JCALLSIGN))
 					data[g_Keys.dcsclient.callsign] = value;
 				else if (0 == key.compare("BlockProtocols"))
@@ -1095,7 +1119,7 @@ bool CConfigure::ReadData(const std::string &path)
 				break;
 			case ESection::admin:
 				if (0 == key.compare(JENABLE))
-					data[g_Keys.admin.enable] = IS_TRUE(value[0]);
+					data[g_Keys.admin.enable] = getBool(value, key);
 				else if (0 == key.compare(JPORT))
 					data[g_Keys.admin.port] = getUnsigned(value, "Admin Port", 1024, 65535, 10101);
 				else if (0 == key.compare("User"))
@@ -1139,11 +1163,11 @@ bool CConfigure::ReadData(const std::string &path)
 				break;
 			case ESection::echo:
 				if (0 == key.compare(JENABLE))
-					data[g_Keys.echo.enable] = IS_TRUE(value[0]);
+					data[g_Keys.echo.enable] = getBool(value, key);
 				else if (0 == key.compare("Module"))
 				{
-					if (value.size() >= 1 && value[0] >= 'A' && value[0] <= 'Z')
-						data[g_Keys.echo.module] = std::string(1, value[0]);
+					if (!value.empty() && std::isalpha((unsigned char)value[0]))
+						data[g_Keys.echo.module] = std::string(1, char(std::toupper((unsigned char)value[0])));
 				}
 				else
 					badParam(key);
@@ -1164,7 +1188,7 @@ bool CConfigure::ReadData(const std::string &path)
 				break;
 			case ESection::websocket:
 				if (0 == key.compare(JENABLE))
-					data[g_Keys.ws.enable] = IS_TRUE(value[0]);
+					data[g_Keys.ws.enable] = getBool(value, key);
 				else if (0 == key.compare(JPORT))
 					data[g_Keys.ws.port] = getUnsigned(value, "WebSocket Port", 1024, 65535, 10102);
 				else if (0 == key.compare(JBINDINGADDRESS))
@@ -1182,13 +1206,13 @@ bool CConfigure::ReadData(const std::string &path)
 				break;
 			case ESection::dht:
 				if (0 == key.compare(JENABLE))
-					data[g_Keys.dht.enable] = IS_TRUE(value[0]);
+					data[g_Keys.dht.enable] = getBool(value, key);
 				else
 					badParam(key);
 				break;
 			case ESection::aprs:
 				if (0 == key.compare(JENABLE))
-					data[g_Keys.aprs.enable] = IS_TRUE(value[0]);
+					data[g_Keys.aprs.enable] = getBool(value, key);
 				else if (0 == key.compare(JCALLSIGN))
 				{
 					std::string cs(value);
@@ -1255,7 +1279,7 @@ bool CConfigure::ReadData(const std::string &path)
 				else if (0 == key.compare("Interval"))
 					data[g_Keys.aprs.interval] = getUnsigned(value, "APRS Interval", kAprsMinInterval, kAprsMaxInterval, 300);
 				else if (0 == key.compare("Messages"))
-					data[g_Keys.aprs.messages] = IS_TRUE(value[0]);
+					data[g_Keys.aprs.messages] = getBool(value, key);
 				else if (key.size() > 2 && 0 == key.compare(0, 2, "Id") && std::all_of(key.begin() + 2, key.end(), [](unsigned char c) { return std::isdigit(c); }))
 				{
 					uint32_t id = 0;
@@ -1293,7 +1317,7 @@ bool CConfigure::ReadData(const std::string &path)
 				break;
 			case ESection::priv:
 				if (0 == key.compare(JENABLE))
-					data[g_Keys.priv.enable] = IS_TRUE(value[0]);
+					data[g_Keys.priv.enable] = getBool(value, key);
 				else if (0 == key.compare("Channels"))
 					data[g_Keys.priv.channels] = getUnsigned(value, "Private Channels", 0, kMaxPrivate, 8);
 				else if (0 == key.compare("MaxTx"))
@@ -1303,9 +1327,9 @@ bool CConfigure::ReadData(const std::string &path)
 				else if (0 == key.compare("ReplyTimeout"))
 					data[g_Keys.priv.replytimeout] = getUnsigned(value, "Private ReplyTimeout", 0, 1440, 10);
 				else if (0 == key.compare("Messages"))
-					data[g_Keys.priv.messages] = IS_TRUE(value[0]);
+					data[g_Keys.priv.messages] = getBool(value, key);
 				else if (0 == key.compare("TranslateMessages"))
-					data[g_Keys.priv.translatemessages] = IS_TRUE(value[0]);
+					data[g_Keys.priv.translatemessages] = getBool(value, key);
 				else if (key.size() > 6 && 0 == key.compare(0, 6, "Format") && std::all_of(key.begin() + 6, key.end(), [](unsigned char c) { return std::isdigit(c); }))
 				{
 					std::string f(value);
@@ -1411,9 +1435,9 @@ bool CConfigure::ReadData(const std::string &path)
 				else if (0 == key.compare("LastHeardModule"))
 					data[g_Keys.dashboard.lastheardmodule] = getUnsigned(value, "Dashboard LastHeardModule", 0, 1000, 10);
 				else if (0 == key.compare("Filter"))
-					data[g_Keys.dashboard.filter] = IS_TRUE(value[0]);
+					data[g_Keys.dashboard.filter] = getBool(value, key);
 				else if (0 == key.compare("Admin"))
-					data[g_Keys.dashboard.admin] = IS_TRUE(value[0]);
+					data[g_Keys.dashboard.admin] = getBool(value, key);
 				else if (0 == key.compare("Links"))
 					data[g_Keys.dashboard.links] = getUnsigned(value, "Dashboard Links", 1, 10000, 100);
 				else if (0 == key.compare("Peers"))
@@ -1441,6 +1465,14 @@ bool CConfigure::ReadData(const std::string &path)
 
 	}
 	cfgfile.close();
+
+	// a file that is named and not there is worth a warning, a default one is not
+	std::set<std::string> named;
+	for (const std::string *f : { &g_Keys.dmriddb.filepath, &g_Keys.nxdniddb.filepath, &g_Keys.ysftxrxdb.filepath, &g_Keys.files.white, &g_Keys.files.black, &g_Keys.files.interlink, &g_Keys.files.terminal })
+		if (data.contains(*f))
+			named.insert(*f);
+	// what is not there and has a usual value
+	setDefaults(keyLines, cliNamed);
 
 	////////////////////////////// check the input
 	// Names section
@@ -1703,7 +1735,6 @@ bool CConfigure::ReadData(const std::string &path)
 				{
 					std::string value("Module ");
 					value.append(1, 'A'+i);
-					std::cout << "WARNING: " << g_Keys.modules.descriptor[i] << " not found. Setting to " << value << std::endl;
 					data[g_Keys.modules.descriptor[i]] = value;
 				}
 			}
@@ -1836,14 +1867,6 @@ bool CConfigure::ReadData(const std::string &path)
 	}
 
 	// NXDN
-	// enabled unless Enable = false, as every protocol; a configuration without
-	// the section (no Port) leaves it off, as before
-	if (!data.contains(g_Keys.nxdn.enable))
-	{
-		data[g_Keys.nxdn.enable] = data.contains(g_Keys.nxdn.port);
-		if (!data.contains(g_Keys.nxdn.port))
-			std::cout << "NOTE: no [" << JNXDN << "] Port, " << JNXDN << " is off" << std::endl;
-	}
 	if (GetBoolean(g_Keys.nxdn.enable))
 	{
 		isDefined(ErrorLevel::fatal, JNXDN, JPORT, g_Keys.nxdn.port, rval);
@@ -1852,14 +1875,6 @@ bool CConfigure::ReadData(const std::string &path)
 	}
 
 	// P25
-	// enabled unless Enable = false, as every protocol; a configuration without
-	// the section (no Port) leaves it off, as before
-	if (!data.contains(g_Keys.p25.enable))
-	{
-		data[g_Keys.p25.enable] = data.contains(g_Keys.p25.port);
-		if (!data.contains(g_Keys.p25.port))
-			std::cout << "NOTE: no [" << JP25 << "] Port, " << JP25 << " is off" << std::endl;
-	}
 	if (GetBoolean(g_Keys.p25.enable))
 	{
 		isDefined(ErrorLevel::fatal, JP25, JPORT, g_Keys.p25.port, rval);
@@ -2415,7 +2430,7 @@ bool CConfigure::ReadData(const std::string &path)
 			}
 			if (ERefreshType::http != GetRefreshType(item.second->mode))
 			{
-				if (isDefined(ErrorLevel::fatal, item.first, JFILEPATH,   item.second->filepath,   rval))
+				if (isDefined(ErrorLevel::fatal, item.first, JFILEPATH,   item.second->filepath,   rval) && (named.count(item.second->filepath) || ERefreshType::file == GetRefreshType(item.second->mode)))
 					checkFile(item.first, JFILEPATH, data[item.second->filepath]);
 			}
 			else if (!data.contains(item.second->filepath))
@@ -2425,13 +2440,14 @@ bool CConfigure::ReadData(const std::string &path)
 
 	// Other files
 	isDefined(ErrorLevel::fatal, JFILES, JPIDPATH, g_Keys.files.pid, rval);
-	if (isDefined(ErrorLevel::fatal, JFILES, JWHITELISTPATH, g_Keys.files.white, rval))
+	if (isDefined(ErrorLevel::fatal, JFILES, JWHITELISTPATH, g_Keys.files.white, rval) && named.count(g_Keys.files.white))
 		checkFile(JFILES, JWHITELISTPATH, data[g_Keys.files.white]);
-	if (isDefined(ErrorLevel::fatal, JFILES, JBLACKLISTPATH, g_Keys.files.black, rval))
+	if (isDefined(ErrorLevel::fatal, JFILES, JBLACKLISTPATH, g_Keys.files.black, rval) && named.count(g_Keys.files.black))
 		checkFile(JFILES, JBLACKLISTPATH, data[g_Keys.files.black]);
 	if (isDefined(ErrorLevel::fatal, JFILES, JINTERLINKPATH, g_Keys.files.interlink, rval))
 	{
-		checkFile(JFILES, JINTERLINKPATH, data[g_Keys.files.interlink]);
+		if (named.count(g_Keys.files.interlink))
+			checkFile(JFILES, JINTERLINKPATH, data[g_Keys.files.interlink]);
 #ifdef INICHECK
 		// urfd itself says so when it loads the file
 		if (!GetBoolean(g_Keys.dht.enable))
@@ -2440,7 +2456,7 @@ bool CConfigure::ReadData(const std::string &path)
 	}
 	if (data.contains(g_Keys.g3.enable) && GetBoolean(g_Keys.g3.enable))
 	{
-		if (isDefined(ErrorLevel::fatal, JFILES, JG3TERMINALPATH, g_Keys.files.terminal, rval))
+		if (isDefined(ErrorLevel::fatal, JFILES, JG3TERMINALPATH, g_Keys.files.terminal, rval) && named.count(g_Keys.files.terminal))
 			checkFile(JFILES, JG3TERMINALPATH, data[g_Keys.files.terminal]);
 	}
 
@@ -2518,7 +2534,187 @@ bool CConfigure::ReadData(const std::string &path)
 		}
 	}
 
+	checkPorts();
+	checkPasswords();
 	return rval;
+}
+
+// the defaults of the sections and keys that may be left out; those of [WebSocket], [Dashboard],
+// [Credentials], [Access], [APRS] and [Private] are with their checks
+void CConfigure::setDefaults(const std::map<std::string, std::map<std::string, unsigned>> &keys, bool namedClients)
+{
+	auto def = [this](const std::string &key, const nlohmann::json &value) {
+		if (!data.contains(key))
+			data[key] = value;
+	};
+	// the lists and databases beside urfd.ini
+	const auto slash = inipath.find_last_of('/');
+	const std::string dir = (std::string::npos == slash ? std::string(".") : inipath.substr(0, slash)) + "/";
+
+	// off without Enable = true; said when the section has other settings
+	const auto client = MmdvmClientKeys(1);
+	const std::pair<const char *, const std::string &> off[] = {
+		{ JCALLINGHOME, g_Keys.callinghome.enable }, { JXLXPEER, g_Keys.xlxpeer.enable }, { JG3, g_Keys.g3.enable }, { JMMDVM, g_Keys.mmdvm.enable },
+		{ JUSRP, g_Keys.usrp.enable }, { JSVXREFLECTOR, g_Keys.svx.enable }, { JSVXSERVER, g_Keys.svxs.enable }, { "Echo", g_Keys.echo.enable },
+		{ "Admin", g_Keys.admin.enable }, { JMMDVMCLIENT, client.enable }, { JOPENBRIDGE, g_Keys.openbridge.enable },
+		{ JDCSCLIENT, g_Keys.dcsclient.enable }, { "DExtraClient", g_Keys.dextraclient.enable }, { "DPlusClient", g_Keys.dplusclient.enable },
+		{ "YSFClient", g_Keys.ysfclient.enable } };
+	for (const auto &[section, enable] : off)
+	{
+		if (data.contains(enable))
+			continue;
+		data[enable] = false;
+		// ([MMDVMClient] next to named ones only has what they share, unless it has a talkgroup)
+		const auto own = keys.find(section);
+		if (own != keys.end() && !(namedClients && 0 == std::string(section).compare(JMMDVMCLIENT)
+			&& std::none_of(own->second.begin(), own->second.end(), [](const auto &k) { return 0 == k.first.compare(0, 2, "TG"); })))
+			std::cout << "NOTE: [" << section << "] has no Enable = true, it is off" << std::endl;
+	}
+	// NXDN and P25: on with a Port, too
+	const std::tuple<const char *, const std::string &, const std::string &, unsigned> port[] = {
+		{ JNXDN, g_Keys.nxdn.enable, g_Keys.nxdn.port, 41400u }, { JP25, g_Keys.p25.enable, g_Keys.p25.port, 41000u } };
+	for (const auto &[section, enable, key, number] : port)
+	{
+		if (!data.contains(enable))
+		{
+			data[enable] = data.contains(key);
+			if (!data.contains(key) && keys.count(section))
+				std::cout << "NOTE: [" << section << "] has neither Enable = true nor a Port, it is off" << std::endl;
+		}
+		def(key, number);
+	}
+
+	def(g_Keys.names.bootstrap, "xrf757.openquad.net");
+	def(g_Keys.ip.ipv4bind, "0.0.0.0");
+	// a tcd on this machine when there is the section, else none
+	const bool tcModules = data.contains(g_Keys.tc.modules);
+	def(g_Keys.tc.port, keys.count(JTRANSCODER) ? 10100u : 0u);
+	def(g_Keys.tc.bind, "127.0.0.1");
+	if (!tcModules)
+	{
+		data[g_Keys.tc.automatic] = true;	// Modules = auto
+		data[g_Keys.tc.modules] = "";
+	}
+	def(g_Keys.dcs.port, 30051u);
+	def(g_Keys.dextra.port, 30001u);
+	def(g_Keys.dplus.port, 20001u);
+	def(g_Keys.dmrplus.port, 8880u);
+	def(g_Keys.m17.port, 17000u);
+	def(g_Keys.urf.port, 10017u);
+	def(g_Keys.xlxpeer.port, 10002u);
+	def(g_Keys.mmdvm.port, 62030u);
+	def(g_Keys.svx.port, 5300u);
+	def(g_Keys.svxs.port, 5300u);
+	def(g_Keys.usrp.rxport, 34000u);
+	def(g_Keys.usrp.txport, 32000u);
+	def(g_Keys.admin.port, 10101u);
+
+	// YSF: the name as setup.sh made it, the ID from it, so it stays the same
+	def(g_Keys.ysf.port, 42000u);
+	def(g_Keys.ysf.enabledgid, false);
+	def(g_Keys.ysf.defaultrxfreq, 446500000u);
+	def(g_Keys.ysf.defaulttxfreq, 446500000u);
+	const std::string callsign = data.contains(g_Keys.names.callsign) ? data[g_Keys.names.callsign].get<std::string>() : std::string("URF");
+	const std::string country = data.contains(g_Keys.names.country) ? data[g_Keys.names.country].get<std::string>() : std::string();
+	def(g_Keys.ysf.ysfreflectordb.name, ((country.empty() ? "" : country + " ") + callsign).substr(0, 13));
+	def(g_Keys.ysf.ysfreflectordb.description, "URF Reflector");
+	uint32_t id = 0;
+	for (unsigned char c : callsign)
+		id = id * 31 + c;
+	def(g_Keys.ysf.ysfreflectordb.id, 10000u + id % 90000u);
+
+	def(g_Keys.files.pid, "/var/run/xlxd.pid");
+	def(g_Keys.files.white, dir + "urfd.whitelist");
+	def(g_Keys.files.black, dir + "urfd.blacklist");
+	def(g_Keys.files.interlink, dir + "urfd.interlink");
+	def(g_Keys.files.terminal, dir + "urfd.terminal");
+
+	const std::tuple<const SJsonKeys::DB &, const char *, const char *, unsigned> dbs[] = {
+		{ g_Keys.dmriddb, "dmrid.dat", "https://radioid.net/static/user.csv, http://www.pistar.uk/downloads/DMRIds.dat, http://xlxapi.rlx.lu/api/exportdmr.php", 179u },
+		{ g_Keys.nxdniddb, "nxdn.dat", "https://radioid.net/static/nxdn.csv", 1440u },
+		{ g_Keys.ysftxrxdb, "ysfnode.dat", "http://xlxapi.rlx.lu/api/exportysfrepeaters.php", 191u } };
+	for (const auto &[db, file, url, refresh] : dbs)
+	{
+		def(db.mode, "both");
+		// with Mode = http and no FilePath there is no cache, as said
+		if (ERefreshType::http != GetRefreshType(db.mode))
+			def(db.filepath, dir + file);
+		// a file alone needs neither
+		if (ERefreshType::file != GetRefreshType(db.mode))
+		{
+			def(db.url, url);
+			def(db.refreshmin, refresh);
+		}
+	}
+}
+
+// two listeners on one port: with SO_REUSEADDR both start, and one of them gets nothing
+void CConfigure::checkPorts() const
+{
+	std::map<std::pair<bool, unsigned>, std::string> used;	// TCP or UDP, port: whose
+	auto add = [&](bool tcp, const std::string &name, const std::string &enable, const std::string &port, bool standard) {
+		const bool on = data.contains(enable) && data[enable].is_boolean() ? data[enable].get<bool>() : standard;
+		const unsigned p = on && data.contains(port) && data[port].is_number_unsigned() ? data[port].get<unsigned>() : 0;
+		if (!p)
+			return;
+		const auto first = used.emplace(std::make_pair(tcp, p), name);
+		if (!first.second)
+			std::cout << "WARNING: [" << name << "] and [" << first.first->second << "] have the same " << (tcp ? "TCP" : "UDP") << " port " << p << ", one of them will not work" << std::endl;
+	};
+	const auto &k = g_Keys;
+	add(false, JDCS, k.dcs.enable, k.dcs.port, true);
+	add(false, JDEXTRA, k.dextra.enable, k.dextra.port, true);
+	add(false, JDPLUS, k.dplus.enable, k.dplus.port, true);
+	add(false, JDMRPLUS, k.dmrplus.enable, k.dmrplus.port, true);
+	add(false, JM17, k.m17.enable, k.m17.port, true);
+	add(false, JYSF, k.ysf.enable, k.ysf.port, true);
+	add(false, JURF, k.urf.enable, k.urf.port, true);
+	add(false, JNXDN, k.nxdn.enable, k.nxdn.port, false);
+	add(false, JP25, k.p25.enable, k.p25.port, false);
+	add(false, JXLXPEER, k.xlxpeer.enable, k.xlxpeer.port, false);
+	add(false, JMMDVM, k.mmdvm.enable, k.mmdvm.port, false);
+	add(false, JUSRP, k.usrp.enable, k.usrp.rxport, false);
+	add(false, JOPENBRIDGE, k.openbridge.enable, k.openbridge.localport, false);
+	add(false, JSVXSERVER, k.svxs.enable, k.svxs.port, false);
+	add(true, JTRANSCODER, "", k.tc.port, true);
+	add(true, JSVXSERVER, k.svxs.enable, k.svxs.port, false);
+	add(true, "Admin", k.admin.enable, k.admin.port, false);
+	add(true, JWEBSOCKET, k.ws.enable, k.ws.port, true);
+	for (unsigned n = 1; n <= MMDVMCLI_MAX_INSTANCES; n++)
+	{
+		const auto ck = MmdvmClientKeys(n);
+		add(false, data.contains(MmdvmClientNameKey(n)) ? data[MmdvmClientNameKey(n)].get<std::string>() : MmdvmClientDefaultName(n), ck.enable, ck.localport, false);
+	}
+}
+
+// the password of the examples, which everybody knows
+void CConfigure::checkPasswords() const
+{
+	auto example = [this](const std::string &key) { return data.contains(key) && data[key].is_string() && 0 == data[key].get<std::string>().compare("changeme"); };
+	auto on = [this](const std::string &key) { return data.contains(key) && data[key].is_boolean() && data[key].get<bool>(); };
+	auto warn = [](const std::string &what) { std::cout << "WARNING: " << what << " is still changeme from the example, everybody knows it: set one of your own" << std::endl; };
+	const auto &k = g_Keys;
+	if (on(k.admin.enable) && example(k.admin.password))
+		warn("[Admin] Password");
+	if (on(k.svx.enable) && example(k.svx.password))
+		warn(std::string("[") + JSVXREFLECTOR + "] Password");
+	if (on(k.openbridge.enable) && example(k.openbridge.passphrase))
+		warn(std::string("[") + JOPENBRIDGE + "] Passphrase");
+	for (unsigned n = 1; n <= MMDVMCLI_MAX_INSTANCES; n++)
+	{
+		const auto ck = MmdvmClientKeys(n);
+		if (on(ck.enable) && example(ck.password))
+			warn("[" + (data.contains(MmdvmClientNameKey(n)) ? data[MmdvmClientNameKey(n)].get<std::string>() : MmdvmClientDefaultName(n)) + "] Password");
+	}
+	const std::tuple<const std::string &, const char *, const char *> users[] = { { k.mmdvm.enable, "mmdvmUsr_", JMMDVM }, { k.svxs.enable, "svxsUser_", JSVXSERVER } };
+	for (const auto &[enable, prefix, section] : users)
+	{
+		const std::string p(prefix);
+		if (on(enable))
+			for (auto it = data.begin(); it != data.end(); ++it)
+				if (0 == it.key().compare(0, p.size(), p) && example(it.key()))
+					warn(std::string("[") + section + "] the password of " + it.key().substr(p.size()));
+	}
 }
 
 bool CConfigure::isDefined(ErrorLevel level, const std::string &section, const std::string &pname, const std::string &key, bool &rval)
@@ -2592,6 +2788,29 @@ unsigned CConfigure::ParseUnsigned(const std::string &value, const std::string &
 		return def;
 	}
 	return unsigned(i);
+}
+
+bool CConfigure::getBool(const std::string &value, const std::string &key) const
+{
+	bool known;
+	const bool on = IniBool(value, &known);
+	if (!known)
+		std::cout << "WARNING: line #" << counter << ": " << key << (value.empty() ? " has no value" : " = " + value + " is neither true nor false") << ", taken as false" << std::endl;
+	else if (on && !strchr("tT1", value[0]))
+		std::cout << "NOTE: line #" << counter << ": " << key << " = " << value << " is taken as true" << std::endl;
+	return on;
+}
+
+// the value of a TG line, <module>[,TS1|TS2], without spaces and in capitals
+std::string CConfigure::getTGModule(const std::string &value, const std::string &key) const
+{
+	std::string v;
+	for (unsigned char c : value)
+		if (!std::isspace(c))
+			v += char(std::toupper(c));
+	if (v.size() > 1 && v.compare(1, std::string::npos, ",TS1") && v.compare(1, std::string::npos, ",TS2"))
+		std::cout << "WARNING: line #" << counter << ": " << key << " = " << value << ": after the module only TS1 or TS2 is known, as in " << v[0] << ",TS2" << std::endl;
+	return v;
 }
 
 std::string CConfigure::getGain(const std::string &value, const std::string &label) const
@@ -3002,7 +3221,9 @@ bool CConfigure::checkModules(std::string &m) const
 
 void CConfigure::setAutolink(const std::string &section, const std::string &key, const std::string &value)
 {
-	auto c = toupper(value.at(0));
+	if (value.empty())
+		return;	// no module, as without the line
+	auto c = toupper((unsigned char)value[0]);
 	if (isupper(c))
 		data[key] = std::string(1, c);
 	else

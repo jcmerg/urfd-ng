@@ -130,7 +130,7 @@ Das Update behält deine Konfiguration. Es holt die neue Version, baut neu und s
 
 | Datei | Was drinsteht |
 |---|---|
-| `/opt/urfd/config/urfd.ini` | Reflektor: Module, Protokolle, Eintrag im XLX-Verzeichnis, BrandMeister-Anbindung, D-Star- und YSF-Verbindungen, Kopplungen, und das Dashboard (`[Dashboard]`: Banner-Text, Anzeige der IP-Adressen; `[Admin]`: Admin-Seite). Jede Einstellung ist in der Datei erklärt |
+| `/opt/urfd/config/urfd.ini` | Reflektor: Module, Protokolle, Eintrag im XLX-Verzeichnis, BrandMeister-Anbindung, D-Star- und YSF-Verbindungen, Kopplungen, und das Dashboard (`[Dashboard]`: Banner-Text, Anzeige der IP-Adressen; `[Admin]`: Admin-Seite). Darin steht nur, was vom Standard abweicht; jede Einstellung zum Herauskopieren steht in der `urfd.full.ini` daneben |
 | `/opt/urfd/config/urfd.interlink` | Kopplungen mit anderen Reflektoren |
 | `/opt/urfd/config/urfd.blacklist`, `urfd.whitelist` | Rufzeichen, die sich verbinden dürfen oder nicht |
 | `/opt/urfd/tcd/tcd.ini` (nativ `/usr/local/etc/tcd.ini`) | Transcoder: Adresse des Reflektors, Module, Seriennummern der AMBE-Geräte, Codec-Plugins (`CodecPlugin`) und welcher Vocoder neue Streams bekommt (`CodecDStar`, `CodecDMR`; im Transcoder-Monitor im Betrieb umschaltbar), Pegel |

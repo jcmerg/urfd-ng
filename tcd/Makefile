@@ -7,7 +7,7 @@ GCC = g++
 # Shared source files from urfd, in the same repository
 URFD_DIR ?= ../reflector
 export URFD_DIR
-URFD_FILES = IP.cpp IP.h TCPacketDef.h TCSocket.cpp TCSocket.h WakeFd.h Timer.h Golay24128.cpp Golay24128.h YSFDefines.h SHA256.cpp SHA256.h RejectLog.cpp RejectLog.h ThreadName.h AmbeGain.h AmbeFrameCheck.h LevelTable.h ModuleIndex.h PrivateCode.h ConnLog.h
+URFD_FILES = IP.cpp IP.h TCPacketDef.h TCSocket.cpp TCSocket.h WakeFd.h Timer.h Golay24128.cpp Golay24128.h YSFDefines.h SHA256.cpp SHA256.h RejectLog.cpp RejectLog.h ThreadName.h AmbeGain.h AmbeFrameCheck.h LevelTable.h ModuleIndex.h PrivateCode.h ConnLog.h IniLine.h
 
 ifeq ($(debug), true)
 CFLAGS = -ggdb3 -W -Werror -Icodec2 -MMD -std=c++17

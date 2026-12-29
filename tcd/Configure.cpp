@@ -27,6 +27,7 @@
 #include <cmath>
 #include <cstdlib>
 #include "Configure.h"
+#include "IniLine.h"
 #include "G711.h"
 #include "ModuleMap.h"
 #include "ModuleIndex.h"
@@ -181,38 +182,37 @@ bool CConfigure::ReadData(const std::string &path)
 	}
 
 	std::string line;
+	unsigned counter = 0;
 	while (std::getline(cfgfile, line))
 	{
+		if (1 == ++counter)
+			DropBom(line);
 		trim(line);
 		if (3 > line.size())
 			continue;	// can't be anything
 		if ('#' == line.at(0))
 			continue;	// skip comments
 
-		std::vector<std::string> tokens;
-		split(line, '=', tokens);
-		// check value for end-of-line comment
-		if (2 > tokens.size())
+		// at the first '=': a password may have more
+		const auto eqpos = line.find('=');
+		if (std::string::npos == eqpos)
 		{
-			std::cout << "WARNING: '" << line << "' does not contain an equal sign, skipping" << std::endl;
+			// not the line itself: it may be a password
+			std::cout << "WARNING: line #" << counter << " does not contain an equal sign, skipping" << std::endl;
 			continue;
 		}
-		auto pos = tokens[1].find('#');
-		if (std::string::npos != pos)
-		{
-			tokens[1].assign(tokens[1].substr(0, pos));
-			rtrim(tokens[1]); // whitespace between the value and the end-of-line comment
-		}
-		// trim whitespace from around the '='
-		rtrim(tokens[0]);
-		ltrim(tokens[1]);
-		const std::string key(tokens[0]);
-		const std::string value(tokens[1]);
+		std::string key(line.substr(0, eqpos));
+		rtrim(key);
+		// as urfd reads its [Transcoder] Password
+		bool hash = false;
+		const std::string value(IniValueOf(line.substr(eqpos + 1), &hash));
+		if (hash)
+			std::cout << "NOTE: line #" << counter << ": the '#' belongs to the value of " << key << ", a comment needs a space before or after it" << std::endl;
 		// for the fixed words (on, off, auto, pool ...): On and AUTO are as good
 		const std::string word(lower(value));
 		if (key.empty() || value.empty())
 		{
-			std::cout << "WARNING: missing key or value: '" << line << "'" << std::endl;
+			std::cout << "WARNING: line #" << counter << ": missing key or value" << std::endl;
 			continue;
 		}
 		if (0 == key.compare(SERVERADDRESS))
@@ -348,7 +348,7 @@ bool CConfigure::ReadData(const std::string &path)
 		else if (0 == key.compare(DEVICEMODULES))
 			devmodstmp.assign(value);
 		else if (0 == key.compare(AGCENABLE))
-			agc_enabled = IS_TRUE(value[0]);
+			agc_enabled = getBool(key, value);
 		else if (0 == key.compare(AGCTARGET))
 			agc_target = getFloat(key, value, AgcRange::target, agc_target);
 		else if (0 == key.compare(AGCATTACK))
@@ -372,7 +372,7 @@ bool CConfigure::ReadData(const std::string &path)
 		else if (0 == key.compare(AGCANALOGNS))
 			agc_analog_noisesuppress = getFloat(key, value, AgcRange::noisesuppress, agc_analog_noisesuppress);
 		else if (0 == key.compare(MONITORENABLE))
-			monitor_enabled = IS_TRUE(value[0]);
+			monitor_enabled = getBool(key, value);
 		else if (0 == key.compare(MONITORBIND))
 			monitor_bind = value;
 		else if (0 == key.compare(MONITORHTTP))
@@ -396,9 +396,9 @@ bool CConfigure::ReadData(const std::string &path)
 		else if (0 == key.compare(MONITORSTATS))
 			monitor_stats_port = (uint16_t)getUnsigned(key, value, 1, 65535, monitor_stats_port);
 		else if (0 == key.compare(STREAMLOG))
-			streamlog = IS_TRUE(value[0]);
+			streamlog = getBool(key, value);
 		else if (0 == key.compare(STATSLOG))
-			statslog_enabled = IS_TRUE(value[0]);
+			statslog_enabled = getBool(key, value);
 		else if (0 == key.compare(STATSLOGDIR))
 			statslog_dir = value;
 		else if (0 == key.compare(STATSLOGRETAIN))
@@ -658,6 +658,15 @@ int CConfigure::getSigned(const std::string &key, const std::string &value, int 
 		i = 40;
 	}
 	return i;
+}
+
+bool CConfigure::getBool(const std::string &key, const std::string &value) const
+{
+	bool known;
+	const bool on = IniBool(value, &known);
+	if (!known)
+		std::cout << "WARNING: " << key << " = " << value << " is neither true nor false, taken as false" << std::endl;
+	return on;
 }
 
 unsigned CConfigure::getUnsigned(const std::string &key, const std::string &value, unsigned lo, unsigned hi, unsigned def) const

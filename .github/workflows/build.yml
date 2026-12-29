@@ -52,11 +52,12 @@ jobs:
           cp config/urfd.mk reflector/urfd.mk
           make -C reflector -j"$(nproc)" CXX=${{ matrix.cxx }} DHT=${{ matrix.dht }}
       # the example with a callsign for its placeholder, and an external address (no lookup)
-      - name: inicheck of the example configuration
+      - name: inicheck of the example configurations
         run: |
-          sed -e 's/^Callsign = URF???/Callsign = URF001/' -e 's/^IPv4Binding = .*/&\nIPv4External = 192.0.2.1/' \
-            config/urfd.ini > "$RUNNER_TEMP/urfd.ini"
-          ./reflector/inicheck -q "$RUNNER_TEMP/urfd.ini"
+          for f in urfd.ini urfd.full.ini; do
+            { sed -e 's/^Callsign = URF???/Callsign = URF001/' "config/$f"; printf '\n[IP Addresses]\nIPv4External = 192.0.2.1\n'; } > "$RUNNER_TEMP/urfd.ini"
+            ./reflector/inicheck -q "$RUNNER_TEMP/urfd.ini"
+          done
       - name: Unit tests
         run: make -C tests/unit check CXX=${{ matrix.cxx }}
 

@@ -2,7 +2,7 @@
 
 **English** | [Deutsch](CONFIGURATION.de.md)
 
-Each feature of urfd-ng with its settings in `urfd.ini`. The commented template [config/urfd.ini](../config/urfd.ini) lists every key; `inicheck` checks a file (see the [README](../README.md#inicheck)). The transcoder's `tcd.ini` is described in [tcd/README.md](../tcd/README.md).
+Each feature of urfd-ng with its settings in `urfd.ini`. [config/urfd.ini](../config/urfd.ini) is a short one to start with, [config/urfd.full.ini](../config/urfd.full.ini) lists every key to copy from (`setup.sh` puts it beside your `urfd.ini`); `inicheck` checks a file (see the [README](../README.md#inicheck)). The transcoder's `tcd.ini` is described in [tcd/README.md](../tcd/README.md).
 
 - [Basics](#basics), [transmission time limit](#transmission-time-limit)
 - [XLX directory registration (CallingHome)](#xlx-directory-registration-callinghome), [Ham-DHT](#ham-dht), [APRS-IS](#aprs-is)
@@ -16,6 +16,13 @@ Each feature of urfd-ng with its settings in `urfd.ini`. The commented template 
 
 ## Basics
 
+`urfd.ini` only needs `[Names]` with `Callsign` and `DashboardUrl`, and `[Modules]` with `Modules`. Everything else has a default: the usual ports, the lists and ID databases beside `urfd.ini`, the protocols as in [enabled protocols](#enabled-protocols).
+
+- A line is `Key = value`; section and key names are case-sensitive. A module is a letter, a list of modules letters without separators.
+- **Comments**: `#` or `;` at the start of a line, or `#` with a space before or after it behind a value. A `#` inside a value belongs to it (`Password = ab#cd`); a value cannot start with one. There are no quotes.
+- **Switches**: `true`, `yes`, `on` or `1`, and `false`, `no`, `off` or `0`.
+- **Checks**: `inicheck -q urfd.ini`, and urfd at its start, name the line of what is wrong. Errors stop urfd; warnings do not, such as an unknown key, a key or section that is there twice (the last value counts), two protocols on one port, or the `changeme` of the examples as a password.
+
 ### Names and modules
 
 ```ini
@@ -25,11 +32,11 @@ SysopEmail = me@example.com    # shown in the dashboard's footer
 Country = DE
 Sponsor = My Club
 DashboardUrl = https://my-reflector.example.com   # required
-Bootstrap = xrf757.openquad.net  # required with the DHT on: a nearby reflector to join it
+Bootstrap = xrf757.openquad.net  # a nearby reflector to join the DHT, default this one
 
 [Modules]
 Modules = ADFRSZ               # up to 26 modules, A-Z
-DescriptionA = All Modes       # shown in the dashboard
+DescriptionA = All Modes       # shown in the dashboard, default Module A
 TGD = 262                      # module talkgroups, see below
 TGF = 26363
 ```
@@ -40,9 +47,9 @@ TGF = 26363
 
 ```ini
 [Transcoder]
-Port = 10100                   # 0 = no transcoder
+Port = 10100                   # default; 0, or no [Transcoder] at all = no transcoder
 BindingAddress = 127.0.0.1     # 0.0.0.0 for a tcd on another host
-Modules = auto                 # or the letters of the transcoded modules
+Modules = auto                 # default; or the letters of the transcoded modules
 # Password =                   # the same as Password in tcd.ini, for a tcd on another host
 ```
 
@@ -54,7 +61,7 @@ One tcd can also transcode for several reflectors, each with a `Reflector` line 
 
 ### Enabled protocols
 
-Every protocol can be switched on or off. Without `Enable`, DCS, DExtra, DPlus, DMRPlus, M17, YSF and URF are on (NXDN and P25 when they have a `Port`); MMDVM, OpenBridge, SvxReflector, SVXServer, Echo, Admin and the client connectors are off; XLXPeer, G3 and USRP need the line. A disabled protocol needs no `Port`.
+Every protocol can be switched on or off. Without `Enable`, DCS, DExtra, DPlus, DMRPlus, M17, YSF and URF are on (NXDN and P25 when they have a `Port`), everything else is off; a section with settings but no `Enable = true` gets a note in the log. `Port` may be left out, the default is the one in [config/urfd.full.ini](../config/urfd.full.ini).
 
 ```ini
 [DPlus]
@@ -95,7 +102,7 @@ The DMR ID, NXDN ID and YSF TX/RX databases give callsigns, names and frequencie
 
 ```ini
 [DMR ID DB]
-Mode = http
+Mode = both                    # http, file or both (default)
 FilePath = /usr/local/etc/urfd/dmrid.dat
 # comma separated: the first is primary, the rest are tried in order
 URL = https://radioid.net/static/user.csv, http://www.pistar.uk/downloads/DMRIds.dat, http://xlxapi.rlx.lu/api/exportdmr.php
@@ -118,7 +125,7 @@ InterlinkPath = /usr/local/etc/urfd/urfd.interlink
 G3TerminalPath = /usr/local/etc/urfd/urfd.terminal
 ```
 
-Where urfd keeps its PID and finds its lists. White-, blacklist and interlink are read again on SIGHUP and within 30 s after the file changes, the G3 terminal file when it changes. A deleted file keeps its list until a restart. A new path of these three counts on SIGHUP once its file is there, the PID and G3 terminal paths need a restart.
+Where urfd keeps its PID and finds its lists; without a path they are beside `urfd.ini`. White-, blacklist and interlink are read again on SIGHUP and within 30 s after the file changes, the G3 terminal file when it changes. A deleted file keeps its list until a restart. A new path of these three counts on SIGHUP once its file is there, the PID and G3 terminal paths need a restart.
 
 ### White- and blacklist
 

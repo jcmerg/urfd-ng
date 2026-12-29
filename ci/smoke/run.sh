@@ -34,7 +34,7 @@ config() {
         -e "s/^Mode = http/Mode = file/" \
         -e "s|/usr/local/etc/urfd/|$d/|" \
         -e "s|^PidPath = .*|PidPath = $d/urfd.pid|" \
-        "$HERE/../../config/urfd.ini" > "$d/urfd.ini"
+        "$HERE/../../config/urfd.full.ini" > "$d/urfd.ini"
     printf '\n[DHT]\nEnable = false\n\n[MMDVM]\nEnable = true\nPort = 62030\nRequireAuth = false\nTG9 = A,TS2\n' >> "$d/urfd.ini"
     # hotspots of stress.py: 2629000-2629099
     for i in $(seq 0 99); do

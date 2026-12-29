@@ -130,7 +130,7 @@ The update keeps your configuration. It pulls the new version, rebuilds and rest
 
 | File | What's in it |
 |---|---|
-| `/opt/urfd/config/urfd.ini` | Reflector: modules, protocols, XLX directory registration, BrandMeister connection, D-Star and YSF links, interlinks, and the dashboard (`[Dashboard]`: banner text, IP privacy; `[Admin]`: admin page). Every setting is explained in the file |
+| `/opt/urfd/config/urfd.ini` | Reflector: modules, protocols, XLX directory registration, BrandMeister connection, D-Star and YSF links, interlinks, and the dashboard (`[Dashboard]`: banner text, IP privacy; `[Admin]`: admin page). Only what differs from the defaults is in there; every setting to copy from is in `urfd.full.ini` beside it |
 | `/opt/urfd/config/urfd.interlink` | Links to other reflectors |
 | `/opt/urfd/config/urfd.blacklist`, `urfd.whitelist` | Callsigns that may or may not link |
 | `/opt/urfd/tcd/tcd.ini` (natively `/usr/local/etc/tcd.ini`) | Transcoder: reflector address, modules, AMBE serial numbers, codec plugins (`CodecPlugin`) and which vocoder new streams get (`CodecDStar`, `CodecDMR`; switchable at run time in the transcoder monitor), audio levels |

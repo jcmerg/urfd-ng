@@ -2,7 +2,7 @@
 
 [English](CONFIGURATION.md) | **Deutsch**
 
-Jede Funktion von urfd-ng mit ihren Einstellungen in der `urfd.ini`. Die kommentierte Vorlage [config/urfd.ini](../config/urfd.ini) führt jeden Schlüssel auf; `inicheck` prüft eine Datei (siehe [README](../README.de.md#inicheck)). Die `tcd.ini` des Transcoders beschreibt [tcd/README.de.md](../tcd/README.de.md).
+Jede Funktion von urfd-ng mit ihren Einstellungen in der `urfd.ini`. [config/urfd.ini](../config/urfd.ini) ist eine kurze für den Anfang, [config/urfd.full.ini](../config/urfd.full.ini) führt jeden Schlüssel zum Herauskopieren auf (`setup.sh` legt sie neben die eigene `urfd.ini`); `inicheck` prüft eine Datei (siehe [README](../README.de.md#inicheck)). Die `tcd.ini` des Transcoders beschreibt [tcd/README.de.md](../tcd/README.de.md).
 
 - [Grundlagen](#grundlagen), [Begrenzung der Sendezeit](#begrenzung-der-sendezeit)
 - [XLX-Verzeichnis (CallingHome)](#xlx-verzeichnis-callinghome), [Ham-DHT](#ham-dht), [APRS-IS](#aprs-is)
@@ -16,6 +16,13 @@ Jede Funktion von urfd-ng mit ihren Einstellungen in der `urfd.ini`. Die komment
 
 ## Grundlagen
 
+Die `urfd.ini` braucht nur `[Names]` mit `Callsign` und `DashboardUrl` und `[Modules]` mit `Modules`. Alles andere hat einen Standard: die üblichen Ports, die Listen und ID-Datenbanken neben der `urfd.ini`, die Protokolle wie unter `Enable` beschrieben.
+
+- Eine Zeile ist `Schlüssel = Wert`; bei Abschnitten und Schlüsseln zählt Groß- und Kleinschreibung. Ein Modul ist ein Buchstabe, eine Modulliste Buchstaben ohne Trennzeichen.
+- **Kommentare**: `#` oder `;` am Zeilenanfang, oder hinter einem Wert `#` mit einem Leerzeichen davor oder danach. Ein `#` im Wert gehört dazu (`Password = ab#cd`); ein Wert kann nicht damit anfangen. Anführungszeichen gibt es nicht.
+- **Schalter**: `true`, `yes`, `on` oder `1`, und `false`, `no`, `off` oder `0`.
+- **Prüfung**: `inicheck -q urfd.ini` und urfd beim Start nennen die Zeile, in der etwas nicht stimmt. Fehler halten urfd an, Warnungen nicht, etwa ein unbekannter Schlüssel, ein doppelter Schlüssel oder Abschnitt (der letzte Wert zählt), zwei Protokolle auf einem Port oder das `changeme` der Beispiele als Passwort.
+
 ### Namen und Module
 
 ```ini
@@ -25,11 +32,11 @@ SysopEmail = me@example.com    # shown in the dashboard's footer
 Country = DE
 Sponsor = My Club
 DashboardUrl = https://my-reflector.example.com   # required
-Bootstrap = xrf757.openquad.net  # required with the DHT on: a nearby reflector to join it
+Bootstrap = xrf757.openquad.net  # a nearby reflector to join the DHT, default this one
 
 [Modules]
 Modules = ADFRSZ               # up to 26 modules, A-Z
-DescriptionA = All Modes       # shown in the dashboard
+DescriptionA = All Modes       # shown in the dashboard, default Module A
 TGD = 262                      # module talkgroups, see below
 TGF = 26363
 ```
@@ -40,9 +47,9 @@ TGF = 26363
 
 ```ini
 [Transcoder]
-Port = 10100                   # 0 = no transcoder
+Port = 10100                   # default; 0, or no [Transcoder] at all = no transcoder
 BindingAddress = 127.0.0.1     # 0.0.0.0 for a tcd on another host
-Modules = auto                 # or the letters of the transcoded modules
+Modules = auto                 # default; or the letters of the transcoded modules
 # Password =                   # the same as Password in tcd.ini, for a tcd on another host
 ```
 
@@ -54,7 +61,7 @@ Ein tcd kann auch für mehrere Reflektoren transcodieren, jeder mit einer `Refle
 
 ### Eingeschaltete Protokolle
 
-Jedes Protokoll lässt sich ein- und ausschalten. Ohne `Enable` sind DCS, DExtra, DPlus, DMRPlus, M17, YSF und URF an (NXDN und P25, wenn sie einen `Port` haben); MMDVM, OpenBridge, SvxReflector, SVXServer, Echo, Admin und die Client-Anbindungen sind aus; XLXPeer, G3 und USRP brauchen die Zeile. Ein abgeschaltetes Protokoll braucht keinen `Port`.
+Jedes Protokoll lässt sich ein- und ausschalten. Ohne `Enable` sind DCS, DExtra, DPlus, DMRPlus, M17, YSF und URF an (NXDN und P25, wenn sie einen `Port` haben), alles andere ist aus; ein Abschnitt mit Einstellungen, aber ohne `Enable = true` bekommt einen Hinweis im Log. `Port` darf fehlen, der Standard ist der in [config/urfd.full.ini](../config/urfd.full.ini).
 
 ```ini
 [DPlus]
@@ -95,7 +102,7 @@ Die DMR-ID-, NXDN-ID- und YSF-TX/RX-Datenbanken liefern Rufzeichen, Namen und Fr
 
 ```ini
 [DMR ID DB]
-Mode = http
+Mode = both                    # http, file or both (default)
 FilePath = /usr/local/etc/urfd/dmrid.dat
 # comma separated: the first is primary, the rest are tried in order
 URL = https://radioid.net/static/user.csv, http://www.pistar.uk/downloads/DMRIds.dat, http://xlxapi.rlx.lu/api/exportdmr.php
@@ -118,7 +125,7 @@ InterlinkPath = /usr/local/etc/urfd/urfd.interlink
 G3TerminalPath = /usr/local/etc/urfd/urfd.terminal
 ```
 
-Wo urfd seine PID ablegt und seine Listen findet. White-, Blacklist und Interlink werden per SIGHUP und spätestens 30 s nach einer Änderung der Datei neu gelesen, die G3-Terminaldatei, wenn sie sich ändert. Eine gelöschte Datei behält ihre Liste bis zum Neustart. Ein neuer Pfad dieser drei gilt per SIGHUP, sobald seine Datei da ist, die Pfade für PID und G3-Terminaldatei brauchen einen Neustart.
+Wo urfd seine PID ablegt und seine Listen findet; ohne Pfad liegen sie neben der `urfd.ini`. White-, Blacklist und Interlink werden per SIGHUP und spätestens 30 s nach einer Änderung der Datei neu gelesen, die G3-Terminaldatei, wenn sie sich ändert. Eine gelöschte Datei behält ihre Liste bis zum Neustart. Ein neuer Pfad dieser drei gilt per SIGHUP, sobald seine Datei da ist, die Pfade für PID und G3-Terminaldatei brauchen einen Neustart.
 
 ### White- und Blacklist
 

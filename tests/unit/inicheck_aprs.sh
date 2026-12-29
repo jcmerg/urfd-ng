@@ -2,7 +2,7 @@
 # The [APRS] Numbers and the stations' settings as inicheck reads them.
 # usage: inicheck_aprs.sh [path of inicheck]
 INICHECK=${1:-../../reflector/inicheck}
-EXAMPLE=../../config/urfd.ini
+EXAMPLE=../../config/urfd.full.ini
 TMP=$(mktemp -d) || exit 1
 trap 'rm -rf "$TMP"' EXIT
 fails=0

@@ -88,6 +88,7 @@ if [ ! -f "$CFG_DIR/urfd.ini" ]; then
     cp "$REPO_DIR/config/urfd.ini" "$CFG_DIR/urfd.ini"
     chmod 600 "$CFG_DIR/urfd.ini"   # holds the admin, hotspot and BrandMeister passwords
 fi
+cp "$REPO_DIR/config/urfd.full.ini" "$CFG_DIR/urfd.full.ini"   # every setting, to copy from
 for f in urfd.interlink urfd.whitelist urfd.blacklist urfd.terminal; do
     [ -f "$CFG_DIR/$f" ] || cp "$REPO_DIR/config/$f" "$CFG_DIR/$f"
 done

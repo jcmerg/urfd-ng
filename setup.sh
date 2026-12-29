@@ -364,11 +364,17 @@ built_codec_plugins() {
 # configuration
 # ---------------------------------------------------------------------------
 
+# every setting with its default beside urfd.ini, to copy from; urfd does not read it
+copy_full_ini() {
+    cp "$REPO_DIR/config/urfd.full.ini" "$CFG_DIR/urfd.full.ini"
+}
+
 write_urfd_config() {
     info "Writing the reflector configuration to $CFG_DIR"
     mkdir -p "$CFG_DIR"
     local ini="$CFG_DIR/urfd.ini"
     cp "$REPO_DIR/config/urfd.ini" "$ini"
+    copy_full_ini
     for f in urfd.interlink urfd.whitelist urfd.blacklist urfd.terminal; do
         [ -f "$CFG_DIR/$f" ] || cp "$REPO_DIR/config/$f" "$CFG_DIR/$f"
     done
@@ -409,9 +415,9 @@ write_urfd_config() {
         set_ini "$ini" Echo Enable false
     fi
 
-    set_ini "$ini" YSF RegistrationID "$((RANDOM % 90000 + 10000))"
-    set_ini "$ini" YSF RegistrationName "$COUNTRY $CALLSIGN"
-    set_ini "$ini" YSF RegistrationDescription "URF Reflector"
+    # where YSF, P25 and NXDN hotspots land
+    local s
+    for s in YSF P25 NXDN; do set_ini "$ini" "$s" AutoLinkModule "${MODULES:0:1}"; done
 
     if [ -n "$ADMIN_PASSWORD" ]; then
         set_ini "$ini" Admin Enable true
@@ -420,32 +426,14 @@ write_urfd_config() {
         set_ini "$ini" Dashboard Admin true
     fi
 
-    # the dashboard reads everything from here (loopback, nginx passes /ws)
-    set_ini "$ini" WebSocket Enable true
-
-    # paths inside the container
-    local c=/usr/local/etc/urfd
-    set_ini "$ini" "DMR ID DB" Mode both
-    set_ini "$ini" "DMR ID DB" FilePath "$c/dmrid.dat"
-    set_ini "$ini" "NXDN ID DB" Mode both
-    set_ini "$ini" "NXDN ID DB" FilePath "$c/nxdn.dat"
-    set_ini "$ini" "YSF TX/RX DB" Mode both
-    set_ini "$ini" "YSF TX/RX DB" FilePath "$c/ysfnode.dat"
-    set_ini "$ini" Files PidPath /var/run/xlxd.pid
-    set_ini "$ini" Files WhitelistPath "$c/urfd.whitelist"
-    set_ini "$ini" Files BlacklistPath "$c/urfd.blacklist"
-    set_ini "$ini" Files InterlinkPath "$c/urfd.interlink"
-    set_ini "$ini" Files G3TerminalPath "$c/urfd.terminal"
-
     # the reflector registers itself in the XLX directory ([CallingHome] in urfd.ini)
     if [ "$CALLHOME" = true ]; then
         set_ini "$ini" CallingHome Enable true
         set_ini "$ini" CallingHome Country "$CH_COUNTRY"
         set_ini "$ini" CallingHome Comment "${CH_COMMENT:0:100}"
     fi
-    # private calls between stations ([Private] in urfd.ini); the template has the section commented out
+    # private calls between stations ([Private] in urfd.ini)
     if [ "$PRIVATE" = true ]; then
-        sed -i 's/^# \[Private\]$/[Private]/' "$ini"
         set_ini "$ini" Private Enable true
     fi
     secure_files
@@ -727,17 +715,14 @@ PY
 migrate_websocket() {
     local ini="$CFG_DIR/urfd.ini"
     [ -f "$ini" ] || return 0
-    if ! grep -q '^\[WebSocket\]' "$ini"; then
-        info "Enabling the WebSocket for the dashboard ([WebSocket] in urfd.ini)"
-        set_ini "$ini" WebSocket Enable true
-        set_ini "$ini" WebSocket Port 10102
-    elif python3 - "$ini" <<'PY'
+    # (without the section it is on)
+    if python3 - "$ini" <<'PY'
 import re, sys
 s = open(sys.argv[1]).read()
 m = re.search(r'^\[WebSocket\]\s*$(.*?)(?=^\[|\Z)', s, re.M | re.S)
 e = re.search(r'^\s*Enable\s*=\s*(\S+)', m.group(1), re.M) if m else None
-# urfd takes only t, T or 1 as true
-sys.exit(0 if not e or e.group(1)[0] not in 'tT1' else 1)
+# as urfd reads it
+sys.exit(0 if e and not re.match(r'(t|1|y$|yes$|on$)', e.group(1), re.I) else 1)
 PY
     then
         info "Enabling the WebSocket, the dashboard reads everything from it ([WebSocket] Enable in urfd.ini)"
@@ -844,6 +829,7 @@ Put the changes aside and run the update again:
         migrate_callinghome
         migrate_websocket
         migrate_dashboard
+        copy_full_ini
         secure_files
     fi
     if [ "$have_urfd" = true ] || [ "$TCD_DOCKER" = true ]; then

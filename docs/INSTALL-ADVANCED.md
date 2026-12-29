@@ -26,7 +26,7 @@ This guide is for people who know their way around Linux and want to set things 
 
 Requirements: Debian 12, Ubuntu 22.04 or newer, or Raspberry Pi OS; x86_64, arm64 or armhf. The ports to open are listed in [INSTALL.md](INSTALL.md#ports).
 
-The templates in [`config/`](../config/) explain every key. Before starting, check `urfd.ini` with `inicheck -q urfd.ini`: it prints warnings and errors and fails on errors.
+The templates in [`config/`](../config/) are commented; `urfd.ini` is short, `urfd.full.ini` has every key. Before starting, check `urfd.ini` with `inicheck -q urfd.ini`: it prints warnings and errors and fails on errors.
 
 ## What gets built
 
@@ -72,7 +72,7 @@ The image is built from the checkout; configuration and state stay outside it in
 git clone https://github.com/jcmerg/urfd-ng.git urfd
 cd urfd
 
-# configuration; the paths in the template are already the ones inside the container
+# configuration
 sudo mkdir -p /opt/urfd/config
 sudo cp config/urfd.ini config/urfd.interlink config/urfd.whitelist config/urfd.blacklist config/urfd.terminal /opt/urfd/config/
 
@@ -80,7 +80,7 @@ sudo cp config/urfd.ini config/urfd.interlink config/urfd.whitelist config/urfd.
 sudo chmod 600 /opt/urfd/config/urfd.ini
 ```
 
-Edit `/opt/urfd/config/urfd.ini` (at least `[Names]`, `[IP Addresses]`, `[Modules]`, `[Transcoder]`, and `[Dashboard]` for the dashboard), then build and start:
+Edit `/opt/urfd/config/urfd.ini` (at least `[Names]`, `[Modules]` and `[Transcoder]`), then build and start:
 
 ```bash
 sudo docker/build.sh start     # or: cd docker && sudo docker compose build && sudo docker compose up -d
@@ -176,4 +176,4 @@ cd ~/urfd && git pull
 | Dashboard by hand | `sudo cp -r ~/urfd/dashboard/. /var/www/urfd-dashboard/` (its settings are in `urfd.ini`) |
 | `tcd/build.sh` | `sudo bash tcd/build.sh` (restarts a running tcd) |
 
-New keys show up in the templates in `config/` and `tcd/config/`; `inicheck -q` shows what is missing or wrong in `urfd.ini`.
+New keys show up in `config/urfd.full.ini` and `tcd/config/`; `inicheck -q` shows what is missing or wrong in `urfd.ini`.

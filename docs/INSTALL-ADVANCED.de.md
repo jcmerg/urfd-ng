@@ -26,7 +26,7 @@ Diese Anleitung ist für alle, die sich mit Linux auskennen und selbst einrichte
 
 Voraussetzungen: Debian 12, Ubuntu 22.04 oder neuer oder Raspberry Pi OS; x86_64, arm64 oder armhf. Die zu öffnenden Ports stehen in [INSTALL.de.md](INSTALL.de.md#ports).
 
-Die Vorlagen in [`config/`](../config/) erklären jeden Schlüssel. Vor dem Start `urfd.ini` mit `inicheck -q urfd.ini` prüfen: Es zeigt Warnungen und Fehler und endet bei Fehlern mit einem Fehlercode.
+Die Vorlagen in [`config/`](../config/) sind kommentiert; `urfd.ini` ist kurz, `urfd.full.ini` hat jeden Schlüssel. Vor dem Start `urfd.ini` mit `inicheck -q urfd.ini` prüfen: Es zeigt Warnungen und Fehler und endet bei Fehlern mit einem Fehlercode.
 
 ## Was gebaut wird
 
@@ -72,7 +72,7 @@ Das Image wird aus dem Checkout gebaut; Konfiguration und Zustand liegen außerh
 git clone https://github.com/jcmerg/urfd-ng.git urfd
 cd urfd
 
-# Konfiguration; die Pfade in der Vorlage sind schon die im Container
+# Konfiguration
 sudo mkdir -p /opt/urfd/config
 sudo cp config/urfd.ini config/urfd.interlink config/urfd.whitelist config/urfd.blacklist config/urfd.terminal /opt/urfd/config/
 
@@ -80,7 +80,7 @@ sudo cp config/urfd.ini config/urfd.interlink config/urfd.whitelist config/urfd.
 sudo chmod 600 /opt/urfd/config/urfd.ini
 ```
 
-`/opt/urfd/config/urfd.ini` anpassen (mindestens `[Names]`, `[IP Addresses]`, `[Modules]`, `[Transcoder]`, und `[Dashboard]` für das Dashboard), dann bauen und starten:
+`/opt/urfd/config/urfd.ini` anpassen (mindestens `[Names]`, `[Modules]` und `[Transcoder]`), dann bauen und starten:
 
 ```bash
 sudo docker/build.sh start     # oder: cd docker && sudo docker compose build && sudo docker compose up -d
@@ -176,4 +176,4 @@ cd ~/urfd && git pull
 | Dashboard von Hand | `sudo cp -r ~/urfd/dashboard/. /var/www/urfd-dashboard/` (seine Einstellungen stehen in `urfd.ini`) |
 | `tcd/build.sh` | `sudo bash tcd/build.sh` (startet einen laufenden tcd neu) |
 
-Neue Schlüssel erscheinen in den Vorlagen in `config/` und `tcd/config/`; `inicheck -q` zeigt, was in `urfd.ini` fehlt oder falsch ist.
+Neue Schlüssel erscheinen in `config/urfd.full.ini` und `tcd/config/`; `inicheck -q` zeigt, was in `urfd.ini` fehlt oder falsch ist.

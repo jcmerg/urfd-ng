@@ -15,6 +15,7 @@
 #include <fcntl.h>
 #include <cmath>
 
+#include "IniLine.h"
 #include "G711.h"
 #include "MonitorServer.h"
 #include "TcdStats.h"
@@ -1383,10 +1384,7 @@ static std::string CommentedKey(const std::string &line)
 // the value of a line of tcd.ini, without a comment after it
 static std::string IniValue(const std::string &line)
 {
-	auto v = line.substr(line.find('=') + 1);
-	v = v.substr(0, v.find('#'));
-	const auto b = v.find_first_not_of(" \t\r"), e = v.find_last_not_of(" \t\r");
-	return b == std::string::npos ? "" : v.substr(b, e - b + 1);
+	return IniValueOf(line.substr(line.find('=') + 1));
 }
 
 bool CMonitorServer::SaveConfig(const std::string &ini_path)

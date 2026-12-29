@@ -24,6 +24,7 @@
 #include <iostream>
 #include <sstream>
 
+#include "IniLine.h"
 #include "ListFile.h"
 
 bool ReadWholeFile(const std::string &path, std::string &content)
@@ -141,7 +142,11 @@ bool ReadIniLines(const std::string &path, std::vector<std::string> &lines)
 	std::istringstream in(content);
 	std::string line;
 	while ( std::getline(in, line) )
+	{
+		if ( lines.empty() )
+			DropBom(line);
 		lines.push_back(line);
+	}
 	return true;
 }
 

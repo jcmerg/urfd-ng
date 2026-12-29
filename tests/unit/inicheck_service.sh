@@ -2,7 +2,7 @@
 # The [Service.<id>] sections as inicheck reads them: collisions, what they need elsewhere, the token.
 # usage: inicheck_service.sh [path of inicheck]
 INICHECK=${1:-../../reflector/inicheck}
-EXAMPLE=../../config/urfd.ini
+EXAMPLE=../../config/urfd.full.ini
 TMP=$(mktemp -d) || exit 1
 trap 'rm -rf "$TMP"' EXIT
 fails=0
