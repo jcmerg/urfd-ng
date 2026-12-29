@@ -572,6 +572,7 @@ void CCodecStream::Task(void)
 				continue;
 			}
 			Frame->SetTCParams(m_uiTotalPackets++, m_CSModule, m_eCodecOut);
+			m_eCodecIn = Frame->GetCodecPacket()->codec_in;	// a header knows PCM only as usrp
 		}
 
 		Frame->m_rtTimer.start();

@@ -1133,7 +1133,7 @@ void CDmrPrivateProtocol::OnGroupData(const CBuffer &Buffer, const CIp &Ip, uint
 		text = { log.from, GroupTextModule(*client, slot, log.to.dmrid), read.utf8, SDmrFormat(format, read.radioPort, read.port), client };
 		const char *no = nullptr;
 		if ( ' ' == text.module )
-			no = "the hotspot is not on a module with this talkgroup";
+			no = "the hotspot or repeater is not on a module with this talkgroup";
 		else if ( EDmrDataError::manufacturer == error )
 			no = "encrypted";
 		else if ( EDmrDataError::crc == error || EDmrDataError::incomplete == error )
@@ -1467,7 +1467,10 @@ void CDmrPrivateProtocol::CheckAprs(void)
 		auto &r = m_AprsRadios[i];
 		const auto *old = FindExchange(r.client, r.slot, r.radio, r.station);
 		if ( old && old->IsActive() )
+		{
+			g_Reflector.GetAprs().NextMessage(this, r.radio, r.station, false);	// one that comes now waits for it
 			continue;
+		}
 		if ( const auto message = g_Reflector.GetAprs().NextMessage(this, r.radio, r.station, free[i]) )
 		{
 			SPrivateLog log { "Private message", "APRS", { r.station, "" }, { r.radio, "" } };

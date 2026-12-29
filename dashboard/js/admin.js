@@ -750,7 +750,7 @@ function refreshTCStats() {
     adminPost('tc_stats', {}, function (resp) {
         var body = tbody('tc-table-body');
         if (resp.status === 'ok' && resp.modules) {
-            var codecNames = { 0: '-', 1: 'D-Star', 2: 'DMR', 3: 'Codec2/1600', 4: 'Codec2/3200', 5: 'P25', 6: 'USRP/PCM', 7: 'SVX/OPUS' };
+            var codecNames = { 0: '-', 1: 'D-Star', 2: 'DMR', 3: 'Codec2/1600', 4: 'Codec2/3200', 5: 'P25', 6: 'USRP/PCM', 7: 'SVX/OPUS', 8: 'PCM' };
             resp.modules.forEach(function (m) {
                 var connLabel = m.connected ? '<span class="state-ok">connected</span>' : '<span class="state-bad">disconnected</span>';
                 var streamLabel = m.streaming ? '<span class="txtag">TX</span> ' + esc(m.user || '?') : '<span class="muted">idle</span>';

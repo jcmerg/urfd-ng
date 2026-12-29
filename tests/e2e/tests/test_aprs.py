@@ -91,12 +91,12 @@ def dmr_gps(dmrid, module, repeater_id=None, gps=GPS, seconds=3.0):
 
 
 def positions(srv, start=0):
-    """The stations' packets from line 'start' on: no login, no object of the reflector."""
-    return [line for line in srv.lines()[start:] if not line.startswith(("user ", OBJECT_SRC))]
+    """The stations' packets from line 'start' on: no login, no filter, no object of the reflector."""
+    return [line for line in srv.lines()[start:] if not line.startswith(("user ", "#", OBJECT_SRC))]
 
 
 def wait_position(srv, start, timeout=10.0):
-    return srv.wait_for(lambda l: not l.startswith(("user ", OBJECT_SRC)), timeout, start)
+    return srv.wait_for(lambda l: not l.startswith(("user ", "#", OBJECT_SRC)), timeout, start)
 
 
 def dstar_gps(call, module, lines, host=HOST, seconds=3.0):

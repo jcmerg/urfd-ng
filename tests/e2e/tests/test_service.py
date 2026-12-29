@@ -790,7 +790,12 @@ def test_announce(network):
             service("rundspruch") as s, service("studio") as studio:
         assert {(m["module"], m["free"]) for m in (s.wait("module_free") for _ in range(4))} == {(x, True) for x in "ABEZ"}
         network.start_capture()
-        m = s.announce("A", pcm, ref=5)
+        answer = []
+        t = background(lambda: answer.append(s.announce("A", pcm, ref=5)))
+        time.sleep(1.5)
+        assert source_codec("A") == 8       # PCM, clean
+        t.join()
+        m = answer[0]
         assert m == {"type": "announce_state", "ref": 5, "module": "A", "state": "up", "call": m["call"]}
         assert s.wait("module_free") == {"type": "module_free", "module": "A", "free": False}
         assert s.wait("announce_state") == {"type": "announce_state", "call": m["call"], "module": "A", "state": "ended"}
@@ -825,6 +830,28 @@ def test_announce(network):
         assert len(node.stop_capture().streams) == 1
         heard(m17)
         assert not studio.wait("module_start", 0.5)
+
+
+def source_codec(module):
+    return next(m.get("codec_in") for m in Admin(HOST).cmd("tc_stats")["modules"] if m["module"] == module)
+
+
+@ambe
+def test_announce_analog():
+    """"analog": true is a recording of FM: USRP for tcd; else PCM. Anything but true or false is an error."""
+    m17 = M17Client(HOST, callsign="DL1GGG", module="B")
+    with on_module(m17), service("rundspruch") as s:
+        for fields, codec in (({"analog": True}, 6), ({"analog": False}, 8)):
+            free(s, "B")
+            t = background(lambda: s.announce("B", speech(2), **fields))
+            time.sleep(1.5)
+            assert source_codec("B") == codec
+            t.join()
+            heard(m17)
+        free(s, "B")
+        s.send({"type": "announce_start", "ref": 9, "module": "B", "analog": "yes"})
+        assert s.wait("error"), s.messages
+        assert not s.wait("announce_state", 0.5, state="up")
 
 
 def test_announce_ends():

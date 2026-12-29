@@ -242,6 +242,7 @@ const uint8_t *CDvFramePacket::GetCodecData(ECodecType type) const
 		return m_TCPack.p25;
 	case ECodecType::usrp:
 	case ECodecType::svx:
+	case ECodecType::pcm:
 		return (uint8_t*)m_TCPack.usrp;
 	default:
 		return nullptr;

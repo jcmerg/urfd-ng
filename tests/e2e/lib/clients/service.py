@@ -89,9 +89,9 @@ class ServiceClient:
             time.sleep(max(0.0, t0 + n * 0.02 - ahead - time.monotonic()))
             self.send_audio(call, pcm[n * 160:(n + 1) * 160])
 
-    def announce(self, module, pcm=None, ref=1, end=True, timeout=5.0):
+    def announce(self, module, pcm=None, ref=1, end=True, timeout=5.0, **fields):
         """announce_start, and when it is up all of pcm in real time; the answer."""
-        self.send({"type": "announce_start", "ref": ref, "module": module})
+        self.send({"type": "announce_start", "ref": ref, "module": module, **fields})
         m = self.wait("announce_state", timeout, ref=ref)
         if m and m["state"] == "up" and pcm is not None:
             self._audio(m["call"], pcm, 1.0)

@@ -155,12 +155,12 @@ class Service:
         self.ws.send(json.dumps({"type": "talk_start", "call": call}))
         self.playing[call] = [pcm, 0, time.monotonic(), "talk_end"]
 
-    def announce(self, module, pcm):
+    def announce(self, module, pcm, analog=False):
         """Transmits pcm (as in play) on a module of ours, once urfd says "up". Gives the ref for
-        on_announce_state."""
+        on_announce_state. analog: a recording of FM, tcd takes its noise away."""
         self.ref += 1
         self.announcing[self.ref] = pcm + bytes(-len(pcm) % FRAME)
-        self.ws.send(json.dumps({"type": "announce_start", "ref": self.ref, "module": module}))
+        self.ws.send(json.dumps({"type": "announce_start", "ref": self.ref, "module": module, "analog": analog}))
         return self.ref
 
     def end_announcement(self, call):

@@ -1,6 +1,7 @@
 // MonitorServer — HTTP dashboard + WebSocket live stats + TCP stats socket
 
 #include <iostream>
+#include <iterator>
 #include <sstream>
 #include <fstream>
 #include <vector>
@@ -101,12 +102,12 @@ void CMonitorServer::Stop()
 // HTTP + WebSocket thread (libwebsockets)
 
 static const char *s_codec_names[] = {
-	"none", "D-Star", "DMR/YSF", "Codec2 1600", "Codec2 3200", "IMBE (P25, YSF VW)", "USRP", "SVX"
+	"none", "D-Star", "DMR/YSF", "Codec2 1600", "Codec2 3200", "IMBE (P25, YSF VW)", "USRP", "SVX", "PCM"
 };
 
 static const char *codec_name(uint8_t c)
 {
-	return (c < 8) ? s_codec_names[c] : "unknown";
+	return (c < std::size(s_codec_names)) ? s_codec_names[c] : "unknown";
 }
 
 // the codecs a stream's frames are coded into directly (ModuleStats::direct), as the monitor names them
