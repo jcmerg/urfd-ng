@@ -52,6 +52,9 @@ urfd runs dual-stack (IPv4 + IPv6) and peers with other URF, XLX, DCS and M17 re
 - Static dashboard with live updates over a WebSocket, light and dark theme, admin page
 - Admin socket for scripts, SIGHUP reload of mappings and lists, `inicheck` for `urfd.ini`
 - Module access per protocol, protocol blocking, logins from a credential database
+- Rules who may listen and talk, by person, mode, module and time, also from a database ([docs/ACCESS.md](docs/ACCESS.md))
+- Services: your own programs answer texts and calls, transmit bulletins or decide who gets in, with examples in Python ([docs/SERVICES.md](docs/SERVICES.md))
+- Positions to APRS-IS, from calls and from DMR radios that send them as data ([docs/CONFIGURATION.md](docs/CONFIGURATION.md#aprs-is))
 - Private calls between two stations, DMR hotspots and M17 (off by default, [docs/CONFIGURATION.md](docs/CONFIGURATION.md#private-calls))
 - Registration in the XLX directory, so hotspot software lists the reflector
 
@@ -103,7 +106,7 @@ The templates in [`config/`](config/) list every key with a short note. **[docs/
 - D-Star: [client connectors](docs/CONFIGURATION.md#d-star-client-connectors-dcs-dextra-dplus), [slow data](docs/CONFIGURATION.md#d-star-slow-data-for-transcoded-streams)
 - [YSF](docs/CONFIGURATION.md#ysf), [M17](docs/CONFIGURATION.md#m17), [NXDN](docs/CONFIGURATION.md#nxdn)
 - SvxLink: [SvxReflector client](docs/CONFIGURATION.md#svxreflector-client), [SVXServer](docs/CONFIGURATION.md#svxserver); AllStar: [USRP](docs/CONFIGURATION.md#usrp-allstar)
-- [Private calls](docs/CONFIGURATION.md#private-calls), [blocking protocols](docs/CONFIGURATION.md#blocking-protocols), [interlinking](docs/CONFIGURATION.md#reflector-interlinking), [echo module](docs/CONFIGURATION.md#echo-module), [plugins](docs/CONFIGURATION.md#plugins)
+- [Private calls](docs/CONFIGURATION.md#private-calls), [services](docs/CONFIGURATION.md#services), [access rules](docs/CONFIGURATION.md#access-rules), [blocking protocols](docs/CONFIGURATION.md#blocking-protocols), [interlinking](docs/CONFIGURATION.md#reflector-interlinking), [echo module](docs/CONFIGURATION.md#echo-module), [plugins](docs/CONFIGURATION.md#plugins)
 - [Admin interface](docs/CONFIGURATION.md#admin-interface), [credential database](docs/CONFIGURATION.md#credential-database), [WebSocket](docs/CONFIGURATION.md#websocket), [dashboard](docs/CONFIGURATION.md#dashboard)
 - [What a SIGHUP reloads](docs/CONFIGURATION.md#sighup-configuration-reload)
 
@@ -141,7 +144,7 @@ Exit code 0 = OK, 1 = errors found. Warnings (missing optional fields) don't cau
 
 ### Admin page
 
-The dashboard's admin page (π in the footer, with `[Admin] Enable = true` and `[Dashboard] Admin = true`) manages talkgroups, D-Star and YSF links, MMDVM and SVX users, white- and blacklist, protocol blocks and reconnects at runtime, and shows the transcoder and the log. Scripts send the same commands as JSON over a TCP socket. See [Admin interface](docs/CONFIGURATION.md#admin-interface).
+The dashboard's admin page (π in the footer, with `[Admin] Enable = true` and `[Dashboard] Admin = true`) manages talkgroups, D-Star and YSF links, MMDVM and SVX users, white- and blacklist, protocol blocks and reconnects at runtime, and shows the services, the transcoder and the log. Scripts send the same commands as JSON over a TCP socket. See [Admin interface](docs/CONFIGURATION.md#admin-interface).
 
 <img src="docs/images/dashboard-admin.png" alt="Admin page with talkgroups and D-Star links">
 
@@ -196,7 +199,7 @@ Open ports are found by internet scanners within hours. urfd turns them away and
 
 With `IPv6Binding` the same ports over IPv6 (the IPv6 firewall has no port forwarding: allow them to the reflector's address).
 
-Local only, do not open: the admin socket (`[Admin] Port`, 10101) and the WebSocket (`[WebSocket] Port`, 10102, reached through the dashboard's `/ws`).
+Local only, do not open: the admin socket (`[Admin] Port`, 10101) and the WebSocket (`[WebSocket] Port`, 10102, reached through the dashboard's `/ws`; for [services](docs/SERVICES.md#another-host-tls-and-proxies) on another host use a VPN or a TLS proxy).
 
 Outgoing only, nothing to open: SvxReflector (to the SvxLink server's port, usually 5300), MMDVMClient (to the master, `MasterPort`), the DCS, DExtra, DPlus and YSF clients, and the call home to the XLX directory.
 
@@ -209,7 +212,9 @@ Outgoing only, nothing to open: SvxReflector (to the SvxLink server's port, usua
 | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Every feature with its `urfd.ini` settings |
 | [docs/AUDIO.md](docs/AUDIO.md) | What urfd does to voice streams, levels, and the measurements behind it |
 | [docs/WEBSOCKET.md](docs/WEBSOCKET.md) | The WebSocket's messages and requests |
-| [docs/CREDENTIALS.md](docs/CREDENTIALS.md) | The credential database |
+| [docs/SERVICES.md](docs/SERVICES.md), [docs/examples](docs/examples/README.md) | Your own programs on the reflector, with examples |
+| [docs/ACCESS.md](docs/ACCESS.md) | Rules who may listen and talk |
+| [docs/CREDENTIALS.md](docs/CREDENTIALS.md) | Logins from a database or a program |
 | [docs/PLUGINS.md](docs/PLUGINS.md) | How a plugin shows up on the admin page |
 | [tcd/README.md](tcd/README.md) | The transcoder |
 

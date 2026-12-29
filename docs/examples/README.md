@@ -2,7 +2,7 @@
 
 [Deutsch](README.de.md)
 
-Programs that connect to urfd as a service: a section `[Service.<name>]` in `urfd.ini` says what
+Programs that connect to urfd as a [service](../SERVICES.md): a section `[Service.<name>]` in `urfd.ini` says what
 each of them may do. They need Python 3.8 and the package websockets (`pip install websockets`). How to set
 one up stands at the top of its file.
 

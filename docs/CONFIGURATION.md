@@ -10,7 +10,7 @@ Each feature of urfd-ng with its settings in `urfd.ini`. The commented template 
 - D-Star: [client connectors](#d-star-client-connectors-dcs-dextra-dplus), [slow data](#d-star-slow-data-for-transcoded-streams), [G3](#g3)
 - [YSF](#ysf), [M17](#m17), [NXDN](#nxdn), [P25](#p25)
 - SvxLink: [SvxReflector client](#svxreflector-client), [SVXServer](#svxserver); [USRP (AllStar)](#usrp-allstar)
-- [Private calls](#private-calls), [blocking protocols](#blocking-protocols), [reflector interlinking](#reflector-interlinking), [echo module](#echo-module), [plugins](#plugins)
+- [Private calls](#private-calls), [services](#services), [access rules](#access-rules), [blocking protocols](#blocking-protocols), [reflector interlinking](#reflector-interlinking), [echo module](#echo-module), [plugins](#plugins)
 - [Admin interface](#admin-interface), [credential database](#credential-database), [WebSocket](#websocket), [dashboard](#dashboard)
 - [SIGHUP configuration reload](#sighup-configuration-reload)
 
@@ -230,7 +230,7 @@ Off, urfd runs no DHT node (no port 17171/udp) and `Bootstrap` in `[Names]` is n
 
 ## APRS-IS
 
-urfd uploads the positions of the stations talking on chosen modules to APRS-IS, where aprs.fi and other APRS maps show them. It only sends and reads nothing back. Off unless switched on:
+urfd uploads the positions of the stations talking on chosen modules, and those that DMR radios [send to a number](#positions-from-dmr-radios), to APRS-IS, where aprs.fi and other APRS maps show them. It only sends and reads nothing back. Off unless switched on:
 
 ```ini
 [APRS]
@@ -246,9 +246,10 @@ Modules = AB                   # the modules whose stations are reported
 # Ssid = 10                    # SSID of a station's packet, 0 to 15 (0: none)
 # Latitude = 48.8583           # with Longitude: the reflector as an object
 # Longitude = 2.295
+# Numbers = 262999             # DMR IDs that take positions, needs [Private]; see "Positions from DMR radios"
 ```
 
-`Callsign` (letters and digits, with an SSID of 0 to 15 or without, at most 9 characters in all: `N0CALL-10`) and `Passcode` (0 to 32767) are needed with `Enable = true`; an error stops urfd at start, `inicheck` shows it before. Without `Modules` nothing is reported, with a warning. A key of a module urfd does not have is deleted with a warning. urfd logs in as `Callsign` with its version, reconnects after 5 s, doubling up to 5 minutes, and logs each change of the connection once. A station heard while it is not connected is dropped, not queued. Voice never waits for APRS-IS: a thread of its own does the network.
+`Callsign` (letters and digits, with an SSID of 0 to 15 or without, at most 9 characters in all: `N0CALL-10`) and `Passcode` (0 to 32767) are needed with `Enable = true`; an error stops urfd at start, `inicheck` shows it before. Without `Modules` and `Numbers` nothing is reported, with a warning. A key of a module urfd does not have is deleted with a warning. urfd logs in as `Callsign` with its version, reconnects after 5 s, doubling up to 5 minutes, and logs each change of the connection once. A station heard while it is not connected is dropped, not queued. Voice never waits for APRS-IS: a thread of its own does the network.
 
 **Sources.** On a module listed in `Modules`, the positions of D-Star (DPRS) and of DMR radios (GPS, from hotspots, DMR+, MMDVMClient, OpenBridge and plugins that read DMR GPS) always go out. YSF and M17 positions only where `Sources<M>` (or, without it, `Sources`) lists them: their hotspot gateways often upload them already, and APRS-IS would then show the station twice. A name other than `YSF` and `M17` there is an error. Never uploaded:
 
@@ -278,6 +279,51 @@ The default, 3, is coarser than the locator the dashboard shows (6 characters, 5
 **Reload.** A SIGHUP rereads `[APRS]`: `Enable = false` or no section closes the connection; a new `Callsign`, `Passcode` or `Server` connects again at once; a changed object is sent again at once. The stations' rate stays.
 
 The passcode never appears in the log, the admin status or the dashboard. The admin status (`status`) has `aprs`: `enabled`, `connected`, `server`, `sent` (packets since the start) and `last_sent` (Unix time or `null`). The dashboard marks the reporting modules with **APRS** on the Modules page (after a reload in dashboards that connect from then on).
+
+### Positions from DMR radios
+
+A DMR radio with GPS can send its position by itself, without anybody talking: as data to a number, the way it does on BrandMeister with 262999. With `Numbers` urfd takes these positions and sends them to APRS-IS.
+
+```ini
+[Private]
+Enable = true
+
+[APRS]
+Enable = true
+Callsign = N0CALL-10
+Passcode = 12345
+Numbers = 262999
+# Default = on                 # on or off, for a station without settings of its own
+# Interval = 300               # seconds between two reports the radio is asked for (60-3600)
+# Id1 = 1234567; interval=600; ssid=9; text=On the road
+# Id2 = 1234568; off
+```
+
+**The position is exact and public.** Everybody sees it on the APRS maps, and it stays in their archives. It is on by default: a radio that is set to one of the `Numbers` is sent without being asked. With `Default = off` only those are sent who switch it on themselves or whom the operator switches on. Tell your users which of the two it is.
+
+**In the radio**: enter the number as the destination of GPS and of the registration (ARS), and let the hotspot reach this reflector. urfd answers the registration and asks the radio for a report every `Interval` seconds. A station is still sent at most once a minute, and one that does not move every 30 minutes. Only radios at this reflector's own hotspots, repeaters and plugins count, not those of a linked network, and the ID has to be in the DMR ID database.
+
+**By text.** A station changes its own settings with a text to the number:
+
+| Text | Effect |
+|---|---|
+| `APRS` | answers with the settings: `APRS on, every 5 min, N0CALL-10, via URF999` |
+| `APRS ON`, `APRS OFF` | send the position or not |
+| `APRS INT 10` | a report every 10 minutes (1 to 60) |
+| `APRS SSID 9` | the SSID after the callsign (0 to 15, 0 for none) |
+| `APRS TXT On the road` | the comment, up to 27 characters; without a text the default again |
+
+**Which setting counts**: that of the station's own text, then that of the admin page, then `Id<n>`, then the default (that of the admin page before `Default` and `Interval`). So **the operator cannot lift an `APRS OFF`**, only a text from the same ID can. Switched off for one ID, also by the operator, nothing is sent of that callsign from the modules either. SSID and comment hold for the reports from the modules too.
+
+**Anybody can set a foreign DMR ID in a radio** and then send a position for it or change its settings, also lift its `APRS OFF`. urfd cannot tell.
+
+- `Id<n> = <DMR ID>; on; interval=600; ssid=9; text=...`: any of them, `on` or `off` without a key. The comment has up to 27 printable ASCII characters without `|` and `~`.
+- `Numbers` takes the IDs a [service](SERVICES.md#settings) could have: no mapped talkgroup, not 4000 to 4026, not 9990, no number of a service. It needs `[Private] Enable = true` and `Messages`.
+- **BrandMeister and other networks**: registrations and positions to one of the `Numbers` stay here, they no longer reach the network. Other texts to the number go on to it as before; when it cannot be reached, urfd answers with the list of commands. An encrypted text cannot be read and does not go on. A call to the number is dropped.
+- [`[Access]`](ACCESS.md) counts as for a text (module `-`).
+- urfd keeps the settings that stations and the admin page made in `aprs.dat` beside `urfd.ini`, without positions or times. When the file cannot be read, nobody's position is sent until it is repaired and urfd reloaded. Positions are not in the log, on the dashboard or on the admin page.
+
+The admin page has a section "APRS" with the default and the stations that have settings of their own.
 
 ## MMDVM server
 
@@ -794,9 +840,11 @@ Enable = true
 | M17 | M17 | yes | yes |
 | DMR (`[MMDVM]`), M17 | DMR network (`[MMDVMClient]` or `[OpenBridge]` with `PrivateCalls`) | yes | yes |
 | DMR network (`[MMDVMClient]` or `[OpenBridge]` with `PrivateCalls`) | DMR (`[MMDVM]`), M17 | yes | yes |
+| DMR, M17 | a [service](#services), both ways | with `voice` | with `text` |
 
 Stations on other protocols and connections (D-Star, YSF, interlinks, plugins that do not carry them) neither call nor are called. A DMR station keys a private call to the ID of the other station (talkgroups and the commands 4000 to 4026 work as before); an M17 station sends to its callsign, with or without suffix (`N0CALL` reaches `N0CALL-P`).
 
+- **Services first**: a number or name of a [service](#services) and the `Numbers` of `[APRS]` go before every station, also one that has that ID.
 - **Finding a station**: every transmission accepted from a hotspot or an M17 client of this reflector (a group call or a command too) notes where the station is for `LocationTimeout` minutes. A hotspot logged in with the ID (or the ID and two more digits; repeaters with a 6-digit ID not) is found without having been heard. The search goes in this order. An ID: a running conversation or where that ID was heard last, then a hotspot logged in under it, then the M17 client whose callsign the ID database gives for it. A callsign: a running conversation or where it was heard last, then the M17 client of that name (else the same callsign with another suffix), then the DMR ID heard last under it, then the hotspot of the ID the database gives for it. A station found by none of these is looked for on the connections to DMR networks with `PrivateCalls`, see [below](#over-a-dmr-network). No match is a drop.
 - **Caller**: DMR to M17 needs the caller's callsign in the ID database, M17 to DMR the caller's DMR ID there. `FallbackDmrId` is not used. A blacklisted station or a listen-only M17 client does not call, `BlockProtocols` holds between the protocols.
 - **Answers**: for `ReplyTimeout` minutes after a call the other station's answer goes back the way the call came (the same client and slot), however they were heard since. The caller's further calls go to the same place until `ReplyTimeout` minutes after the other station's last answer (without one, after the first call), then to where it was heard last.
@@ -827,6 +875,7 @@ With `PrivateCalls = true` an [`[MMDVMClient]`](#mmdvmclient) connection or the 
   ```
 
   - `PrivateIds` with a whole ID: calls and messages to it always go through this connection, whatever urfd has heard and also when a station here has the ID. While the connection is down they are dropped, not sent to another network.
+  - 262999 belongs in `PrivateIds` as a whole ID only without `[APRS] Numbers = 262999`. With it urfd takes registrations and positions itself, see [Positions from DMR radios](#positions-from-dmr-radios); there it only says where the other texts to the number go.
   - `PrivateIds` with a pattern, `?` for one digit and `*` at the end for any number of them (`262???` has six digits, `262*` begins with 262): only for IDs that were heard nowhere. They go through this connection or, while it is down, nowhere.
   - An ID in several connections: a whole ID wins over a pattern, then the pattern with more digits, then the first connection that is up.
   - `PrivateCalls = in`: an ID known nowhere does not go through this connection, unless it is in its `PrivateIds`.
@@ -836,11 +885,40 @@ With `PrivateCalls = true` an [`[MMDVMClient]`](#mmdvmclient) connection or the 
 - **Connection lost**: when it goes down, or a reload switches `PrivateCalls` off, the calls over it end. Every reload logs the MMDVMClient connections in again and so ends their calls too, those over OpenBridge go on. A FreeDMR link is down when nothing came for 60 s or the other end stunned it, a classic one has no sign of life and counts as up. A FreeDMR server can end a single call with its source quench.
 - **Text messages** go over a connection or link by the rules above, with `[Private] Messages` on: between a hotspot and the network unchanged (to the network with all its preambles, to a hotspot with one), but one from the network to a radio here of another format translated as [above](#private-calls), between the network and an M17 station as text, with the acknowledgements and up to three tries as for a radio at a hotspot. `delivered` alone means handed to the network. On an MMDVMClient connection a message takes the timeslot as a call does; a text from M17 that waits for its confirmation leaves it to a group call 5 s after each try, and is dropped with `busy` if a call has the timeslot when the next try is due. On OpenBridge any number of messages run at once. A message that is not carried is quenched on a FreeDMR link, and one the FreeDMR server quenches ends with a line. When the connection goes down, a message under way is dropped with a line.
 
+## Services
+
+A program of your own can be written to and called like a station, transmit bulletins on a module, listen to one or decide who gets in. It connects to urfd's [WebSocket](#websocket) and may do what its section allows:
+
+```ini
+[Service.echo]
+Token = 0123456789abcdef0123456789abcdef   # at least 16 characters
+Allow = text,voice             # text, voice, announce, listen, position, access, credentials
+Numbers = 9990100              # the DMR IDs it answers
+Name = TEXTBOT                 # its name for M17
+```
+
+`text` and `voice` need `[Private] Enable = true`; give `Channels` at least one more than the calls at the same time. All keys, the messages and a first service in five minutes: [docs/SERVICES.md](SERVICES.md). Ready examples: [docs/examples](examples/README.md).
+
+Who records or transcribes calls or a module has to tell the callers or users.
+
+## Access rules
+
+Rules say who may listen and talk, in which mode, on which module and until when. Without the section everybody may, as far as whitelist, blacklist and `Protocols<M>` allow it.
+
+```ini
+[Access]
+Default = allow                # for whom no rule counts: allow, listen or deny
+Rule1 = *; modules=S; listen=no
+Rule2 = N0CALL; modules=S; until=2030-01-10T18:00
+```
+
+More rules can come from a database, and a service can decide while urfd runs. A DMR ID can be set to anything in a radio, and D-Star, YSF and M17 have no password: a rule alone does not make a module safe. All of it: [docs/ACCESS.md](ACCESS.md).
+
 ## Blocking protocols
 
 `BlockProtocols` keeps audio from the listed protocols away from a connection, both ways. It works on MMDVM, MMDVMClient, OpenBridge, SvxReflector, SVXServer, DCSClient, DExtraClient, DPlusClient and YSFClient. A client connector never routes its own audio back out (e.g. MMDVMClient never sends BrandMeister's audio back to BrandMeister).
 
-Protocol names (comma separated): `MMDVM`, `MMDVMClient` (every connection) or one connection's name (`MMDVMClient.TGIF`, `MMDVMClient1` to `MMDVMClient9`), `OpenBridge`, `SvxReflector`, `SVX` or `SVXServer`, `DExtra`, `DExtraClient`, `DPlus`, `DPlusClient`, `DCS`, `DCSClient`, `DMRPlus`, `YSF`, `YSFClient`, `M17`, `NXDN`, `P25`, `USRP`, `URF`, `XLXPeer`, `G3`, and the name of a loaded [plugin](#plugins). The admin page blocks and unblocks pairs at runtime (not kept over a restart; "Reset to Config Default" restores the INI settings).
+Protocol names (comma separated): `MMDVM`, `MMDVMClient` (every connection) or one connection's name (`MMDVMClient.TGIF`, `MMDVMClient1` to `MMDVMClient9`), `OpenBridge`, `SvxReflector`, `SVX` or `SVXServer`, `DExtra`, `DExtraClient`, `DPlus`, `DPlusClient`, `DCS`, `DCSClient`, `DMRPlus`, `YSF`, `YSFClient`, `M17`, `NXDN`, `P25`, `USRP`, `URF`, `XLXPeer`, `G3`, `Service` ([services](#services)), and the name of a loaded [plugin](#plugins). The admin page blocks and unblocks pairs at runtime (not kept over a restart; "Reset to Config Default" restores the INI settings).
 
 ## Reflector interlinking
 
@@ -946,6 +1024,9 @@ The admin page (π in the dashboard's footer or `?show=admin`, shown with `[Admi
 - **D-Star and YSF links**: add and remove DCS, DExtra, DPlus and YSF reflector connections
 - **MMDVM server and SVXServer**: users, TG mappings and connected nodes (DMR ID, frequencies, location, software)
 - **Reconnect** MMDVMClient, SvxReflector and the client connectors
+- **Services**: which are connected and what they may do; **Stop** ends a service's announcement and calls
+- **Access rules**: where they come from, how many, which rows were left out; not whom they are about
+- **APRS**: the default and the settings of single stations for [positions from DMR radios](#positions-from-dmr-radios)
 - **Transcoder**: connection, codec, packet counts and round-trip time per module
 - **Log**: the last 2000 lines, the new ones fetched every 10 s, with a search that shows only the lines with its text; lines colored by kind (errors, refused, warnings, logins, logouts, transmissions, admin), the legend shows how many and filters by a kind; **clear last heard**
 
@@ -972,15 +1053,15 @@ The admin page (π in the dashboard's footer or `?show=admin`, shown with `[Admi
 {"cmd": "blacklist_remove", "token": "...", "callsign": "N0CALL"}
 ```
 
-The commands of the D-Star and YSF connectors, the MMDVM server and SVXServer are in their sections above; the credential database has `credentials_status` and `credentials_flush`.
+The commands of the D-Star and YSF connectors, the MMDVM server and SVXServer are in their sections above; the credential database has `credentials_status` and `credentials_flush`; for services, access rules and APRS see [docs/WEBSOCKET.md](WEBSOCKET.md#requests).
 
 ## Credential database
 
-The logins of `[MMDVM]` and `[SVXServer]` (and of [plugins](#plugins) that use it) can also come from a database, so another program can manage them: SQLite, MySQL/MariaDB or PostgreSQL. Users in `urfd.ini` stay valid and win; only a user who is not there is looked up, and the answer stays in a cache (`CacheTTL`, default 300 s; unknown users `NegativeTTL`, 60 s). If the database is down, cached logins keep working. The admin page adds new users to the database. Passwords are stored as plain text, as the protocols need them for their challenge. Off by default:
+The logins of `[MMDVM]` and `[SVXServer]` (and of [plugins](#plugins) that use it) can also come from a database, so another program can manage them: SQLite, MySQL/MariaDB or PostgreSQL. With `Backend = api` a [service](#services) answers instead. Users in `urfd.ini` stay valid and win; only a user who is not there is looked up, and the answer stays in a cache (`CacheTTL`, default 300 s; unknown users `NegativeTTL`, 60 s). If the database is down, cached logins keep working. The admin page adds new users to the database. Passwords are stored as plain text, as the protocols need them for their challenge. Off by default:
 
 ```ini
 [Credentials]
-Backend = sqlite           # ini (no database), sqlite, mysql or postgresql
+Backend = sqlite           # ini (no database), sqlite, mysql, postgresql or api (a service)
 Path = /usr/local/etc/urfd/credentials.db
 # Host = localhost         # mysql, postgresql: Host, Port, Database, User, Password
 # Table = urfd_credentials
@@ -1034,6 +1115,7 @@ sudo pkill -HUP -x urfd
 - `[Private]` except `Channels`, see [Private calls](#private-calls), and `PrivateCalls` and `PrivateIds` of the MMDVMClient connections and OpenBridge
 - The transmission time limit (`[Modules] MaxTx`, `MaxTx<M>`), from the next transmission on
 - `[APRS]`, see [APRS-IS](#aprs-is)
+- `[Service.<name>]`, see [docs/SERVICES.md](SERVICES.md) (a service that was changed is disconnected and logs in again), and `[Access]`, see [docs/ACCESS.md](ACCESS.md) (its table is read at once)
 - The plugins' sections, and logins changed in the credential database (its cache is flushed; `[Credentials]` itself needs a restart)
 - `[Dashboard]` and the reflector metadata (sponsor, country, URLs) for dashboards that connect from then on; the XLX directory keeps `DashboardUrl` until a restart
 

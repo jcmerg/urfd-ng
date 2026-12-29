@@ -1,0 +1,304 @@
+# Access: who may listen and talk
+
+**English** | [Deutsch](ACCESS.de.md)
+
+Without a section `[Access]` everybody may listen and talk, as far as the
+[whitelist and blacklist](CONFIGURATION.md#white--and-blacklist) and
+[`Protocols<M>`](CONFIGURATION.md#module-access-by-protocol) allow it. With it, rules decide for a
+person, a mode, a module and a time. They stand in `urfd.ini`, in a database, or a program decides.
+
+- [Rules in urfd.ini](#rules-in-urfdini), [which rule counts](#which-rule-counts), [what a no does](#what-a-no-does)
+- [Rules from a database](#rules-from-a-database)
+- [A program decides](#a-program-decides)
+- [What it can and cannot do](#what-it-can-and-cannot-do), [log and admin page](#log-and-admin-page), [all settings](#all-settings)
+
+## Rules in urfd.ini
+
+A module S for a closed group, the rest open:
+
+```ini
+[Access]
+Default = allow
+Rule1 = *; modules=S; listen=no
+Rule2 = N0CALL; modules=S
+Rule3 = 1234567; modules=S; until=2030-01-10T18:00
+```
+
+Everybody may listen but only two may talk on A:
+
+```ini
+[Access]
+Rule1 = *; modules=A; talk=no
+Rule2 = N0CALL; modules=A
+Rule3 = 1234567; modules=A
+```
+
+Nobody gets in except those named:
+
+```ini
+[Access]
+Default = deny
+Rule1 = N0CALL
+Rule2 = 1234567
+Rule3 = 12345*; mode=MMDVM; modules=ABC-; talk=no
+```
+
+A rule says first who it is for, then what holds, with `;` between:
+
+| Part | Missing | Meaning |
+|---|---|---|
+| who | required | a DMR ID, a callsign without a suffix, a beginning with `*` (`N0*`, `12345*`), or `*` for everybody |
+| `mode=` | all | one protocol, by the names in [Blocking protocols](CONFIGURATION.md#blocking-protocols) (`MMDVM`, `M17`, `SVX`, `DCS` ...) |
+| `modules=` | all | module letters; `-` stands for private calls and texts |
+| `listen=` | `yes` | `yes`, `no` or [`ask`](#a-program-decides) |
+| `talk=` | `yes` | the same; with `listen=no` it is `no` as well |
+| `from=`, `until=` | always | UTC, `2030-01-10` or `2030-01-10T18:00`; from `until` on the rule no longer counts |
+
+`Default` holds for whom no rule counts: `allow`, `listen` (no talking) or `deny`.
+
+**`Default = deny` and `listen` also stop private calls and texts,** to other stations, to
+[services](SERVICES.md) and to the numbers of `[APRS]`. Who should be able to use them needs a rule
+that covers `-`: one without `modules=`, or one with it, like `modules=ABC-`.
+
+## Which rule counts
+
+Only one rule counts, the most exact one. The order of the lines does not matter otherwise.
+
+1. **Who**: first a rule for the DMR ID itself or for the callsign, then one for another ID of the same
+   callsign, then the longest beginning (`1234*` before `12*`), then `*`.
+2. Among those a rule with `mode=` before one without.
+3. Then a rule with `modules=` before one without.
+4. When that is still equal: one in `urfd.ini` before one in the database, then the earlier one.
+
+A rule that has not begun or is over is as if it were not there.
+
+```ini
+[Access]
+Rule1 = N0CALL; talk=no
+Rule2 = N0CALL; mode=M17; modules=ST; talk=yes; until=2030-01-10T18:00
+```
+
+N0CALL may talk with M17 on S and T until that time, and nowhere else.
+
+**A person with several IDs.** Many have two or three DMR IDs for one callsign. A rule for one of them
+also counts for the others, and for the person on M17 or D-Star, where there are no IDs: urfd looks
+the callsign up in the ID database. A rule for the callsign or for the ID in use goes first. So you
+can allow a person and still refuse one ID:
+
+```ini
+[Access]
+Default = deny
+Rule1 = 1234568; talk=no
+Rule2 = N0CALL
+```
+
+Both rules fit the ID 1234568 equally well, so the earlier one counts. Put the exception first, or make
+it more exact with `mode=` or `modules=`.
+
+In another mode than DMR a rule for an ID works only when the station is in the ID database.
+
+## What a no does
+
+- **Listening** is asked about the client that links: the login of the hotspot, the callsign of the
+  M17 or D-Star client. **Talking** is asked about the station that transmits, whose hotspot has to be
+  allowed to listen as well.
+- M17, DCS and DExtra clients are refused or disconnected. A DMR hotspot stays logged in and only does
+  not get that module. YSF, NXDN, P25 and SvxLink clients stay connected and hear nothing. A DPlus login
+  names no module: it is refused when the client may not listen on any, else it gets those it may.
+- A transmission that is not allowed is dropped, nobody hears it.
+- A changed rule holds within a second, also for who is linked or talking.
+- Whitelist, blacklist, passwords and `Protocols<M>` come first. A rule cannot allow what they refuse.
+- **Not asked**: interlinked reflectors, connections to other networks, the client connectors and
+  announcements of a service. Whoever comes over one of them was let in at the other end.
+
+## Rules from a database
+
+A web page or a member list can write the rules into a table. SQLite, MySQL/MariaDB and PostgreSQL
+work, as for the [credential database](CREDENTIALS.md):
+
+```ini
+[Access]
+Default = listen
+Rule1 = N0CALL
+Backend = sqlite
+Path = /usr/local/etc/urfd/credentials.db
+```
+
+Rules in `urfd.ini` go on counting. A missing `Path`, `Host`, `Port`, `Database`, `User`, `Password` or
+`Timeout` is taken from `[Credentials]`, so one database can hold both tables: `urfd_credentials` with
+who can log in, `urfd_access` with what they may do.
+
+urfd reads the table every `Refresh` seconds (default 60), at a reload at once. It creates it when the
+database user may. Otherwise create it yourself; for reading, `SELECT` is enough:
+
+```sql
+-- SQLite
+CREATE TABLE urfd_access (
+  id          INTEGER PRIMARY KEY,
+  who         TEXT    NOT NULL,
+  mode        TEXT    NOT NULL DEFAULT '*',
+  modules     TEXT    NOT NULL DEFAULT '*',
+  listen      TEXT    NOT NULL DEFAULT 'yes',
+  talk        TEXT    NOT NULL DEFAULT 'yes',
+  valid_from  TEXT,
+  valid_until TEXT,
+  enabled     INTEGER NOT NULL DEFAULT 1
+);
+```
+
+```sql
+-- MySQL / MariaDB
+CREATE TABLE urfd_access (
+  id          INT         NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  who         VARCHAR(16) NOT NULL,
+  mode        VARCHAR(32) NOT NULL DEFAULT '*',
+  modules     VARCHAR(32) NOT NULL DEFAULT '*',
+  listen      VARCHAR(8)  NOT NULL DEFAULT 'yes',
+  talk        VARCHAR(8)  NOT NULL DEFAULT 'yes',
+  valid_from  VARCHAR(32) NULL,
+  valid_until VARCHAR(32) NULL,
+  enabled     SMALLINT    NOT NULL DEFAULT 1
+) DEFAULT CHARSET = utf8mb4;
+
+-- PostgreSQL: the same without "DEFAULT CHARSET = utf8mb4", and
+--   id INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY
+```
+
+The columns mean what the parts of a rule mean; `*` stands for all, and a row with `enabled` 0 is left
+out. The two examples from above as rows:
+
+```sql
+INSERT INTO urfd_access (who, talk) VALUES ('N0CALL', 'no');
+INSERT INTO urfd_access (who, mode, modules, valid_until) VALUES ('N0CALL', 'M17', 'ST', '2030-01-10T18:00');
+```
+
+- **A row with a mistake** is left out, the others count. The log names its `id` once, the admin page
+  shows how many there are and why.
+- **At most 10,000 rows** count, the first ones by `id`.
+- **Database down**: the rules read last stay. Right after a start there are none yet, then only those
+  in `urfd.ini` and `Default` count. Give your own station a rule there.
+
+## A program decides
+
+A [service](SERVICES.md) with `Allow = access` can decide while urfd runs, for example by asking you
+with a text on your radio. `gate.py` in [docs/examples](examples/README.md) does that.
+
+```ini
+[Private]
+Enable = true
+
+[Service.gate]
+Token = 0123456789abcdef0123456789abcdef
+Allow = access,text
+Numbers = 9990101
+
+[Access]
+Backend = api
+Service = gate
+Rule1 = N0CALL
+```
+
+With `Backend = api` the program is asked whatever no rule in `urfd.ini` settles. `Default` does not
+count then. **Give your own station a rule:** after a restart of urfd without the program nobody else
+gets in.
+
+To have it asked only in some cases, keep another `Backend` and write `ask`:
+
+```ini
+[Access]
+Service = gate
+Rule1 = *; modules=S; talk=ask
+Rule2 = N0CALL
+```
+
+### Question and answer
+
+```json
+{"type": "access", "ref": 81, "ask": "talk", "module": "S",
+ "from": {"id": 1234567, "call": "N0CALL", "mode": "MMDVM", "via": "hotspot", "auth": "login"}}
+```
+
+```json
+{"type": "access_result", "ref": 81, "decision": "allow", "ttl": 86400}
+```
+
+| Field | Meaning |
+|---|---|
+| `ask` | `listen` or `talk` |
+| `module` | the module, `-` for private calls and texts |
+| `from` | the station as in a [text](SERVICES.md#texts); `mode` is the protocol, as in a rule |
+| `decision` | `allow`, `deny`, or `wait` when a person has to decide first |
+| `ttl` | how many seconds the answer holds, 10 to 86400 (default) |
+
+**An answer holds** for this station in this mode, on this module, for this question and with this
+`auth`. So a yes to somebody with a password does not let in somebody who only uses the same ID. What
+`auth` says is in [What an identity is worth](SERVICES.md#who-is-it-what-an-identity-is-worth).
+
+**Until an answer comes** nobody new is let in, and a transmission is dropped to its end, not joined in
+the middle. Who is linked or talks already goes on for `AskTimeout`.
+
+| | Who asks for the first time | Who is linked or talks |
+|---|---|---|
+| no answer yet | stays out | goes on |
+| `wait` | stays out | is stopped, until the decision comes |
+| nothing within `AskTimeout` (1000 ms), or no program | `OnTimeout` | `OnTimeout` |
+
+After `wait` the question stays open for 10 minutes, without it for 60 seconds. Then the station is
+asked about again the next time it comes.
+
+**`OnTimeout`**: `last` (default) takes the last answer, also an expired one, and `deny` without one;
+`deny` and `allow` say it for everybody.
+
+**`revoke`** takes answers back, with `who` as in a rule and for all modules when none is named:
+
+```json
+{"type": "revoke", "who": "N0CALL", "module": "S"}
+```
+
+**A long `ttl` with `revoke` is better than a short one.** When an answer runs out, the station is
+asked about again, and what it says until the answer comes can be lost. Let the answer hold for a day,
+and take it back when something changes.
+
+Answers are kept in memory only, never on disk. They outlast a lost connection to the program, but not
+a restart of urfd.
+
+## What it can and cannot do
+
+**Everybody can set any DMR ID in a radio,** and D-Star, YSF and M17 have no password. A rule keeps
+order among people who mean well. For DMR and SvxLink a password of its own for each hotspot or node
+makes it stronger ([credentials](CREDENTIALS.md)). For a module that is really closed combine a rule
+with `Protocols<M>` and passwords.
+
+Rules say what somebody may do, not what somebody did. urfd keeps no list of who was refused or let in,
+apart from the lines in the log.
+
+## Log and admin page
+
+```
+Access: 2 rules from urfd.ini, Default = deny
+Access: N0CALL @ 192.0.2.7 may not listen on module S using protocol M17
+Access: N0CALL may not talk on module S, rejecting stream from N0CALL
+```
+
+A refused link has a line at most once an hour for each address and module, a yes has none.
+
+The admin page has a section "Access rules" while `[Access]` is there: where the rules come from,
+whether the database or the program is connected, how many rules there are, when they were read, and
+which rows were left out and why. It does not say whom they are about. For scripts it is
+`access_status`, see [WEBSOCKET.md](WEBSOCKET.md#requests).
+
+## All settings
+
+| Key | Default | Meaning |
+|---|---|---|
+| `Default` | `allow` | for whom no rule counts: `allow`, `listen`, `deny`; not with `Backend = api` |
+| `Rule<n>` | | a rule, numbered as you like |
+| `Backend` | `ini` | `ini` (no database), `sqlite`, `mysql`, `postgresql`, `api` |
+| `Table` | `urfd_access` | letters, digits and `_` |
+| `Refresh` | `60` | seconds between two readings of the table (5 to 3600) |
+| `Path`, `Host`, `Port`, `Database`, `User`, `Password`, `Timeout` | from `[Credentials]` | the database |
+| `Service` | | the service that decides, with `Allow = access` |
+| `AskTimeout` | `1000` | milliseconds an answer may take (100 to 30000) |
+| `OnTimeout` | `last` | `last`, `deny` or `allow` |
+
+A reload takes over all of it. `inicheck` finds a rule it cannot read.

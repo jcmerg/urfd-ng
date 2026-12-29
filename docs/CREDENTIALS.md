@@ -1,10 +1,18 @@
 # Credential Database
 
+**English** | [Deutsch](CREDENTIALS.de.md)
+
 urfd keeps the logins of its servers for hotspots and radios in `urfd.ini`:
 `[MMDVM]` (DMR ID = password) and `[SVXServer]` (callsign = password); a
 plugin may keep logins of its own. They can also come from
 a database, so another program (a sign-up page, a club's member database) can
-manage them. SQLite, MySQL/MariaDB and PostgreSQL work.
+manage them. SQLite, MySQL/MariaDB and PostgreSQL work. Or a program of yours
+answers for each login, see
+[A program instead of a database](#a-program-instead-of-a-database).
+
+A login says who somebody is. What they may do then, on which module and until
+when, is said by the [access rules](ACCESS.md). Both tables can be in the same
+database.
 
 ## How it works
 
@@ -45,7 +53,7 @@ manage them. SQLite, MySQL/MariaDB and PostgreSQL work.
 
 ```ini
 [Credentials]
-Backend = sqlite           # ini (no database, default), sqlite, mysql or postgresql
+Backend = sqlite           # ini (no database, default), sqlite, mysql, postgresql or api (a program)
 Path = /usr/local/etc/urfd/credentials.db   # sqlite, default: next to urfd.ini
 # Host = localhost         # mysql, postgresql
 # Port = 3306              # default: 3306 (mysql), 5432 (postgresql)
@@ -57,6 +65,7 @@ Path = /usr/local/etc/urfd/credentials.db   # sqlite, default: next to urfd.ini
 # CacheTTL = 300           # seconds, 0 = no cache
 # NegativeTTL = 60         # seconds, 0 = unknown users are not remembered
 # CacheSize = 1000
+# Service = gate           # with api: the service that answers
 ```
 
 With a database, `[SVXServer]` starts without any user in
@@ -70,6 +79,55 @@ only, as it holds the passwords.
 The container uses the host network, so a MySQL or PostgreSQL server on the
 same host is `localhost` (for PostgreSQL write `127.0.0.1` to use TCP instead of
 its socket, which is not in the container).
+
+## A program instead of a database
+
+With `Backend = api` a [service](SERVICES.md) has the passwords, for example
+because they are in a member administration that urfd should not read:
+
+```ini
+[Service.gate]
+Token = 0123456789abcdef0123456789abcdef
+Allow = credentials
+
+[Credentials]
+Backend = api
+Service = gate
+```
+
+urfd asks when somebody logs in who is not in `urfd.ini`:
+
+```json
+{"type": "credential", "ref": 5, "service": "mmdvm", "user": "1234567"}
+```
+
+```json
+{"type": "credential_result", "ref": 5, "found": true, "password": "changeme"}
+{"type": "credential_result", "ref": 5, "found": false}
+```
+
+One of the two is the answer. `service` and `user` are what the columns
+`service` and `username` of [the table](#the-table) mean, and so is `password`:
+plain text, and for MMDVM an empty one means any password. A `callsign` can go
+with it, for plugins that show one. For a SvxLink node (`svx`) urfd can ask
+twice, for the callsign as the node sends it and for its base callsign.
+`gate.py` in [docs/examples](examples/README.md) answers from a file.
+
+- **The first login may need a second try.** urfd does not wait for the program.
+  A hotspot is asked about when its login begins, and gets in at once when the
+  answer is there in time. A SvxLink node and a plugin's user are always refused
+  the first time. The node tries again by itself, and then the answer is there.
+- **Nothing blocks.** No audio waits for the program, unlike with a database.
+- **Cache.** As with a database, but `CacheTTL` and `NegativeTTL` are at least
+  60 seconds and `CacheSize` at least 100. A changed password counts after
+  `CacheTTL`, or right away after a flush.
+- **Program away.** Logins in the cache still work, also expired ones. Everybody
+  else is refused, the log says `the program is not connected`. Put your own
+  hotspot into `urfd.ini`.
+- **On the same machine only.** The program connects directly to port 10102, not
+  from another host and not through a proxy.
+- **The program manages the users.** The admin page lists and changes only those
+  in `urfd.ini`, and says which service has the others.
 
 ## Building
 
@@ -140,6 +198,6 @@ The dashboard's admin page shows the status in a
 "Credential database" card with a "Flush cache" button.
 
 `credentials_status` answers with the backend, whether it is connected, the
-number of cached logins, cache hits, misses, database errors and the backends
-built in. `credentials_flush` forgets all cached logins, or one with `service`
+number of cached logins, cache hits, misses, errors and the backends built in;
+with `Backend = api` also the `service`. `credentials_flush` forgets all cached logins, or one with `service`
 and `user`, so a change in the database counts at the next login.

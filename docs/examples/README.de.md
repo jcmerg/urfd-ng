@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-Programme, die sich als Dienst mit urfd verbinden: Ein Abschnitt `[Service.<Name>]` in der
+Programme, die sich als [Dienst](../SERVICES.de.md) mit urfd verbinden: Ein Abschnitt `[Service.<Name>]` in der
 `urfd.ini` legt fest, was jedes darf. Sie brauchen Python 3.8 und das Paket websockets
 (`pip install websockets`). Wie eines eingerichtet wird, steht am Anfang seiner Datei.
 
