@@ -57,8 +57,8 @@ public:
 	// a station's position (caller holds the users lock): checked, queued, no I/O
 	void Report(const SPosition &pos);
 	// of a radio that sent it to one of the Numbers; its ID has a callsign. No I/O either
-	// As whom it goes out, empty: not now (no connection, not due, switched off)
-	std::string Report(uint32_t dmrid, const SDmrPosition &pos);
+	// from: where it came from, for the log
+	void Report(uint32_t dmrid, const SDmrPosition &pos, const std::string &from);
 	// one of the Numbers, while [APRS] is on. Lists and queues only, with any lock held
 	bool IsNumber(uint32_t dmrid) const;
 	// whether this radio is to report to the number, and how often (seconds)
@@ -111,6 +111,8 @@ private:
 		int64_t sent;                           // steady seconds
 		std::string field;                      // the masked position, empty when exact
 		double lat, lon;
+		std::string from;                       // where it came from, for the log
+		std::set<std::string> told;             // logged that one from there does not go out
 	};
 	static SSettings Read(void);
 	// as whom the station has messages, empty: not at all
@@ -120,7 +122,7 @@ private:
 	// the rate rule for a packet of 'src' now; records it when it may go (m_Mutex held)
 	bool Due(const std::string &src, unsigned level, double lat, double lon);
 	// into the queue, when it is due (m_Mutex held)
-	bool Queue(uint32_t dmrid, const std::string &src, const std::string &packet, unsigned level, double lat, double lon);
+	void Queue(uint32_t dmrid, const std::string &src, const std::string &packet, unsigned level, double lat, double lon, const std::string &from);
 	// for the reports of the modules: an ID of the callsign was switched off by text, the admin page
 	// or an Id<n>. What a radio sends as data goes by its own ID
 	bool IsOff(const CCallsign &callsign) const;

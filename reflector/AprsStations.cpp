@@ -492,15 +492,16 @@ void CAprsRadio::SwitchedOff(void)
 	m_Registered.reset();
 }
 
-void CAprsRadio::Refused(void)
+bool CAprsRadio::Refused(void)
 {
 	if (!m_Interval || !m_Awake)
-		return;
+		return m_Awake;
 	m_Interval = 0;
 	if (m_Again)
 		m_Awake = m_Runs = false;	// until it registers again
 	else
 		m_Again = m_Runs = true;	// most likely it still reports as it was asked to before: stop, and again
+	return m_Awake;
 }
 
 void CAprsRadio::Reported(void)

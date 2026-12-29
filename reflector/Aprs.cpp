@@ -189,7 +189,7 @@ bool CAprs::Due(const std::string &src, unsigned level, double lat, double lon)
 		if (!moved && now - r.sent < APRS_RATE_REPEAT)
 			return false;
 	}
-	m_Rate[src] = SRate{ now, field, lat, lon };
+	m_Rate[src] = SRate{ now, field, lat, lon, "", {} };
 	return true;
 }
 
@@ -290,33 +290,43 @@ bool CAprs::IsOff(const CCallsign &callsign) const
 	return unknown || std::any_of(off.begin(), off.end(), [&](uint32_t id) { return id == callsign.GetDmrid() || CCallsign("", id).GetBase() == base; });
 }
 
-bool CAprs::Queue(uint32_t dmrid, const std::string &src, const std::string &packet, unsigned level, double lat, double lon)
+void CAprs::Queue(uint32_t dmrid, const std::string &src, const std::string &packet, unsigned level, double lat, double lon, const std::string &from)
 {
-	if (src.empty() || packet.empty() || !Due(src, level, lat, lon))
-		return false;
-	nlohmann::json from = { { "call", src } };
+	if (src.empty() || packet.empty())
+		return;
+	const std::string who = "APRS: " + src + (dmrid ? " (" + std::to_string(dmrid) + ")" : "") + ": its position ";
+	const bool due = Due(src, level, lat, lon);
+	SRate &r = m_Rate[src];
+	if (!due)
+	{
+		// one line for each source until the station goes out again; two radios can be one station
+		const int64_t ago = Now() - r.sent;
+		if ((ago >= APRS_RATE_MIN || from != r.from) && r.told.insert(from).second)
+			std::cout << who << "from " << from << " does not go out, it was sent " << ago << " s ago from " << r.from << (ago >= APRS_RATE_MIN ? " and has not moved" : "") << std::endl;
+		return;
+	}
+	r.from = from;
+	std::cout << who << "goes out, from " << from << std::endl;
+	nlohmann::json station = { { "call", src } };
 	if (dmrid)
-		from["id"] = dmrid;
-	m_Queue.push_back({ packet, { { "type", "position" }, { "from", from }, { "lat", AprsSent(lat, level) }, { "lon", AprsSent(lon, level) }, { "precision", level } } });
+		station["id"] = dmrid;
+	m_Queue.push_back({ packet, { { "type", "position" }, { "from", station }, { "lat", AprsSent(lat, level) }, { "lon", AprsSent(lon, level) }, { "precision", level } } });
 	while (m_Queue.size() > APRS_QUEUE_MAX)
 		m_Queue.pop_front();
-	return true;
 }
 
-std::string CAprs::Report(uint32_t dmrid, const SDmrPosition &pos)
+void CAprs::Report(uint32_t dmrid, const SDmrPosition &pos, const std::string &from)
 {
 	const CCallsign callsign("", dmrid);
 	const auto station = m_Stations.Get(dmrid);
 	if (!station.on)
-		return "";
+		return;
 	std::lock_guard<std::mutex> lock(m_Mutex);
 	if (!m_Connected || !m_Settings.enabled)
-		return "";
+		return;
 	const std::string src = AprsSource(callsign.GetBase(), station.ssid.value_or(m_Settings.ssid));
 	const std::string text = station.text.empty() ? "via " + m_Settings.reflector : station.text;
-	if (src.empty() || !Queue(dmrid, src, AprsPosition(src, pos.lat, pos.lon, 0, AprsMotion(pos.speed, pos.course, pos.altitude) + text), 0, pos.lat, pos.lon))
-		return "";
-	return src;
+	Queue(dmrid, src, AprsPosition(src, pos.lat, pos.lon, 0, AprsMotion(pos.speed, pos.course, pos.altitude) + text), 0, pos.lat, pos.lon, from);
 }
 
 bool CAprs::IsNumber(uint32_t dmrid) const
@@ -418,7 +428,7 @@ void CAprs::Report(const SPosition &pos)
 		if (!src.empty())
 			packet = AprsPosition(src, pos.lat, pos.lon, level, comment);
 	}
-	Queue(dmrid, src, packet, level, pos.lat, pos.lon);
+	Queue(dmrid, src, packet, level, pos.lat, pos.lon, std::string("a call on module ") + pos.module);
 }
 
 nlohmann::json CAprs::Status(void) const

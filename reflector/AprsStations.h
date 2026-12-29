@@ -107,7 +107,7 @@ public:
 	// from the radio
 	bool Registered(DmrClock::time_point now);	// false: again, the same one
 	void SwitchedOff(void);
-	void Refused(void);	// a request for reports
+	bool Refused(void);	// a request for reports; false: it is not asked again
 	void Reported(void);	// as it was asked to
 
 	ESend Sending(void) const { return m_Sending; }	// until Ended

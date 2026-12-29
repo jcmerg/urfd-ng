@@ -54,6 +54,9 @@ static void Answers()
 	CHECK(SDmrLocation::EType::answer == l.type && kDmrLocationRequest == l.request && !l.result && !l.position);
 	l = Read("0b0822047fffffff3716");
 	CHECK(SDmrLocation::EType::answer == l.type && 0x16 == l.result);
+	CHECK(!IsDmrNoPosition(l.result) && IsDmrNoPosition(0x10));
+	l = Read("0b0922047fffffff378400");
+	CHECK(0x200 == l.result && IsDmrNoPosition(l.result));
 	l = Read("0d0822047fffffff3710");
 	CHECK(SDmrLocation::EType::report == l.type && kDmrLocationRequest == l.request && 0x10 == l.result && !l.position);
 }
