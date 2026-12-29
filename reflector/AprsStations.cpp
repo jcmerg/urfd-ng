@@ -325,6 +325,11 @@ std::string CAprsStations::SetAdmin(uint32_t id, const SAprsSettings &settings)
 		return error;
 	auto &entry = m_Stations[id];
 	entry.admin = settings;
+	// the later one counts, but nobody lifts the station's own "off"
+	const bool off = entry.station.on && !*entry.station.on;
+	entry.station = SAprsSettings();
+	if (off)
+		entry.station.on = false;
 	if (entry.admin.IsEmpty() && entry.station.IsEmpty())
 		m_Stations.erase(id);
 	return "";
@@ -383,7 +388,7 @@ nlohmann::json CAprsStations::List(void) const
 
 std::string CAprsStations::Help(void)
 {
-	return "APRS, APRS ON, APRS OFF, APRS INT 1-60 (minutes), APRS SSID 0-15, APRS TXT <text>";
+	return "APRS, APRS ON, APRS OFF, APRS INT 1-60 (minutes), APRS SSID 0-15, APRS TXT <text>, APRS RESET";
 }
 
 std::optional<std::string> CAprsStations::Command(uint32_t id, const std::string &text, const std::string &call, const std::string &reflector)
@@ -405,6 +410,7 @@ std::optional<std::string> CAprsStations::Command(uint32_t id, const std::string
 		return std::nullopt;
 
 	SAprsSettings set;
+	bool reset = false;
 	const std::string what = word(rest);
 	if (("ON" == what || "OFF" == what) && rest.empty())
 		set.on = ("ON" == what);
@@ -426,6 +432,8 @@ std::optional<std::string> CAprsStations::Command(uint32_t id, const std::string
 			return "APRS TXT: up to " + std::to_string(kAprsText) + " characters of ASCII without | and ~";
 		set.text = rest;
 	}
+	else if ("RESET" == what && rest.empty())
+		reset = true;
 	else if (!what.empty())
 		return Help();
 
@@ -444,6 +452,15 @@ std::optional<std::string> CAprsStations::Command(uint32_t id, const std::string
 		if (set.text)
 			own.text = set.text;
 	}
+	// what it set itself goes, that of the admin page and urfd.ini stays
+	if (const auto it = m_Stations.find(id); reset && it != m_Stations.end())
+	{
+		if (!Change().empty())
+			return "Not changed, please ask the operator";
+		it->second.station = SAprsSettings();
+		if (it->second.admin.IsEmpty())
+			m_Stations.erase(it);
+	}
 	const auto s = Find(id);
 	if (!s.on)
 		return "APRS off";
@@ -457,15 +474,16 @@ std::optional<std::string> CAprsStations::Command(uint32_t id, const std::string
 ////////////////////////////////////////////////////////////////////////////////////////
 // one radio
 
-void CAprsRadio::Registered(DmrClock::time_point now)
+bool CAprsRadio::Registered(DmrClock::time_point now)
 {
 	// again as our answer has not come yet; else it was repeated although it was answered
 	if (m_Registered && now - *m_Registered < kRegisteredTime)
-		return;
+		return false;
 	m_Registered = now;
 	m_Awake = m_Acknowledge = true;
 	m_Runs = m_Again = false;
 	m_NotBefore = now;
+	return true;
 }
 
 void CAprsRadio::SwitchedOff(void)

@@ -1254,6 +1254,8 @@ bool CConfigure::ReadData(const std::string &path)
 				}
 				else if (0 == key.compare("Interval"))
 					data[g_Keys.aprs.interval] = getUnsigned(value, "APRS Interval", kAprsMinInterval, kAprsMaxInterval, 300);
+				else if (0 == key.compare("Messages"))
+					data[g_Keys.aprs.messages] = IS_TRUE(value[0]);
 				else if (key.size() > 2 && 0 == key.compare(0, 2, "Id") && std::all_of(key.begin() + 2, key.end(), [](unsigned char c) { return std::isdigit(c); }))
 				{
 					uint32_t id = 0;

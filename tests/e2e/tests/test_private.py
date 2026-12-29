@@ -28,7 +28,7 @@ import floors
 from base import Admin, env_host, last_heard_list
 from clients.dmr import (DT_CSBK, MMDVMClient, control_burst, csbk, data_burst, data_message, data_response, encode_pcm,
                          load_dmrid, SYNC_MS_DATA)
-from clients.dmr_text import NACK_CRC, NACK_FINAL, Radio, confirmed, hdap, hytera, motorola, response, standard, tms, tms_ack, udp
+from clients.dmr_text import NACK_CRC, NACK_FINAL, Radio, confirmed, hdap, hytera, motorola, read_group, response, standard, tms, tms_ack, to_group, udp
 from clients.m17 import M17Client, crc16, encode_callsign
 from reload import Reload
 from test_ambe import api, stick, Module
@@ -1047,6 +1047,35 @@ def confirm(radio, port):
         radio.ack_text(p)
         assert radio.wait()["response"] == 0x08
     return p
+
+
+def test_group_text():
+    """A text to a talkgroup goes to every other hotspot on the module, on its own slot and talkgroup, in the
+    sender's format. No other data does, and no hotspot off the module sends or gets one."""
+    slot1 = Air.hotspot(DAVE, send_options="TS1=9001")
+    other = MMDVMClient(HOST, dmrid=DAVE, repeater_id=123400402, callsign=CALLSIGNS[DAVE], module="B", autolink=True)
+    with Air("group_text", slot1, other) as air:
+        tg, others = air.alice.tg, [air.bob, air.carol, air.bob2, slot1]
+        for port in (4007, 5016):
+            for c in air.hotspots:
+                c.raw_rx = []
+            time.sleep(HANG + 0.5)
+            air.alice.send_data(tg, to_group(ALICE, tg, SMILE, port), private=False)
+            time.sleep(4)
+            for c in others:
+                slot = 1 if c is slot1 else 2
+                assert read_group(c.data_packets(slot)) == {"src": ALICE, "tg": tg, "port": port, "text": SMILE}
+                assert not c.data_packets(3 - slot)
+            assert_silent(air, *others)
+        for c in air.hotspots:
+            c.raw_rx = []
+        air.alice.send_data(tg, data_message(ALICE, tg, udp(ALICE, tg, 4001, b"\x0d\0" + TEXT.encode(), net=225, snet=12), group=True), private=False)
+        air.alice.send_data(tg, to_group(ALICE, tg, TEXT)[:-1], private=False)
+        time.sleep(4)
+        assert_silent(air)
+        log = [line for line in air.log() if "Group message" in line]
+        assert [line.rsplit(", ", 1)[-1].rsplit(" dropped", 1)[-1] for line in log] == ["taken"] * 2 + [": not a text", ": blocks are missing"], log
+        assert not [line for line in air.log() if TEXT in line or SMILE in line]
 
 
 def test_dmr_message_translated():

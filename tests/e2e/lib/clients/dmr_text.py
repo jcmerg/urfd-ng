@@ -9,7 +9,7 @@ import struct
 import time
 
 from clients.dmr import (DT_CSBK, DT_DATA_HEADER, DT_RATE_34, _INTERLEAVE, _POINTS, _TRELLIS, bits_int, control_burst,
-                         crc_ccitt, crc_message, csbk, from_bits, int_bits, parse_data_burst, slot_burst, to_bits, trellis_encode)
+                         crc_ccitt, crc_message, csbk, data_message, from_bits, int_bits, parse_data_burst, slot_burst, to_bits, trellis_encode)
 
 PORT_TMS, PORT_TEXT = 4007, 5016
 PORT_LOCATION, PORT_REGISTRATION = 4001, 4005     # LRRP and ARS, Motorola's
@@ -101,6 +101,12 @@ def hytera(src, dst, text, number=1, ns=0, ports=(4100, 4200), **kw):
     return confirmed(src, dst, udp(src, dst, ports[1], hdap(0xA1, src, dst, number, text.encode("utf-16-le")), ports[0], net=10), ns, **kw)
 
 
+def to_group(src, tg, text, port=PORT_TMS, preambles=16):
+    """a text to a talkgroup: unconfirmed, its address 225.x.x.x"""
+    payload = tms(text, 1, want_ack=False) if port == PORT_TMS else text.encode("utf-16-be")
+    return data_message(src, tg, udp(src, tg, port, payload, net=225, snet=12), preambles=preambles, group=True)
+
+
 # ------------------------------------------------------------------ what the radio gets
 
 def trellis_decode(bits196):
@@ -185,6 +191,27 @@ def read_packet(got):
             assert user[2] == 0xE0 and user[5] & 0x1F == 4, user[:6].hex()
             p["text"] = user[6:].decode("utf-16-le")
     return p
+
+
+def read_group(got):
+    """the one text to a talkgroup in MMDVMClient.data_packets: src, tg, port, text"""
+    assert [g["seq"] for g in got] == list(range(len(got))) and len({g["sid"] for g in got}) == 1 and not any(g["private"] for g in got), got
+    assert [g["dt"] for g in got[:2]] == [DT_CSBK, DT_DATA_HEADER], got
+    c, h = control(got[0]["burst"], 0xA5A5), control(got[1]["burst"], 0xCCCC)
+    assert c[:3] == bytes([0xBD, 0, 0xC0]) and c[4:] == h[2:8], c.hex()
+    assert h[0] & 0xEF == 0x82 and h[1] >> 4 == 4 and h[8] == 0x80 | len(got[2:]) and h[9] == 0, h.hex()
+    data = b"".join(parse_data_burst(g["burst"])[0] for g in got[2:])
+    assert crc_message(data[:-4]) == data[-4:]
+    data = data[:len(data) - 4 - ((h[0] & 0x10) | (h[1] & 0x0F))]
+    tg, src, port = int.from_bytes(h[2:5], "big"), int.from_bytes(h[5:8], "big"), int.from_bytes(data[22:24], "big")
+    assert (src, tg) == (got[0]["src"], got[0]["dst"]) and data[12:20] == struct.pack(">II", 12 << 24 | src, 225 << 24 | tg), data.hex()
+    user = data[28:]
+    if port == PORT_TMS:
+        assert user[2] == 0xA0, user.hex()
+        text = user[6:].decode("utf-16-le")
+    else:
+        text = user.decode("utf-16-be")
+    return {"src": src, "tg": tg, "port": port, "text": text}
 
 
 class Radio:

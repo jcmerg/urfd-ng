@@ -102,6 +102,16 @@ struct SPrivateText
 	}
 };
 
+// A text to a talkgroup, for the others on its module (CProtocol::SpreadGroupText)
+struct SGroupText
+{
+	SStationId from;
+	char module = ' ';
+	std::string utf8;
+	SDmrFormat format {};	// of the sender's radio, unknown: it has none
+	std::shared_ptr<const CClient> source;	// gets none
+};
+
 class CPrivateCalls
 {
 public:

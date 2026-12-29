@@ -951,6 +951,8 @@ function refreshAccessRules() {
 // there with a number at least. No answer has a position or when one came
 var APRS_BY = { station: 'by the station', admin: 'here', ini: 'in urfd.ini', 'default': 'default' };
 
+var aprsStations = [];
+
 function refreshAprs() {
     adminPost('aprs_list', {}, function (resp) {
         var there = resp.status === 'ok' && !!resp.numbers;
@@ -960,14 +962,18 @@ function refreshAprs() {
         q('aprs-default').textContent = 'Default of ' + resp.numbers.split(',').join(', ') + ': ' + (resp['default'].on ? 'on' : 'off') +
             (resp['default'].on_by === 'admin' ? ' (set here)' : '') + ', every ' + resp['default'].interval + ' s' + (resp['default'].interval_by === 'admin' ? ' (set here)' : '') +
             (resp.readable ? '' : '. aprs.dat cannot be read, nobody is sent (see the log).');
+        aprsStations = resp.stations;
         var body = tbody('aprs-table-body');
         var cell = function (value, by) { return '<td>' + esc(value) + (by === 'default' ? '' : ' <span class="muted">' + APRS_BY[by] + '</span>') + '</td>'; };
         resp.stations.forEach(function (s) {
             var state = s.on ? 'on' : 'off, ' + APRS_BY[s.on_by];
+            // all but an off by the station, which stays
+            var there = s.admin || (s.on && s.on_by === 'station') || [s.interval_by, s.ssid_by, s.text_by].indexOf('station') >= 0;
             append(body, '<tr><td>' + esc(s.dmrid) + '</td><td>' + esc(s.call || '-') + '</td>' +
                 (s.on ? cell(state, s.on_by) : '<td><span class="state-bad">' + esc(state) + '</span></td>') +
                 cell(s.interval + ' s', s.interval_by) + cell(s.ssid === null ? '-' : s.ssid, s.ssid_by) + cell(s.text || '-', s.text_by) + '<td class="act">' +
-                (s.admin ? '<button class="btn small danger" data-id="' + esc(s.dmrid) + '" onclick="URFAdmin.removeAprs(this.dataset.id)">Remove</button>' : '') + '</td></tr>');
+                '<button class="btn small quiet" data-id="' + esc(s.dmrid) + '" onclick="URFAdmin.editAprs(this.dataset.id)">Edit</button>' +
+                (there ? ' <button class="btn small danger" data-id="' + esc(s.dmrid) + '" onclick="URFAdmin.removeAprs(this.dataset.id)">Delete</button>' : '') + '</td></tr>');
         });
         if (!resp.stations.length)
             append(body, '<tr class="empty"><td colspan="7">Every station has the default</td></tr>');
@@ -987,6 +993,19 @@ function aprsFields(prefix, names) {
 function setAprs() {
     var f = aprsFields('aprs-', ['dmrid', 'on', 'interval', 'ssid', 'text']);
     adminPost('aprs_set', f, function (resp) { showAlert(resp, 'aprs-alerts'); refreshAprs(); });
+}
+
+// what somebody set for the station into the form, as Set station replaces all of it
+function editAprs(id) {
+    var s = aprsStations.filter(function (e) { return String(e.dmrid) === id; })[0];
+    if (!s) return;
+    var own = function (by, value) { return by === 'station' || by === 'admin' ? value : ''; };
+    q('aprs-dmrid').value = s.dmrid;
+    q('aprs-on').value = own(s.on_by, s.on ? 'on' : 'off');
+    q('aprs-interval').value = own(s.interval_by, s.interval);
+    q('aprs-ssid').value = own(s.ssid_by, s.ssid);
+    q('aprs-text').value = own(s.text_by, s.text);
+    q('aprs-interval').focus();
 }
 
 function setAprsDefault() {
@@ -1185,7 +1204,7 @@ var MARKUP = '' +
 '            <section class="admin-sec" id="sec-aprs" style="display:none;">' +
 '                <header><h2>APRS</h2><button class="btn small quiet" onclick="URFAdmin.refreshAprs()">Refresh</button></header>' +
 '                <div id="aprs-alerts"></div>' +
-'                <p class="hint">DMR radios that send their position to a number of [APRS] go to APRS-IS, where it is public. What a station sets itself by text counts first, then this page, then urfd.ini. A station that switched itself off stays off.</p>' +
+'                <p class="hint">DMR radios that send their position to a number of [APRS] go to APRS-IS, where it is public. What is set here replaces what the station set by text, until it sends another one; both count before urfd.ini. A station that switched itself off stays off, also after Edit and Delete.</p>' +
 '                <p id="aprs-default"></p>' +
 '                <form class="form-row" data-submit="setAprsDefault">' +
 '                    <label>Default <select class="field w-s" id="aprs-default-on"><option value="">as urfd.ini</option><option value="on">on</option><option value="off">off</option></select></label>' +
@@ -1250,7 +1269,7 @@ window.URFAdmin = {
     removeTG: removeTG, doKerchunk: doKerchunk, doReconnect: doReconnect, removeDstarMap: removeDstarMap,
     removeYsfMap: removeYsfMap, removeSvxsUser: removeSvxsUser, removeMmdvmUser: removeMmdvmUser,
     doToggleBlock: doToggleBlock, doBlockReset: doBlockReset, doClearUsers: doClearUsers, doLogout: doLogout,
-    doServiceStop: doServiceStop, refreshServices: refreshServices, refreshAccessRules: refreshAccessRules, refreshAprs: refreshAprs, removeAprs: removeAprs, doCredentialsFlush: doCredentialsFlush, refreshTGList: refreshTGList, refreshDcsMapList: refreshDcsMapList,
+    doServiceStop: doServiceStop, refreshServices: refreshServices, refreshAccessRules: refreshAccessRules, refreshAprs: refreshAprs, editAprs: editAprs, removeAprs: removeAprs, doCredentialsFlush: doCredentialsFlush, refreshTGList: refreshTGList, refreshDcsMapList: refreshDcsMapList,
     refreshYsfMapList: refreshYsfMapList, refreshSvxsUserList: refreshSvxsUserList, refreshSvxsPeerList: refreshSvxsPeerList,
     refreshMmdvmUserList: refreshMmdvmUserList, refreshMmdvmPeerList: refreshMmdvmPeerList, refreshCredentials: refreshCredentials,
     refreshTCStats: refreshTCStats, refreshLog: refreshLog, setLogFilter: setLogFilter, refreshAccessLists: refreshAccessLists, removeAccess: removeAccess

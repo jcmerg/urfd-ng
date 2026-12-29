@@ -77,7 +77,7 @@ public:
 
 	// for the admin page, all but List with an error or an empty string
 	nlohmann::json List(void) const;	// "default", and "stations" by ID; settings and who made them
-	std::string SetAdmin(uint32_t id, const SAprsSettings &);	// in place of its earlier ones, empty: none
+	std::string SetAdmin(uint32_t id, const SAprsSettings &);	// in place of its earlier ones and the station's own but its "off", empty: none
 	std::string SetDefault(const SAprsSettings &);	// on and interval, empty: urfd.ini's
 
 private:
@@ -105,11 +105,12 @@ public:
 	unsigned Interval(void) const { return m_Interval; }
 
 	// from the radio
-	void Registered(DmrClock::time_point now);
+	bool Registered(DmrClock::time_point now);	// false: again, the same one
 	void SwitchedOff(void);
 	void Refused(void);	// a request for reports
 	void Reported(void);	// as it was asked to
 
+	ESend Sending(void) const { return m_Sending; }	// until Ended
 	// what to send now, then Ended when it is confirmed or not
 	ESend Next(bool on, unsigned interval, DmrClock::time_point now);
 	void Ended(EDmrEnd end, DmrClock::time_point now);

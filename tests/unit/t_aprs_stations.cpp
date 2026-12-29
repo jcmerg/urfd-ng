@@ -76,6 +76,29 @@ static void Commands()
 		CHECK(0 == Say(s, t).find("APRS SSID: 0"));
 	for (const char *t : { "APRS TXT a~b", "APRS TXT Gr\xC3\xBC\xC3\x9F" "e", "APRS TXT 1234567890123456789012345678" })
 		CHECK(0 == Say(s, t).find("APRS TXT: up"));
+	{
+		// what the station set goes, what the page set stays; a second time and for one without settings: nothing
+		CAprsStations r;
+		SAprsSettings page;
+		page.ssid = 9;
+		CHECK(r.SetAdmin(ID, page).empty());
+		CHECK("APRS off" == (Say(r, "APRS SSID 7"), Say(r, "APRS OFF")));
+		CHECK("APRS on, every 5 min, N0CALL-9, via URF001" == Say(r, "aprs reset"));
+		CHECK("APRS on, every 5 min, N0CALL-9, via URF001" == Say(r, "APRS RESET") && CAprsStations::Help() == Say(r, "APRS RESET now"));
+		CHECK(r.SetAdmin(ID, SAprsSettings()).empty() && r.List()["stations"].empty());
+		CHECK("APRS on, every 5 min, N0CALL-10, via URF001" == Say(r, "APRS RESET"));
+
+		// the page after the station: its values go, its off stays
+		Say(r, "APRS SSID 7");
+		Say(r, "APRS INT 10");
+		CHECK(r.SetAdmin(ID, page).empty() && 9u == r.Get(ID).ssid && 300 == r.Get(ID).interval);
+		Say(r, "APRS SSID 5");
+		CHECK(5u == r.Get(ID).ssid);
+		Say(r, "APRS OFF");
+		page.on = true;
+		CHECK(r.SetAdmin(ID, page).empty() && !r.Get(ID).on && 9u == r.Get(ID).ssid);
+		CHECK(r.SetAdmin(ID, SAprsSettings()).empty() && !r.Get(ID).on && !r.Get(ID).ssid);
+	}
 	CHECK(CAprsStations::Help() == Say(s, "APRS help") && CAprsStations::Help() == Say(s, "APRS ON now"));
 	CHECK(600 == s.Get(ID).interval);
 	for (const char *t : { "", " ", "Hello", "APRSON", "my APRS", "SMS N0CALL hello" })
@@ -100,7 +123,7 @@ static void Precedence()
 	CHECK(s.SetAdmin(ID, Every(900)).empty() && 900 == s.Get(ID).interval && EBy::admin == s.Get(ID).intervalBy && 9 == s.Get(ID).ssid);
 	Say(s, "APRS INT 2");
 	CHECK(120 == s.Get(ID).interval && EBy::station == s.Get(ID).intervalBy);
-	CHECK(s.SetAdmin(ID, {}).empty() && 120 == s.Get(ID).interval);
+	CHECK(s.SetAdmin(ID, {}).empty() && 600 == s.Get(ID).interval && EBy::ini == s.Get(ID).intervalBy);
 
 	// nobody lifts the station's own
 	Say(s, "APRS OFF");

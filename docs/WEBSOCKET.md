@@ -336,8 +336,8 @@ Commands for services, access rules, logins and APRS:
 | `credentials_status` | | `backend`, `service`, `connected`, `cached`, `hits`, `misses`, `errors`, `built` |
 | `credentials_flush` | optional `service` with `user` | forgets the logins in the cache |
 | `aprs_list` | | `numbers`, `default` (`on`, `interval`), `readable` (`aprs.dat`), `stations`: `dmrid`, `call`, `on`, `interval`, `ssid`, `text`, each with who set it (`on_by`: `station`, `admin`, `ini` or `default`), and `admin` (the page has settings for it) |
-| `aprs_set` | `dmrid`, any of `on`, `interval` (seconds), `ssid`, `text` | sets a station, replaces what was set here before |
-| `aprs_unset` | `dmrid` | removes what was set here |
+| `aprs_set` | `dmrid`, any of `on`, `interval` (seconds), `ssid`, `text` | sets a station, replaces what was set here before and what the station set itself, but for its `APRS OFF` |
+| `aprs_unset` | `dmrid` | removes both; an `APRS OFF` of the station stays |
 | `aprs_default` | any of `on`, `interval` | the default for all stations; a field left out is that of `urfd.ini` |
 
 None of the answers has a message or a position, and none says whom the access rules are about.

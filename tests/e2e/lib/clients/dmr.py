@@ -531,16 +531,16 @@ def data_blocks(data, rate="1/2"):
     return [(dt, slot_burst(encode(data[i:i + size]), dt)) for i in range(0, len(data), size)]
 
 
-def data_message(src, dst, payload, rate="1/2", preambles=3, sap=4):
-    """A message to a radio as its bursts [(data type, 33 bytes)]: preambles (TS 102 361-2, 7.1.2.5),
+def data_message(src, dst, payload, rate="1/2", preambles=3, sap=4, group=False):
+    """A message to a radio (group: to a talkgroup) as its bursts [(data type, 33 bytes)]: preambles (TS 102 361-2, 7.1.2.5),
     the header of unconfirmed data (8.2.1.1), the blocks with pad octets and the message's CRC."""
     size = _RATES[rate][1]
     pad = -(len(payload) + 4) % size
     data = payload + bytes(pad)
     blocks = data_blocks(data + crc_message(data), rate)
-    head = (bytes([(pad & 0x10) | 0x02, sap << 4 | (pad & 0x0F)]) + dst.to_bytes(3, "big") + src.to_bytes(3, "big")
+    head = (bytes([(0x80 if group else 0) | (pad & 0x10) | 0x02, sap << 4 | (pad & 0x0F)]) + dst.to_bytes(3, "big") + src.to_bytes(3, "big")
             + bytes([0x80 | len(blocks), 0]))
-    ahead = [csbk(src, dst, 0x3D, octet2=0x80, octet3=len(blocks) + 1 + n) for n in reversed(range(preambles))]
+    ahead = [csbk(src, dst, 0x3D, octet2=0xC0 if group else 0x80, octet3=len(blocks) + 1 + n) for n in reversed(range(preambles))]
     return ahead + [control_burst(head, DT_DATA_HEADER)] + blocks
 
 
