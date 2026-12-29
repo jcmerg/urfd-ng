@@ -253,6 +253,13 @@ static void Row()
 		err.clear();
 		CHECK(!ParseAccessRow(row, r, err) && !err.empty());
 	}
+	// the reason names no station
+	const auto reason = [&](const SAccessRow &row) { ParseAccessRow(row, r, err); return AccessReason(err); };
+	CHECK(reason({ "N0 \"CALL", "", "", "", "", "", "", "" }) == "who is no ID, callsign or pattern");
+	CHECK(reason({ "N0*CALL", "", "", "", "", "", "", "" }) == "who: '*' only at the end");
+	CHECK(reason({ "N0CALL", "", "", "N0CALL", "", "", "", "" }) == "listen: yes, no or ask");
+	CHECK(reason({ "N0CALL", "", "", "", "", "", "N0CALL", "" }) == "until is no time");
+	CHECK(reason({ "", "", "", "", "", "", "", "" }) == "no who");
 }
 
 int main()

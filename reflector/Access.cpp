@@ -127,6 +127,7 @@ void CAccess::Load(void)
 		m_Rows.clear();
 		m_DbRules.clear();
 		m_Bad.clear();
+		m_LeftOut.clear();
 	}
 	if (!enabled)
 	{
@@ -178,13 +179,11 @@ CAccess::SStatus CAccess::GetStatus(void) const
 	const auto set = Rules();
 	std::lock_guard<std::mutex> lock(m_Mutex);
 	if (!m_Enabled || !set)
-		return { false, "ini", false, 0, 0 };
-	if (m_Api)
-	{
-		std::lock_guard<std::mutex> ask(m_AskMutex);
-		return { true, "api", 0 != m_Login, set->rules.Size(), m_Read };
-	}
-	return { true, m_Db.backend, "ini" == m_Db.backend || m_Connected, set->rules.Size(), m_Read };
+		return { false, "ini", false, 0, 0, "", "", false, {} };
+	std::lock_guard<std::mutex> ask(m_AskMutex);
+	const bool program = !m_Service.empty() && m_Login;
+	return { true, m_Api ? "api" : m_Db.backend, m_Api ? program : "ini" == m_Db.backend || m_Connected, set->rules.Size(), m_Read,
+		m_Api ? "ask" : m_Default, m_Service, program, m_LeftOut };
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////
@@ -238,11 +237,16 @@ void CAccess::ReadDatabase(std::unique_lock<std::mutex> &lock)
 void CAccess::TakeRows(std::vector<SAccessRow> &&rows)
 {
 	std::set<std::string> bad;
+	m_LeftOut.clear();
 	m_Rows = std::move(rows);
 	m_DbRules.clear();
 	const size_t count = std::min(m_Rows.size(), kMaxAccessRows);
 	if (m_Rows.size() > count)
-		bad.insert("more than " + std::to_string(kMaxAccessRows) + " rows, only the first " + std::to_string(kMaxAccessRows) + " count");
+	{
+		const std::string many = "more than " + std::to_string(kMaxAccessRows) + " rows, only the first " + std::to_string(kMaxAccessRows) + " count";
+		bad.insert(many);
+		m_LeftOut[many] = 0;
+	}
 	for (size_t i = 0; i < count; i++)
 	{
 		SAccessRule rule;
@@ -253,14 +257,17 @@ void CAccess::TakeRows(std::vector<SAccessRow> &&rows)
 			if (m_Service.empty() && (EAccess::ask == rule.listen || EAccess::ask == rule.talk))
 				err = "ask needs Service";
 			else if (rule.mode != "*" && EProtocol::none == protocol)
-				err = "unknown protocol " + rule.mode;
+				err = "unknown protocol \"" + rule.mode + "\"";
 			else if (rule.mode != "*")
 				rule.mode = ModeOf(protocol);
 		}
 		if (err.empty())
 			m_DbRules.push_back(rule);
 		else
+		{
 			bad.insert("row " + m_Rows[i].id + " left out: " + err);
+			m_LeftOut[AccessReason(err)]++;
+		}
 	}
 	for (const auto &what : bad)
 		if (!m_Bad.count(what))

@@ -70,5 +70,8 @@ bool ParseAccessRule(const std::string &text, SAccessRule &rule, std::string &er
 // the same for a row
 bool ParseAccessRow(const SAccessRow &row, SAccessRule &rule, std::string &err);
 
+// what is wrong (err of the two above) without the quoted text of the rule, which may name a station
+std::string AccessReason(std::string err);
+
 // UTC, "YYYY-MM-DD[THH:MM[:SS]]", a blank instead of the 'T' too
 bool ParseAccessTime(const std::string &text, std::time_t &time);

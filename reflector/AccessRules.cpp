@@ -242,6 +242,17 @@ bool ParseAccessRow(const SAccessRow &row, SAccessRule &rule, std::string &err)
 	return true;
 }
 
+std::string AccessReason(std::string err)
+{
+	const size_t open = err.find('"');
+	if (open != std::string::npos)
+	{
+		const size_t start = open && err[open - 1] == ' ' ? open - 1 : open;
+		err.erase(start, err.rfind('"') + 1 - start);
+	}
+	return err;
+}
+
 static bool Number(const std::string &s, size_t pos, size_t digits, int &value)
 {
 	if (pos + digits > s.size())

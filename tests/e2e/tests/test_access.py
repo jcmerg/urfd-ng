@@ -461,6 +461,13 @@ def test_database():
             table.read(10)
             assert not links() and not links("DL1EEE", "S")
             assert len(log_lines(broken, 1000)) == 1, log_lines(broken, 1000)
+            # the reason, not the station
+            table.sql("INSERT INTO urfd_access (id, who, listen) VALUES (4, 'DL1 QQQ', 'yes')")
+            table.sql("INSERT INTO urfd_access (id, who, talk) VALUES (5, 'DL1QQQ', 'perhaps')")
+            table.read(10)
+            st = table.read(10)
+            assert st["left_out"] == [{"reason": "talk: yes, no or ask", "rows": 2}, {"reason": "who is no ID, callsign or pattern", "rows": 1}]
+            assert "QQQ" not in json.dumps(st) and (st["default"], st["service"]) == ("allow", "gate")
 
             os.rename(table.path, table.path + ".away")
             table.read(connected=False)
@@ -477,8 +484,9 @@ def test_database():
             table.read(10008)
             table.read(10008)
             assert len(log_lines("more than 10000 rows", 1000)) == 1
+            assert table.status()["left_out"] == [{"reason": "more than 10000 rows, only the first 10000 count", "rows": 0}]
         st = table.status()
-        assert (st["backend"], st["connected"], st["rules"]) == ("ini", True, 8)
+        assert (st["backend"], st["connected"], st["rules"], st["left_out"]) == ("ini", True, 8, [])
     finally:
         table.remove()
 
@@ -588,10 +596,11 @@ def joins(on, callsign, module="T", timeout=6.0, **kw):
 def test_ask():
     """Allowed and refused stations; one question for each, whatever they do; the rules come first."""
     with RELOAD.ini_changed(API), Links() as on:
-        assert Admin(HOST).cmd("access_status")["connected"] is False
+        st = Admin(HOST).cmd("access_status")
+        assert (st["connected"], st["default"], st["service"], st["service_connected"]) == (False, "ask", "gate", False)
         with Gate(lambda m: "deny" if m["from"]["call"] == "DL1FFF" or (m["from"]["call"], m["ask"]) == ("DL1KKK", "talk") else "allow") as gate:
             st = Admin(HOST).cmd("access_status")
-            assert (st["backend"], st["connected"], st["rules"]) == ("api", True, 8)
+            assert (st["backend"], st["connected"], st["service_connected"], st["rules"]) == ("api", True, True, 8)
             listener, talker, silent = joins(on, "DL1HHH", listen=True), joins(on, "DL1AAA"), joins(on, "DL1KKK")
             assert listener.linked and talker.linked and silent.linked
             assert joins(on, "DL1FFF") == "NACK" and joins(on, "DL1FFF") == "NACK"

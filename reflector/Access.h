@@ -34,6 +34,7 @@
 #include <condition_variable>
 #include <ctime>
 #include <future>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -82,6 +83,10 @@ public:
 		bool connected;		// the last reading of the database worked, with api: the program is there; always with ini
 		size_t rules;
 		std::time_t read;	// when they were read last, 0: never
+		std::string fallback;	// where no rule counts: Default, with api "ask"
+		std::string service;	// the program that is asked, empty: none
+		bool program;		// it is connected
+		std::map<std::string, size_t> leftOut;	// what is wrong with rows of the table: how many, 0: not counted
 	};
 	SStatus GetStatus(void) const;
 
@@ -135,6 +140,7 @@ private:
 	std::time_t m_Read = 0;
 	std::vector<SAccessRow> m_Rows;	// of the last reading
 	std::set<std::string> m_Bad;	// what is wrong with them, as logged
+	std::map<std::string, size_t> m_LeftOut;	// the same for SStatus
 
 	mutable std::mutex m_AskMutex;	// held alone, or taken with m_Mutex held
 	// under m_AskMutex

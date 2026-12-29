@@ -154,6 +154,7 @@ const admin = {
     { module: 'Z', connected: true, streaming: false, codec_in: 0, total_packets: 3301, mismatch_count: 0, rt_count: 0 } ] },
   services_status: { status: 'ok', services: [
     { name: 'bulletin', connected: true, allow: ['announce'] }, { name: 'status', connected: false, allow: ['text'] }] },
+  access_status: { status: 'ok', enabled: true, backend: 'sqlite', connected: true, rules: 42, last_read: T0, default: 'listen', service: 'gate', service_connected: true, left_out: [] },
   aprs_list: { status: 'ok', numbers: '262999', readable: true, default: { on: true, on_by: 'ini', interval: 300, interval_by: 'ini' }, stations: [
     { dmrid: 1234567, call: 'N0CALL', on: true, on_by: 'default', interval: 600, interval_by: 'station', ssid: 7, ssid_by: 'station', text: 'On the road', text_by: 'admin', admin: true },
     { dmrid: 1234568, call: 'N1CALL', on: false, on_by: 'station', interval: 300, interval_by: 'default', ssid: null, ssid_by: 'default', text: '', text_by: 'default', admin: false }] },

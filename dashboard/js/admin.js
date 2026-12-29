@@ -81,6 +81,7 @@ function showAdmin() {
     refreshMmdvmUserList();
     refreshAccessLists();
     refreshServices();
+    refreshAccessRules();
     refreshAprs();
     refreshTCStats();
     refreshCredentials();
@@ -98,6 +99,7 @@ function showAdmin() {
         refreshSvxsPeerList();
         refreshPluginSections();
         refreshServices();
+        refreshAccessRules();
         refreshAprs();
         refreshTCStats();
         refreshCredentials();
@@ -868,6 +870,8 @@ function managedHint(id, service) {
     display(id, !!service);
 }
 
+function connState(on) { return on ? '<span class="state-ok">connected</span>' : '<span class="state-bad">not connected</span>'; }
+
 function refreshCredentials() {
     adminPost('credentials_status', {}, function (resp) {
         var body = tbody('cred-table-body');
@@ -883,7 +887,7 @@ function refreshCredentials() {
         var program = resp.backend === 'api';
         [
             ['Backend', program ? 'service ' + esc(resp.service) : esc(resp.backend)],
-            [program ? 'Program' : 'Database', resp.connected ? '<span class="state-ok">connected</span>' : '<span class="state-bad">not connected</span>'],
+            [program ? 'Program' : 'Database', connState(resp.connected)],
             ['Logins in the cache', esc(resp.cached)],
             ['Cache hits / misses', esc(resp.hits) + ' / ' + esc(resp.misses)],
             [program ? 'Lookups without the program' : 'Database errors', esc(resp.errors)]
@@ -909,7 +913,7 @@ function refreshServices() {
         list.forEach(function (s) {
             var talks = s.connected && s.allow.some(function (a) { return a === 'voice' || a === 'announce'; });
             append(body, '<tr><td>' + esc(s.name) + '</td><td>' +
-                (s.connected ? '<span class="state-ok">connected</span>' : '<span class="muted">not connected</span>') +
+                connState(s.connected) +
                 '</td><td>' + esc(s.allow.join(', ')) + '</td><td class="act">' +
                 (talks ? '<button class="btn small danger" data-name="' + esc(s.name) + '" onclick="URFAdmin.doServiceStop(this.dataset.name)">Stop</button>' : '') + '</td></tr>');
         });
@@ -918,6 +922,29 @@ function refreshServices() {
 
 function doServiceStop(name) {
     adminPost('service_stop', { name: name }, function (resp) { showAlert(resp, 'services-alerts'); });
+}
+
+// how the rules of [Access] are read and who decides, never whom they are about; the section is
+// there with [Access] only
+function refreshAccessRules() {
+    adminPost('access_status', {}, function (resp) {
+        var there = resp.status === 'ok' && resp.enabled;
+        display('sec-rules', there);
+        syncIndex();
+        if (!there) return;
+        var program = resp.backend === 'api', database = !program && resp.backend !== 'ini';
+        var rows = [['Backend', program ? 'service' : esc(resp.backend)]];
+        if (database) rows.push(['Database', connState(resp.connected)]);
+        if (resp.service) rows.push(['Deciding service', esc(resp.service) + ', ' + connState(resp.service_connected)]);
+        rows.push(['Rules', esc(resp.rules)],
+            ['Last read', resp.last_read ? esc(new Date(resp.last_read * 1000).toLocaleString()) : 'never'],
+            ['Without a rule', program ? 'the service decides' : ({ allow: 'listen and talk', listen: 'listen only', deny: 'nothing' })[resp['default']] + ' <span class="muted">(Default = ' + esc(resp['default']) + ')</span>']);
+        if (resp.left_out.length) rows.push(['Rows left out', resp.left_out.map(function (l) {
+            return '<span class="state-bad">' + (l.rows ? esc(l.rows) + ' &times; ' : '') + esc(l.reason) + '</span>';
+        }).join('<br>')]);
+        var body = tbody('rules-table-body');
+        rows.forEach(function (r) { append(body, '<tr><th scope="row">' + r[0] + '</th><td>' + r[1] + '</td></tr>'); });
+    });
 }
 
 // the settings of the stations that send their position to a number of [APRS]; the section is
@@ -1036,6 +1063,7 @@ var MARKUP = '' +
 '            <a href="#sec-access">Access lists</a>' +
 '            <a href="#sec-cred">Credentials</a>' +
 '            <a href="#sec-services">Services</a>' +
+'            <a href="#sec-rules">Access rules</a>' +
 '            <a href="#sec-aprs">APRS</a>' +
 '            <a href="#sec-tc">Transcoder</a>' +
 '            <a href="#sec-ctl">Protocol controls</a>' +
@@ -1149,6 +1177,11 @@ var MARKUP = '' +
 '                <div class="scroll"><table class="t narrow"><thead><tr><th>Name</th><th>Connection</th><th>Allow</th><th></th></tr></thead>' +
 '                    <tbody id="services-table-body"></tbody></table></div>' +
 '            </section>' +
+'            <section class="admin-sec" id="sec-rules" style="display:none;">' +
+'                <header><h2>Access rules</h2><button class="btn small quiet" onclick="URFAdmin.refreshAccessRules()">Refresh</button></header>' +
+'                <p class="hint">Who may listen and talk ([Access] in urfd.ini). While the database cannot be read, the rules read last count; the reason is in the log, as are the numbers of the rows left out.</p>' +
+'                <div class="scroll"><table class="t narrow"><tbody id="rules-table-body"></tbody></table></div>' +
+'            </section>' +
 '            <section class="admin-sec" id="sec-aprs" style="display:none;">' +
 '                <header><h2>APRS</h2><button class="btn small quiet" onclick="URFAdmin.refreshAprs()">Refresh</button></header>' +
 '                <div id="aprs-alerts"></div>' +
@@ -1217,7 +1250,7 @@ window.URFAdmin = {
     removeTG: removeTG, doKerchunk: doKerchunk, doReconnect: doReconnect, removeDstarMap: removeDstarMap,
     removeYsfMap: removeYsfMap, removeSvxsUser: removeSvxsUser, removeMmdvmUser: removeMmdvmUser,
     doToggleBlock: doToggleBlock, doBlockReset: doBlockReset, doClearUsers: doClearUsers, doLogout: doLogout,
-    doServiceStop: doServiceStop, refreshServices: refreshServices, refreshAprs: refreshAprs, removeAprs: removeAprs, doCredentialsFlush: doCredentialsFlush, refreshTGList: refreshTGList, refreshDcsMapList: refreshDcsMapList,
+    doServiceStop: doServiceStop, refreshServices: refreshServices, refreshAccessRules: refreshAccessRules, refreshAprs: refreshAprs, removeAprs: removeAprs, doCredentialsFlush: doCredentialsFlush, refreshTGList: refreshTGList, refreshDcsMapList: refreshDcsMapList,
     refreshYsfMapList: refreshYsfMapList, refreshSvxsUserList: refreshSvxsUserList, refreshSvxsPeerList: refreshSvxsPeerList,
     refreshMmdvmUserList: refreshMmdvmUserList, refreshMmdvmPeerList: refreshMmdvmPeerList, refreshCredentials: refreshCredentials,
     refreshTCStats: refreshTCStats, refreshLog: refreshLog, setLogFilter: setLogFilter, refreshAccessLists: refreshAccessLists, removeAccess: removeAccess

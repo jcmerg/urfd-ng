@@ -2289,6 +2289,10 @@ nlohmann::json CAdminSocket::CmdCredentialsStatus(void)
 nlohmann::json CAdminSocket::CmdAccessStatus(void)
 {
 	const auto st = g_Access.GetStatus();
-	return {{"status", "ok"}, {"enabled", st.enabled}, {"backend", st.backend}, {"connected", st.connected}, {"rules", st.rules}, {"last_read", st.read}};
+	nlohmann::json leftOut = nlohmann::json::array();
+	for (const auto &[reason, rows] : st.leftOut)
+		leftOut.push_back({{"rows", rows}, {"reason", reason}});
+	return {{"status", "ok"}, {"enabled", st.enabled}, {"backend", st.backend}, {"connected", st.connected}, {"rules", st.rules}, {"last_read", st.read},
+		{"default", st.fallback}, {"service", st.service}, {"service_connected", st.program}, {"left_out", leftOut}};
 }
 
