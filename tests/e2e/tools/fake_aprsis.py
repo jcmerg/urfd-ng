@@ -8,6 +8,7 @@ comment line every 20 s. Every line a client sends is kept with its arrival time
     srv.wait_for(lambda l: l.startswith("user "), 10)   # the line, or None
     srv.lines()          # every line so far, in order
     srv.timed()          # (time.monotonic(), line) of each
+    srv.say("...")       # a line to every client
     srv.drop_clients()   # closes the connections (urfd connects again)
     srv.stop()
 
@@ -87,6 +88,13 @@ class FakeAprsIs:
             except OSError:
                 pass
             c.close()
+
+    def say(self, line):
+        """a line to every client"""
+        with self._lock:
+            clients = list(self._clients)
+        for c in clients:
+            self._send(c, line + "\r\n")
 
     def connections(self):
         with self._lock:

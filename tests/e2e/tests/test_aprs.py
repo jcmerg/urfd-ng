@@ -710,7 +710,7 @@ def test_data_texts(aprsis, network):
         network.raw_rx = []
         r.command("APRS INT 20", f"APRS on, every 20 min, Q0APK-10, via {reflector_name()}")
         assert not at_network()
-        sent = motorola(1234111, NUMBER, "Q0APA Hello", number=9, ns=5, preambles=3)
+        sent = motorola(1234111, NUMBER, "Hello network", number=9, ns=5, preambles=3)
         r.send(sent)
         assert settle(len(sent)) == sent
         network.send_data(1234111, response(NUMBER, 1234111, ACK, 5, preambles=3), src=NUMBER)
@@ -740,5 +740,49 @@ def test_data_texts(aprsis, network):
         time.sleep(4)
         network.go_down()
         time.sleep(1)
-        r.command("Q0APA Hello again", "APRS, APRS ON, APRS OFF, APRS INT 1-60 (minutes), APRS SSID 0-15, APRS TXT <text>, APRS RESET")
+        r.command("Hello again", "APRS, APRS ON, APRS OFF, APRS INT 1-60 (minutes), APRS SSID 0-15, APRS TXT <text>, APRS RESET")
         network.come_up()
+
+
+def test_messages(aprsis):
+    """A text that begins with a callsign goes to that station on APRS, again until it is acknowledged.
+    One for the radio comes to it once and is acknowledged when the radio has it. Neither with APRS OFF.
+    The log has no text of them."""
+    def packet(src, to, text):
+        return f"{src}>APURFD,TCPIP*::{to:<9}:{text}"
+
+    def sent(start, *parts):
+        return [l for l in aprsis.lines()[start:] if "::" in l and all(p in l for p in parts)]
+
+    start = len(aprsis.lines())
+    with data_radio(1234108) as r:
+        r.write("q0apz-9 Sesame opens", motorola, preambles=3)
+        line = aprsis.wait_for(lambda l: "Sesame" in l, 10, start)
+        assert line, aprsis.lines()[start:]
+        number = line.rsplit("{", 1)[1]
+        assert line == packet("Q0APH-10", "Q0APZ-9", "Sesame opens{" + number)
+        assert aprsis.wait_for(lambda l: l.startswith("#filter g/") and "/Q0APH-10" in l, 10, start), aprsis.lines()[start:]
+        r.serve(lambda: False, 3)
+        assert not r.heard, r.heard
+        aprsis.say(f"Q0APZ-9>APRS,TCPIP*,qAC,T2TEST::Q0APH-10 :ack{number}")
+
+        for _ in range(2):                        # the second time as if our acknowledgement was lost
+            mark = len(aprsis.lines())
+            aprsis.say("Q0APZ-9>APRS,TCPIP*,qAC,T2TEST::Q0APH-10 :Close it{7")
+            r.serve(lambda: sent(mark, ":ack7"), 20)
+            assert sent(mark, ":ack7") == [packet("Q0APH-10", "Q0APZ-9", "ack7")]
+        r.expects(("text", "Q0APZ-9: Close it"))
+
+        aprsis.say("Q0APZ-9>APRS,TCPIP*,qAC,T2TEST::Q0APH-7  :Not for this one{8")
+        r.serve(lambda: False, 30)                # the first one would have been sent again
+        assert not r.heard and len(sent(start, "Sesame")) == 1, (r.heard, sent(start))
+
+        r.command("APRS OFF", "APRS off")
+        mark = len(aprsis.lines())
+        r.command("Q0APZ-9 Sesame", "Not sent, your APRS is off. APRS ON switches it on")
+        aprsis.say("Q0APZ-9>APRS,TCPIP*,qAC,T2TEST::Q0APH-10 :Nobody home{9")
+        r.serve(lambda: False, 5)
+        assert not r.heard and not sent(mark), (r.heard, sent(mark))
+        r.command("APRS RESET", f"APRS on, every 5 min, Q0APH-10, via {reflector_name()}")
+    log = RELOAD.ask("logs urfd-a-1")
+    assert "Sesame" not in log and "Close it" not in log and "taken" in log

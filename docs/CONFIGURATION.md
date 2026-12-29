@@ -305,6 +305,7 @@ Passcode = 12345
 Numbers = 262999
 # Default = on                 # on: until the station sends APRS OFF; off: only after APRS ON
 # Interval = 300               # seconds between two reports the radio is asked for (60-3600)
+# Messages = true              # text messages between the radios and stations on APRS
 # Id1 = 1234567; interval=600; ssid=9; text=On the road
 # Id2 = 1234568; off
 ```
@@ -324,13 +325,23 @@ Numbers = 262999
 | `APRS TXT On the road` | the comment, up to 27 characters; without a text the default again |
 | `APRS RESET` | removes what the station has set by text |
 
+**Messages to stations on APRS.** A text to the number that begins with a callsign goes to that station, as with BrandMeister: `N0CALL-9 Hello`. Services work as well, in capitals when the name has no digit: `WXBOT rain`. What a station on APRS writes to yours (with the same SSID) comes to the radio as `N0CALL-9: Hello`.
+
+- The radio gets messages while it is at this reflector: from its registration, position or first text to the number, until its hotspot leaves. With `APRS OFF` none go out or come in.
+- A message has up to 67 characters; a longer text goes in up to three. Umlauts become `ae`, `oe`, `ue`, `ss`, other letters outside ASCII `?`.
+- urfd sends it up to four times within four minutes until the other station acknowledges it. A message for the radio is acknowledged when the radio has confirmed it.
+- **Messages on APRS are public**, everybody can read them. The log has the stations and the length, never the text.
+- The server has to be one with a filter port (14580), like the default.
+- When BrandMeister has reported the same callsign and SSID before, it may deliver a message as well.
+- `Messages = false` switches it off: such texts then go on to the network.
+
 **Which setting counts**: the later one of the station's own text and the admin page (Edit and Delete there replace what the station set), then `Id<n>`, then the default (that of the admin page before `Default` and `Interval`). **The operator cannot lift an `APRS OFF`**, also not with Edit or Delete, only a text from the same ID can. Switched off for one ID, also by the operator, nothing is sent of that callsign from the modules either. SSID and comment hold for the reports from the modules too.
 
 **Anybody can set a foreign DMR ID in a radio** and then send a position for it or change its settings, also lift its `APRS OFF`. urfd cannot tell.
 
 - `Id<n> = <DMR ID>; on; interval=600; ssid=9; text=...`: any of them, `on` or `off` without a key. The comment has up to 27 printable ASCII characters without `|` and `~`.
 - `Numbers` takes the IDs a [service](SERVICES.md#settings) could have: no mapped talkgroup, not 4000 to 4026, not 9990, no number of a service. It needs `[Private] Enable = true` and `Messages`.
-- **BrandMeister and other networks**: registrations and positions to one of the `Numbers` stay here, they no longer reach the network. Other texts to the number go on to it as before; when it cannot be reached, urfd answers with the list of commands. An encrypted text cannot be read and does not go on. A call to the number is dropped.
+- **BrandMeister and other networks**: registrations and positions to one of the `Numbers` stay here, they no longer reach the network. Texts that are neither a command nor a message to a station on APRS go on to it as before; when it cannot be reached, urfd answers with the list of commands. An encrypted text cannot be read and does not go on. A call to the number is dropped.
 - [`[Access]`](ACCESS.md) counts as for a text (module `-`).
 - urfd keeps the settings that stations and the admin page made in `aprs.dat` beside `urfd.ini`, without positions or times. When the file cannot be read, nobody's position is sent until it is repaired and urfd reloaded. Positions are not in the log, on the dashboard or on the admin page.
 

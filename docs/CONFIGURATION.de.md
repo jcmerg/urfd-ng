@@ -305,6 +305,7 @@ Passcode = 12345
 Numbers = 262999
 # Default = on                 # on: bis die Station APRS OFF schickt; off: erst nach APRS ON
 # Interval = 300               # Sekunden zwischen zwei Meldungen, um die das Funkgerät gebeten wird (60-3600)
+# Messages = true              # Textnachrichten zwischen den Funkgeräten und Stationen auf APRS
 # Id1 = 1234567; interval=600; ssid=9; text=Unterwegs
 # Id2 = 1234568; off
 ```
@@ -324,13 +325,23 @@ Numbers = 262999
 | `APRS TXT Unterwegs` | der Kommentar, bis zu 27 Zeichen; ohne Text wieder der Standard |
 | `APRS RESET` | löscht, was die Station per Text eingestellt hat |
 
+**Nachrichten an Stationen auf APRS.** Beginnt ein Text an die Nummer mit einem Rufzeichen, geht er an diese Station, wie bei BrandMeister: `N0CALL-9 Hallo`. Dienste gehen auch, ein Name ohne Ziffer in Großbuchstaben: `WXBOT rain`. Schreibt eine Station auf APRS an deine (mit derselben SSID), kommt das auf dem Funkgerät als `N0CALL-9: Hallo` an.
+
+- Das Funkgerät bekommt Nachrichten, solange es an diesem Reflektor ist: ab seiner Anmeldung, einer Position oder dem ersten Text an die Nummer, bis sein Hotspot geht. Mit `APRS OFF` geht nichts hinaus und kommt nichts an.
+- Eine Nachricht hat bis zu 67 Zeichen; ein längerer Text geht in bis zu drei. Umlaute werden zu `ae`, `oe`, `ue`, `ss`, andere Zeichen außerhalb von ASCII zu `?`.
+- urfd sendet sie innerhalb von vier Minuten bis zu viermal, bis die Gegenstation sie bestätigt. Eine Nachricht an das Funkgerät bestätigt urfd, wenn das Funkgerät sie bestätigt hat.
+- **Nachrichten auf APRS sind öffentlich**, jeder kann sie lesen. Im Log stehen die Stationen und die Länge, nie der Text.
+- Der Server muss einer mit Filter-Port sein (14580), wie der Standard.
+- Hat BrandMeister vorher dasselbe Rufzeichen mit derselben SSID gemeldet, kann eine Nachricht auch von dort kommen.
+- `Messages = false` schaltet es ab: Solche Texte gehen dann weiter an das Netz.
+
 **Welche Einstellung gilt**: die spätere aus dem Text der Station und der Admin-Seite (Edit und Delete dort ersetzen, was die Station eingestellt hat), dann `Id<n>`, dann der Standard (der von der Admin-Seite vor `Default` und `Interval`). **Ein `APRS OFF` kann der Betreiber nicht aufheben**, auch nicht mit Edit oder Delete, nur ein Text von derselben ID. Ist eine ID abgeschaltet, auch vom Betreiber, geht auch von den Modulen nichts mehr mit diesem Rufzeichen hinaus. SSID und Kommentar gelten auch für die Meldungen von den Modulen.
 
 **In einem Funkgerät lässt sich eine fremde DMR-ID einstellen,** und damit kann jemand für sie eine Position senden oder ihre Einstellungen ändern, auch ihr `APRS OFF` aufheben. urfd merkt es nicht.
 
 - `Id<n> = <DMR-ID>; on; interval=600; ssid=9; text=...`: davon, was gebraucht wird, `on` oder `off` ohne Schlüssel. Der Kommentar hat bis zu 27 druckbare ASCII-Zeichen ohne `|` und `~`.
 - Für `Numbers` gehen die IDs, die auch ein [Dienst](SERVICES.de.md#einstellungen) haben könnte: keine zugeordnete Sprechgruppe, nicht 4000 bis 4026, nicht 9990, keine Nummer eines Dienstes. Es braucht `[Private] Enable = true` und `Messages`.
-- **BrandMeister und andere Netze**: Anmeldungen und Positionen an eine der `Numbers` bleiben hier, sie erreichen das Netz nicht mehr. Andere Texte an die Nummer gehen wie sonst dorthin; ist es nicht erreichbar, antwortet urfd mit der Liste der Befehle. Ein verschlüsselter Text ist nicht zu lesen und geht nicht weiter. Ein Ruf an die Nummer wird verworfen.
+- **BrandMeister und andere Netze**: Anmeldungen und Positionen an eine der `Numbers` bleiben hier, sie erreichen das Netz nicht mehr. Texte, die weder ein Befehl noch eine Nachricht an eine Station auf APRS sind, gehen wie sonst dorthin; ist es nicht erreichbar, antwortet urfd mit der Liste der Befehle. Ein verschlüsselter Text ist nicht zu lesen und geht nicht weiter. Ein Ruf an die Nummer wird verworfen.
 - [`[Access]`](ACCESS.de.md) gilt wie bei einem Text (Modul `-`).
 - Die Einstellungen der Stationen und der Admin-Seite stehen in `aprs.dat` neben der `urfd.ini`, ohne Positionen und Zeiten. Ist die Datei nicht lesbar, geht von niemandem eine Position hinaus, bis sie repariert und urfd neu geladen ist. Positionen stehen weder im Log noch auf dem Dashboard oder der Admin-Seite.
 
