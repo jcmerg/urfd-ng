@@ -6,6 +6,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <sys/stat.h>
 #include <unistd.h>
 #include "AprsStations.h"
 #include "check.h"
@@ -79,6 +80,10 @@ static void Commands()
 	CHECK(600 == s.Get(ID).interval);
 	for (const char *t : { "", " ", "Hello", "APRSON", "my APRS", "SMS N0CALL hello" })
 		CHECK("(no command)" == Say(s, t));
+
+	// a callsign APRS cannot have; off holds all the same
+	CHECK("Your callsign does not fit APRS, nothing goes there" == s.Command(ID + 2, "APRS", "", "URF001"));
+	CHECK("APRS off" == s.Command(ID + 2, "APRS OFF", "", "URF001") && !s.Get(ID + 2).on);
 }
 
 static void Precedence()
@@ -163,11 +168,18 @@ static void File()
 	}
 	rmdir(dir);
 	{
-		// it cannot be written: the setting holds, the error is told again to who asks
+		// it cannot be written: the setting holds, each try has the error
 		CAprsStations s;
 		CHECK(s.Load(path).empty());
 		Say(s, "APRS OFF");
 		CHECK(!s.Save().empty() && !s.Save().empty() && !s.Get(ID).on);
+		// until it can be written
+		CHECK(0 == mkdir(dir, 0700) && s.Save().empty());
+		CAprsStations again;
+		CHECK(again.Load(path).empty() && !again.Get(ID).on);
+		unlink(path.c_str());
+		CHECK(s.Save().empty() && access(path.c_str(), F_OK));	// nothing new
+		rmdir(dir);
 	}
 }
 
@@ -253,6 +265,14 @@ static void Radio()
 	SRadio known;
 	known.x.Reported();
 	CHECK(known.Confirms(ESend::stop) && known.Confirms(ESend::start) && ESend::nothing == known.Next());
+
+	// heard by another hotspot: what the first one asked it for still holds
+	SRadio other;
+	other.x = CAprsRadio(known.x.Interval());
+	other.x.Reported();
+	CHECK(300 == known.x.Interval() && ESend::nothing == other.Next(1000));
+	other.interval = 600;
+	CHECK(other.Confirms(ESend::stop) && other.Confirms(ESend::start));
 }
 
 int main()

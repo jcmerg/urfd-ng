@@ -63,7 +63,7 @@ public:
 	// read is put right nobody is on, as nobody knows who switched it off, and it is not written
 	std::string Load(const std::string &path);
 	bool IsReadable(void) const;
-	// writes what changed since; an error or an empty string, the last one again when nothing did
+	// writes what changed since; an error or an empty string. After an error the next one tries again
 	std::string Save(void);
 
 	SStation Get(uint32_t id) const;
@@ -71,7 +71,7 @@ public:
 	std::vector<uint32_t> Off(bool &unknown) const;
 
 	// A text of a station to the number: nullopt, it is no command; else it was done and this is
-	// the answer. call: as APRS-IS has the station without an SSID of its own
+	// the answer. call: as APRS-IS has the station without an SSID of its own, empty: it cannot
 	std::optional<std::string> Command(uint32_t id, const std::string &text, const std::string &call, const std::string &reflector);
 	static std::string Help(void);
 
@@ -88,7 +88,6 @@ private:
 
 	mutable std::mutex m_Mutex;
 	std::mutex m_FileMutex;	// one Save at a time, taken before m_Mutex
-	std::string m_SaveError;	// under m_FileMutex
 	std::string m_Path;
 	bool m_Unreadable = false, m_Changed = false;
 	SAprsSettings m_IniDefault, m_AdminDefault;
@@ -100,6 +99,10 @@ class CAprsRadio
 {
 public:
 	enum class ESend { nothing, registered, start, stop };
+
+	// interval: what the radio was asked for last, 0: not known
+	explicit CAprsRadio(unsigned interval = 0) : m_Interval(interval) {}
+	unsigned Interval(void) const { return m_Interval; }
 
 	// from the radio
 	void Registered(DmrClock::time_point now);
@@ -117,7 +120,7 @@ private:
 	bool m_Acknowledge = false;	// its registration
 	bool m_Runs = false;		// it reports, for all we know
 	bool m_Again = false;		// it refused once since it registered
-	unsigned m_Interval = 0;	// as it was asked for last, 0: not known
+	unsigned m_Interval;
 	ESend m_Sending = ESend::nothing;
 	std::optional<DmrClock::time_point> m_Registered;
 	DmrClock::time_point m_NotBefore {};

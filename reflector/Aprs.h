@@ -109,11 +109,13 @@ private:
 	bool Due(const std::string &src, unsigned level, double lat, double lon);
 	// into the queue, when it is due (m_Mutex held)
 	void Queue(uint32_t dmrid, const std::string &src, const std::string &packet, unsigned level, double lat, double lon);
-	// the station was switched off by text, the admin page or an Id<n>
+	// for the reports of the modules: an ID of the callsign was switched off by text, the admin page
+	// or an Id<n>. What a radio sends as data goes by its own ID
 	bool IsOff(const CCallsign &callsign) const;
 	void LoadStations(void);
-	// writes aprs.dat when a setting changed; an error is logged once
-	void SaveStations(void);
+	// writes aprs.dat when a setting changed; an error is logged once, the next try is a minute
+	// later or 'now'
+	void SaveStations(bool now = false);
 	static int64_t Now(void);
 	static std::string ObjectLine(const SSettings &s);
 
@@ -145,5 +147,6 @@ private:
 	CAprsStations m_Stations;
 	bool m_StationsLoaded = false;      // Start's and Reload's
 	std::string m_LastSaveError;        // the thread's; Stop's once that is gone
+	int64_t m_NextSave = 0;             // the same
 	std::future<void> m_Future;
 };

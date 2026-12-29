@@ -665,6 +665,16 @@ def test_data_others(aprsis, network, no_place_told):
         r.serve(lambda: False, 4)
         assert not r.heard, r.heard
 
+        # two IDs of one callsign: what is sent as data goes by the ID
+        mark = len(aprsis.lines())
+        assert admin.cmd("aprs_set", dmrid=1234031, on=False)["status"] == "ok"
+        for dmrid in (1234031, 1234032):
+            DataRadio(r.hotspot, me=dmrid).send(data_message(dmrid, NUMBER, udp(dmrid, NUMBER, 4001, own)))
+            time.sleep(2)
+            assert len(positions(aprsis, mark)) == dmrid - 1234031, positions(aprsis, mark)
+        assert positions(aprsis, mark)[0].startswith("DL1VVV-10>")
+        assert admin.cmd("aprs_unset", dmrid=1234031)["status"] == "ok"
+
         mark = len(aprsis.lines())
         stranger = DataRadio(r.hotspot, me=1234190)
         assert stranger.data(4005, REGISTER) is None
@@ -709,6 +719,12 @@ def test_data_texts(aprsis, network):
         network.raw_rx = []
         r.respond(p)
         assert len(settle(4)) == 4
+        time.sleep(4)
+        network.raw_rx = []
+        r.ack_text(p)
+        ack = r.wait(3)                           # none of urfd's: the network's comes below
+        got = Radio(network, 1234111, me=NUMBER).got()
+        assert ack is None and len(got) == 1 and got[0].get("tms_ack") and got[0]["number"] == 3, (ack, got)
 
         with ini_changed("[APRS]\nNumbers = -\n"):
             assert network.login(30) == "ok"

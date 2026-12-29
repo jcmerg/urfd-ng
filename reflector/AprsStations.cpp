@@ -200,7 +200,7 @@ std::string CAprsStations::Save(void)
 	{
 		std::lock_guard<std::mutex> lock(m_Mutex);
 		if (!m_Changed || m_Unreadable)
-			return m_SaveError;
+			return "";
 		m_Changed = false;
 		path = m_Path;
 		j["default"] = ToJson(m_AdminDefault);
@@ -214,8 +214,13 @@ std::string CAprsStations::Save(void)
 				e["admin"] = ToJson(entry.admin);
 		}
 	}
-	m_SaveError = ReplaceFile(path, j.dump(1, '\t') + "\n", false);
-	return m_SaveError;
+	const auto error = ReplaceFile(path, j.dump(1, '\t') + "\n", false);
+	if (!error.empty())
+	{
+		std::lock_guard<std::mutex> lock(m_Mutex);
+		m_Changed = true;
+	}
+	return error;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////
@@ -442,6 +447,8 @@ std::optional<std::string> CAprsStations::Command(uint32_t id, const std::string
 	const auto s = Find(id);
 	if (!s.on)
 		return "APRS off";
+	if (call.empty())
+		return "Your callsign does not fit APRS, nothing goes there";
 	const std::string base = call.substr(0, call.find('-'));
 	const std::string source = !s.ssid ? call : *s.ssid ? base + "-" + std::to_string(*s.ssid) : base;
 	return "APRS on, every " + std::to_string(s.interval / 60) + " min, " + source + ", " + (s.text.empty() ? "via " + reflector : s.text);

@@ -943,6 +943,17 @@ void CDmrPrivateProtocol::ReadPacket(SMessage &m, const CBuffer *Buffer)
 	held.swap(m.held);
 	if ( m.hold && m.route && !IsListening(FindExchange(m.source, m.slot, m.src, m.dst)) && GoesAsItIs(m.data, g_Private.TextFormatFor(m.route->to.dmrid)) )
 		return PassHeld(m, held);
+	if ( m.aprs && Buffer && !IsListening(FindExchange(m.source, m.slot, m.src, m.dst)) && EDmrDataError::none == m.data.Error() )
+	{
+		// the acknowledgement of a text the network sent from the number
+		SDmrText ack;
+		DecodeDmrText(packet, ack);
+		if ( ack.isAck )
+		{
+			PassAprs(m, *Buffer, std::move(held));
+			return;
+		}
+	}
 	auto &exchange = GetExchange(m.source, m.slot, m.src, m.dst, m.pair);
 	const auto got = exchange.x.Received(m.data, now);
 	const auto &text = exchange.x.Text();
@@ -1169,12 +1180,16 @@ void CDmrPrivateProtocol::TakeLocation(SMessage &m, SExchange &e, const SDmrData
 	auto *r = FindAprsRadio(e);
 	const auto radio = [&]() -> SAprsRadio &
 	{
-		// at another place before
+		// at another place before, or heard by two hotspots: what it was asked for still holds
+		unsigned interval = 0;
+		for ( const auto &o : m_AprsRadios )
+			if ( o.radio == e.radio && &o != r )
+				interval = o.x.Interval();
 		m_AprsRadios.erase(std::remove_if(m_AprsRadios.begin(), m_AprsRadios.end(), [&](const SAprsRadio &o) { return o.radio == e.radio && &o != r; }), m_AprsRadios.end());
 		r = FindAprsRadio(e);
 		if ( !r )
 		{
-			m_AprsRadios.push_back({ e.client, e.slot, e.radio, e.station, e.pair });
+			m_AprsRadios.push_back({ e.client, e.slot, e.radio, e.station, e.pair, CAprsRadio(interval) });
 			r = &m_AprsRadios.back();
 		}
 		m_NextAprs = now;

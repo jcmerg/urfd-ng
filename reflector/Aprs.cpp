@@ -104,12 +104,15 @@ void CAprs::LoadStations(void)
 		std::cerr << "APRS: " << error << std::endl;
 }
 
-void CAprs::SaveStations(void)
+void CAprs::SaveStations(bool now)
 {
+	if (!now && Now() < m_NextSave)
+		return;
 	const auto error = m_Stations.Save();
 	if (!error.empty() && error != m_LastSaveError)
-		std::cerr << "APRS: " << error << "; the stations' new settings are gone after a restart" << std::endl;
+		std::cerr << "APRS: " << error << "; until it can, the stations' new settings are gone after a restart" << std::endl;
 	m_LastSaveError = error;
+	m_NextSave = error.empty() ? 0 : Now() + 60;
 }
 
 // on a module of Modules, from D-Star or DMR, or from YSF or M17 where Sources<M>
@@ -239,7 +242,7 @@ void CAprs::Stop(void)
 	m_Wake.notify_all();
 	if (m_Future.valid())
 		m_Future.get();
-	SaveStations();
+	SaveStations(true);
 }
 
 void CAprs::Reload(void)
@@ -275,7 +278,6 @@ void CAprs::Reload(void)
 		std::cout << "APRS: switched off" << std::endl;
 }
 
-// also with another ID of the same callsign: a packet has the callsign alone
 bool CAprs::IsOff(const CCallsign &callsign) const
 {
 	bool unknown = false;
@@ -300,7 +302,7 @@ void CAprs::Report(uint32_t dmrid, const SDmrPosition &pos)
 {
 	const CCallsign callsign("", dmrid);
 	const auto station = m_Stations.Get(dmrid);
-	if (!station.on || IsOff(callsign))
+	if (!station.on)
 		return;
 	std::lock_guard<std::mutex> lock(m_Mutex);
 	if (!m_Connected || !m_Settings.enabled)
@@ -321,7 +323,7 @@ bool CAprs::Asks(uint32_t dmrid, uint32_t number, unsigned &interval) const
 {
 	const auto station = m_Stations.Get(dmrid);
 	interval = station.interval;
-	return station.on && IsNumber(number) && !IsOff(CCallsign("", dmrid));
+	return station.on && IsNumber(number);
 }
 
 std::string CAprs::Numbers(void) const
@@ -342,7 +344,7 @@ std::optional<std::string> CAprs::Command(uint32_t dmrid, const std::string &cal
 		call = AprsSource(callsign, m_Settings.ssid);
 		reflector = m_Settings.reflector;
 	}
-	return m_Stations.Command(dmrid, text, call.empty() ? callsign : call, reflector);
+	return m_Stations.Command(dmrid, text, call, reflector);
 }
 
 void CAprs::Report(const SPosition &pos)
