@@ -288,8 +288,8 @@ def test_dstar_rebuilt_a(aprsis):
     """D-Star GPS-A on a module with precision 3: rebuilt from the header's callsign with SSID 10,
     not under the radio's own source (its gateway may send that one exact: two places on aprs.fi)."""
     start = len(aprsis.lines())
-    dstar_gps("Q0APJ", "A", [gpsa_line("Q0APJ-9>API51,DSTAR*:!4851.50N/00217.70E>")])
-    want = f"Q0APJ-10>APURFD,TCPIP*:!485 .  N/0021 .  E[via {reflector_name()} A"
+    dstar_gps("Q0APS", "A", [gpsa_line("Q0APS-9>API51,DSTAR*:!4851.50N/00217.70E>")])
+    want = f"Q0APS-10>APURFD,TCPIP*:!485 .  N/0021 .  E[via {reflector_name()} A"
     got = wait_position(aprsis, start)
     time.sleep(1.0)
     sent = positions(aprsis, start)
@@ -450,6 +450,10 @@ def test_reload_disable(aprsis):
         save("reload_disable", {"connections": conns, "sent": aprsis.lines()[start:]})
     assert conns == 0, conns
     assert got is None, got
+    end = time.monotonic() + 20         # the reload is done
+    while not aprsis.connections() and time.monotonic() < end:
+        time.sleep(0.1)
+    assert aprsis.connections()
 
 
 # ------------------------------------------------------------------ positions as data (Numbers)

@@ -145,7 +145,7 @@ def test_replaced():
 
 
 def test_credentials_only_local():
-    with pytest.raises(ConnectError, match="credentials need a connection from this host"):
+    with pytest.raises(ConnectError, match="credentials need a direct connection from this host"):
         service("gate").connect()
     with service("gate", port=LOCAL) as s:
         assert s.welcome["allow"] == ["access", "credentials"]
@@ -994,8 +994,11 @@ def test_call_one_channel():
             for _ in range(2):
                 s.talk(call, tone(1), ahead=0)
                 time.sleep(gap)
-        got = heard(h, 4)
-        assert all(len(x.frames) >= 50 for x in got.streams), got.summary()
+        # one that starts before the last one's audio is out goes on in the same transmission
+        h.wait_quiet(1.0, timeout=20)
+        got = h.stop_capture()
+        assert 2 <= len(got.streams) <= 4 and all(x.ended for x in got.streams), got.summary()
+        assert sum(len(x.frames) for x in got.streams) >= 4 * 49, got.summary()
         assert not s.messages, s.messages
         assert not log_lines("it talks itself")
 
