@@ -635,6 +635,8 @@ void CServiceProtocol::EndCallsOf(const Client &client)
 
 void CServiceProtocol::StationAnswered(uint64_t pair)
 {
+	if (!m_Running)
+		return;
 	Do([this, pair] {
 		for (auto &[number, call] : m_Calls)
 			if (call.pair == pair && call.open)
@@ -647,6 +649,8 @@ void CServiceProtocol::StationAnswered(uint64_t pair)
 
 void CServiceProtocol::StationHungUp(uint64_t pair)
 {
+	if (!m_Running)
+		return;
 	Do([this, pair] {
 		for (auto it = m_Calls.begin(); it != m_Calls.end(); )
 			it = it->second.pair == pair ? EndCall(it, "hangup") : std::next(it);
