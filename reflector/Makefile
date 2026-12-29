@@ -67,7 +67,7 @@ endif
 SRCS = $(wildcard *.cpp)
 OBJS = $(SRCS:.cpp=.o)
 DEPS = $(SRCS:.cpp=.d)
-DBUTILOBJS = Configure.o CurlGet.o ExternalIp.o AccessRules.o ServiceMessage.o Lookup.o LookupDmr.o LookupNxdn.o LookupYsf.o YSFNode.o Callsign.o Utils.o
+DBUTILOBJS = Configure.o CurlGet.o ExternalIp.o AccessRules.o ServiceMessage.o AprsStations.o ListFile.o Lookup.o LookupDmr.o LookupNxdn.o LookupYsf.o YSFNode.o Callsign.o Utils.o
 
 all : $(EXE) $(INICHECK) $(DBUTIL)
 
@@ -75,8 +75,9 @@ all : $(EXE) $(INICHECK) $(DBUTIL)
 $(EXE) : $(OBJS)
 	$(CXX) $^ -o $@ $(LDFLAGS) -rdynamic -ldl
 
-$(INICHECK) : Configure.cpp CurlGet.o ExternalIp.o AccessRules.o ServiceMessage.o
-	$(CXX) -DINICHECK $(CFLAGS) $< CurlGet.o ExternalIp.o AccessRules.o ServiceMessage.o -o $@ -lcurl
+INICHECKOBJS = CurlGet.o ExternalIp.o AccessRules.o ServiceMessage.o AprsStations.o ListFile.o
+$(INICHECK) : Configure.cpp $(INICHECKOBJS)
+	$(CXX) -DINICHECK $(CFLAGS) $< $(INICHECKOBJS) -o $@ -lcurl
 
 $(DBUTIL) : Main.cpp $(DBUTILOBJS)
 	$(CXX) -DUTILITY $(CFLAGS) $< $(DBUTILOBJS) -o $@ -pthread -lcurl

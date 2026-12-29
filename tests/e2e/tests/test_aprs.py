@@ -7,11 +7,14 @@ test asks for one (APRS_CTL), so it connects at once instead of after its backof
 changes [APRS] rewrites the stack's urfd.ini (out/stacks/<stack>/config/urfd-a, which urfd-a
 mounts) and puts it back. Each test uses a station of its own (the DMR ones Q0APA ... in
 dmrid.dat): a station reports at most once a minute. The stations send silence (DMR, D-Star)
-or zeros (M17), no vocoder is needed. Results: /e2e/out/results/aprs/<test>.json.
+or zeros (M17), no vocoder is needed. The last tests are the positions DMR radios send as data to
+the number 262999. Results: /e2e/out/results/aprs/<test>.json.
 """
+import contextlib
 import json
 import os
 import re
+import struct
 import sys
 import time
 
@@ -19,9 +22,12 @@ import pytest
 
 sys.path.insert(0, "/e2e/tools")
 from base import Admin, env_host, last_heard_list  # noqa: E402
-from clients.dmr import MMDVMClient, load_dmrid  # noqa: E402
+from clients.dmr import MMDVMClient, data_message, load_dmrid  # noqa: E402
+from clients.dmr_master import DmrMaster  # noqa: E402
+from clients.dmr_text import ACK, NACK_CRC, Radio, confirmed, motorola, response, udp  # noqa: E402
 from clients.dstar import DExtraClient, NULL_AMBE, gpsa_line, nmea_line  # noqa: E402
 from clients.m17 import M17Client  # noqa: E402
+from clients.service import ServiceClient  # noqa: E402
 from clients.ysf import YSFClient, DMR_SILENCE  # noqa: E402
 from fake_aprsis import FakeAprsIs  # noqa: E402
 from reload import Reload  # noqa: E402
@@ -444,3 +450,275 @@ def test_reload_disable(aprsis):
         save("reload_disable", {"connections": conns, "sent": aprsis.lines()[start:]})
     assert conns == 0, conns
     assert got is None, got
+
+
+# ------------------------------------------------------------------ positions as data (Numbers)
+
+NUMBER = 262999
+NET_RADIO = 1234014                               # DL1NNN, on the simulated network
+PLACE = (-12.34567, -45.67891)                    # made up, 12 20.74 S, 45 40.73 W
+PLACE_APRS = "1220.74S/04540.73W["
+# any of these in a log, a list or a message would be the place
+PLACE_TEXTS = ("12.345", "45.678", "1220.7", "4540.7", "12 20", "45 40")
+REQUEST = "22047fffffff"
+REGISTER = bytes.fromhex("000cf020") + b"\x071234567" + bytes(2)
+
+
+def start_request(seconds):
+    interval = bytes([seconds]) if seconds < 128 else bytes([0x80 | seconds >> 7, seconds & 0x7F])
+    body = bytes.fromhex(REQUEST + "5462573431") + interval
+    return bytes([0x09, len(body)]) + body
+
+
+STOP_REQUEST = bytes.fromhex("0f06" + REQUEST)
+
+
+def coordinates(place=PLACE):
+    lat = round(abs(place[0]) * 2 ** 31 / 90) | (0x80000000 if place[0] < 0 else 0)
+    return struct.pack(">II", lat, round(place[1] * 2 ** 32 / 360) & 0xFFFFFFFF)
+
+
+def report(request=REQUEST, place=PLACE):
+    """as an R7 has it: a point with 314.7 m, 11 m/s, 270 degrees and a vertical speed"""
+    body = bytes.fromhex(request) + b"\x69" + coordinates(place) + bytes.fromhex("823a5d6c0b025687704003")
+    return bytes([0x0D, len(body)]) + body
+
+
+class DataRadio(Radio):
+    """An R7 at a hotspot: compressed headers, it confirms and answers what it gets."""
+
+    def __init__(self, hotspot, me=None):
+        super().__init__(hotspot, NUMBER, me=me)
+        self.heard = []                           # (port, data) or ("text", text), without repeats
+
+    def data(self, port, payload, damaged=False):
+        """one packet; the answer to it (the code of the response) once it is there, None: none came"""
+        index = {4005: b"\x61\x61", 4001: b"\x5f\x5f"}[port]
+        bursts = confirmed(self.me, NUMBER, b"\x12\x34\x01" + index + payload, self.ns, sap=3, preambles=3)
+        if damaged:
+            dt, burst = bursts[-1]
+            bursts[-1] = dt, bytes(b ^ 0x5A for b in burst[:12]) + burst[12:]
+        self.send(bursts)
+        if not damaged:
+            self.ns = (self.ns + 1) % 8
+        return self.serve(lambda: False, 4.0, response_ends=True)
+
+    def serve(self, done, timeout=25.0, response_ends=False):
+        """takes what comes until done() or a response, and answers it as the radio does"""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end and not done():
+            p = self.wait(0.2)
+            if not p:
+                continue
+            if "response" in p:
+                if response_ends:
+                    return p["response"]
+                continue
+            if p.get("tms_ack"):
+                self.respond(p)
+                continue
+            self.respond(p)
+            if "text" in p:
+                self.heard.append(("text", p["text"].strip()))
+                self.ack_text(p)
+                continue
+            user = p["data"][28:]
+            self.heard.append((p["port"], user))
+            if p["port"] == 4001 and user[0] == 0x09:
+                self.send(confirmed(self.me, NUMBER, b"\x12\x34\x01\x5f\x5f" + bytes.fromhex("0b07" + REQUEST + "38"), self.ns, sap=3, preambles=3))
+                self.ns = (self.ns + 1) % 8
+        return None
+
+    def expects(self, *want, timeout=25.0):
+        """exactly these come next, and what follows from the answers to them"""
+        self.serve(lambda: len(self.heard) >= len(want), timeout)
+        self.serve(lambda: False, 1.0)
+        got, self.heard = self.heard, []
+        assert got == list(want), got
+
+    def command(self, text, answer, *requests):
+        """a text to the number: its answer, and what the radio is asked for then"""
+        self.write(text, motorola, preambles=3)
+        self.expects(("text", answer), *requests)
+
+
+@contextlib.contextmanager
+def data_radio(dmrid, me=None):
+    hs = MMDVMClient(HOST, dmrid=dmrid, callsign="N0CALL", password="secret", autolink=False)
+    hs.connect()
+    hs.start_capture()
+    try:
+        yield DataRadio(hs, me)
+    finally:
+        hs.disconnect()
+
+
+def wait_log(srv, text, start, timeout=5.0):
+    return srv.wait_for(lambda l: text in l, timeout, start)
+
+
+@pytest.fixture(scope="module")
+def network(aprsis):
+    net = DmrMaster(62041, NET_RADIO, 9101)
+    assert net.login(30) == "ok"
+    net.start_capture()
+    yield net
+    net.close()
+
+
+@pytest.fixture
+def no_place_told():
+    """No position in urfd's log, on the WebSocket, in the admin answers and beside urfd.ini."""
+    yield
+    admin = Admin(HOST)
+    found = [t for source in ([RELOAD.ask("logs urfd-a-1")], ws_messages(), [json.dumps(admin.cmd(c)) for c in ("aprs_list", "status", "log", "services_status")],
+                              [aprs_dat()]) for text in source for t in PLACE_TEXTS if t in text]
+    assert not found, found
+
+
+def aprs_dat():
+    path = os.path.join(os.path.dirname(RELOAD.ini()), "aprs.dat")
+    if not os.path.exists(path):
+        return ""
+    with open(path) as f:
+        return f.read()
+
+
+def listed(dmrid):
+    return next((s for s in Admin(HOST).cmd("aprs_list")["stations"] if s["dmrid"] == dmrid), None)
+
+
+def test_data_radio(aprsis, no_place_told):
+    """A radio registers (its first try is damaged), is asked for its position and sends it: exact on
+    APRS-IS with course, speed and altitude, and the same to the service with "position". Its texts
+    change interval, SSID, comment; APRS OFF stops the requests and the reports of its calls on a
+    module, holds over a restart of urfd and against the operator."""
+    name = reflector_name()
+    with ServiceClient(HOST, "map", "e2e-map-0123456789") as maps, ServiceClient(HOST, "texts", "e2e-texts-0123456789") as others:
+        with data_radio(1234109) as r:
+            assert r.data(4005, REGISTER, damaged=True) == NACK_CRC
+            assert r.data(4005, REGISTER) == ACK
+            r.expects((4005, bytes.fromhex("0002bf01")), (4001, start_request(300)))
+            mark = len(aprsis.lines())
+            assert r.data(4001, bytes.fromhex("0d08" + REQUEST + "3710")) == ACK      # no fix yet
+            assert r.data(4001, report(), damaged=True) == NACK_CRC
+            assert not positions(aprsis, mark)
+            assert r.data(4001, report()) == ACK
+            assert wait_position(aprsis, mark) == f"Q0API-10>APURFD,TCPIP*:!{PLACE_APRS}270/021/A=001032via {name}"
+            m = maps.wait("position", 3)
+            assert m and m["from"] == {"id": 1234109, "call": "Q0API-10"} and m["precision"] == 0 and set(m) == {"type", "from", "lat", "lon", "precision"}, m
+            assert abs(m["lat"] - PLACE[0]) < 1e-4 and abs(m["lon"] - PLACE[1]) < 1e-4, m
+
+            r.command("APRS", f"APRS on, every 5 min, Q0API-10, via {name}")
+            r.command("aprs int 10", f"APRS on, every 10 min, Q0API-10, via {name}", (4001, STOP_REQUEST), (4001, start_request(600)))
+            r.command("APRS SSID 7", f"APRS on, every 10 min, Q0API-7, via {name}")
+            r.command("APRS TXT On the road", "APRS on, every 10 min, Q0API-7, On the road")
+            mark = len(aprsis.lines())
+            assert r.data(4001, report()) == ACK
+            assert wait_position(aprsis, mark) == f"Q0API-7>APURFD,TCPIP*:!{PLACE_APRS}270/021/A=001032On the road"
+
+            r.command("APRS OFF", "APRS off", (4001, STOP_REQUEST))
+            time.sleep(1)
+            assert json.loads(aprs_dat())["stations"]["1234109"] == {"station": {"on": False, "interval": 600, "ssid": 7, "text": "On the road"}}
+        assert not [m for _, m in others.messages if m["type"] == "position"], others.messages
+
+    admin = Admin(HOST)
+    assert admin.cmd("aprs_set", dmrid=1234109, on=True, interval=900)["status"] == "ok"
+    s = listed(1234109)
+    assert (s["on"], s["on_by"], s["interval"], s["interval_by"], s["call"], s["admin"]) == (False, "station", 600, "station", "Q0API", True), s
+    logins = len(aprsis.lines())
+    RELOAD.ask("term")
+    assert aprsis.wait_for(lambda l: l.startswith("user "), 30, logins), "urfd did not come back"
+    time.sleep(1)
+    mark = len(aprsis.lines())
+    with data_radio(1234109) as r:
+        r.command("APRS", "APRS off")
+        assert r.data(4001, report()) == ACK      # it still sends: asked once more to stop
+        r.expects((4001, STOP_REQUEST))
+    dmr_gps(1234109, "B")
+    time.sleep(1)
+    assert not positions(aprsis, mark), positions(aprsis, mark)
+    assert Admin(HOST).cmd("aprs_unset", dmrid=1234109)["status"] == "ok"
+
+
+def test_data_others(aprsis, network, no_place_told):
+    """The operator's settings before those of urfd.ini. A radio that reports by itself (unconfirmed,
+    a circle, no registration) is taken and asked for nothing. An ID without a callsign is not, nor
+    a position that comes over a network, nor a damaged one."""
+    own = bytes.fromhex("0d0e22010151") + coordinates() + b"\x0a\0"
+    unconfirmed = data_message(1234110, NUMBER, udp(1234110, NUMBER, 4001, own))
+    admin = Admin(HOST)
+    with data_radio(1234110) as r:
+        mark = len(aprsis.lines())
+        r.send(unconfirmed)
+        time.sleep(2)
+        assert listed(1234110)["on_by"] == "ini" and not positions(aprsis, mark)
+        assert admin.cmd("aprs_set", dmrid=1234110, on=True, ssid=0, text="By the operator")["status"] == "ok"
+        assert admin.cmd("aprs_set", dmrid=1234110, interval=10)["status"] == "error"
+        time.sleep(3)                             # the first one has ended
+        dt, burst = unconfirmed[-1]
+        r.send(unconfirmed[:-1] + [(dt, bytes(b ^ 0x5A for b in burst))])
+        time.sleep(4)
+        assert not positions(aprsis, mark)
+        r.send(unconfirmed)
+        assert wait_position(aprsis, mark) == f"Q0APJ>APURFD,TCPIP*:!{PLACE_APRS}By the operator"
+        r.serve(lambda: False, 4)
+        assert not r.heard, r.heard
+
+        mark = len(aprsis.lines())
+        stranger = DataRadio(r.hotspot, me=1234190)
+        assert stranger.data(4005, REGISTER) is None
+        network.send_data(NUMBER, data_message(NET_RADIO, NUMBER, udp(NET_RADIO, NUMBER, 4001, own)))
+        time.sleep(2)
+        assert not positions(aprsis, mark), positions(aprsis, mark)
+    assert admin.cmd("aprs_default", on=False)["status"] == "ok"
+    assert admin.cmd("aprs_list")["default"] == {"on": False, "on_by": "admin", "interval": 300, "interval_by": "ini"}
+    assert admin.cmd("aprs_default")["status"] == admin.cmd("aprs_unset", dmrid=1234110)["status"] == "ok"
+    log = RELOAD.ask("logs urfd-a-1")
+    assert "to 262999, registration, dropped: the ID has no callsign" in log
+
+
+def test_data_texts(aprsis, network):
+    """A text to the number that is no command goes to the network as it came, the network's answer
+    and its text to the radio; a command does not. Without the network the answer is the list of
+    commands. Without Numbers the network gets the registration, as before."""
+    def at_network():
+        return [(p["dt"], p["burst"]) for p in network.data_packets() if (p["src"], p["dst"]) == (1234111, NUMBER)]
+
+    def settle(n):
+        end = time.monotonic() + 6
+        while len(at_network()) < n and time.monotonic() < end:
+            time.sleep(0.05)
+        time.sleep(0.5)
+        return at_network()
+
+    with data_radio(1234111) as r:
+        network.raw_rx = []
+        r.command("APRS INT 20", f"APRS on, every 20 min, Q0APK-10, via {reflector_name()}")
+        assert not at_network()
+        sent = motorola(1234111, NUMBER, "Q0APA Hello", number=9, ns=5, preambles=3)
+        r.send(sent)
+        assert settle(len(sent)) == sent
+        network.send_data(1234111, response(NUMBER, 1234111, ACK, 5, preambles=3), src=NUMBER)
+        p = r.wait()
+        assert p and (p.get("response"), p["ns"]) == (ACK, 5), p
+        time.sleep(4)                             # else the text belongs to the same message
+        network.send_data(1234111, motorola(NUMBER, 1234111, "From the network", number=3, preambles=3), src=NUMBER)
+        p = r.wait()
+        assert p and p.get("text", "").strip() == "From the network", p
+        network.raw_rx = []
+        r.respond(p)
+        assert len(settle(4)) == 4
+
+        with ini_changed("[APRS]\nNumbers = -\n"):
+            assert network.login(30) == "ok"
+            time.sleep(4)                         # what the radio said before has ended
+            network.raw_rx = []
+            sent = confirmed(1234111, NUMBER, b"\x12\x34\x01\x61\x61" + REGISTER, 6, sap=3, preambles=3)
+            r.send(sent)
+            assert settle(len(sent)) == sent
+        time.sleep(4)
+        network.go_down()
+        time.sleep(1)
+        r.command("Q0APA Hello again", "APRS, APRS ON, APRS OFF, APRS INT 1-60 (minutes), APRS SSID 0-15, APRS TXT <text>")
+        network.come_up()

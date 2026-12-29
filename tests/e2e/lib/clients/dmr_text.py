@@ -12,6 +12,7 @@ from clients.dmr import (DT_CSBK, DT_DATA_HEADER, DT_RATE_34, _INTERLEAVE, _POIN
                          crc_ccitt, crc_message, csbk, from_bits, int_bits, parse_data_burst, slot_burst, to_bits, trellis_encode)
 
 PORT_TMS, PORT_TEXT = 4007, 5016
+PORT_LOCATION, PORT_REGISTRATION = 4001, 4005     # LRRP and ARS, Motorola's
 ACK, NACK_CRC, NACK_FINAL = 0x08, 0x48, 0x60     # class, type and status of a response, without N(S)
 
 
@@ -52,14 +53,14 @@ def response(src, dst, code, ns, sap=4, preambles=16):
     return ahead(src, dst, preambles, 1) + [control_burst(head, DT_DATA_HEADER)]
 
 
-def udp(src, dst, port, payload, sport=None, net=12):
-    """IP and UDP headers of a radio's packet, the addresses 12.x.x.x (Hytera: 10.x.x.x)"""
+def udp(src, dst, port, payload, sport=None, net=12, snet=None):
+    """IP and UDP headers of a radio's packet, the addresses 12.x.x.x (Hytera: 10.x.x.x; snet: the source's)"""
     def total(data):
         s = sum(struct.unpack(f">{(len(data) + 1) // 2}H", data + bytes(len(data) % 2)))
         while s >> 16:
             s = (s & 0xFFFF) + (s >> 16)
         return s ^ 0xFFFF
-    a, b = struct.pack(">I", net << 24 | src), struct.pack(">I", net << 24 | dst)
+    a, b = struct.pack(">I", (snet or net) << 24 | src), struct.pack(">I", net << 24 | dst)
     head = struct.pack(">HHHH", sport or port, port, 8 + len(payload), 0)
     check = total(a + b + struct.pack(">HH", 17, 8 + len(payload)) + head + payload) or 0xFFFF
     ip = struct.pack(">BBHHHBBH", 0x45, 0, 28 + len(payload), 1, 0, 64, 17, 0) + a + b
@@ -160,8 +161,9 @@ def read_packet(got):
     p.update(ns=h[9] >> 4, sport=int.from_bytes(data[20:22], "big"), port=int.from_bytes(data[22:24], "big"), data=data)
     # as ours but for the identification and with it the header's checksum
     user = data[28:]
-    is_hdap = user[:1] == b"\x09"
-    ours = udp(p["src"], p["dst"], p["port"], user, p["sport"], net=10 if is_hdap else 12)
+    is_hdap = user[:1] == b"\x09" and p["port"] != PORT_LOCATION
+    ours = udp(p["src"], p["dst"], p["port"], user, p["sport"], net=10 if is_hdap else 12,
+               snet=13 if p["port"] in (PORT_LOCATION, PORT_REGISTRATION) else None)
     assert ours[:4] + ours[6:10] + ours[12:] == data[:4] + data[6:10] + data[12:], data.hex()
     if is_hdap:
         p["number"] = int.from_bytes(user[5:9], "big")

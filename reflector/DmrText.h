@@ -30,8 +30,18 @@ struct SDmrFormat
 	operator EDmrTextFormat() const { return format; }
 };
 
-// of a radio's registration with Motorola's location service
-constexpr uint16_t kDmrRegistrationPort = 4005;
+// Motorola's location service (DmrLocation.h): a radio's registration, and the positions
+constexpr uint16_t kDmrRegistrationPort = 4005, kDmrPositionPort = 4001;
+
+// the UDP datagram in a packet; a port is 0 when it is not known
+struct SDmrDatagram
+{
+	uint16_t from = 0, to = 0;
+	std::vector<uint8_t> data;
+};
+bool DecodeDmrDatagram(const SDmrMessage &msg, SDmrDatagram &datagram);
+// from the network to a radio, the same port on both sides
+void EncodeDmrDatagram(uint32_t src, uint32_t dst, uint16_t port, uint16_t number, const std::vector<uint8_t> &data, SDmrMessage &msg);
 
 // "motorola", as the log and [Private] have it
 const char *DmrFormatName(EDmrTextFormat format);

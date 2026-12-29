@@ -15,6 +15,13 @@
 // connected nothing is queued. Report only locks a mutex: APRS-IS never holds up
 // voice. The passcode is never logged nor shown.
 //
+// DMR radios also send their position as data to one of the Numbers (CDmrPrivateProtocol reads
+// it, DmrLocation.h): it goes out exact, with speed, course and altitude, by the same queue and
+// rate. A station's own settings (AprsStations.h) are for these; its SSID and comment also hold
+// on the modules, and one that was switched off is not sent from there either. A service with
+// "position" gets each position that went out, as it did. No position is kept, but for the rate
+// (up to 30 minutes, in memory alone), nor logged.
+//
 // Copyright (C) 2026 Jens-Christian Merg (DL4JC)
 // Licensed under the GNU General Public License v3 or later
 
@@ -26,10 +33,13 @@
 #include <future>
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
 
 #include <nlohmann/json.hpp>
 
+#include "AprsStations.h"
+#include "DmrLocation.h"
 #include "Position.h"
 
 class CAprs
@@ -45,6 +55,17 @@ public:
 	void Reload(void);
 	// a station's position (caller holds the users lock): checked, queued, no I/O
 	void Report(const SPosition &pos);
+	// of a radio that sent it to one of the Numbers; its ID has a callsign. No I/O either
+	void Report(uint32_t dmrid, const SDmrPosition &pos);
+	// one of the Numbers, while [APRS] is on. Lists and queues only, with any lock held
+	bool IsNumber(uint32_t dmrid) const;
+	// whether this radio is to report to the number, and how often (seconds)
+	bool Asks(uint32_t dmrid, uint32_t number, unsigned &interval) const;
+	std::string Numbers(void) const;	// "262999"; empty when [APRS] is off
+	// their settings; what a text changed is saved by the thread, soon
+	CAprsStations &Stations(void) { return m_Stations; }
+	// a text of the station with this callsign: as CAprsStations::Command
+	std::optional<std::string> Command(uint32_t dmrid, const std::string &callsign, const std::string &text);
 	// {"enabled","connected","server","sent","last_sent"}: last_sent unix seconds or null
 	nlohmann::json Status(void) const;
 	// the modules whose stations are reported now, empty when [APRS] is off
@@ -66,6 +87,13 @@ private:
 		std::string url;                        // [Names] DashboardUrl, in the object's comment
 		bool object = false;                    // the reflector as an object at lat, lon
 		double lat = 0.0, lon = 0.0;
+		std::set<uint32_t> numbers;
+	};
+	// a line for the server, and what the services get when it went out (null: nothing)
+	struct SLine
+	{
+		std::string packet;
+		nlohmann::json position;
 	};
 	// the last packet of a station (APRS source)
 	struct SRate
@@ -79,6 +107,13 @@ private:
 	unsigned Precision(const SSettings &s, char module) const;
 	// the rate rule for a packet of 'src' now; records it when it may go (m_Mutex held)
 	bool Due(const std::string &src, unsigned level, double lat, double lon);
+	// into the queue, when it is due (m_Mutex held)
+	void Queue(uint32_t dmrid, const std::string &src, const std::string &packet, unsigned level, double lat, double lon);
+	// the station was switched off by text, the admin page or an Id<n>
+	bool IsOff(const CCallsign &callsign) const;
+	void LoadStations(void);
+	// writes aprs.dat when a setting changed; an error is logged once
+	void SaveStations(void);
 	static int64_t Now(void);
 	static std::string ObjectLine(const SSettings &s);
 
@@ -96,7 +131,7 @@ private:
 	mutable std::mutex m_Mutex;
 	std::condition_variable m_Wake;
 	SSettings m_Settings;
-	std::deque<std::string> m_Queue;
+	std::deque<SLine> m_Queue;
 	bool m_Run = false;
 	bool m_Connected = false;
 	bool m_ReconnectNow = false;        // Reload: drop the connection (if any) and connect again now
@@ -107,5 +142,8 @@ private:
 	std::string m_LastState;            // the last state logged
 	std::map<std::string, SRate> m_Rate;    // kept over reconnects and reloads
 	int64_t m_RatePruned = 0;
+	CAprsStations m_Stations;
+	bool m_StationsLoaded = false;      // Start's and Reload's
+	std::string m_LastSaveError;        // the thread's; Stop's once that is gone
 	std::future<void> m_Future;
 };

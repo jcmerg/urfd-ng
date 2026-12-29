@@ -415,6 +415,10 @@ nlohmann::json CAdminSocket::HandleCommand(const nlohmann::json &cmd, const std:
 		return {{"status", "ok"}, {"services", g_Services.GetStatus()}};
 	else if (command == "service_stop")
 		return CmdServiceStop(cmd);
+	else if (command == "aprs_list")
+		return CmdAprsList();
+	else if (command == "aprs_set" || command == "aprs_unset" || command == "aprs_default")
+		return CmdAprsSet(command, cmd);
 	else if (command == "clear_users")
 	{
 		auto *users = g_Reflector.GetUsers();
@@ -2186,6 +2190,75 @@ nlohmann::json CAdminSocket::CmdServiceStop(const nlohmann::json &cmd)
 	services->StopService(name);
 	std::cout << "Service " << name << " stopped by the operator" << std::endl;
 	return {{"status", "ok"}, {"message", "what service " + name + " sends has ended"}};
+}
+
+// the settings of the stations that send their position to a number of [APRS], and who made
+// them; never whether one was heard or where
+nlohmann::json CAdminSocket::CmdAprsList(void)
+{
+	auto &aprs = g_Reflector.GetAprs();
+	nlohmann::json j = aprs.Stations().List();
+	for (auto &s : j["stations"])
+		s["call"] = CCallsign("", s["dmrid"].get<uint32_t>()).GetBase();
+	j["status"] = "ok";
+	j["numbers"] = aprs.Numbers();
+	return j;
+}
+
+// "aprs_set" with "dmrid" and what is set of "on", "interval" (seconds), "ssid" and "text": the
+// operator's settings of one station in place of the earlier ones; "aprs_unset" with "dmrid": none
+// any more; "aprs_default" with "on", "interval": without one of them urfd.ini has it
+nlohmann::json CAdminSocket::CmdAprsSet(const std::string &command, const nlohmann::json &cmd)
+{
+	const auto wrong = [](const std::string &what) { return nlohmann::json{{"status", "error"}, {"message", what}}; };
+	const auto number = [&cmd](const char *key, unsigned least, unsigned most) { return cmd[key].is_number_integer() && cmd[key] >= least && cmd[key] <= most; };
+	const bool standard = ("aprs_default" == command);
+	uint32_t id = 0;
+	if (!standard)
+	{
+		if (!cmd.contains("dmrid") || !number("dmrid", 1, 0xFFFFFF))
+			return wrong("dmrid: a DMR ID");
+		id = cmd["dmrid"];
+	}
+	SAprsSettings settings;
+	if ("aprs_unset" != command)
+	{
+		if (cmd.contains("on"))
+		{
+			if (!cmd["on"].is_boolean())
+				return wrong("on: true or false");
+			settings.on = cmd["on"].get<bool>();
+		}
+		if (cmd.contains("interval"))
+		{
+			if (!number("interval", kAprsMinInterval, kAprsMaxInterval))
+				return wrong("interval: 60 to 3600 seconds");
+			settings.interval = cmd["interval"].get<unsigned>();
+		}
+		if (!standard && cmd.contains("ssid"))
+		{
+			if (!number("ssid", 0, 15))
+				return wrong("ssid: 0 to 15");
+			settings.ssid = cmd["ssid"].get<unsigned>();
+		}
+		if (!standard && cmd.contains("text"))
+		{
+			if (!cmd["text"].is_string() || !IsAprsText(cmd["text"]))
+				return wrong("text: up to " + std::to_string(kAprsText) + " characters of ASCII without | and ~");
+			settings.text = cmd["text"].get<std::string>();
+		}
+		if ("aprs_set" == command && settings.IsEmpty())
+			return wrong("nothing to set: on, interval, ssid or text");
+	}
+	auto &stations = g_Reflector.GetAprs().Stations();
+	auto error = standard ? stations.SetDefault(settings) : stations.SetAdmin(id, settings);
+	if (!error.empty())
+		return wrong(error);
+	const std::string done = standard ? "default" : "settings of " + std::to_string(id);
+	error = stations.Save();
+	if (!error.empty())
+		return wrong(done + " changed until a restart: " + error);
+	return {{"status", "ok"}, {"message", done + ("aprs_unset" == command ? " removed" : " saved")}};
 }
 
 // forgets cached logins of the database or the program: all, or one with "service" (mmdvm, svx, a plugin's) and "user"

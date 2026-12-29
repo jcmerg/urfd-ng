@@ -163,6 +163,12 @@ public:
 
 	// a callsign as SStationId has it: with an M17 suffix, without the module
 	static std::string StationName(const CCallsign &);
+	// [Access]: why the station's call or message goes nowhere, nullptr: it may
+	static const char *MayNotTalk(const SStationId &from, const CClient &source);
+	// SPrivateRoute::pair of two stations, each its DMR ID or callsign
+	static uint64_t PairOf(const std::string &, const std::string &);
+	// a client's side in the log: its protocol, a connection to a DMR network by its section
+	static std::string SideName(const CClient &);
 
 private:
 	struct SChannel

@@ -17,7 +17,7 @@
 
 enum : uint8_t { DPF_UNCONFIRMED = 2, DPF_CONFIRMED = 3, DPF_DEFINED_SHORT = 13 };
 enum : uint8_t { SAP_COMPRESSED = 3, SAP_IP = 4, SAP_SHORT_DATA = 10 };
-enum : uint16_t { PORT_POSITION = 4001, PORT_REGISTRATION = kDmrRegistrationPort, PORT_TMS = 4007, PORT_TEXT = 5016 };
+enum : uint16_t { PORT_POSITION = kDmrPositionPort, PORT_REGISTRATION = kDmrRegistrationPort, PORT_TMS = 4007, PORT_TEXT = 5016 };
 
 // the first byte of a TMS message behind its length
 enum : uint8_t { TMS_NUMBERED = 0x80, TMS_WANTS_ACK = 0x40, TMS_ALWAYS = 0x20, TMS_TYPE = 0x1F, TMS_TEXT = 0, TMS_ACK = 0x1F };
@@ -28,8 +28,8 @@ static constexpr uint8_t TMS_UTF16LE = 4;
 enum : uint8_t { HDAP_BEGIN = 0x09, HDAP_END = 0x03, HDAP_WANTS_ACK = 0x80, HDAP_OPTION = 0x40, HDAP_TEXT = 0xA1, HDAP_ACK = 0xA2 };
 static constexpr size_t HDAP_HEAD = 5, HDAP_IDS = 12;
 
-// the first byte of a radio's IP address
-enum : uint8_t { NETWORK_RADIO = 12, NETWORK_HDAP = 10 };
+// the first byte of a radio's IP address, and of the network's
+enum : uint8_t { NETWORK_RADIO = 12, NETWORK_SERVER = 13, NETWORK_HDAP = 10 };
 
 static constexpr uint32_t kReplacement = 0xFFFD;
 
@@ -194,6 +194,15 @@ static bool FindUdp(const SDmrMessage &msg, SSpan &user, uint16_t &from, uint16_
 		return true;
 	}
 	return false;
+}
+
+bool DecodeDmrDatagram(const SDmrMessage &msg, SDmrDatagram &datagram)
+{
+	SSpan user;
+	if ((DPF_CONFIRMED != msg.dpf && DPF_UNCONFIRMED != msg.dpf) || !FindUdp(msg, user, datagram.from, datagram.to))
+		return false;
+	datagram.data.assign(user.p, user.p + user.n);
+	return true;
 }
 
 // Motorola's text message service: length, header, address (its length first), then the
@@ -405,7 +414,7 @@ static void PutAddress(std::vector<uint8_t> &v, uint32_t id, uint8_t network)
 }
 
 // a confirmed packet with a UDP datagram
-static void MakePacket(uint32_t src, uint32_t dst, uint16_t from, uint16_t to, uint8_t network, uint16_t number, const std::vector<uint8_t> &user, SDmrMessage &msg)
+static void MakePacket(uint32_t src, uint32_t dst, uint16_t from, uint16_t to, uint8_t srcNetwork, uint8_t dstNetwork, uint16_t number, const std::vector<uint8_t> &user, SDmrMessage &msg)
 {
 	const uint16_t length = uint16_t(8 + user.size());
 	std::vector<uint8_t> udp;
@@ -416,8 +425,8 @@ static void MakePacket(uint32_t src, uint32_t dst, uint16_t from, uint16_t to, u
 	udp.insert(udp.end(), user.begin(), user.end());
 	// its checksum is over addresses, protocol and length as well (RFC 768)
 	std::vector<uint8_t> sum;
-	PutAddress(sum, src, network);
-	PutAddress(sum, dst, network);
+	PutAddress(sum, src, srcNetwork);
+	PutAddress(sum, dst, dstNetwork);
 	Put16(sum, 17);
 	Put16(sum, length);
 	sum.insert(sum.end(), udp.begin(), udp.end());
@@ -432,8 +441,8 @@ static void MakePacket(uint32_t src, uint32_t dst, uint16_t from, uint16_t to, u
 	ip.push_back(64);		// time to live
 	ip.push_back(17);		// UDP
 	Put16(ip, 0);
-	PutAddress(ip, src, network);
-	PutAddress(ip, dst, network);
+	PutAddress(ip, src, srcNetwork);
+	PutAddress(ip, dst, dstNetwork);
 	const uint16_t head = Checksum(ip);
 	ip[10] = uint8_t(head >> 8);
 	ip[11] = uint8_t(head);
@@ -449,6 +458,11 @@ static void MakePacket(uint32_t src, uint32_t dst, uint16_t from, uint16_t to, u
 	msg.data = ip;
 }
 
+void EncodeDmrDatagram(uint32_t src, uint32_t dst, uint16_t port, uint16_t number, const std::vector<uint8_t> &data, SDmrMessage &msg)
+{
+	MakePacket(src, dst, port, port, NETWORK_SERVER, NETWORK_RADIO, number, data, msg);
+}
+
 // to the ports of a radio's text, back; one that is not known is the other or the standard's
 static void MakeHdap(uint8_t opcode, uint32_t src, uint32_t dst, uint16_t radioPort, uint16_t port, uint16_t number, uint32_t request, const std::vector<uint8_t> &payload, SDmrMessage &msg)
 {
@@ -462,7 +476,7 @@ static void MakeHdap(uint8_t opcode, uint32_t src, uint32_t dst, uint16_t radioP
 	user.push_back(HdapChecksum(user.data() + 1, user.size() - 1));
 	user.push_back(HDAP_END);
 	const uint16_t other = radioPort ? radioPort : port ? port : uint16_t(PORT_TEXT);
-	MakePacket(src, dst, port ? port : other, radioPort ? radioPort : other, NETWORK_HDAP, number, user, msg);
+	MakePacket(src, dst, port ? port : other, radioPort ? radioPort : other, NETWORK_HDAP, NETWORK_HDAP, number, user, msg);
 }
 
 static void PutUtf16le(std::vector<uint8_t> &v, const std::vector<uint16_t> &units)
@@ -485,7 +499,7 @@ bool EncodeDmrText(const SDmrFormat &format, const std::string &utf8, uint32_t s
 	{
 		for (const auto u : units)
 			Put16(user, u);
-		MakePacket(src, dst, PORT_TEXT, PORT_TEXT, NETWORK_RADIO, number, user, msg);
+		MakePacket(src, dst, PORT_TEXT, PORT_TEXT, NETWORK_RADIO, NETWORK_RADIO, number, user, msg);
 		return true;
 	}
 	if (EDmrTextFormat::hytera == format)
@@ -500,7 +514,7 @@ bool EncodeDmrText(const SDmrFormat &format, const std::string &utf8, uint32_t s
 	user.push_back(0x80 | (number & 0x1F));
 	user.push_back((number & 0x60) | TMS_UTF16LE);
 	PutUtf16le(user, units);
-	MakePacket(src, dst, PORT_TMS, PORT_TMS, NETWORK_RADIO, number, user, msg);
+	MakePacket(src, dst, PORT_TMS, PORT_TMS, NETWORK_RADIO, NETWORK_RADIO, number, user, msg);
 	return true;
 }
 
@@ -546,5 +560,5 @@ void EncodeTextAck(EDmrTextFormat format, const SDmrMessage &received, const SDm
 		user[4] |= 0x80;
 		user.push_back(text.number & 0x60);
 	}
-	MakePacket(received.dst, received.src, PORT_TMS, PORT_TMS, NETWORK_RADIO, number, user, msg);
+	MakePacket(received.dst, received.src, PORT_TMS, PORT_TMS, NETWORK_RADIO, NETWORK_RADIO, number, user, msg);
 }

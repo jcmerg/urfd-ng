@@ -43,6 +43,7 @@
 #include "ExternalIp.h"
 #include "MmdvmClientConfig.h"
 #include "ProtocolNames.h"
+#include "AprsStations.h"
 #include "PrivateIds.h"
 #include "AccessRules.h"
 
@@ -245,6 +246,7 @@ bool CConfigure::ReadData(const std::string &path)
 	std::map<unsigned, std::pair<unsigned, std::string>> accessRules;	// [Access] Rule<n>: line, text
 	std::map<std::string, SServiceSection> services;	// [Service.<id>], by id
 	std::string serviceId;		// the one being read
+	std::set<uint32_t> aprsIds;	// of the [APRS] Id<n>
 	CIniSections extra;			// the sections urfd does not know, for the plugins
 	std::string extraName;
 
@@ -1225,6 +1227,48 @@ bool CConfigure::ReadData(const std::string &path)
 					data[AprsPrecisionKeyOf(key[9])] = getUnsigned(value, "APRS " + key, 0, 4, 3);
 				else if (0 == key.compare("Ssid"))
 					data[g_Keys.aprs.ssid] = getUnsigned(value, "APRS Ssid", 0, 15, 10);
+				else if (0 == key.compare("Numbers"))
+				{
+					ServiceRemarks errors;
+					std::string list;
+					for (const uint32_t n : ParseNumbers(value, errors))
+						list += (list.empty() ? "" : ",") + std::to_string(n);
+					data[g_Keys.aprs.numbers] = list;
+					for (const auto &e : errors)
+					{
+						std::cerr << "ERROR: line #" << counter << ": [" << JAPRS << "] " << e.second << std::endl;
+						rval = true;
+					}
+				}
+				else if (0 == key.compare("Default"))
+				{
+					std::string on(value);
+					std::transform(on.begin(), on.end(), on.begin(), ::tolower);
+					if ("on" == on || "off" == on)
+						data[g_Keys.aprs.standard] = ("on" == on);
+					else
+					{
+						std::cerr << "ERROR: line #" << counter << ": [" << JAPRS << "] Default is on or off" << std::endl;
+						rval = true;
+					}
+				}
+				else if (0 == key.compare("Interval"))
+					data[g_Keys.aprs.interval] = getUnsigned(value, "APRS Interval", kAprsMinInterval, kAprsMaxInterval, 300);
+				else if (key.size() > 2 && 0 == key.compare(0, 2, "Id") && std::all_of(key.begin() + 2, key.end(), [](unsigned char c) { return std::isdigit(c); }))
+				{
+					uint32_t id = 0;
+					SAprsSettings settings;
+					std::string error;
+					if (ParseAprsId(value, id, settings, error) && !aprsIds.insert(id).second)
+						error = std::to_string(id) + " has a line already";
+					if (error.empty())
+						data[g_Keys.aprs.ids] = (data.contains(g_Keys.aprs.ids) ? data[g_Keys.aprs.ids].get<std::string>() + "\n" : "") + value;
+					else
+					{
+						std::cerr << "ERROR: line #" << counter << ": [" << JAPRS << "] " << key << ": " << error << std::endl;
+						rval = true;
+					}
+				}
 				else if (0 == key.compare("Latitude") || 0 == key.compare("Longitude"))
 				{
 					// the reflector's object: in range, or a configuration error
@@ -2412,6 +2456,7 @@ bool CConfigure::ReadData(const std::string &path)
 
 	// [Access]: after the plugins, whose protocol names count too
 	checkAccess(accessRules, rval);
+	checkAprsNumbers(rval);
 
 	// [Modules] Protocols<M>: after the plugins, whose names count too
 	if (data.contains(g_Keys.modules.modules))
@@ -2622,7 +2667,8 @@ void CConfigure::checkAprs(bool &rval)
 		}
 	}
 	const std::pair<const std::string &, nlohmann::json> defaults[] = {
-		{ k.server, "rotate.aprs2.net:14580" }, { k.modules, "" }, { k.sources, "" }, { k.precision, 3u }, { k.ssid, 10u } };	// unsigned, for GetUnsigned()
+		{ k.server, "rotate.aprs2.net:14580" }, { k.modules, "" }, { k.sources, "" }, { k.precision, 3u }, { k.ssid, 10u },
+		{ k.numbers, "" }, { k.standard, true }, { k.interval, 300u }, { k.ids, "" } };	// unsigned, for GetUnsigned()
 	for (const auto &[key, def] : defaults)
 	{
 		if (!data.contains(key))
@@ -2662,8 +2708,8 @@ void CConfigure::checkAprs(bool &rval)
 			kept += m;
 	}
 	data[k.modules] = kept;
-	if (kept.empty())
-		std::cout << "WARNING: [" << JAPRS << "] Modules is not set: no position is reported" << std::endl;
+	if (kept.empty() && data[k.numbers].get<std::string>().empty())
+		std::cout << "WARNING: [" << JAPRS << "] neither Modules nor Numbers is set: no position is reported" << std::endl;
 
 	// the reflector as an object: with both coordinates only
 	const bool hasLat = data.contains(k.latitude), hasLon = data.contains(k.longitude);
@@ -2672,6 +2718,74 @@ void CConfigure::checkAprs(bool &rval)
 		std::cout << "WARNING: [" << JAPRS << "] Latitude and Longitude go together, the reflector is not sent as an object" << std::endl;
 		data.erase(k.latitude);
 		data.erase(k.longitude);
+	}
+}
+
+std::set<uint32_t> CConfigure::talkgroups(void) const
+{
+	std::set<uint32_t> tgs;
+	for (char m = 'A'; m <= 'Z'; m++)
+		if (data.contains(ModuleTGKey(m)))
+			tgs.insert(data[ModuleTGKey(m)].get<unsigned>());
+	std::vector<std::string> prefixes = { "mmdvmTG", "obpTG" };
+	for (unsigned n = 1; n <= MMDVMCLI_MAX_INSTANCES; n++)
+		prefixes.push_back(MmdvmClientPrefix(n) + "TG");
+	for (const auto &[key, value] : data.items())
+		for (const auto &p : prefixes)
+			if (key.size() > p.size() && key.size() <= p.size() + 8 && 0 == key.compare(0, p.size(), p) && std::all_of(key.begin() + p.size(), key.end(), [](unsigned char c) { return std::isdigit(c); }))
+				tgs.insert(uint32_t(std::stoul(key.substr(p.size()))));
+	return tgs;
+}
+
+void CConfigure::checkAprsNumbers(bool &rval)
+{
+	const bool on = data[g_Keys.aprs.enable].get<bool>();
+	std::map<uint32_t, std::string> services;
+	for (const auto &[id, section] : data[g_Keys.service.sections].items())
+	{
+		SService service;
+		ServiceRemarks errors, warnings;
+		ParseService(id, section.get<ServiceKeys>(), GetString(g_Keys.modules.modules), service, errors, warnings);
+		for (const uint32_t n : service.numbers)
+			services[n] = id;
+		if (service.position && !on)
+			std::cout << "NOTE: [Service." << id << "] Allow = position: without [" << JAPRS << "] Enable = true it gets none" << std::endl;
+	}
+	ServiceRemarks errors;
+	const auto numbers = ParseNumbers(data[g_Keys.aprs.numbers].get<std::string>(), errors);
+	if (!on || numbers.empty())
+		return;
+
+	const std::string where = std::string("[") + JAPRS + "] Numbers";
+	const auto tgs = talkgroups();
+	const auto bad = [&](const std::string &text)
+	{
+		std::cerr << "ERROR: " << where << text << std::endl;
+		rval = true;
+	};
+	if (!GetBoolean(g_Keys.priv.enable))
+		bad(std::string(" needs [") + JPRIVATE + "] Enable = true");
+	else if (!GetBoolean(g_Keys.priv.messages))
+		std::cout << "WARNING: " << where << " does nothing with [" << JPRIVATE << "] Messages = false" << std::endl;
+	for (const uint32_t n : numbers)
+	{
+		const std::string number = std::to_string(n);
+		if (tgs.count(n))
+			bad(": " + number + " is a mapped talkgroup");
+		if (services.count(n))
+			bad(": " + number + " belongs to [Service." + services[n] + "]");
+		const auto listed = [&](const std::string &section, const std::string &enable, const std::string &ids)
+		{
+			if (!data.contains(enable) || !GetBoolean(enable) || !data.contains(ids))
+				return;
+			CPrivateIds list;
+			list.Set(data[ids].get<std::string>());
+			if (list.Match(n))
+				std::cout << "NOTE: " << where << ": " << number << " is in PrivateIds of [" << section << "] as well: urfd takes the positions itself, only texts that are no APRS command still go there" << std::endl;
+		};
+		for (unsigned i = 1; i <= MMDVMCLI_MAX_INSTANCES; i++)
+			listed(data.contains(MmdvmClientNameKey(i)) ? data[MmdvmClientNameKey(i)].get<std::string>() : MmdvmClientDefaultName(i), MmdvmClientKeys(i).enable, MmdvmClientKeys(i).privateids);
+		listed(JOPENBRIDGE, g_Keys.openbridge.enable, g_Keys.openbridge.privateids);
 	}
 }
 
@@ -2772,19 +2886,7 @@ void CConfigure::checkProgram(const std::string &section, const std::string &key
 void CConfigure::checkServices(const std::map<std::string, SServiceSection> &sections, bool &rval)
 {
 	const std::string mods = data.contains(g_Keys.modules.modules) && data[g_Keys.modules.modules].is_string() ? data[g_Keys.modules.modules].get<std::string>() : std::string();
-	// the DMR talkgroups: of the modules, and the TG lines
-	std::set<uint32_t> tgs;
-	for (char m = 'A'; m <= 'Z'; m++)
-		if (data.contains(ModuleTGKey(m)))
-			tgs.insert(data[ModuleTGKey(m)].get<unsigned>());
-	std::vector<std::string> prefixes = { "mmdvmTG", "obpTG" };
-	for (unsigned n = 1; n <= MMDVMCLI_MAX_INSTANCES; n++)
-		prefixes.push_back(MmdvmClientPrefix(n) + "TG");
-	for (const auto &[key, value] : data.items())
-		for (const auto &p : prefixes)
-			if (key.size() > p.size() && key.size() <= p.size() + 8 && 0 == key.compare(0, p.size(), p) && std::all_of(key.begin() + p.size(), key.end(), [](unsigned char c) { return std::isdigit(c); }))
-				tgs.insert(uint32_t(std::stoul(key.substr(p.size()))));
-
+	const auto tgs = talkgroups();
 	nlohmann::json list = nlohmann::json::object();
 	std::map<uint32_t, std::string> numbers;		// whose they are
 	std::map<std::string, std::string> names, rights;

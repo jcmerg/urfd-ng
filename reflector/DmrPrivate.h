@@ -6,7 +6,8 @@
 // packets of 55 bytes ("DMRD", as MMDVMHost has them; a protocol with frames of its own converts
 // them). It opens the private calls that come in, encodes those that go out, relays messages
 // between two DMR stations and reads and writes the texts to and from other protocols and between
-// two radios of different formats (SPrivateRoute::translate). What a
+// two radios of different formats (SPrivateRoute::translate). It takes what its own stations send to a
+// number of [APRS] (Aprs.h): their registration, positions and commands; other texts go on. What a
 // protocol does its own way are the hooks below. The bursts of a message to a station of another
 // protocol of this class go there with PushData.
 //
@@ -42,8 +43,10 @@
 #include <utility>
 #include <vector>
 
+#include "AprsStations.h"
 #include "DMREmbeddedLC.h"
 #include "DmrExchange.h"
+#include "DmrLocation.h"
 #include "DmrRelay.h"
 #include "Defines.h"
 #include "Timer.h"
@@ -243,6 +246,7 @@ private:
 	struct SMessage;
 	struct SExchange;
 	struct SHeldBurst;
+	bool AdmitMessage(SMessage &, const CBuffer &);
 	std::shared_ptr<const SPrivateRoute> OpenMessage(SMessage &, const CBuffer &, bool read = false);
 	const char *WhyNotOn(const SMessage &) const;
 	bool PassBurst(SMessage &, const SHeldBurst &, SPrivateData &out);
@@ -260,12 +264,22 @@ private:
 	static CBuffer DataPacket(uint32_t src, uint32_t dst, uint8_t slot, uint32_t streamId, uint8_t seq, uint8_t dataType, const uint8_t *burst);
 	void ReadBurst(SMessage &, const SDataBurst &, const CBuffer &);
 	void ReadPacket(SMessage &, const CBuffer *);
+	// positions to a number of [APRS]
+	bool OpenAprs(SMessage &, const CBuffer &);
+	void ReadAprs(SMessage &, const CBuffer &, SExchange &, EDmrGot got, std::vector<SHeldBurst> held);
+	void TakeLocation(SMessage &, SExchange &, const SDmrDatagram &);
+	bool PassAprs(SMessage &, const CBuffer &, std::vector<SHeldBurst> held);
+	void AnswerAprs(const SMessage &, SExchange &, const std::string &utf8);
+	struct SAprsRadio;
+	SAprsRadio *FindAprsRadio(const SExchange &);
+	void DropLocation(SExchange &);
+	void CheckAprs(void);
 	// texts between a radio and a station of another protocol
 	void DeliverText(const SPrivateText &) override;
 	SExchange *FindExchange(const std::shared_ptr<CClient> &, uint8_t slot, uint32_t radio, uint32_t station);
 	SExchange &GetExchange(const std::shared_ptr<CClient> &, uint8_t slot, uint32_t radio, uint32_t station, uint64_t pair);
 	void CheckExchanges(void);
-	static void EndText(SExchange &, DmrClock::time_point now);
+	void EndText(SExchange &, DmrClock::time_point now);
 	void RunExchange(SExchange &, std::vector<std::pair<CBuffer, std::shared_ptr<CClient>>> &out);
 
 	// private calls of which only burst A came so far, by the stream id as it is on the wire
@@ -318,6 +332,7 @@ private:
 		bool again = false;	// the radio will send the packet again: why has what was wrong
 		enum class EFailed { none, damaged, unknown } failed = EFailed::none;	// a packet that was not read, why has it
 		bool quiet = false;	// so far all were responses and the like, which have no log line
+		bool aprs = false;	// to a number of [APRS]
 	};
 	std::vector<SMessage> m_Messages;
 	// those that are over here while the called side still has bursts of them to send
@@ -351,10 +366,24 @@ private:
 		std::shared_ptr<std::atomic<SPrivateText::EState>> handed {};	// the radio's, on its way to the other protocol
 		uint32_t streamId = 0;	// of the packet going out
 		uint8_t seq = 0;
+		std::string answer {};	// to its last command, of an SAprsRadio's station
+		bool location = false;	// what x has is no text but urfd's of an SAprsRadio
 		// something goes out or is waited for, more than what was said
-		bool IsActive(void) const { return x.IsBusy() || handed || !texts.empty(); }
+		bool IsActive(void) const { return x.IsBusy() || handed || location || !texts.empty(); }
 	};
 	std::deque<SExchange> m_Exchanges;
+	// the radios that registered with a number of [APRS] or report to it as they were asked to
+	struct SAprsRadio {
+		std::shared_ptr<CClient> client;
+		uint8_t slot;
+		uint32_t radio, station;
+		uint64_t pair;
+		CAprsRadio x {};
+		size_t last = 0;	// the hash of what it said, most of it comes twice; never the position itself
+		DmrClock::time_point lastTime {};
+	};
+	std::vector<SAprsRadio> m_AprsRadios;
+	DmrClock::time_point m_NextAprs {};
 	// of the private calls going out, by their code, until their terminator
 	std::unordered_map<char, CDmrmmdvmStreamCacheItem> m_PrivateCache;
 };

@@ -146,6 +146,19 @@ bool CServiceHub::Send(uint32_t login, const nlohmann::json &message)
 	return Queue(login, ServiceText(message), false);
 }
 
+void CServiceHub::SendAll(bool SService::*right, const nlohmann::json &message)
+{
+	std::vector<uint32_t> logins;
+	{
+		std::lock_guard<std::mutex> lock(m_Mutex);
+		for (const auto &l : m_Logins)
+			if (*l.second->service.*right)
+				logins.push_back(l.second->login);
+	}
+	for (const auto login : logins)
+		Send(login, message);
+}
+
 bool CServiceHub::SendAudio(uint32_t login, uint32_t call, const int16_t *pcm)
 {
 	return Queue(login, ServiceAudio(call, pcm), true);

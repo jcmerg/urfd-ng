@@ -33,6 +33,16 @@ bool CDmrExchange::Send(const SDmrFormat &format, const std::string &utf8, DmrCl
 	return HasText();
 }
 
+void CDmrExchange::SendData(uint16_t port, const std::vector<uint8_t> &data, DmrClock::time_point now)
+{
+	m_Parts.assign(1, "");
+	m_PartCount = m_PartIndex = 1;
+	m_Format = EDmrTextFormat::standard;	// the response is all that is waited for
+	m_End.reset();
+	EncodeDmrDatagram(m_Station, m_Radio, port, m_Number, data, m_Part);
+	Begin(now);
+}
+
 // the part in front, the exchange has no text without one
 void CDmrExchange::NextPart(DmrClock::time_point now)
 {
@@ -43,6 +53,11 @@ void CDmrExchange::NextPart(DmrClock::time_point now)
 		return;
 	}
 	m_PartIndex++;
+	Begin(now);
+}
+
+void CDmrExchange::Begin(DmrClock::time_point now)
+{
 	m_PartNumber = (EDmrTextFormat::motorola == m_Format) ? m_Number & 0x7F : m_Number;
 	m_Number++;
 	m_PartNs = 0;
@@ -171,10 +186,15 @@ void CDmrExchange::Accept(DmrClock::time_point now)
 	Answer(now);
 }
 
-void CDmrExchange::Answer(DmrClock::time_point now)
+void CDmrExchange::Acknowledge(void)
 {
 	if (WantsResponse(m_Received))
 		m_Response = EncodeDmrResponse(m_Received, kDmrAck, kColourCode, kPreambles);
+}
+
+void CDmrExchange::Answer(DmrClock::time_point now)
+{
+	Acknowledge();
 	m_TextAck.reset();
 	if (m_Text.wantsAck)
 	{

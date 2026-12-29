@@ -57,6 +57,22 @@ static uint32_t Number(const std::string &s, uint32_t max)
 	return n <= max ? uint32_t(n) : 0;
 }
 
+std::vector<uint32_t> ParseNumbers(const std::string &list, ServiceRemarks &errors)
+{
+	std::vector<uint32_t> numbers;
+	for (const auto &n : Split(list))
+	{
+		const uint32_t number = Number(n, 0xffffff);
+		if (!number)
+			errors.emplace_back("Numbers", "Numbers: " + n + " is no DMR ID");
+		else if ((number >= 4000 && number <= 4026) || 9990 == number)
+			errors.emplace_back("Numbers", "Numbers: " + n + " has a meaning of its own (4000 to 4026, 9990)");
+		else if (numbers.end() == std::find(numbers.begin(), numbers.end(), number))
+			numbers.push_back(number);
+	}
+	return numbers;
+}
+
 bool IsServiceKey(const std::string &key)
 {
 	for (const char *k : { "Token", "Numbers", "Name", "Allow", "Links", "Rate", "Calls", "Modules", "Callsign" })
@@ -114,16 +130,7 @@ bool ParseService(const std::string &id, const ServiceKeys &keys, const std::str
 	if (Split(get("Allow")).empty())
 		errors.emplace_back(has("Allow") ? "Allow" : "", "Allow: text, voice, announce, listen, position, access or credentials");
 
-	for (const auto &n : Split(get("Numbers")))
-	{
-		const uint32_t number = Number(n, 0xffffff);
-		if (!number)
-			errors.emplace_back("Numbers", "Numbers: " + n + " is no DMR ID");
-		else if ((number >= 4000 && number <= 4026) || 9990 == number)
-			errors.emplace_back("Numbers", "Numbers: " + n + " has a meaning of its own (4000 to 4026, 9990)");
-		else if (service.numbers.end() == std::find(service.numbers.begin(), service.numbers.end(), number))
-			service.numbers.push_back(number);
-	}
+	service.numbers = ParseNumbers(get("Numbers"), errors);
 	if (has("Name"))
 	{
 		service.name = Upper(get("Name"));

@@ -4,7 +4,8 @@
 //
 // Sends the station's texts to the radio, each packet up to three times, and answers the radio's
 // own with what it waits for. Pure logic: no lock, no globals, the time is passed in. The caller
-// sends the bursts, when the radio is quiet, and delivers what the radio wrote.
+// sends the bursts, when the radio is quiet, and delivers what the radio wrote. In place of a text
+// it also sends the messages of Motorola's location service (DmrLocation.h).
 //
 // Copyright (C) 2026
 // Licensed under the GNU General Public License v3 or later
@@ -54,6 +55,8 @@ public:
 	// a text for the radio, not while there is one: in parts of kDmrTextUnits, one after another.
 	// False: it has none
 	bool Send(const SDmrFormat &format, const std::string &utf8, DmrClock::time_point now);
+	// a datagram in its place, as one part; TextEnd() has how it ended as well
+	void SendData(uint16_t port, const std::vector<uint8_t> &data, DmrClock::time_point now);
 	bool HasText(void) const { return EStep::none != m_Step; }
 	// it has no end yet; HasText() also while the acknowledgement of one that ended is waited for
 	bool IsUnderWay(void) const { return HasText() && !m_Parts.empty(); }
@@ -71,6 +74,8 @@ public:
 	EDmrTextFormat TextFormat(void) const { return m_TextFormat; }
 	// the text received last was handed over: now the radio gets its response and acknowledgement
 	void Accept(DmrClock::time_point now);
+	// what was received last is no text but was taken: the radio gets its response
+	void Acknowledge(void);
 
 	// nothing more goes out; the text to the radio is gone without a TextEnd()
 	void Stop(void);
@@ -91,6 +96,7 @@ private:
 	enum class EStep { none, due, sending, sent, confirmed };
 
 	void NextPart(DmrClock::time_point now);
+	void Begin(DmrClock::time_point now);
 	void Check(DmrClock::time_point now);
 	void Confirmed(bool byText, DmrClock::time_point now);
 	void End(EDmrEnd end);

@@ -48,6 +48,8 @@ bool IsServiceId(const std::string &id);
 // does nothing to warnings, both as key (empty: the section) and text; the texts never have
 // the token. false with an error
 using ServiceRemarks = std::vector<std::pair<std::string, std::string>>;
+// a list of DMR IDs that are urfd's own, of a service or [APRS]; what is wrong with one goes to errors
+std::vector<uint32_t> ParseNumbers(const std::string &list, ServiceRemarks &errors);
 bool ParseService(const std::string &id, const ServiceKeys &keys, const std::string &modules, SService &service, ServiceRemarks &errors, ServiceRemarks &warnings);
 
 constexpr size_t kServiceTextMax = 16 * 1024;	// bytes of a JSON message

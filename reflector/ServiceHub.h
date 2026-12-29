@@ -49,6 +49,8 @@ public:
 	// To the login a handler was called for, never to a later one of the same service. false
 	// when that is over, or too slow, which ends its connection
 	bool Send(uint32_t login, const nlohmann::json &message);
+	// to every service that is logged in and has this right
+	void SendAll(bool SService::*right, const nlohmann::json &message);
 	bool SendAudio(uint32_t login, uint32_t call, const int16_t *pcm);	// 160 samples
 	// for the admin socket: name, connected, rights
 	nlohmann::json GetStatus(void) const;

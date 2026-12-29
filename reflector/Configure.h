@@ -22,6 +22,7 @@
 #include <string>
 #include <regex>
 #include <map>
+#include <set>
 #include <vector>
 #include <utility>
 #include <functional>
@@ -99,6 +100,8 @@ private:
 	bool checkModules(std::string &m) const;
 	bool aprsSources(const std::string &value, std::string &list) const;
 	void checkAprs(bool &rval);
+	void checkAprsNumbers(bool &rval);	// after everything else: Numbers against what others have
+	std::set<uint32_t> talkgroups(void) const;	// the DMR talkgroups: of the modules, and the TG lines
 	void checkPrivate();
 	void checkAccess(const std::map<unsigned, std::pair<unsigned, std::string>> &rules, bool &rval);	// number: line, text
 	// [Access] and [Credentials], after checkServices: the program that key (Service) names

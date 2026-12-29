@@ -33,15 +33,13 @@ static std::string LogName(const SStationId &id)
 	return name.empty() ? std::to_string(id.dmrid) : name + " (" + std::to_string(id.dmrid) + ")";
 }
 
-// a client's side in the log: its protocol, a connection to a DMR network by its section
-static std::string SideName(const CClient &client)
+std::string CPrivateCalls::SideName(const CClient &client)
 {
 	const auto *link = dynamic_cast<const CMMDVMClientProtocol *>(client.GetOwnerProtocol());
 	return link ? link->GetName() : client.GetProtocolName();
 }
 
-// [Access]: why the station's call or message goes nowhere, nullptr: it may
-static const char *MayNotTalk(const SStationId &from, const CClient &source)
+const char *CPrivateCalls::MayNotTalk(const SStationId &from, const CClient &source)
 {
 	switch (g_Access.MayTalk(CallsignOf(from), source, '-'))
 	{
@@ -454,8 +452,12 @@ void CPrivateCalls::SetPair(SPrivateRoute &route)
 		const uint32_t dmrid = id.dmrid ? id.dmrid : cs.GetDmrid();
 		return dmrid ? std::to_string(dmrid) : id.callsign;
 	};
-	const auto pair = std::minmax({ key(route.from, route.fromCs), key(route.to, route.toCs) });
-	route.pair = std::max<uint64_t>(1, std::hash<std::string>()(pair.first + '>' + pair.second));
+	route.pair = PairOf(key(route.from, route.fromCs), key(route.to, route.toCs));
+}
+
+uint64_t CPrivateCalls::PairOf(const std::string &a, const std::string &b)
+{
+	return std::max<uint64_t>(1, std::hash<std::string>()(std::min(a, b) + '>' + std::max(a, b)));
 }
 
 // a service's number or name was dialled. nullptr: dropped and logged
@@ -696,6 +698,8 @@ std::shared_ptr<SPrivateRoute> CPrivateCalls::FindCallRoute(SPrivateLog &log, co
 		return log.Drop("private calls were switched off");
 	if (const char *why = MayNotTalk(from, *source))
 		return log.Drop(why);
+	if (!source->IsLink() && g_Reflector.GetAprs().IsNumber(to.dmrid))
+		return log.Drop("a number of [APRS] takes no calls");
 	auto route = FindRoute(log, from, to, source, slot);
 	if (!route)
 		return nullptr;
