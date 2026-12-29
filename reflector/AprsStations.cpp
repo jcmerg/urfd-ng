@@ -474,15 +474,16 @@ std::optional<std::string> CAprsStations::Command(uint32_t id, const std::string
 ////////////////////////////////////////////////////////////////////////////////////////
 // one radio
 
-void CAprsRadio::Registered(DmrClock::time_point now)
+bool CAprsRadio::Registered(DmrClock::time_point now)
 {
 	// again as our answer has not come yet; else it was repeated although it was answered
 	if (m_Registered && now - *m_Registered < kRegisteredTime)
-		return;
+		return false;
 	m_Registered = now;
 	m_Awake = m_Acknowledge = true;
 	m_Runs = m_Again = false;
 	m_NotBefore = now;
+	return true;
 }
 
 void CAprsRadio::SwitchedOff(void)

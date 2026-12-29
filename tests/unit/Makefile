@@ -4,7 +4,7 @@
 CXX = g++
 CXXFLAGS = -O1 -W -Werror -std=c++17 -I../../reflector -I.
 
-TESTS = t_station_table t_private_pool t_slot_owner t_message_state t_dmr_relay t_dmr_data t_dmr_text t_dmr_exchange t_dmr_location t_aprs_stations t_conn_log t_private_ids t_access_rules t_access_answers t_service_message t_service_pacer t_login_pause t_service_hub
+TESTS = t_station_table t_private_pool t_slot_owner t_message_state t_dmr_relay t_dmr_data t_dmr_text t_dmr_exchange t_dmr_location t_aprs_stations t_aprs_messages t_conn_log t_private_ids t_access_rules t_access_answers t_service_message t_service_pacer t_login_pause t_service_hub
 
 all : $(TESTS)
 
@@ -37,6 +37,9 @@ t_dmr_exchange : t_dmr_exchange.cpp $(DMR_EXCHANGE) $(addprefix ../../reflector/
 
 t_dmr_location : t_dmr_location.cpp $(DMR_EXCHANGE) $(addprefix ../../reflector/,DmrLocation.cpp DmrLocation.h AprsPacket.cpp AprsPacket.h DmrExchange.h DmrText.h) dmr_bursts.h check.h
 	$(CXX) $(CXXFLAGS) -o $@ t_dmr_location.cpp $(addprefix ../../reflector/,DmrLocation.cpp AprsPacket.cpp) $(DMR_EXCHANGE)
+
+t_aprs_messages : t_aprs_messages.cpp $(addprefix ../../reflector/,AprsMessages.cpp AprsMessages.h AprsPacket.cpp AprsPacket.h) check.h
+	$(CXX) $(CXXFLAGS) -o $@ t_aprs_messages.cpp $(addprefix ../../reflector/,AprsMessages.cpp AprsPacket.cpp)
 
 APRS_STATIONS = $(addprefix ../../reflector/,AprsStations.cpp ListFile.cpp)
 t_aprs_stations : t_aprs_stations.cpp $(APRS_STATIONS) $(addprefix ../../reflector/,AprsStations.h DmrExchange.h ListFile.h) check.h

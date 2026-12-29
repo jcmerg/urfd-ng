@@ -272,6 +272,7 @@ private:
 	void AnswerAprs(const SMessage &, SExchange &, const std::string &utf8);
 	struct SAprsRadio;
 	SAprsRadio *FindAprsRadio(const SExchange &);
+	SAprsRadio &AprsRadio(const SExchange &);
 	void DropLocation(SExchange &);
 	void CheckAprs(void);
 	// texts between a radio and a station of another protocol
@@ -381,7 +382,9 @@ private:
 		CAprsRadio x {};
 		size_t last = 0;	// the hash of what it said, most of it comes twice; never the position itself
 		DmrClock::time_point lastTime {};
+		bool noPlace = false;	// it said so, once in the log
 	};
+	static void LogAprs(const SAprsRadio &, const std::string &what);	// never a position
 	std::vector<SAprsRadio> m_AprsRadios;
 	DmrClock::time_point m_NextAprs {};
 	// of the private calls going out, by their code, until their terminator

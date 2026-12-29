@@ -105,11 +105,12 @@ public:
 	unsigned Interval(void) const { return m_Interval; }
 
 	// from the radio
-	void Registered(DmrClock::time_point now);
+	bool Registered(DmrClock::time_point now);	// false: again, the same one
 	void SwitchedOff(void);
 	void Refused(void);	// a request for reports
 	void Reported(void);	// as it was asked to
 
+	ESend Sending(void) const { return m_Sending; }	// until Ended
 	// what to send now, then Ended when it is confirmed or not
 	ESend Next(bool on, unsigned interval, DmrClock::time_point now);
 	void Ended(EDmrEnd end, DmrClock::time_point now);

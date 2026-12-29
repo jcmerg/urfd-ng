@@ -1159,10 +1159,23 @@ void CDmrPrivateProtocol::ReadAprs(SMessage &m, const CBuffer &Buffer, SExchange
 	}
 	if ( EDmrGot::repeat == got )
 	{
-		m.over = m.handed = true;	// of one that was answered with the commands
+		m.over = m.handed = true;	// of one that went to APRS or was answered with the commands
 		return;
 	}
 	m.log.SetCharacters(text);
+	if ( const auto answer = callsign.empty() ? std::nullopt : g_Reflector.GetAprs().Message(m.src, callsign, text) )
+	{
+		e.x.Accept(now);
+		m.over = m.handed = true;
+		AprsRadio(e);	// the answers come to it
+		if ( answer->empty() )
+			m.log.Write("taken");
+		else
+			AnswerAprs(m, e, *answer);
+		e.answer = *answer;
+		m_NextAprs = now;
+		return;
+	}
 	if ( !PassAprs(m, Buffer, std::move(held)) && 0 == m.log.dropped.compare(0, 13, "not reachable") )
 	{
 		e.x.Accept(now);
@@ -1178,29 +1191,19 @@ void CDmrPrivateProtocol::TakeLocation(SMessage &m, SExchange &e, const SDmrData
 	e.x.Acknowledge();
 	m.quiet = true;
 	auto *r = FindAprsRadio(e);
-	const auto radio = [&]() -> SAprsRadio &
-	{
-		// at another place before, or heard by two hotspots: what it was asked for still holds
-		unsigned interval = 0;
-		for ( const auto &o : m_AprsRadios )
-			if ( o.radio == e.radio && &o != r )
-				interval = o.x.Interval();
-		m_AprsRadios.erase(std::remove_if(m_AprsRadios.begin(), m_AprsRadios.end(), [&](const SAprsRadio &o) { return o.radio == e.radio && &o != r; }), m_AprsRadios.end());
-		r = FindAprsRadio(e);
-		if ( !r )
-		{
-			m_AprsRadios.push_back({ e.client, e.slot, e.radio, e.station, e.pair, CAprsRadio(interval) });
-			r = &m_AprsRadios.back();
-		}
-		m_NextAprs = now;
-		return *r;
-	};
+	const auto radio = [&]() -> SAprsRadio & { return AprsRadio(e); };
 	if ( kDmrRegistrationPort == datagram.to )
 	{
 		switch ( DecodeDmrRegistration(datagram.data) )
 		{
-		case EDmrRegistration::on:   radio().x.Registered(now); break;
-		case EDmrRegistration::off:  radio().x.SwitchedOff(); break;
+		case EDmrRegistration::on:
+			if ( radio().x.Registered(now) )
+				LogAprs(radio(), "registered");
+			break;
+		case EDmrRegistration::off:
+			radio().x.SwitchedOff();
+			LogAprs(radio(), "signed off");
+			break;
 		case EDmrRegistration::none: break;
 		}
 		return;
@@ -1224,10 +1227,30 @@ void CDmrPrivateProtocol::TakeLocation(SMessage &m, SExchange &e, const SDmrData
 		if ( SDmrLocation::EType::report == location.type )
 			radio().x.Reported();
 		else if ( location.result && r )
+		{
 			r->x.Refused();
+			LogAprs(*r, "refuses to report its position");
+		}
 	}
 	if ( location.position )
-		g_Reflector.GetAprs().Report(e.radio, *location.position);
+	{
+		const auto source = g_Reflector.GetAprs().Report(e.radio, *location.position);
+		if ( auto *known = FindAprsRadio(e) )
+			known->noPlace = false;
+		if ( !source.empty() )
+			LogAprs({ e.client, e.slot, e.radio, e.station, e.pair }, "its position goes out as " + source);
+	}
+	else if ( SDmrLocation::EType::report == location.type && location.result )
+		if ( auto *known = FindAprsRadio(e); known && !known->noPlace )
+		{
+			known->noPlace = true;
+			LogAprs(*known, "has no position yet (GPS)");
+		}
+}
+
+void CDmrPrivateProtocol::LogAprs(const SAprsRadio &r, const std::string &what)
+{
+	std::cout << "APRS: " << CCallsign("", r.radio).GetBase() << " (" << r.radio << ") on " << CPrivateCalls::SideName(*r.client) << " at " << r.station << ": " << what << std::endl;
 }
 
 // a text from the number to the radio, behind those that wait
@@ -1241,6 +1264,26 @@ void CDmrPrivateProtocol::AnswerAprs(const SMessage &m, SExchange &e, const std:
 		e.texts.push_back(text);
 	else
 		text.Drop("too many messages wait");
+}
+
+// the radio of this exchange, a new one if it was not known there
+CDmrPrivateProtocol::SAprsRadio &CDmrPrivateProtocol::AprsRadio(const SExchange &e)
+{
+	auto *r = FindAprsRadio(e);
+	// at another place before, or heard by two hotspots: what it was asked for still holds
+	unsigned interval = 0;
+	for ( const auto &o : m_AprsRadios )
+		if ( o.radio == e.radio && &o != r )
+			interval = o.x.Interval();
+	m_AprsRadios.erase(std::remove_if(m_AprsRadios.begin(), m_AprsRadios.end(), [&](const SAprsRadio &o) { return o.radio == e.radio && &o != r; }), m_AprsRadios.end());
+	r = FindAprsRadio(e);
+	if ( !r )
+	{
+		m_AprsRadios.push_back({ e.client, e.slot, e.radio, e.station, e.pair, CAprsRadio(interval) });
+		r = &m_AprsRadios.back();
+	}
+	m_NextAprs = DmrClock::now();
+	return *r;
 }
 
 CDmrPrivateProtocol::SAprsRadio *CDmrPrivateProtocol::FindAprsRadio(const SExchange &e)
@@ -1274,6 +1317,19 @@ void CDmrPrivateProtocol::CheckAprs(void)
 		const auto *old = FindExchange(r.client, r.slot, r.radio, r.station);
 		if ( old && old->IsActive() )
 			continue;
+		if ( const auto message = g_Reflector.GetAprs().NextMessage(this, r.radio) )
+		{
+			SPrivateLog log { "Private message", "APRS", { r.station, "" }, { r.radio, "" } };
+			log.target = CPrivateCalls::SideName(*r.client);
+			SPrivateText text { nullptr, log, message->from + ": " + message->text };
+			text.log.SetCharacters(text.utf8);
+			text.result = [key = message->key](ETextResult result, const std::string &) { g_Reflector.GetAprs().MessageDone(key, ETextResult::confirmed == result); };
+			auto &e = GetExchange(r.client, r.slot, r.radio, r.station, r.pair);
+			e.side = "APRS";
+			e.dmr = true;
+			e.texts.push_back(text);
+			continue;
+		}
 		unsigned interval = 0;
 		const bool on = g_Reflector.GetAprs().Asks(r.radio, r.station, interval);
 		uint16_t port = kDmrPositionPort;
@@ -1310,7 +1366,14 @@ void CDmrPrivateProtocol::EndText(SExchange &e, DmrClock::time_point now)
 	{
 		e.location = false;
 		if ( auto *r = FindAprsRadio(e) )
+		{
+			const bool there = EDmrEnd::confirmed == *end;
+			if ( CAprsRadio::ESend::start == r->x.Sending() )
+				LogAprs(*r, there ? "reports its position every " + std::to_string(r->x.Interval()) + " s" : "does not answer, nothing more until it is heard");
+			else if ( CAprsRadio::ESend::stop == r->x.Sending() && there )
+				LogAprs(*r, "was asked to stop its reports");
 			r->x.Ended(*end, now);
+		}
 		return;
 	}
 	const auto &text = e.texts.front();

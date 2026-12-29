@@ -38,6 +38,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "AprsMessages.h"
 #include "AprsStations.h"
 #include "DmrLocation.h"
 #include "Position.h"
@@ -56,7 +57,8 @@ public:
 	// a station's position (caller holds the users lock): checked, queued, no I/O
 	void Report(const SPosition &pos);
 	// of a radio that sent it to one of the Numbers; its ID has a callsign. No I/O either
-	void Report(uint32_t dmrid, const SDmrPosition &pos);
+	// As whom it goes out, empty: not now (no connection, not due, switched off)
+	std::string Report(uint32_t dmrid, const SDmrPosition &pos);
 	// one of the Numbers, while [APRS] is on. Lists and queues only, with any lock held
 	bool IsNumber(uint32_t dmrid) const;
 	// whether this radio is to report to the number, and how often (seconds)
@@ -66,6 +68,11 @@ public:
 	CAprsStations &Stations(void) { return m_Stations; }
 	// a text of the station with this callsign: as CAprsStations::Command
 	std::optional<std::string> Command(uint32_t dmrid, const std::string &callsign, const std::string &text);
+	// Messages: a text of the station to another one on APRS, as CAprsMessages::Send
+	std::optional<std::string> Message(uint32_t dmrid, const std::string &callsign, const std::string &text);
+	// what came for the radio, which is at this protocol (asked every second), then Done
+	std::optional<CAprsMessages::SText> NextMessage(const void *where, uint32_t dmrid);
+	void MessageDone(uint64_t key, bool confirmed) { m_Messages.Done(key, confirmed); }
 	// {"enabled","connected","server","sent","last_sent"}: last_sent unix seconds or null
 	nlohmann::json Status(void) const;
 	// the modules whose stations are reported now, empty when [APRS] is off
@@ -88,6 +95,7 @@ private:
 		bool object = false;                    // the reflector as an object at lat, lon
 		double lat = 0.0, lon = 0.0;
 		std::set<uint32_t> numbers;
+		bool messages = true;
 	};
 	// a line for the server, and what the services get when it went out (null: nothing)
 	struct SLine
@@ -103,12 +111,14 @@ private:
 		double lat, lon;
 	};
 	static SSettings Read(void);
+	// as whom the station has messages, empty: not at all
+	std::string MessageSource(uint32_t dmrid, const std::string &callsign) const;
 	bool Reports(const SSettings &s, const SPosition &pos) const;
 	unsigned Precision(const SSettings &s, char module) const;
 	// the rate rule for a packet of 'src' now; records it when it may go (m_Mutex held)
 	bool Due(const std::string &src, unsigned level, double lat, double lon);
 	// into the queue, when it is due (m_Mutex held)
-	void Queue(uint32_t dmrid, const std::string &src, const std::string &packet, unsigned level, double lat, double lon);
+	bool Queue(uint32_t dmrid, const std::string &src, const std::string &packet, unsigned level, double lat, double lon);
 	// for the reports of the modules: an ID of the callsign was switched off by text, the admin page
 	// or an Id<n>. What a radio sends as data goes by its own ID
 	bool IsOff(const CCallsign &callsign) const;
@@ -145,6 +155,7 @@ private:
 	std::map<std::string, SRate> m_Rate;    // kept over reconnects and reloads
 	int64_t m_RatePruned = 0;
 	CAprsStations m_Stations;
+	CAprsMessages m_Messages { unsigned(std::time(nullptr)) };
 	bool m_StationsLoaded = false;      // Start's and Reload's
 	std::string m_LastSaveError;        // the thread's; Stop's once that is gone
 	int64_t m_NextSave = 0;             // the same
