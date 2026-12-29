@@ -82,6 +82,7 @@ public:
 	uint8_t SlotOfModule(char mod) const;	// 0: on no slot
 	bool HasReflectorModule(void) const override { return !m_Slot[0].modules.empty() || !m_Slot[1].modules.empty(); }
 	char GetReflectorModule(void) const override;
+	const std::string &GetRefusedModules(void) const { return m_RefusedModules; }	// set, and not linked ([Access])
 	bool IsLinkedTo(char mod) const override     { return SlotOfModule(mod) != 0; }
 	void CopySlots(const CDmrmmdvmClient &client) { m_Slot[0] = client.m_Slot[0]; m_Slot[1] = client.m_Slot[1]; m_LastSlot = client.m_LastSlot; m_RefusedModules = client.m_RefusedModules; }
 	// [Access] per module: one the client may not listen on is on no slot; a static one comes

@@ -306,7 +306,7 @@ void CNXDNProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header,
 			// update client's linked module to match RAN (like YSF DG-ID)
 			if (client->GetReflectorModule() != m)
 			{
-				const auto may = g_Access.MayListen(client->GetCallsign(), EProtocol::nxdn, m, Ip);
+				const auto may = g_Access.MayListen(client->GetCallsign(), EProtocol::nxdn, m, Ip, true, client.get());
 				if (CAccess::EAnswer::yes != may)
 				{
 					if (CAccess::IsUndecided(may))

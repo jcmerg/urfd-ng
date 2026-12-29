@@ -1403,8 +1403,6 @@ bool CConfigure::ReadData(const std::string &path)
 					data[g_Keys.access.service] = value;
 				else if (0 == key.compare("AskTimeout"))
 					data[g_Keys.access.asktimeout] = getUnsigned(value, "Access AskTimeout", 100, 30000, 1000);
-				else if (0 == key.compare("LoginPage"))
-					data[g_Keys.access.loginpage] = IS_TRUE(value[0]);
 				else if (0 == key.compare("LoginDays"))
 					data[g_Keys.access.logindays] = getUnsigned(value, "Access LoginDays", 1, 365, 30);
 				else if (0 == key.compare("OnTimeout"))
@@ -3065,7 +3063,7 @@ void CConfigure::checkAccess(const std::map<unsigned, std::pair<unsigned, std::s
 		{ k.path, data[c.path] }, { k.host, data[c.host] }, { k.port, data[c.port] }, { k.database, data[c.database] }, { k.user, data[c.user] },
 		{ k.password, data[c.password] }, { k.timeout, data[c.timeout] }, { k.table, "urfd_access" }, { k.refresh, 60u },
 		{ k.service, "" }, { k.asktimeout, 1000u }, { k.ontimeout, "last" },
-		{ k.loginpage, false }, { k.logindays, 30u } };	// unsigned, for GetUnsigned()
+		{ k.logindays, 30u } };	// unsigned, for GetUnsigned()
 	for (const auto &[key, def] : defaults)
 	{
 		if (!data.contains(key))

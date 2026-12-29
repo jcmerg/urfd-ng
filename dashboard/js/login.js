@@ -1,7 +1,7 @@
 /*
- *  URF dashboard: the login page ([Access] LoginPage). D-Star, YSF, NXDN, P25 and M17 send no
+ *  URF dashboard: the login page, there when a rule of [Access] asks for a login. D-Star, YSF, NXDN, P25 and M17 send no
  *  password: who logs in here with the DMR ID and password of the MMDVM server says which of
- *  the links of its callsign are its own, and those may talk where a rule says talk=login.
+ *  the links of its callsign are its own, and those count as logged in where a rule says listen=login or talk=login.
  */
 (function () {
 'use strict';
@@ -40,7 +40,7 @@ function draw() {
     if (!isSafe()) { el.innerHTML = '<div class="alert bad" role="alert">Open this page with https:// to log in. Without it your password could be read on the way.</div>'; return; }
     if (!ticket) {
         el.innerHTML = '<form class="login-card" id="link-form"><div><h1>Hotspot login</h1>'
-            + '<p class="lede">For D-Star, YSF, NXDN, P25 and M17, which send no password. Use the DMR ID and password of your hotspot on this reflector.</p></div>' + alert
+            + '<p class="lede">For D-Star with G3 terminals, YSF, NXDN, P25 and M17, which send no password. Use the DMR ID and password of your hotspot on this reflector.</p></div>' + alert
             + '<label>DMR ID <input type="text" class="field" id="link-user" inputmode="numeric" autocomplete="username" required></label>'
             + '<label>Password <input type="password" class="field" id="link-password" autocomplete="current-password" required></label>'
             + '<button type="submit" class="btn primary">Sign in</button></form>';
@@ -50,7 +50,7 @@ function draw() {
     el.innerHTML = '<div class="page"><div class="tbl-head"><div><h1>Links of ' + h(callsign) + '</h1>'
         + '<p class="lede">Allow only links you know. It holds for ' + (days | 0) + ' days, or until the internet address of the link changes.</p></div>'
         + '<button class="btn quiet" type="button" id="link-out">Sign out</button></div>' + alert
-        + '<div class="scroll"><table class="t"><thead><tr><th>Mode</th><th>Module</th><th>Address</th><th class="opt">Linked for</th><th>Talking</th></tr></thead><tbody>'
+        + '<div class="scroll"><table class="t"><thead><tr><th>Mode</th><th>Module</th><th>Address</th><th class="opt">Linked for</th><th>Login</th></tr></thead><tbody>'
         + (links.map(row).join('') || '<tr class="empty"><td colspan="5">No link of ' + h(callsign) + ' right now. Connect your hotspot, then sign in again.</td></tr>')
         + '</tbody></table></div></div>';
     q('link-out').addEventListener('click', function () { signOut(); draw(); });
@@ -75,7 +75,7 @@ function login(user, password, tries) {
 function change(cmd, link) {
     URF.request(cmd, { ticket: ticket, link: link }).then(function (r) {
         if (r.code === 'auth') signOut();
-        message = r.status === 'ok' ? { ok: true, text: cmd === 'link_allow' ? 'This link may talk now.' : 'Taken back.' } : { ok: false, text: r.message || 'That did not work' };
+        message = r.status === 'ok' ? { ok: true, text: cmd === 'link_allow' ? 'This link counts as logged in now.' : 'Taken back.' } : { ok: false, text: r.message || 'That did not work' };
         if (r.status === 'ok') links = r.links || [];
         draw();
     });

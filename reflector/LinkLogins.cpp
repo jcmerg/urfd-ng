@@ -32,13 +32,16 @@ std::string CLinkLogins::Place(const std::string &address)
 	return "";
 }
 
-void CLinkLogins::Seen(const std::string &callsign, const std::string &address, std::time_t now)
+bool CLinkLogins::Seen(const std::string &callsign, const std::string &address, std::time_t now)
 {
 	const auto place = Place(address);
 	if (callsign.empty() || place.empty())
-		return;
+		return false;
 	std::lock_guard<std::mutex> lock(m_Mutex);
-	m_Seen[{ callsign, place }] = now;
+	auto &last = m_Seen[{ callsign, place }];	// 0: new
+	const bool fresh = now >= last + kGrace;
+	last = now;
+	return fresh;
 }
 
 bool CLinkLogins::Has(const std::string &callsign, const std::string &address, std::time_t now) const

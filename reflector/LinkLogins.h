@@ -3,7 +3,7 @@
 // LinkLogins -- which callsign has logged in with a password from which address
 //
 // DCS, DExtra, DPlus, G3, YSF, NXDN, P25 and M17 send a callsign only. Such a link is proven
-// (talk=login in a rule of [Access], Access.h) when the same callsign logged in from the same
+// (listen=login or talk=login in a rule of [Access], Access.h) when the same callsign logged in from the same
 // address: with a hotspot, node or radio that is linked now (Seen, kept for kGrace after it),
 // or on the dashboard's login page (Allow, for LoginDays).
 // Only what the page allowed is kept in a file, logins.dat beside urfd.ini: callsign, address
@@ -30,7 +30,7 @@ public:
 	static std::string Place(const std::string &address);
 
 	// address: as text, in all of them
-	void Seen(const std::string &callsign, const std::string &address, std::time_t now);
+	bool Seen(const std::string &callsign, const std::string &address, std::time_t now);	// true: it did not count before
 	bool Has(const std::string &callsign, const std::string &address, std::time_t now) const;
 	// until when the page allowed it, 0: it did not
 	std::time_t AllowedUntil(const std::string &callsign, const std::string &address, std::time_t now) const;

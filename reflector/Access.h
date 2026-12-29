@@ -23,9 +23,9 @@
 // them, and what is linked is asked again. Nobody waits for the program: until it has answered
 // the answer is pending, after AskTimeout and without the program it is OnTimeout's. The answers
 // are kept in memory only (AccessAnswers.h) and nothing shows them.
-// Where a rule says talk=login the link has to be proven (LinkLogins.h): the client logged in with a
+// Where a rule says listen=login or talk=login the link has to be proven (LinkLogins.h): the client logged in with a
 // password itself, or its callsign did so from the same address, with a hotspot that is linked now
-// or on the dashboard's login page (LoginPage, for LoginDays; LoginPage()).
+// or on the dashboard's login page (for LoginDays; LoginPage()), which is there when a rule asks for a login.
 // Links to other reflectors and networks (CClient::IsPeer, IsLink) and services are not asked.
 // A refusal has a log line, a yes has none.
 //
@@ -66,10 +66,12 @@ public:
 
 	// Not decided yet: nothing is opened, and nothing is refused where the client tries again by
 	// itself. pending: just asked, who is linked or talks goes on. waiting: the program said
-	// "wait", who is linked or talks may no longer
-	enum class EAnswer { yes, no, pending, waiting };
+	// "wait", who is linked or talks may no longer. login: a no to a client that listens and is
+	// not proven, which stays connected for that; without a client the answer is yes, it is
+	// asked again once there is one
+	enum class EAnswer { yes, no, pending, waiting, login };
 	static bool IsUndecided(EAnswer a) { return EAnswer::pending == a || EAnswer::waiting == a; }
-	static bool IsOver(EAnswer a) { return EAnswer::no == a || EAnswer::waiting == a; }	// for who is linked or talks
+	static bool IsOver(EAnswer a) { return EAnswer::no == a || EAnswer::waiting == a || EAnswer::login == a; }	// for who is linked or talks
 	// From any thread, also with the clients locked; neither waits. report: a no is logged, the
 	// first of an address on a module each hour. client: the one that asks, when there is one yet
 	EAnswer MayListen(const CCallsign &, EProtocol, char module, const CIp &, bool report = true, const CClient *client = nullptr);
@@ -85,7 +87,7 @@ public:
 	// the MMDVM server) answers with a ticket and the links of its callsign, "link_allow" and
 	// "link_end" (ticket, link: a client's id) change one. address: the browser's. It may wait for
 	// the database of the logins
-	bool HasLoginPage(void) const { return m_Enabled && m_LoginPage; }
+	bool HasLoginPage(void) const { return m_Enabled && m_NeedsLogin; }
 	nlohmann::json LoginPage(const nlohmann::json &request, const std::string &address);
 
 	struct SStatus
@@ -119,8 +121,8 @@ private:
 	void TakeRows(std::vector<SAccessRow> &&rows);
 	std::shared_ptr<const SRules> Rules(void) const { return std::atomic_load(&m_Rules); }
 	// who: the station as the rules know it
-	EAccess Find(const CCallsign &, EProtocol, char module, bool talk, SAccessWho &who) const;
-	EAnswer Decide(const CCallsign &, EProtocol, char module, bool talk, const CClient *client);
+	EAccess Find(const CCallsign &, EProtocol, char module, bool talk, const CIp &, SAccessWho &who) const;
+	EAnswer Decide(const CCallsign &, EProtocol, char module, bool talk, const CIp &, const CClient *client, bool report = true);
 	// what the program says, and asks it
 	EAnswer Ask(const SAccessWho &who, EProtocol, char module, bool talk, const CClient *client);
 	void OnResult(const SService &, uint32_t login, const nlohmann::json &);
@@ -128,7 +130,7 @@ private:
 	void Changed(void);
 	// whether the client's callsign is proven, with the clients locked or not
 	bool IsProven(const CClient &) const;
-	void SeeLogins(void);	// those of the clients linked now
+	bool SeeLogins(void);	// those of the clients linked now, true: there is a new one
 	void SaveLogins(void);
 	nlohmann::json LinksOf(const std::string &callsign, const std::string &address) const;
 	void Thread(void);
@@ -160,8 +162,7 @@ private:
 	std::map<std::string, size_t> m_LeftOut;	// the same for SStatus
 
 	CLinkLogins m_Logins;
-	std::atomic<bool> m_NeedsLogin { false };	// a rule says so, or there is the page
-	std::atomic<bool> m_LoginPage { false };
+	std::atomic<bool> m_NeedsLogin { false };	// a rule says so
 	std::atomic<unsigned> m_LoginDays { 30 };
 	bool m_LoginsLoaded = false;	// under m_Mutex
 	CLoginPause m_LoginPause;		// by the browser's place

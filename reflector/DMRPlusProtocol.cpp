@@ -330,7 +330,7 @@ void CDmrplusProtocol::HandleKeepalives(void)
 			client->Alive();
 		}
 		// check it's still with us
-		else if ( !client->IsAlive() || client->IsRefused() )
+		else if ( !client->IsAlive() || client->IsSentAway() )
 		{
 			// no, or it may not listen there any more: disconnect
 			//CBuffer disconnect;
@@ -338,7 +338,7 @@ void CDmrplusProtocol::HandleKeepalives(void)
 			//Send(disconnect, client->GetIp());
 
 			// remove it
-			std::cout << "DMRplus client " << client->GetCallsign() << (client->IsRefused() ? " is no longer allowed to link" : " keepalive timeout") << std::endl;
+			std::cout << "DMRplus client " << client->GetCallsign() << (client->IsSentAway() ? " is no longer allowed to link" : " keepalive timeout") << std::endl;
 			clients->RemoveClient(client);
 		}
 

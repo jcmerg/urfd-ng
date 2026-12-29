@@ -2,13 +2,14 @@
 
 // AccessRules -- which rule counts for a station
 //
-// A rule says who (an ID, a callsign, a pattern or everyone) may listen and talk, on which
+// A rule says who (an ID, a callsign, a pattern or everyone), from which address, may listen and talk, on which
 // protocol and modules, and when. Find() gives the most exact rule that applies. Pure logic:
 // no globals, no lock (the set is filled first, then only read), the time is passed in.
 //
 // Copyright (C) 2026
 // Licensed under the GNU General Public License v3 or later
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
@@ -16,7 +17,7 @@
 #include <string>
 #include <vector>
 
-enum class EAccess { no, yes, ask, login };	// login, for talking only: over a link that is proven (LinkLogins.h)
+enum class EAccess { no, yes, ask, login };	// login: over a link that is proven (LinkLogins.h)
 
 struct SAccessRule
 {
@@ -27,6 +28,8 @@ struct SAccessRule
 	EAccess talk = EAccess::yes;
 	std::time_t from = 0;			// UTC, 0 = open
 	std::time_t until = 0;			// UTC, exclusive, 0 = open
+	std::array<uint8_t, 16> net {};	// the address or network of its link, an IPv4 one as ::ffff:a.b.c.d
+	int bits = -1;					// how many of its bits count, -1 = any address
 	uint32_t id = 0;				// who when it is a whole ID; CAccessRules::Add sets it
 };
 
@@ -36,10 +39,11 @@ struct SAccessRow
 {
 	std::string who, mode, modules, listen, talk, from, until;
 	std::string id;		// for the log
+	std::string ip = "";
 
 	bool operator==(const SAccessRow &o) const
 	{
-		return id == o.id && who == o.who && mode == o.mode && modules == o.modules && listen == o.listen && talk == o.talk && from == o.from && until == o.until;
+		return id == o.id && who == o.who && mode == o.mode && modules == o.modules && listen == o.listen && talk == o.talk && from == o.from && until == o.until && ip == o.ip;
 	}
 };
 
@@ -56,15 +60,16 @@ public:
 	// normalises the rule; at the same exactness the earlier one wins
 	void Add(const SAccessRule &rule);
 	// hasId: whether an ID belongs to the station's callsign. A rule for that ID counts too,
-	// after one for the ID that the station sent and one for its callsign
-	const SAccessRule *Find(const SAccessWho &who, const std::string &mode, char module, std::time_t now, const std::function<bool(uint32_t)> &hasId = nullptr) const;
+	// after one for the ID that the station sent and one for its callsign.
+	// address: of its link, as text; without one no rule with ip= counts
+	const SAccessRule *Find(const SAccessWho &who, const std::string &mode, char module, std::time_t now, const std::function<bool(uint32_t)> &hasId = nullptr, const std::string &address = "") const;
 	size_t Size() const { return m_Rules.size(); }
 
 private:
 	std::vector<SAccessRule> m_Rules;
 };
 
-// "N0CALL; mode=M17; modules=ST; listen=yes; talk=no; from=2027-01-01; until=2027-01-10T18:00"
+// "N0CALL; ip=192.0.2.0/24; mode=M17; modules=ST; listen=yes; talk=no; from=2027-01-01; until=2027-01-10T18:00"
 // false and err when the text is no rule
 bool ParseAccessRule(const std::string &text, SAccessRule &rule, std::string &err);
 

@@ -16,6 +16,7 @@ std::unique_ptr<CCredentialBackend> NewMysqlBackend(const SCredConfig &)
 
 #else
 
+#include <strings.h>
 #include <algorithm>
 #include <cstring>
 #include <initializer_list>
@@ -72,19 +73,19 @@ public:
 	{
 		return Run("CREATE TABLE IF NOT EXISTS " + m_Cfg.table + " ("
 			"id INT NOT NULL AUTO_INCREMENT PRIMARY KEY, who VARCHAR(16) NOT NULL, mode VARCHAR(32) NOT NULL DEFAULT '*', modules VARCHAR(32) NOT NULL DEFAULT '*', "
-			"listen VARCHAR(8) NOT NULL DEFAULT 'yes', talk VARCHAR(8) NOT NULL DEFAULT 'yes', valid_from VARCHAR(32) NULL, valid_until VARCHAR(32) NULL, "
+			"listen VARCHAR(8) NOT NULL DEFAULT 'yes', talk VARCHAR(8) NOT NULL DEFAULT 'yes', valid_from VARCHAR(32) NULL, valid_until VARCHAR(32) NULL, ip VARCHAR(64) NULL, "
 			"enabled SMALLINT NOT NULL DEFAULT 1) DEFAULT CHARSET = utf8mb4", err);
 	}
 
 	bool ListAccess(std::vector<SAccessRow> &out, std::string &err) override
 	{
 		SStmt st(m_Db);
-		if (!st.Execute(AccessQuery(m_Cfg.table), {}, err))
+		if (!st.Execute(AccessQuery(m_Cfg.table, HasIp()), {}, err))
 			return false;
 		SRow row;
 		int r;
 		while (0 < (r = st.Fetch(row, err)))
-			out.push_back({ row.Get(0), row.Get(1), row.Get(2), row.Get(3), row.Get(4), row.Get(5), row.Get(6), row.Get(7) });
+			out.push_back({ row.Get(0), row.Get(1), row.Get(2), row.Get(3), row.Get(4), row.Get(5), row.Get(6), row.Get(7), row.Get(8) });
 		return 0 == r;
 	}
 
@@ -135,6 +136,18 @@ private:
 	// my_bool in MariaDB Connector/C, bool in libmysqlclient 8
 	using NullFlag = std::remove_pointer_t<decltype(MYSQL_BIND::is_null)>;
 
+	bool HasIp(void)
+	{
+		if (mysql_query(m_Db, ("SELECT * FROM " + m_Cfg.table + " LIMIT 0").c_str()))
+			return false;
+		MYSQL_RES *res = mysql_store_result(m_Db);
+		bool has = false;
+		for (unsigned i = 0; res && i < mysql_num_fields(res); i++)
+			has = has || 0 == strcasecmp("ip", mysql_fetch_field_direct(res, i)->name);
+		mysql_free_result(res);
+		return has;
+	}
+
 	bool Run(const std::string &sql, std::string &err)
 	{
 		if (0 == mysql_query(m_Db, sql.c_str()))
@@ -144,7 +157,7 @@ private:
 	}
 
 	// string columns, as many as the query has
-	static constexpr unsigned kMaxColumns = 8;
+	static constexpr unsigned kMaxColumns = 9;
 	struct SRow
 	{
 		char buf[kMaxColumns][256];

@@ -742,6 +742,8 @@ class DCSClient(DStarClient):
                     self.unlink_reply = data
             self.ev.set()
         elif n in (9, 22):
+            if n == 22:
+                self.poll = data
             self.ka_rx.append(time.monotonic())
             if n == 22:
                 self.ka22 = data

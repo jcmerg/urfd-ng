@@ -14,6 +14,7 @@ std::unique_ptr<CCredentialBackend> NewSqliteBackend(const SCredConfig &)
 
 #else
 
+#include <strings.h>
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
@@ -70,18 +71,18 @@ public:
 	{
 		return Run("CREATE TABLE IF NOT EXISTS " + m_Cfg.table + " ("
 			"id INTEGER PRIMARY KEY, who TEXT NOT NULL, mode TEXT NOT NULL DEFAULT '*', modules TEXT NOT NULL DEFAULT '*', "
-			"listen TEXT NOT NULL DEFAULT 'yes', talk TEXT NOT NULL DEFAULT 'yes', valid_from TEXT, valid_until TEXT, "
+			"listen TEXT NOT NULL DEFAULT 'yes', talk TEXT NOT NULL DEFAULT 'yes', valid_from TEXT, valid_until TEXT, ip TEXT, "
 			"enabled INTEGER NOT NULL DEFAULT 1)", err);
 	}
 
 	bool ListAccess(std::vector<SAccessRow> &out, std::string &err) override
 	{
-		SStmt st(m_Db, AccessQuery(m_Cfg.table));
+		SStmt st(m_Db, AccessQuery(m_Cfg.table, HasIp()));
 		if (!st.Bind({}, err))
 			return false;
 		int rc;
 		while (SQLITE_ROW == (rc = sqlite3_step(st.s)))
-			out.push_back({ Text(st.s, 0), Text(st.s, 1), Text(st.s, 2), Text(st.s, 3), Text(st.s, 4), Text(st.s, 5), Text(st.s, 6), Text(st.s, 7) });
+			out.push_back({ Text(st.s, 0), Text(st.s, 1), Text(st.s, 2), Text(st.s, 3), Text(st.s, 4), Text(st.s, 5), Text(st.s, 6), Text(st.s, 7), Text(st.s, 8) });
 		if (SQLITE_DONE == rc)
 			return true;
 		err = sqlite3_errmsg(m_Db);
@@ -146,6 +147,15 @@ public:
 	}
 
 private:
+	bool HasIp(void)
+	{
+		SStmt st(m_Db, "SELECT * FROM " + m_Cfg.table + " LIMIT 0");
+		for (int i = 0; st.s && i < sqlite3_column_count(st.s); i++)
+			if (0 == strcasecmp("ip", sqlite3_column_name(st.s, i)))
+				return true;
+		return false;
+	}
+
 	bool Run(const std::string &sql, std::string &err)
 	{
 		char *msg = nullptr;

@@ -10,7 +10,7 @@ person, a mode, a module and a time. They stand in `urfd.ini`, in a database, or
 - [Rules in urfd.ini](#rules-in-urfdini), [which rule counts](#which-rule-counts), [what a no does](#what-a-no-does)
 - [Rules from a database](#rules-from-a-database)
 - [A program decides](#a-program-decides)
-- [Talking only with a login](#talking-only-with-a-login), also for D-Star, YSF and M17
+- [Only with a login](#only-with-a-login), also for D-Star, YSF and M17
 - [What it can and cannot do](#what-it-can-and-cannot-do), [log and admin page](#log-and-admin-page), [all settings](#all-settings)
 
 ## Rules in urfd.ini
@@ -49,10 +49,11 @@ A rule says first who it is for, then what holds, with `;` between:
 | Part | Missing | Meaning |
 |---|---|---|
 | who | required | a DMR ID, a callsign without a suffix, a beginning with `*` (`N0*`, `12345*`), or `*` for everybody |
+| `ip=` | any | the address of the link: one (`192.0.2.7`, `2001:db8::7`) or a network (`192.0.2.0/24`, `2001:db8:1:2::/64`) |
 | `mode=` | all | one protocol, by the names in [Blocking protocols](CONFIGURATION.md#blocking-protocols) (`MMDVM`, `M17`, `SVX`, `DCS` ...) |
 | `modules=` | all | module letters; `-` stands for private calls and texts |
-| `listen=` | `yes` | `yes`, `no` or [`ask`](#a-program-decides) |
-| `talk=` | `yes` | the same, or [`login`](#talking-only-with-a-login); with `listen=no` it is `no` as well |
+| `listen=` | `yes` | `yes`, `no`, [`ask`](#a-program-decides) or [`login`](#only-with-a-login) |
+| `talk=` | `yes` | the same, or `login`; with `listen=no` it is `no` as well, with `listen=login` it is `login` |
 | `from=`, `until=` | always | UTC, `2030-01-10` or `2030-01-10T18:00`; from `until` on the rule no longer counts |
 
 `Default` holds for whom no rule counts: `allow`, `listen` (no talking) or `deny`.
@@ -67,9 +68,10 @@ Only one rule counts, the most exact one. The order of the lines does not matter
 
 1. **Who**: first a rule for the DMR ID itself or for the callsign, then one for another ID of the same
    callsign, then the longest beginning (`1234*` before `12*`), then `*`.
-2. Among those a rule with `mode=` before one without.
-3. Then a rule with `modules=` before one without.
-4. When that is still equal: one in `urfd.ini` before one in the database, then the earlier one.
+2. Among those a rule with `ip=` before one without, the smaller network first.
+3. Then a rule with `mode=` before one without.
+4. Then a rule with `modules=` before one without.
+5. When that is still equal: one in `urfd.ini` before one in the database, then the earlier one.
 
 A rule that has not begun or is over is as if it were not there.
 
@@ -112,20 +114,25 @@ In another mode than DMR a rule for an ID works only when the station is in the 
 - **Not asked**: interlinked reflectors, connections to other networks, the client connectors and
   announcements of a service. Whoever comes over one of them was let in at the other end.
 
-## Talking only with a login
+## Only with a login
 
-DCS, DExtra, DPlus, G3, YSF, NXDN, P25 and M17 send a callsign and no password. With `talk=login` urfd
+DCS, DExtra, DPlus, G3, YSF, NXDN, P25 and M17 send a callsign and no password. With `login` in a rule urfd
 takes the proof from beside the protocol, and nothing changes in the hotspot:
 
 ```ini
 [Access]
 Rule1 = *; modules=S; talk=login
 Rule2 = N0CALL; modules=S
-LoginPage = true
 ```
 
-Everybody hears S, but only who has logged in talks there; N0CALL is an exception and needs no login.
-A link without a login stays connected, it is only not heard.
+| Rule | Without a login |
+|---|---|
+| `*; modules=S; talk=login` | hears S, cannot talk there |
+| `*; modules=S; listen=login` | neither hears S nor talks there |
+| `*; listen=login` | the same on every module, and sends no private calls or messages |
+
+N0CALL is an exception here and needs no login. A link without a login stays connected; with `listen=login`
+it is silent. As soon as the login is there it hears and talks, without linking again.
 
 A link counts as logged in when one of these is true:
 
@@ -133,7 +140,8 @@ A link counts as logged in when one of these is true:
 - **The same callsign has such a login from the same internet connection.** A hotspot that is linked with
   DMR as well needs nothing more. This holds for 10 minutes after that login is gone, so a reconnect does
   not interrupt.
-- **It was allowed on the login page.** With `LoginPage = true` the dashboard has a page "Hotspot login". There
+- **It was allowed on the login page.** As soon as a rule says `login` the dashboard has a page
+  "Hotspot login". There
   one signs in with the DMR ID and password of `[MMDVM]` or the [credential database](CREDENTIALS.md),
   sees the links of the own callsign and picks one's own. The browser may be on another connection. It
   holds for `LoginDays` days, or until the address of the link changes, and can be taken back there.
@@ -148,6 +156,8 @@ What to know:
   callsign, as with DMR.
 - **An exception** like that for N0CALL counts for the callsign that speaks, and anybody can set that one. Make
   few of them.
+- **An exception with an address** is safer, for repeaters and gateways with a fixed one:
+  `Rule3 = *; ip=192.0.2.7; modules=S`. A rule with a callsign goes before it.
 - **A repeater of the repeater plugin** has no password of its own. Except its mode, for example
   `Rule3 = *; mode=IPSC; modules=S`.
 - **Taking a permission away**: a link allowed on the page stays allowed until its end, also when its password
@@ -186,6 +196,7 @@ CREATE TABLE urfd_access (
   talk        TEXT    NOT NULL DEFAULT 'yes',
   valid_from  TEXT,
   valid_until TEXT,
+  ip          TEXT,
   enabled     INTEGER NOT NULL DEFAULT 1
 );
 ```
@@ -201,6 +212,7 @@ CREATE TABLE urfd_access (
   talk        VARCHAR(8)  NOT NULL DEFAULT 'yes',
   valid_from  VARCHAR(32) NULL,
   valid_until VARCHAR(32) NULL,
+  ip          VARCHAR(64) NULL,
   enabled     SMALLINT    NOT NULL DEFAULT 1
 ) DEFAULT CHARSET = utf8mb4;
 
@@ -216,6 +228,8 @@ INSERT INTO urfd_access (who, talk) VALUES ('N0CALL', 'no');
 INSERT INTO urfd_access (who, mode, modules, valid_until) VALUES ('N0CALL', 'M17', 'ST', '2030-01-10T18:00');
 ```
 
+- **A table without the column `ip`** works, its rows hold for every address. To use it, add the column:
+  `ALTER TABLE urfd_access ADD COLUMN ip VARCHAR(64);`. urfd takes it at the next reading.
 - **A row with a mistake** is left out, the others count. The log names its `id` once, the admin page
   shows how many there are and why.
 - **At most 10,000 rows** count, the first ones by `id`.
@@ -309,7 +323,7 @@ a restart of urfd.
 ## What it can and cannot do
 
 **Everybody can set any DMR ID in a radio,** and D-Star, YSF and M17 have no password. A rule keeps
-order among people who mean well; `talk=login` asks for a [login beside them](#talking-only-with-a-login). For DMR and SvxLink a password of its own for each hotspot or node
+order among people who mean well; `login` asks for a [login beside them](#only-with-a-login). For DMR and SvxLink a password of its own for each hotspot or node
 makes it stronger ([credentials](CREDENTIALS.md)). For a module that is really closed combine a rule
 with `Protocols<M>` and passwords.
 
@@ -344,7 +358,6 @@ which rows were left out and why. It does not say whom they are about. For scrip
 | `Service` | | the service that decides, with `Allow = access` |
 | `AskTimeout` | `1000` | milliseconds an answer may take (100 to 30000) |
 | `OnTimeout` | `last` | `last`, `deny` or `allow` |
-| `LoginPage` | `false` | the dashboard's page for `talk=login` |
-| `LoginDays` | `30` | days a link stays allowed by it (1 to 365) |
+| `LoginDays` | `30` | days a link stays allowed by the dashboard's login page (1 to 365) |
 
 A reload takes over all of it. `inicheck` finds a rule it cannot read.

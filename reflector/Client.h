@@ -67,6 +67,10 @@ public:
 	// is not known yet is not linked, else it stays as it is
 	virtual bool CheckAccess(bool fresh = false);
 	bool IsRefused(void) const                           { return m_Refused; }	// it has a module, and none it may listen on
+	// only for want of a login (listen=login): it stays, without a module, until that is there. The
+	// other refused ones are sent away where the protocol can
+	bool IsMuted(void) const                             { return m_Refused && m_Muted; }
+	bool IsSentAway(void) const                          { return m_Refused && !m_Muted; }
 
 	// under the clients lock: whether a refused stream of this client is not one of the last
 	// ones, for one log line each (a hotspot has two at once, a link more)
@@ -118,8 +122,10 @@ private:
 
 protected:
 	// whether the client may not be linked to the module; linked: it is, which an answer not known yet leaves
-	bool Refuses(char module, bool linked) const;
+	bool Refuses(char module, bool linked) const { bool login; return Refuses(module, linked, login); }
+	bool Refuses(char module, bool linked, bool &login) const;	// login: only that is missing
 	std::atomic<bool> m_Refused { false };	// read by the protocols' threads, too
+	std::atomic<bool> m_Muted { false };	// set before it
 
 	// data
 	CCallsign   m_Callsign;

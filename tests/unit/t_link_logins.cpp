@@ -17,7 +17,8 @@ int main()
 	// a login counts for its callsign and connection, and for a while after it
 	L l;
 	const std::time_t t = 1000000;
-	l.Seen("N0CALL", "192.0.2.7", t);
+	CHECK(l.Seen("N0CALL", "192.0.2.7", t));
+	CHECK(!l.Seen("N0CALL", "192.0.2.7", t));
 	CHECK(l.Has("N0CALL", "192.0.2.7", t) && l.Has("N0CALL", "192.0.2.7", t + L::kGrace - 1));
 	CHECK(!l.Has("N0CALL", "192.0.2.7", t + L::kGrace));
 	CHECK(!l.Has("N1CALL", "192.0.2.7", t) && !l.Has("N0CALL", "192.0.2.8", t) && !l.Has("", "", t));

@@ -142,7 +142,6 @@ void CAccess::Load(void)
 		return;
 	}
 	m_Refresh = g_Configure.GetUnsigned(k.refresh);
-	m_LoginPage = g_Configure.GetBoolean(k.loginpage);
 	m_LoginDays = g_Configure.GetUnsigned(k.logindays);
 	if (!m_LoginsLoaded)
 	{
@@ -178,11 +177,11 @@ void CAccess::Publish(void)
 	auto set = std::make_shared<SRules>();
 	set->listen = m_Api ? EAccess::ask : ("deny" == m_Default) ? EAccess::no : EAccess::yes;
 	set->talk = m_Api ? EAccess::ask : ("allow" == m_Default) ? EAccess::yes : EAccess::no;
-	bool login = m_LoginPage;
+	bool login = false;
 	for (const auto *rules : { &m_IniRules, &m_DbRules })
 		for (const auto &rule : *rules)
 		{
-			login = login || EAccess::login == rule.talk;
+			login = login || EAccess::login == rule.listen || EAccess::login == rule.talk;
 			set->rules.Add(rule);
 			for (const auto t : { rule.from, rule.until })
 				if (t)
@@ -300,7 +299,7 @@ void CAccess::TakeRows(std::vector<SAccessRow> &&rows)
 ////////////////////////////////////////////////////////////////////////////////////////
 // the answers
 
-EAccess CAccess::Find(const CCallsign &callsign, EProtocol protocol, char module, bool talk, SAccessWho &who) const
+EAccess CAccess::Find(const CCallsign &callsign, EProtocol protocol, char module, bool talk, const CIp &ip, SAccessWho &who) const
 {
 	const auto set = Rules();
 	if (!m_Enabled || !set)
@@ -328,27 +327,27 @@ EAccess CAccess::Find(const CCallsign &callsign, EProtocol protocol, char module
 	{
 		const auto *found = g_LDid.FindCallsign(id);
 		return found && found->l == key.l;
-	});
+	}, ip.GetAddress());
 	g_LDid.Unlock();
 	if (rule)
 		return talk ? rule->talk : rule->listen;
 	return talk ? set->talk : set->listen;
 }
 
-CAccess::EAnswer CAccess::Decide(const CCallsign &callsign, EProtocol protocol, char module, bool talk, const CClient *client)
+CAccess::EAnswer CAccess::Decide(const CCallsign &callsign, EProtocol protocol, char module, bool talk, const CIp &ip, const CClient *client, bool report)
 {
 	SAccessWho who;
-	switch (Find(callsign, protocol, module, talk, who))
+	switch (Find(callsign, protocol, module, talk, ip, who))
 	{
 	case EAccess::yes: return EAnswer::yes;
 	case EAccess::no:  return EAnswer::no;
 	case EAccess::login:
 		// a node of the SVXServer is asked for once it has logged in
-		if (EProtocol::svx == protocol || (client && IsProven(*client)))
+		if (EProtocol::svx == protocol || (client && IsProven(*client)) || (!client && !talk))
 			return EAnswer::yes;
-		if (client && RejectLog(("Access: no login on module " + std::string(1, module)).c_str(), client->GetIp().GetAddress()))
-			std::cout << "Access: " << client->GetCallsign() << " @ " << client->GetIp() << " has not logged in with a password, module " << module << " needs that to talk" << std::endl;
-		return EAnswer::no;
+		if (client && report && RejectLog(("Access: no login on module " + std::string(1, module)).c_str(), client->GetIp().GetAddress()))
+			std::cout << "Access: " << client->GetCallsign() << " @ " << client->GetIp() << " has not logged in with a password, module " << module << " needs that to " << (talk ? "talk" : "listen") << std::endl;
+		return talk ? EAnswer::no : EAnswer::login;
 	case EAccess::ask: break;
 	}
 	return Ask(who, protocol, module, talk, client);
@@ -358,15 +357,15 @@ CAccess::EAnswer CAccess::MayListen(const CCallsign &callsign, EProtocol protoco
 {
 	if (!m_Enabled)
 		return EAnswer::yes;
-	const auto answer = Decide(callsign, protocol, module, false, client);
+	const auto answer = Decide(callsign, protocol, module, false, ip, client, report);
 	if (report && EAnswer::no == answer && RejectLog(("Access: links to module " + std::string(1, module)).c_str(), ip.GetAddress()))
 		std::cout << "Access: " << callsign << " @ " << ip << " may not listen on module " << module << " using protocol " << g_GateKeeper.ProtocolName(protocol) << std::endl;
 	return answer;
 }
 
-CAccess::EAnswer CAccess::MayTalk(const CCallsign &callsign, EProtocol protocol, char module, const CIp &, const CClient *client)
+CAccess::EAnswer CAccess::MayTalk(const CCallsign &callsign, EProtocol protocol, char module, const CIp &ip, const CClient *client)
 {
-	return m_Enabled ? Decide(callsign, protocol, module, true, client) : EAnswer::yes;
+	return m_Enabled ? Decide(callsign, protocol, module, true, ip, client) : EAnswer::yes;
 }
 
 CAccess::EAnswer CAccess::MayTalk(const CCallsign &callsign, const CClient &client, char module)
@@ -377,7 +376,7 @@ CAccess::EAnswer CAccess::MayTalk(const CCallsign &callsign, const CClient &clie
 	{
 		const auto listen = MayListen(client.GetCallsign(), client.GetProtocol(), module, client.GetIp(), false, &client);
 		if (EAnswer::yes != listen)
-			return listen;
+			return EAnswer::login == listen ? EAnswer::no : listen;
 	}
 	return MayTalk(callsign, client.GetProtocol(), module, client.GetIp(), &client);
 }
@@ -501,14 +500,16 @@ bool CAccess::IsProven(const CClient &client) const
 	return HasLogin(client) || m_Logins.Has(client.GetCallsign().GetBase(), client.GetIp().GetAddress(), std::time(nullptr));
 }
 
-void CAccess::SeeLogins(void)
+bool CAccess::SeeLogins(void)
 {
+	bool any = false;
 	const auto now = std::time(nullptr);
 	CClients *clients = g_Reflector.GetClients();
 	for (const auto &client : *clients)
 		if (!client->IsPeer() && !client->IsLink() && HasLogin(*client))
-			m_Logins.Seen(client->GetCallsign().GetBase(), client->GetIp().GetAddress(), now);
+			any = m_Logins.Seen(client->GetCallsign().GetBase(), client->GetIp().GetAddress(), now) || any;
 	g_Reflector.ReleaseClients();
+	return any;
 }
 
 void CAccess::SaveLogins(void)
@@ -533,6 +534,11 @@ nlohmann::json CAccess::LinksOf(const std::string &callsign, const std::string &
 		link["here"] = !place.empty() && place == CLinkLogins::Place(ip);
 		link["until"] = m_Logins.AllowedUntil(callsign, ip, now);	// 0: not by the page
 		link["proven"] = IsProven(*client);
+		if (client->IsMuted())
+			link["reflector_module"] = link["modules"] = std::string(1, client->GetSetModule());	// the one it waits for
+		const auto *dmr = dynamic_cast<const CDmrmmdvmClient *>(client.get());
+		if (dmr && !link["proven"])
+			link["modules"] = link["modules"].get<std::string>() + dmr->GetRefusedModules();
 		link["possible"] = !CLinkLogins::Place(ip).empty();
 		links.push_back(link);
 	}
@@ -550,7 +556,7 @@ nlohmann::json CAccess::LoginPage(const nlohmann::json &request, const std::stri
 		return j;
 	};
 	if (!HasLoginPage())
-		return error("the login page is off ([Access] LoginPage)");
+		return error("no rule of [Access] asks for a login");
 	const std::string cmd = request["cmd"];
 	const auto text = [&request](const char *key) { return request.contains(key) && request[key].is_string() ? request[key].get<std::string>() : std::string(); };
 	const auto now = std::time(nullptr);
@@ -660,18 +666,18 @@ void CAccess::Thread(void)
 			std::lock_guard<std::mutex> ask(m_AskMutex);
 			answers = m_Answers.Tick(std::chrono::steady_clock::now()) && m_Enabled;
 		}
-		bool over = false;	// a login
+		bool logins = false;	// a new one, or one is over
 		if (m_Enabled && m_NeedsLogin)
 		{
 			lock.unlock();
-			SeeLogins();
-			over = m_Logins.Tick(now);
+			logins = SeeLogins();
+			logins = m_Logins.Tick(now) || logins;
 			SaveLogins();
 			lock.lock();
 			if (m_Stop)
 				return;
 		}
-		if (!m_Changed && !passed && !loaded && !answers && !over)
+		if (!m_Changed && !passed && !loaded && !answers && !logins)
 			continue;
 		m_Changed = false;
 		lock.unlock();

@@ -38,9 +38,9 @@ std::unique_ptr<CCredentialBackend> NewCredentialBackend(const SCredConfig &cfg)
 	return nullptr;
 }
 
-std::string CCredentialBackend::AccessQuery(const std::string &table)
+std::string CCredentialBackend::AccessQuery(const std::string &table, bool ip)
 {
-	return "SELECT who, mode, modules, listen, talk, valid_from, valid_until, id FROM " + table
+	return std::string("SELECT who, mode, modules, listen, talk, valid_from, valid_until, id") + (ip ? ", ip" : ", ''") + " FROM " + table
 		+ " WHERE enabled <> 0 ORDER BY id LIMIT " + std::to_string(kMaxAccessRows + 1);
 }
 

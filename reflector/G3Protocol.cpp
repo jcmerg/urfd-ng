@@ -699,7 +699,7 @@ void CG3Protocol::NeedReload(void)
 		std::shared_ptr<CClient>client = nullptr;
 		while ( (client = clients->FindNextClient(EProtocol::g3, it)) != nullptr )
 		{
-			if (!m_Options.ModuleAllowed(client->GetReflectorModule()))
+			if (!m_Options.ModuleAllowed(client->GetSetModule()))
 				clients->RemoveClient(client);
 		}
 		g_Reflector.ReleaseClients();

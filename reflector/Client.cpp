@@ -79,15 +79,19 @@ void CClient::SetReflectorModule(char c)
 
 bool CClient::CheckAccess(bool fresh)
 {
-	const bool refused = Refuses(m_ReflectorModule, !fresh && !m_Refused);
+	bool login;
+	const bool refused = Refuses(m_ReflectorModule, !fresh && !m_Refused, login);
+	m_Muted = login;
 	return m_Refused.exchange(refused) != refused;
 }
 
-bool CClient::Refuses(char module, bool linked) const
+bool CClient::Refuses(char module, bool linked, bool &login) const
 {
+	login = false;
 	if ( ' ' == module || IsPeer() || IsLink() )
 		return false;
 	const auto answer = g_Access.MayListen(m_Callsign, GetProtocol(), module, m_Ip, !linked, this);
+	login = CAccess::EAnswer::login == answer;
 	return CAccess::IsOver(answer) || (CAccess::EAnswer::pending == answer && !linked);
 }
 

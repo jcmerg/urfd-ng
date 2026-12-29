@@ -59,16 +59,19 @@ bool CDplusClient::CheckAccess(bool fresh)
 {
 	std::string refused;
 	bool any = false;	// one it hears, or may hear once that is known
+	bool login = false;	// one it would hear with a login
 	for (const char m : g_Reflector.GetModules())
 	{
 		// no log line per module: the login's refusal has one, and a transmission's
-		const auto answer = g_Access.MayListen(m_Callsign, GetProtocol(), m, m_Ip, false);
+		const auto answer = g_Access.MayListen(m_Callsign, GetProtocol(), m, m_Ip, false, this);
 		if (CAccess::IsOver(answer) || (CAccess::EAnswer::pending == answer && (fresh || !Hears(m))))
 			refused += m;
-		any = any || CAccess::EAnswer::no != answer;
+		login = login || CAccess::EAnswer::login == answer;
+		any = any || (CAccess::EAnswer::no != answer && CAccess::EAnswer::login != answer);
 	}
 	const bool changed = (refused != m_RefusedModules) || (m_Refused != !any);
 	m_RefusedModules = refused;
+	m_Muted = login;
 	m_Refused = !any;
 	return changed;
 }
