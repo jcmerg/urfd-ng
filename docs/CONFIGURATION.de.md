@@ -293,7 +293,7 @@ Enable = true
 Callsign = N0CALL-10
 Passcode = 12345
 Numbers = 262999
-# Default = on                 # on oder off, für eine Station ohne eigene Einstellungen
+# Default = on                 # on: bis die Station APRS OFF schickt; off: erst nach APRS ON
 # Interval = 300               # Sekunden zwischen zwei Meldungen, um die das Funkgerät gebeten wird (60-3600)
 # Id1 = 1234567; interval=600; ssid=9; text=Unterwegs
 # Id2 = 1234568; off

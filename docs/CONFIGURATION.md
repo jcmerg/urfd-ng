@@ -293,7 +293,7 @@ Enable = true
 Callsign = N0CALL-10
 Passcode = 12345
 Numbers = 262999
-# Default = on                 # on or off, for a station without settings of its own
+# Default = on                 # on: until the station sends APRS OFF; off: only after APRS ON
 # Interval = 300               # seconds between two reports the radio is asked for (60-3600)
 # Id1 = 1234567; interval=600; ssid=9; text=On the road
 # Id2 = 1234568; off
