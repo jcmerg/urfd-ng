@@ -50,7 +50,7 @@ class Hotspot(MMDVMClient):
         return b"RPTC" + self._id() + (
             "%-8.8s%09u%09u%02u%02u%+08.4f%+09.4f%03d%-20.20s%-19.19s%c%-124.124s%-40.40s%-40.40s" % (
                 self.callsign, 430412500, 439812500, 1, 1, 0.0, 0.0, 0, "private call check",
-                "private call check", "3", "", "20261228_URFD", "MMDVM_URFD_Virtual")).encode()
+                "private call check", "3", "", "20261229_URFD", "MMDVM_URFD_Virtual")).encode()
 
 
 def read_config(path):
