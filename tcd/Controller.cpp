@@ -1735,10 +1735,13 @@ void CController::StageIn(std::shared_ptr<CTranscoderPacket> packet)
 		IMBEtoAudio(packet);
 		break;
 	case ECodecType::usrp:
-		AnalogToAudio(packet, "usrp");
+		PcmToAudio(packet, "usrp", true);
 		break;
 	case ECodecType::svx:
-		AnalogToAudio(packet, "svx");
+		PcmToAudio(packet, "svx", true);
+		break;
+	case ECodecType::service:
+		PcmToAudio(packet, "service", false);
 		break;
 	case ECodecType::c2_1600:
 	case ECodecType::c2_3200:
@@ -3528,16 +3531,18 @@ void CController::AudiotoUSRP(std::shared_ptr<CTranscoderPacket> packet)
 	SendIfDone(packet);
 }
 
-// USRP and SVX (their PCM in the USRP frame): noise suppression and the analog AGC
-void CController::AnalogToAudio(std::shared_ptr<CTranscoderPacket> packet, const char *label)
+// PCM (in the USRP frame): USRP and SVX are analog, noise suppression and the analog AGC;
+// a service's audio is clean, the digital AGC
+void CController::PcmToAudio(std::shared_ptr<CTranscoderPacket> packet, const char *label, bool analog)
 {
 	int16_t tmp[160];
 	memcpy(tmp, packet->GetUSRPData(), sizeof(tmp));
 	g_Stats.UpdateLevelsIn(packet->GetModule(), tmp, 160);
 	{
 		float agc_db; bool agc_gate;
-		m_nsAnalog.Process(tmp, packet->GetModule());
-		m_agcAnalog.Process(tmp, 160, packet->GetStreamKey(), agc_db, agc_gate);
+		if (analog)
+			m_nsAnalog.Process(tmp, packet->GetModule());
+		(analog ? m_agcAnalog : m_agcDigital).Process(tmp, 160, packet->GetStreamKey(), agc_db, agc_gate);
 		g_Stats.UpdateAGC(packet->GetModule(), agc_db, agc_gate);
 	}
 	packet->SetAudioSamples(tmp, false);
@@ -3884,6 +3889,8 @@ void CController::Dump(const std::shared_ptr<CTranscoderPacket> p, const std::st
 		line << "*";
 	if (ECodecType::svx == in)
 		line << "(svx)";
+	if (ECodecType::service == in)
+		line << "(service)";
 	if (p->IsSecond())
 		line << " IsSecond";
 	if (p->IsLast())

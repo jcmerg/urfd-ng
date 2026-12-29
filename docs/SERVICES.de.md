@@ -108,7 +108,7 @@ den ersten 5 Sekunden sagt es, wer es ist:
 ```
 
 ```json
-{"type": "welcome", "version": 1, "urfd": "4.50.5", "numbers": [9990100], "allow": ["text", "voice"]}
+{"type": "welcome", "version": 1, "urfd": "4.50.6", "numbers": [9990100], "allow": ["text", "voice"]}
 ```
 
 Danach schicken beide Seiten Nachrichten, wenn es etwas zu sagen gibt. Jede ist ein JSON-Objekt mit
@@ -200,7 +200,8 @@ Gut zu wissen:
 
 Audio sieht in beiden Richtungen gleich aus: 8000 Abtastwerte in der Sekunde, 16 Bit, Little Endian,
 mono, in Stücken von 20 ms. Eine Binärnachricht hat 324 Byte: die Nummer des Anrufs (4 Byte, Little
-Endian), dann 160 Abtastwerte.
+Endian), dann 160 Abtastwerte. tcd bringt es auf die Lautstärke der anderen Gespräche und lässt es
+sonst, wie es ist: ohne die Rauschunterdrückung für FM. Sein Monitor zeigt die Quelle als `Service`.
 
 **Eine Station ruft an.** `call_start` kommt, wenn sie schon spricht, dann ihr Audio, dann `talk_end`,
 wenn sie die Taste loslässt:

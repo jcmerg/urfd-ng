@@ -463,7 +463,7 @@ protected:
 	void IMBEtoAudio(std::shared_ptr<CTranscoderPacket> packet);
 	void AudiotoIMBE(std::shared_ptr<CTranscoderPacket> packet);
 	void AudiotoUSRP(std::shared_ptr<CTranscoderPacket> packet);
-	void AnalogToAudio(std::shared_ptr<CTranscoderPacket> packet, const char *label);
+	void PcmToAudio(std::shared_ptr<CTranscoderPacket> packet, const char *label, bool analog);
 	void SendToReflector(std::shared_ptr<CTranscoderPacket> packet);
 	void SWAMBE2toAudio(std::shared_ptr<CTranscoderPacket> packet);
 	void AudiotoSWAMBE2(std::shared_ptr<CTranscoderPacket> packet);

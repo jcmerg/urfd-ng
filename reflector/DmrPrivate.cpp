@@ -1133,7 +1133,7 @@ void CDmrPrivateProtocol::OnGroupData(const CBuffer &Buffer, const CIp &Ip, uint
 		text = { log.from, GroupTextModule(*client, slot, log.to.dmrid), read.utf8, SDmrFormat(format, read.radioPort, read.port), client };
 		const char *no = nullptr;
 		if ( ' ' == text.module )
-			no = "the hotspot is not on a module with this talkgroup";
+			no = "the hotspot or repeater is not on a module with this talkgroup";
 		else if ( EDmrDataError::manufacturer == error )
 			no = "encrypted";
 		else if ( EDmrDataError::crc == error || EDmrDataError::incomplete == error )

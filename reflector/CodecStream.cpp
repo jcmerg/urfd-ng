@@ -102,6 +102,16 @@ void CCodecStream::Stop(void)
 
 void CCodecStream::ResetStats(uint16_t streamid, ECodecType type, ECodecType target)
 {
+	// a header knows PCM only as usrp: whose it is, for the admin page
+	if (ECodecType::usrp == type && m_PacketStream)
+	{
+		const auto owner = m_PacketStream->GetOwnerClient();
+		const EProtocol proto = owner ? owner->GetProtocol() : EProtocol::none;
+		if (EProtocol::service == proto)
+			type = ECodecType::service;
+		else if (EProtocol::svx == proto || EProtocol::svxreflector == proto)
+			type = ECodecType::svx;
+	}
 	{
 		// the codec thread reads and changes these as it sends and takes answers
 		std::lock_guard<std::mutex> lock(m_StreamMutex);

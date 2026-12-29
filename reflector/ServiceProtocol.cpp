@@ -533,7 +533,7 @@ void CServiceProtocol::EndTalk(STalk &talk)
 	if (it != m_Streams.end())
 	{
 		const int16_t silence[kServiceSamples] = {};
-		auto frame = std::unique_ptr<CPacket>(new CDvFramePacket(silence, talk.out, true));
+		auto frame = std::unique_ptr<CPacket>(new CDvFramePacket(silence, talk.out, true, ECodecType::service));
 		frame->SetPacketModule(it->second->GetModule());
 		it->second->Push(std::move(frame));
 	}
@@ -555,7 +555,7 @@ const char *CServiceProtocol::SendDue(STalk &talk)
 	auto next = talk.pacer.Next(now, pcm);
 	for ( ; CServicePacer::ENext::frame == next; next = talk.pacer.Next(now, pcm))
 	{
-		auto frame = std::unique_ptr<CPacket>(new CDvFramePacket(pcm.data(), talk.out, false));
+		auto frame = std::unique_ptr<CPacket>(new CDvFramePacket(pcm.data(), talk.out, false, ECodecType::service));
 		frame->SetPacketModule(it->second->GetModule());
 		it->second->Push(std::move(frame));
 	}

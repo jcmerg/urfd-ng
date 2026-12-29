@@ -790,7 +790,13 @@ def test_announce(network):
             service("rundspruch") as s, service("studio") as studio:
         assert {(m["module"], m["free"]) for m in (s.wait("module_free") for _ in range(4))} == {(x, True) for x in "ABEZ"}
         network.start_capture()
-        m = s.announce("A", pcm, ref=5)
+        answer = []
+        t = background(lambda: answer.append(s.announce("A", pcm, ref=5)))
+        time.sleep(1.5)
+        codec = [x.get("codec_in") for x in Admin(HOST).cmd("tc_stats")["modules"] if x["module"] == "A"]
+        t.join()
+        assert codec == [8]         # Service, no FM
+        m = answer[0]
         assert m == {"type": "announce_state", "ref": 5, "module": "A", "state": "up", "call": m["call"]}
         assert s.wait("module_free") == {"type": "module_free", "module": "A", "free": False}
         assert s.wait("announce_state") == {"type": "announce_state", "call": m["call"], "module": "A", "state": "ended"}
