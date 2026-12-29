@@ -378,7 +378,7 @@ void CDcsProtocol::HandleKeepalives(void)
 			client->Alive();
 		}
 		// check it's still with us
-		else if ( !client->IsAlive() || client->IsRefused() )
+		else if ( !client->IsAlive() || client->IsSentAway() )
 		{
 			// no, or it may not listen there any more: disconnect
 			CBuffer disconnect;
@@ -386,7 +386,7 @@ void CDcsProtocol::HandleKeepalives(void)
 			Send(disconnect, client->GetIp());
 
 			// remove it
-			std::cout << "DCS client " << client->GetCallsign() << (client->IsRefused() ? " is no longer allowed to link" : " keepalive timeout") << std::endl;
+			std::cout << "DCS client " << client->GetCallsign() << (client->IsSentAway() ? " is no longer allowed to link" : " keepalive timeout") << std::endl;
 			clients->RemoveClient(client);
 		}
 
@@ -604,7 +604,7 @@ void CDcsProtocol::EncodeKeepAlivePacket(CBuffer *Buffer, std::shared_ptr<CClien
 	uint8_t tag[] = { 0x0A,0x00,0x20,0x20 };
 
 	Buffer->Set((uint8_t *)(const char *)GetReflectorCallsign(), CALLSIGN_LEN-1);
-	Buffer->Append((uint8_t)Client->GetReflectorModule());
+	Buffer->Append((uint8_t)Client->GetSetModule());	// also while it is muted, a gateway answers only for its module
 	Buffer->Append((uint8_t)' ');
 	Buffer->Append((uint8_t *)(const char *)Client->GetCallsign(), CALLSIGN_LEN-1);
 	Buffer->Append((uint8_t)Client->GetCSModule());

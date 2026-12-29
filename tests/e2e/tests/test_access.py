@@ -8,6 +8,7 @@ those with DMR audio need an AMBE codec plugin. Results: /e2e/out/results/access
 import asyncio
 import json
 import os
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -286,6 +287,127 @@ def test_svx_talker_is_cut():
     assert all(2 < r < 8 for r in res), res
 
 
+LOGIN = "[Access]\n+Rule20 = *; modules=T; talk=login\n"
+
+
+def test_talk_needs_a_login():
+    """talk=login: M17 has no password; the same callsign's hotspot from the same address proves it."""
+    pcm = speech()
+    with RELOAD.ini_changed(LOGIN), Links() as on:
+        listener = on.m17("DL1HHH", "T", listen=True)
+        talker, stranger = on.m17("DL1BBB", "T"), on.m17("DL1KKK", "T")
+        res = {"without": heard(lambda: talker.send_pcm(pcm), listener)}
+        # 1234005 has an empty password: anybody may log in with it, that proves nothing
+        on.hotspot(1234005, "DL1EEE", "T")
+        other = on.m17("DL1EEE", "T")
+        hotspot = on.hotspot(1234002, "DL1BBB", "T")
+        time.sleep(2)
+        res["with"] = heard(lambda: talker.send_pcm(pcm), listener)
+        res["other callsign"] = heard(lambda: stranger.send_pcm(pcm), listener)
+        res["empty password"] = heard(lambda: other.send_pcm(pcm), listener)
+        hotspot.disconnect()
+        time.sleep(2)
+        res["after it"] = heard(lambda: talker.send_pcm(pcm), listener)
+        linked = [c.linked for c in (talker, stranger, other)]
+    lines = log_lines("has not logged in with a password, module T needs that to talk")
+    save("login", {**res, "linked": linked, "log": lines})
+    assert res["without"] == res["other callsign"] == res["empty password"] == [0], res
+    assert res["with"][0] > 1 and res["after it"][0] > 1, res
+    assert all(linked) and lines
+
+
+def test_listen_needs_a_login():
+    """listen=login: linked but silent, until the login is there, and then without linking again."""
+    pcm = speech()
+    # module I: transcoded, D-Star hears M17
+    rule = "[Access]\n+Rule20 = *; modules=I; listen=login\n+Rule21 = DL1HHH; modules=I\n"
+    with RELOAD.ini_changed(rule), Links() as on:
+        free = on.m17("DL1HHH", "I")
+        talker = on.m17("DL1DDD", "I")
+        dcs = on.add(DCSClient(HOST, module="I", callsign="DL1DDD", gw_module="D"))
+        time.sleep(3)
+        res = {"linked": [talker.linked, dcs.linked], "hears without": heard(lambda: free.send_pcm(pcm), talker, dcs),
+               "talks without": heard(lambda: talker.send_pcm(pcm), free)}
+        time.sleep(12)     # the protocols look at their links meanwhile
+        res["poll"] = getattr(dcs, "poll", b"")[7:8].decode()    # a gateway answers only for its module
+        res["still"] = [len(nodes(p, "DL1DDD")) for p in ("M17", "DCS")]
+        on.hotspot(1234004, "DL1DDD", "I")
+        time.sleep(3)
+        res["hears with"] = heard(lambda: free.send_pcm(pcm), talker, dcs)
+        res["talks with"] = heard(lambda: talker.send_pcm(pcm), free)
+    save("listen_login", res)
+    assert res["linked"] == [True, True] and res["still"] == [1, 1] and res["poll"] == "I", res
+    assert res["hears without"] == [0, 0] and res["talks without"] == [0], res
+    assert min(res["hears with"]) > 1 and res["talks with"][0] > 1, res
+
+
+def test_rule_with_an_address():
+    """ip=: the runner's own address is an exception to talk=login, another one is not."""
+    pcm = speech()
+    ip = socket.gethostbyname(socket.gethostname())
+    for rule, hears in ((ip, True), (ip.rsplit(".", 1)[0] + ".0/24", True), ("192.0.2.7", False)):
+        with RELOAD.ini_changed(LOGIN + f"+Rule21 = *; ip={rule}; modules=T\n"), Links() as on:
+            listener, talker = on.m17("DL1HHH", "T", listen=True), on.m17("DL1KKK", "T")
+            secs = heard(lambda: talker.send_pcm(pcm), listener)[0]
+            assert (secs > 1) is hears, (rule, secs)
+
+
+def test_login_page():
+    """The dashboard's login: the MMDVM server's ID and password, then the link that is one's own."""
+    from websockets.sync.client import connect
+    pcm = speech()
+
+    def ask(ws, cmd, **kw):
+        ws.send(json.dumps({"cmd": cmd, "id": 7, **kw}))
+        end = time.monotonic() + 8
+        while time.monotonic() < end:
+            m = json.loads(ws.recv(timeout=5))
+            if m.get("event_type") == "reply" and m.get("id") == 7:
+                return m["payload"]
+        raise AssertionError("no answer")
+
+    def offered(ws):
+        return json.loads(ws.recv(timeout=5))["payload"]["dashboard"]["login_page"]
+
+    url = f"ws://{HOST}:10102"
+    with connect(url, max_size=None) as ws:
+        assert offered(ws) is False     # no rule asks for a login
+        assert ask(ws, "link_login", user="1234003", password="secret")["status"] == "error"
+    with RELOAD.ini_changed(LOGIN + "LoginDays = 2\n"), Links() as on:
+        listener = on.m17("DL1HHH", "T", listen=True)
+        mine, foreign = on.m17("DL1CCC", "T"), on.m17("DL1KKK", "T")
+        with RELOAD.ini_changed("[Access]\nRule2 = -\n"), connect(url, max_size=None) as ws:
+            assert offered(ws) is True
+            for kw in ({"ticket": ""}, {"ticket": "x", "link": 1}, {}):
+                assert ask(ws, "link_allow", **kw)["code"] == "auth"
+            # as the hotspot has it, with a suffix
+            r = ask(ws, "link_login", user="123400301", password="secret")
+            assert r["status"] == "ok" and r["callsign"] == "DL1CCC" and r["days"] == 2, r
+            assert "secret" not in json.dumps(r)
+            assert [(n["protocol"], n["proven"], n["until"], n["possible"]) for n in r["links"]] == [("M17", False, 0, True)], r
+            ticket, link = r["ticket"], r["links"][0]["id"]
+            res = {"before": heard(lambda: mine.send_pcm(pcm), listener)}
+            others = [n["id"] for n in nodes("M17", "DL1KKK")]
+            assert others and ask(ws, "link_allow", ticket=ticket, link=others[0])["status"] == "error"
+            r = ask(ws, "link_allow", ticket=ticket, link=link)
+            assert r["links"][0]["proven"] and 0 < r["links"][0]["until"] - time.time() <= 2 * 86400, r
+            res["allowed"] = heard(lambda: mine.send_pcm(pcm), listener)
+            res["foreign"] = heard(lambda: foreign.send_pcm(pcm), listener)
+            time.sleep(1.5)
+            stored = os.path.join(os.path.dirname(RELOAD.ini()), "logins.dat")
+            res["stored"] = os.path.exists(stored)
+            r = ask(ws, "link_end", ticket=ticket, link=link)
+            assert not r["links"][0]["proven"], r
+            res["taken back"] = heard(lambda: mine.send_pcm(pcm), listener)
+            # a wrong password, an ID without one: refused, then a pause
+            assert "wrong" in ask(ws, "link_login", user="1234003", password="wrong")["message"]
+            assert "too many" in ask(ws, "link_login", user="1234003", password="secret")["message"]
+            time.sleep(2.5)
+            assert "wrong" in ask(ws, "link_login", user="1234005", password="x")["message"]
+    save("login_page", res)
+    assert res["before"] == res["foreign"] == res["taken back"] == [0] and res["allowed"][0] > 1, res
+
+
 def test_dplus_login():
     """It names no module: refused only when the station may listen on none."""
     def login():
@@ -466,8 +588,28 @@ def test_database():
             table.sql("INSERT INTO urfd_access (id, who, talk) VALUES (5, 'DL1QQQ', 'perhaps')")
             table.read(10)
             st = table.read(10)
-            assert st["left_out"] == [{"reason": "talk: yes, no or ask", "rows": 2}, {"reason": "who is no ID, callsign or pattern", "rows": 1}]
+            assert st["left_out"] == [{"reason": "talk: yes, no, ask or login", "rows": 2}, {"reason": "who is no ID, callsign or pattern", "rows": 1}]
             assert "QQQ" not in json.dumps(st) and (st["default"], st["service"]) == ("allow", "gate")
+
+            # an address; a table from before the column ip is read as well, and gets it from its owner
+            here = socket.gethostbyname(socket.gethostname())
+            table.sql("DELETE FROM urfd_access")
+            for ip, linked in (("192.0.2.7", True), (here, False)):
+                table.sql(f"INSERT INTO urfd_access (id, who, listen, modules, ip) VALUES (6, 'DL1KKK', 'no', 'T', '{ip}')")
+                table.read(9)
+                assert links("DL1KKK") is linked
+                table.sql("DELETE FROM urfd_access")
+            table.sql("ALTER TABLE urfd_access DROP COLUMN ip")
+            table.sql("INSERT INTO urfd_access (id, who, listen, modules) VALUES (6, 'DL1KKK', 'no', 'T')")
+            table.read(9)
+            assert not links("DL1KKK")
+            table.sql("ALTER TABLE urfd_access ADD COLUMN ip VARCHAR(64)")
+            table.sql("UPDATE urfd_access SET ip = '192.0.2.7'")
+            table.read(9)
+            assert links("DL1KKK")
+            table.sql("DELETE FROM urfd_access")
+            table.sql("INSERT INTO urfd_access (id, who, listen) VALUES (1, 'DL1AAA', 'no'), (2, 'DL1EEE', 'yes')")
+            table.read(10)
 
             os.rename(table.path, table.path + ".away")
             table.read(connected=False)

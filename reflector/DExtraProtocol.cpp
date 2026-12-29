@@ -249,7 +249,7 @@ void CDextraProtocol::HandleKeepalives(void)
 			client->Alive();
 		}
 		// otherwise check if still with us
-		else if ( !client->IsAlive() || client->IsRefused() )
+		else if ( !client->IsAlive() || client->IsSentAway() )
 		{
 			std::shared_ptr<CPeer>peer = peers->FindPeer(client->GetCallsign(), client->GetIp(), EProtocol::dextra);
 			if ( peer != nullptr && peer->GetReflectorModules()[0] == client->GetReflectorModule() )
@@ -264,7 +264,7 @@ void CDextraProtocol::HandleKeepalives(void)
 				Send(disconnect, client->GetIp());
 
 				// remove it
-				std::cout << "DExtra client " << client->GetCallsign() << (client->IsRefused() ? " is no longer allowed to link" : " keepalive timeout") << std::endl;
+				std::cout << "DExtra client " << client->GetCallsign() << (client->IsSentAway() ? " is no longer allowed to link" : " keepalive timeout") << std::endl;
 				clients->RemoveClient(client);
 			}
 		}

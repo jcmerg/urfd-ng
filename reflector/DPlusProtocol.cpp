@@ -87,7 +87,7 @@ void CDplusProtocol::Task(void)
 				// a login names no module: refused when the client may not listen on any
 				auto client = std::make_shared<CDplusClient>(Callsign, Ip);
 				client->CheckAccess(true);
-				const bool refused = client->IsRefused();
+				const bool refused = client->IsSentAway();
 
 				// acknowledge the request
 				if ( refused )
@@ -370,7 +370,7 @@ void CDplusProtocol::HandleKeepalives(void)
 			client->Alive();
 		}
 		// check it's still with us
-		else if ( !client->IsAlive() || client->IsRefused() )
+		else if ( !client->IsAlive() || client->IsSentAway() )
 		{
 			// no, or it may not listen anywhere any more: disconnect
 			CBuffer disconnect;
@@ -378,7 +378,7 @@ void CDplusProtocol::HandleKeepalives(void)
 			Send(disconnect, client->GetIp());
 
 			// and remove it
-			std::cout << "DPlus client " << client->GetCallsign() << (client->IsRefused() ? " is no longer allowed to link" : " keepalive timeout") << std::endl;
+			std::cout << "DPlus client " << client->GetCallsign() << (client->IsSentAway() ? " is no longer allowed to link" : " keepalive timeout") << std::endl;
 			clients->RemoveClient(client);
 		}
 	}

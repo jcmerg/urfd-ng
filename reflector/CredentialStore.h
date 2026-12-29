@@ -27,6 +27,7 @@
 //   id          number of the row
 //   who, mode, modules, listen, talk   text, as in Rule<n> of urfd.ini
 //   valid_from, valid_until            text, UTC as from and until there, may be NULL
+//   ip          text, may be NULL; a table without the column is read all the same
 //   enabled     0 = the row does not count
 //
 // A lookup blocks the calling protocol thread for at most Timeout seconds,
@@ -121,7 +122,7 @@ public:
 	virtual bool ListAccess(std::vector<SAccessRow> &out, std::string &err) = 0;
 
 protected:
-	static std::string AccessQuery(const std::string &table);	// the columns in the order of SAccessRow
+	static std::string AccessQuery(const std::string &table, bool ip);	// the columns in the order of SAccessRow; ip: the table has that one
 };
 
 // a backend by its name in urfd.ini; it and the factories: nullptr when urfd was built without that client library

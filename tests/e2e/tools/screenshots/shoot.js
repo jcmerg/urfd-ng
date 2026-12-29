@@ -43,6 +43,20 @@ fs.mkdirSync(out, { recursive: true });
     await browser.close();
     return;
   }
+  if (process.env.SHOOT === 'login') {
+    const fill = pw => async p => { await p.fill('#link-user', '1234567'); await p.fill('#link-password', pw); await p.click('#link-form button'); await p.waitForTimeout(500); };
+    const allow = async p => { await fill('secret')(p); await p.click('button[data-cmd=link_allow]'); await p.waitForTimeout(500); };
+    for (const dark of [false, true]) {
+      const d = dark ? '-dark' : '';
+      await shot(D + '?show=login', 'login' + d + '.png', { dark, height: 560 });
+      await shot(D + '?show=login', 'login-links' + d + '.png', { dark, height: 560, before: fill('secret') });
+    }
+    await shot(D + '?show=login', 'login-wrong.png', { height: 560, before: fill('wrong') });
+    await shot(D + '?show=login', 'login-allowed.png', { height: 560, before: allow });
+    await shot(D + '?show=login', 'login-mobile.png', { width: 390, height: 844, scale: 2, before: fill('secret') });
+    await browser.close();
+    return;
+  }
   if (process.env.SHOOT === 'multi') {
     const pool = v => async p => { await p.selectOption('#device_pool', v); await p.waitForTimeout(1200); };
     const settings = (file, o) => shot(T, file, Object.assign({ wait: 2000, element: true, before: async p => {

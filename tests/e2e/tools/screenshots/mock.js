@@ -118,7 +118,7 @@ function initial() {
   return ev('initial_connect', { version: ver, server_started: started, current_time: now(), uptime_seconds: now() - started,
     reflector: { callsign: 'URF123', country: 'US', sponsor: 'Example club', dashboard_url: 'https://urf123.example.org', email: 'sysop@example.org' },
     dashboard: { motd: 'Welcome to URF123. Module Z is the echo test.', last_heard_rows: 40, last_heard_module_rows: 10, links_rows: 100, peers_rows: 100, filter: true,
-      links_ip: true, peers_ip: true, admin: true },
+      links_ip: true, peers_ip: true, admin: true, login_page: !!process.env.MOCK_LOGIN },
     modules: modules.map(m => Object.assign({}, m, OLD ? {} : { ysf_vw: ysfVw.includes(m.name) }, { on_air: m.name === 'A' ? onAir.callsign : '', on_air_name: m.name === 'A' ? 'Anna' : '' })),
     protocols });
 }
@@ -176,6 +176,14 @@ function urfdWs(ws) {
   ws.on('message', raw => {
     let m; try { m = JSON.parse(raw); } catch (e) { return; }
     let p = admin[m.cmd] || { status: 'ok' };
+    if (m.cmd.startsWith('link_')) {   // the login page: MOCK_LOGIN=1
+      const node = (id, protocol, mod, ip, here, proven, until) => ({ id, callsign: 'N0CALL  B', protocol, modules: mod, reflector_module: mod, ip, here, proven, until, possible: true, connect_time: now() - 5400 });
+      const until = m.cmd === 'link_allow' ? now() + 30 * 86400 : 0;
+      p = m.password === 'wrong' ? { status: 'error', message: 'wrong DMR ID or password' }
+        : { status: 'ok', ticket: 'mock', callsign: 'N0CALL', days: 30, links: [
+          node(1, 'MMDVM', 'C', '*.*.*.7', true, true, 0), node(2, 'DCS', 'S', '*.*.*.7', true, true, 0),
+          node(3, 'YSF', 'S', '*.*.*.120', false, !!until, until)] };
+    }
     if (m.cmd === 'auth') p = { status: 'ok', token: 'mock-token' };
     if (m.cmd === 'snapshot') { ws.send(snapshot()); p = { status: 'ok' }; }
     ws.send(JSON.stringify({ event_type: 'reply', id: m.id, timestamp: now(), payload: p }));

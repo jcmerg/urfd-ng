@@ -177,6 +177,32 @@ static void Parse()
 	CHECK(r.listen == EAccess::no && r.talk == EAccess::no);	// no listening, no talking
 	CHECK(ParseAccessRule("N0CALL; listen=no; talk=yes", r, err));
 	CHECK(r.talk == EAccess::no);
+	CHECK(ParseAccessRule("*; modules=S; talk=login", r, err) && r.talk == EAccess::login && r.listen == EAccess::yes);
+	CHECK(ParseAccessRule("*; listen=login", r, err) && r.listen == EAccess::login && r.talk == EAccess::login);
+	// ip=: after who, before the mode; the smaller network wins
+	{
+		CAccessRules set;
+		for (const char *text : { "*; talk=no", "*; ip=192.0.2.0/24", "*; ip=192.0.2.7; listen=no", "*; mode=M17; listen=login", "*; ip=2001:db8:1:2::/64", "N0CALL; talk=ask" })
+		{
+			CHECK(ParseAccessRule(text, r, err));
+			set.Add(r);
+		}
+		const auto talk = [&set](const char *call, const char *mode, const char *ip) { return set.Find(SAccessWho{ 0, call }, mode, 'S', 1000, nullptr, ip)->talk; };
+		CHECK(talk("N1CALL", "DCS", "192.0.2.8") == EAccess::yes);
+		CHECK(talk("N1CALL", "M17", "192.0.2.8") == EAccess::yes);
+		CHECK(talk("N1CALL", "M17", "::ffff:192.0.2.8") == EAccess::yes);
+		CHECK(talk("N1CALL", "DCS", "192.0.2.7") == EAccess::no);
+		CHECK(talk("N1CALL", "M17", "192.0.3.8") == EAccess::login);
+		CHECK(talk("N1CALL", "DCS", "2001:db8:1:2:3::4") == EAccess::yes);
+		CHECK(talk("N1CALL", "DCS", "2001:db8:1:3::4") == EAccess::no);
+		CHECK(talk("N1CALL", "DCS", "") == EAccess::no);
+		CHECK(talk("N0CALL", "DCS", "192.0.2.8") == EAccess::ask);
+	}
+	CHECK(ParseAccessRule("*; ip=192.0.2.128/25", r, err) && r.bits == 121);
+	for (const char *bad : { "", "192.0.2", "192.0.2.0/33", "192.0.2.0/", "2001:db8::/129", "example.org", "192.0.2.7,192.0.2.8" })
+		CHECK(!ParseAccessRule(std::string("*; ip=") + bad, r, err) && AccessReason(err) == "ip is no address or network");
+	CHECK(ParseAccessRule("*; listen=login; talk=no", r, err) && r.listen == EAccess::login && r.talk == EAccess::no);
+	CHECK(ParseAccessRow({ "N0CALL", "", "S", "", "login", "", "", "" }, r, err) && r.talk == EAccess::login);
 	CHECK(ParseAccessRule("N0CALL; listen=ask; talk=yes", r, err));
 	CHECK(r.listen == EAccess::ask && r.talk == EAccess::yes);
 
@@ -244,6 +270,9 @@ static void Row()
 	CHECK(r.from == 1798761600 && r.until == 1799604000);
 	CHECK(ParseAccessRow({ "1234567", "", "", "", " ", "", "", "2" }, r, err));	// as if the keys were missing
 	CHECK(r.mode == "*" && r.modules == "*" && r.listen == EAccess::yes && r.talk == EAccess::yes && r.from == 0 && r.until == 0);
+	CHECK(r.bits == -1);
+	CHECK(ParseAccessRow({ "*", "", "", "", "", "", "", "9", "192.0.2.0/24" }, r, err) && r.bits == 120);
+	CHECK(!ParseAccessRow({ "*", "", "", "", "", "", "", "9", "192.0.2" }, r, err) && AccessReason(err) == "ip is no address or network");
 	CHECK(ParseAccessRow({ "*", "*", "*", "no", "yes", "", "", "3" }, r, err));
 	CHECK(r.talk == EAccess::no);
 	const SAccessRow bad[] = { { "", "*", "*", "yes", "yes", "", "", "4" }, { "N0CALL; talk=yes", "*", "*", "yes", "no", "", "", "5" },
@@ -257,7 +286,7 @@ static void Row()
 	const auto reason = [&](const SAccessRow &row) { ParseAccessRow(row, r, err); return AccessReason(err); };
 	CHECK(reason({ "N0 \"CALL", "", "", "", "", "", "", "" }) == "who is no ID, callsign or pattern");
 	CHECK(reason({ "N0*CALL", "", "", "", "", "", "", "" }) == "who: '*' only at the end");
-	CHECK(reason({ "N0CALL", "", "", "N0CALL", "", "", "", "" }) == "listen: yes, no or ask");
+	CHECK(reason({ "N0CALL", "", "", "N0CALL", "", "", "", "" }) == "listen: yes, no, ask or login");
 	CHECK(reason({ "N0CALL", "", "", "", "", "", "N0CALL", "" }) == "until is no time");
 	CHECK(reason({ "", "", "", "", "", "", "", "" }) == "no who");
 }

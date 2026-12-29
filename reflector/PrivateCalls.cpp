@@ -44,6 +44,7 @@ const char *CPrivateCalls::MayNotTalk(const SStationId &from, const CClient &sou
 	switch (g_Access.MayTalk(CallsignOf(from), source, '-'))
 	{
 	case CAccess::EAnswer::yes:     return nullptr;
+	case CAccess::EAnswer::login:	// of MayListen only
 	case CAccess::EAnswer::no:      break;
 	case CAccess::EAnswer::pending:
 	case CAccess::EAnswer::waiting: return "it is not decided yet whether the station may talk (Access)";

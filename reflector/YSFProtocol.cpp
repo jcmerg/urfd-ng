@@ -273,7 +273,7 @@ void CYsfProtocol::ReturnDgidClients(void)
 		if ( ysf->DgidIdle() < 60.0 * m_DgidReturn )
 			continue;
 		const char home = ysf->GetHomeModule();
-		const auto may = g_Reflector.MayLinkModule(home, EProtocol::ysf) ? g_Access.MayListen(client->GetCallsign(), EProtocol::ysf, home, client->GetIp()) : CAccess::EAnswer::no;
+		const auto may = g_Reflector.MayLinkModule(home, EProtocol::ysf) ? g_Access.MayListen(client->GetCallsign(), EProtocol::ysf, home, client->GetIp(), true, client.get()) : CAccess::EAnswer::no;
 		if ( CAccess::IsUndecided(may) )
 			continue;	// asked again at the next look
 		ysf->ClearHome();
@@ -313,7 +313,7 @@ void CYsfProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header, 
 				char newModule = 'A' + (dgid - 10);
 				if (client->GetReflectorModule() != newModule) {
 					// the call is dropped, it does not go out on the client's module instead
-					const auto may = g_Access.MayListen(client->GetCallsign(), EProtocol::ysf, newModule, Ip);
+					const auto may = g_Access.MayListen(client->GetCallsign(), EProtocol::ysf, newModule, Ip, true, client.get());
 					if (CAccess::EAnswer::yes != may)
 					{
 						if (CAccess::IsUndecided(may))

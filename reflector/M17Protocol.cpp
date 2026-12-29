@@ -1174,7 +1174,7 @@ void CM17Protocol::HandleKeepalives(void)
 			clients->RemoveClient(client);
 		}
 		// blacklisted or refused by [Access] since it linked? as the mrefd packet description says, DISC with our callsign
-		else if ( client->IsRefused() || !g_GateKeeper.MayLink(client->GetCallsign(), client->GetIp(), EProtocol::m17) )
+		else if ( client->IsSentAway() || !g_GateKeeper.MayLink(client->GetCallsign(), client->GetIp(), EProtocol::m17) )
 		{
 			CBuffer disconnect;
 			disconnect.Set("DISC");

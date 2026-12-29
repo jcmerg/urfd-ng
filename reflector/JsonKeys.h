@@ -144,10 +144,10 @@ struct SJsonKeys {
 
 	// [Access]: who may listen and talk (Access.h); enable: the section is there; the rules
 	// one per line, in the order of their numbers
-	struct ACCESS { const std::string enable, backend, fallback, rules, path, host, port, database, user, password, table, timeout, refresh, service, asktimeout, ontimeout; }
+	struct ACCESS { const std::string enable, backend, fallback, rules, path, host, port, database, user, password, table, timeout, refresh, service, asktimeout, ontimeout, logindays; }
 	access { "accessEnable", "accessBackend", "accessDefault", "accessRules",
 		"accessPath", "accessHost", "accessPort", "accessDatabase", "accessUser", "accessPassword", "accessTable", "accessTimeout", "accessRefresh",
-		"accessService", "accessAskTimeout", "accessOnTimeout" };
+		"accessService", "accessAskTimeout", "accessOnTimeout", "accessLoginDays" };
 
 	// the [Service.<id>] sections (ServiceHub.h), an object: id to an object of its keys and values
 	struct SERVICE { const std::string sections; }

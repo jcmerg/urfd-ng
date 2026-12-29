@@ -79,6 +79,7 @@ private:
 
 	// a request of one client and its answer, which only that client gets
 	void Request(struct lws *wsi, uint64_t serial, const nlohmann::json &req);
+	nlohmann::json RunLogin(const SJob &job);	// the login page of [Access]
 	nlohmann::json RunAdmin(const SJob &job);
 	void Reply(struct lws *wsi, uint64_t serial, const nlohmann::json &id, const nlohmann::json &result);
 	void Enqueue(struct lws *wsi, uint64_t serial, std::string msg);
