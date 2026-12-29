@@ -41,7 +41,8 @@
 # that decides and has the logins
 # (config-variants/access, tools/access_run.sh, tests/test_access.py).
 # service: the operator's own programs ([Service.<id>]) on the WebSocket path /service, with reloads
-# (config-variants/service, tools/service_run.sh, tests/test_service.py).
+# (config-variants/service, tools/service_run.sh, tests/test_service.py), and together with [Access],
+# translated texts and [APRS] (tests/test_together.py).
 # aprs: urfd-a's [APRS] upload to a pretend APRS-IS server in the runner, a SIGHUP of urfd-a
 # from the host when a test asks (config-variants/aprs, tools/aprs_run.sh, tests/test_aprs.py).
 # private: private calls ([Private]) between hotspots and M17 clients, a listener on every side, in phases
