@@ -349,9 +349,9 @@ bool CServiceHub::Login(const Conn &conn, const nlohmann::json &hello)
 	}
 	else if (service->credentials && !conn->local)
 	{
-		refused = "credentials need a connection from this host or its TLS proxy";
+		refused = "credentials need a direct connection from this host";
 		if (RejectLog("Services: logins with credentials from another host", conn->addr))
-			std::cerr << "Service " << id << " login refused from " << conn->addr << ": Allow = credentials needs a connection from this host or its TLS proxy" << std::endl;
+			std::cerr << "Service " << id << " login refused from " << conn->addr << ": Allow = credentials needs a direct connection from this host" << std::endl;
 	}
 	if (refused)
 	{

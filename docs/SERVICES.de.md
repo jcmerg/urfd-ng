@@ -134,7 +134,7 @@ nennt urfd, wenn es eine Verbindung schließt:
 | 1008 | `the service was changed` | ein Neuladen hat seinen Abschnitt geändert oder gelöscht |
 | 1008 | `too slow` | 512 Nachrichten warten darauf, dass das Programm sie liest |
 | 1008 | `too fast` | 512 Nachrichten des Programms warten auf ihre Bearbeitung |
-| 1008 | `credentials need a connection from this host or its TLS proxy` | ein Dienst mit `credentials` läuft auf demselben Rechner und verbindet sich direkt |
+| 1008 | `credentials need a direct connection from this host` | ein Dienst mit `credentials` läuft auf demselben Rechner und verbindet sich direkt |
 | 1007 | `no JSON object with a type`, `binary message of a wrong length` | nicht in diesem Format |
 | 1009 | `message too long` | JSON mit mehr als 16 KiB |
 
@@ -232,6 +232,10 @@ Zeitschlitz in diesem Moment frei ist. Vor dem eigenen `talk_start` geht nichts 
 ist reserviert. Ist der Zeitschlitz dann belegt, kommt der Fehler `busy`; der Anruf bleibt, später noch
 einmal versuchen.
 
+Ein Plugin, dessen Funkgeräte einen Ruf selbst annehmen, kann mehr sagen: `{"type": "call_state",
+"call": 8, "state": "answered"}`, sobald das Funkgerät ihn angenommen hat, und `call_end` mit `hangup`,
+wenn sein Benutzer auflegt. Nicht auf `answered` warten, die meisten Stationen schicken es nie.
+
 | Von urfd | Felder | Bedeutung |
 |---|---|---|
 | `call_start` | `call`, `to`, `from` | eine Station ruft an und spricht |
@@ -270,7 +274,7 @@ Nach jedem davon geht der Anruf selbst weiter.
 | `reason` von `call_end` | Bedeutung |
 |---|---|
 | `timeout` | 20 Sekunden lang hat niemand gesprochen |
-| `hangup`, `rejected` | das Programm hat ihn beendet |
+| `hangup`, `rejected` | das Programm hat ihn beendet; `hangup` auch, wenn die Station aufgelegt hat |
 | `gone` | der Hotspot oder Client der Station ist weg |
 | `operator` | der Betreiber hat auf der Admin-Seite Stop gedrückt |
 
@@ -356,7 +360,7 @@ Ein Rufzeichen in einer Nachricht ist also eine Behauptung. Wie viel sie wert is
 
 | `auth` | Bedeutung |
 |---|---|
-| `login` | die ID ist die eines Hotspots, der sich mit einem eigenen Passwort angemeldet hat |
+| `login` | die ID ist die eines Hotspots oder des Funkgeräts eines Plugins, der oder das sich mit einem eigenen Passwort angemeldet hat |
 | `shared` | dieser Hotspot hat ein Passwort, das auch andere haben, oder ein beliebiges |
 | `none` | nichts bekannt: eine andere ID als die des Hotspots, M17, ein verbundenes Netz, Anmeldungen ohne Prüfung |
 

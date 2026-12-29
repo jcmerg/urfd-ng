@@ -133,7 +133,7 @@ closes a connection:
 | 1008 | `the service was changed` | a reload changed or removed its section |
 | 1008 | `too slow` | 512 messages wait for the program to read them |
 | 1008 | `too fast` | 512 messages of the program wait to be handled |
-| 1008 | `credentials need a connection from this host or its TLS proxy` | a service with `credentials` runs on the same machine and connects directly |
+| 1008 | `credentials need a direct connection from this host` | a service with `credentials` runs on the same machine and connects directly |
 | 1007 | `no JSON object with a type`, `binary message of a wrong length` | not in this format |
 | 1009 | `message too long` | JSON of more than 16 KiB |
 
