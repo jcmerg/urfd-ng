@@ -54,7 +54,8 @@ static nlohmann::json BuildInitialConnectPayload()
 		{ "peers_rows", g_Configure.GetUnsigned(g_Keys.dashboard.peers) },
 		{ "links_ip", g_Configure.GetString(g_Keys.dashboard.linksip) != "HideIP" },
 		{ "peers_ip", g_Configure.GetString(g_Keys.dashboard.peersip) != "HideIP" },
-		{ "admin", g_AdminSocket.IsEnabled() && g_Configure.GetBoolean(g_Keys.dashboard.admin) } };
+		{ "admin", g_AdminSocket.IsEnabled() && g_Configure.GetBoolean(g_Keys.dashboard.admin) },
+		{ "login_page", g_Access.HasLoginPage() } };
 
 	// the nodes per module in one pass under the clients lock
 	int nodeCount[26] = {};
@@ -778,7 +779,11 @@ void CWebsocketLwsNotifier::AdminLoop(void)
 		nlohmann::json result;
 		try
 		{
-			result = RunAdmin(job);
+			const std::string cmd = job.request["cmd"];
+			if (0 == cmd.compare(0, 5, "link_"))	// for everybody
+				result = RunLogin(job);
+			else
+				result = RunAdmin(job);
 		}
 		catch (const std::exception &ex)
 		{
@@ -786,6 +791,19 @@ void CWebsocketLwsNotifier::AdminLoop(void)
 		}
 		Reply(job.wsi, job.serial, job.request.value("id", nlohmann::json()), result);
 	}
+}
+
+nlohmann::json CWebsocketLwsNotifier::RunLogin(const SJob &job)
+{
+	std::string addr;
+	{
+		std::lock_guard<std::mutex> lk(m_Mutex);
+		const auto it = m_Clients.find(job.wsi);
+		if (it == m_Clients.end() || it->second.serial != job.serial)
+			return {};	// gone, nobody gets the answer
+		addr = it->second.addr;
+	}
+	return g_Access.LoginPage(job.request, addr);
 }
 
 // admin thread: a command of the admin socket, with this connection's login

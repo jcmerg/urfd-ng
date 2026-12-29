@@ -60,6 +60,14 @@ for a in listen talk; do
 	bad ask "Rule1: ask needs Service"
 done
 
+# a login beside the protocol
+run "Rule1 = *; modules=S; talk=login" "LoginPage = true" "LoginDays = 7"
+good login
+expect login '"accessLoginPage": true'
+expect login '"accessLoginDays": 7'
+run "Rule1 = *; listen=login"
+bad "login to listen" "Rule1: listen \"login\": yes, no or ask"
+
 # a program that decides
 GATE="[Service.gate]
 Token = 0123456789abcdef

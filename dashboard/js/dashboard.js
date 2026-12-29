@@ -6,7 +6,7 @@
 (function () {
 'use strict';
 
-var DASHBOARD_VERSION = '4.50.8';   // the urfd-ng release (urfd, tcd and dashboard share one version)
+var DASHBOARD_VERSION = '4.50.9';   // the urfd-ng release (urfd, tcd and dashboard share one version)
 var REPO_URL = 'https://github.com/jcmerg/urfd-ng';
 
 var $ = function (id) { return document.getElementById(id); };
@@ -225,7 +225,7 @@ var handlers = {
 // the events urfd sends, by name: only these, never an inherited method
 var handlerMap = new Map(Object.keys(handlers).map(function (k) { return [k, handlers[k]]; }));
 var ws = null, retry = 1000, nextId = 1, pending = new Map();   // reply id -> the request waiting for it
-var URF = window.URF = { request: request, onOpen: [], onClose: [], h: h, state: S, formatSpan: formatSpan, now: now, pages: {} };
+var URF = window.URF = { request: request, onOpen: [], onClose: [], h: h, state: S, formatSpan: formatSpan, now: now, pages: {}, nodeModules: nodeModules };
 
 // a tab left open keeps the scripts of its load: after an update it reconnects to
 // the new urfd with the old page. At every connect the page asks the server for
@@ -317,6 +317,7 @@ function shell() {
     var email = S.info && S.info.reflector.email, parts = String(email || '').split('@');
     $('sysop').innerHTML = parts.length === 2 ? 'Sysop: <a href="mai' + 'lto:' + h(parts[0]) + '&#64;' + h(parts[1]) + '">' + h(parts[0]) + '&#64;' + h(parts[1]) + '</a>' : '';
     $('admin-link').hidden = !d.admin;
+    if ($('nav-login')) $('nav-login').hidden = !d.login_page;
 }
 
 function shellUpdate() {
@@ -1033,7 +1034,7 @@ URF.pages.livequadnet = {
 // ---------------------------------------------------------------------------
 // pages: ?show=<page>, as the old dashboard had them
 
-var pageNames = ['users', 'modules', 'repeaters', 'peers', 'reflectors', 'livequadnet', 'admin'];
+var pageNames = ['users', 'modules', 'repeaters', 'peers', 'reflectors', 'livequadnet', 'login', 'admin'];
 var current = null, currentName = '', refreshTimer = null, scheduled = false;
 
 function route() {
@@ -1065,7 +1066,7 @@ function route() {
 function render() {
     scheduled = false;
     shellUpdate();
-    strip(S.info && currentName !== 'users' && currentName !== 'admin');
+    strip(S.info && currentName !== 'users' && currentName !== 'admin' && currentName !== 'login');
     if (current) current.update();
     tick();
 }

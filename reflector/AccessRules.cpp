@@ -140,9 +140,11 @@ static bool ParseAnswer(const std::string &key, const std::string &value, EAcces
 		answer = EAccess::no;
 	else if (v == "ASK")
 		answer = EAccess::ask;
+	else if (v == "LOGIN" && key == "talk")
+		answer = EAccess::login;
 	else
 	{
-		err = key + " \"" + value + "\": yes, no or ask";
+		err = key + " \"" + value + "\": " + (key == "talk" ? "yes, no, ask or login" : "yes, no or ask");
 		return false;
 	}
 	return true;

@@ -4,10 +4,14 @@
 // Licensed under the GNU General Public License v3 or later
 
 #include <algorithm>
+#include <cstring>
+#include <iomanip>
 #include <iostream>
+#include <random>
 #include <sstream>
 #include <vector>
 
+#include "DMRMMDVMProtocol.h"
 #include "Global.h"
 #include "Notifier.h"
 #include "ProtocolNames.h"
@@ -62,6 +66,7 @@ void CAccess::Stop(void)
 	m_Wake.notify_all();
 	if (m_Future.valid())
 		m_Future.get();
+	SaveLogins();	// of the last second
 }
 
 void CAccess::Reload(void)
@@ -137,6 +142,18 @@ void CAccess::Load(void)
 		return;
 	}
 	m_Refresh = g_Configure.GetUnsigned(k.refresh);
+	m_LoginPage = g_Configure.GetBoolean(k.loginpage);
+	m_LoginDays = g_Configure.GetUnsigned(k.logindays);
+	if (!m_LoginsLoaded)
+	{
+		// once: after that urfd's own state is the newer one
+		m_LoginsLoaded = true;
+		const std::string &ini = g_Configure.GetPath();
+		const auto slash = ini.rfind('/');
+		const auto error = m_Logins.Load((std::string::npos == slash ? std::string() : ini.substr(0, slash + 1)) + "logins.dat", std::time(nullptr));
+		if (!error.empty())
+			std::cerr << "Access: " << error << std::endl;
+	}
 	m_Default = g_Configure.GetString(k.fallback);
 	m_IniRules.clear();
 	std::istringstream lines(g_Configure.GetString(k.rules));
@@ -161,9 +178,11 @@ void CAccess::Publish(void)
 	auto set = std::make_shared<SRules>();
 	set->listen = m_Api ? EAccess::ask : ("deny" == m_Default) ? EAccess::no : EAccess::yes;
 	set->talk = m_Api ? EAccess::ask : ("allow" == m_Default) ? EAccess::yes : EAccess::no;
+	bool login = m_LoginPage;
 	for (const auto *rules : { &m_IniRules, &m_DbRules })
 		for (const auto &rule : *rules)
 		{
+			login = login || EAccess::login == rule.talk;
 			set->rules.Add(rule);
 			for (const auto t : { rule.from, rule.until })
 				if (t)
@@ -171,6 +190,7 @@ void CAccess::Publish(void)
 		}
 	std::sort(set->changes.begin(), set->changes.end());
 	std::atomic_store(&m_Rules, std::shared_ptr<const SRules>(set));
+	m_NeedsLogin = login;
 	m_Enabled = true;
 }
 
@@ -322,6 +342,13 @@ CAccess::EAnswer CAccess::Decide(const CCallsign &callsign, EProtocol protocol, 
 	{
 	case EAccess::yes: return EAnswer::yes;
 	case EAccess::no:  return EAnswer::no;
+	case EAccess::login:
+		// a node of the SVXServer is asked for once it has logged in
+		if (EProtocol::svx == protocol || (client && IsProven(*client)))
+			return EAnswer::yes;
+		if (client && RejectLog(("Access: no login on module " + std::string(1, module)).c_str(), client->GetIp().GetAddress()))
+			std::cout << "Access: " << client->GetCallsign() << " @ " << client->GetIp() << " has not logged in with a password, module " << module << " needs that to talk" << std::endl;
+		return EAnswer::no;
 	case EAccess::ask: break;
 	}
 	return Ask(who, protocol, module, talk, client);
@@ -461,6 +488,148 @@ void CAccess::OnRevoke(const SService &service, uint32_t login, const nlohmann::
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////
+// the logins
+
+// a password of its own: what the client itself says
+static bool HasLogin(const CClient &client)
+{
+	return EProtocol::svx == client.GetProtocol() || 0 == strcmp("login", client.GetAuth(client.GetCallsign().GetDmrid()));
+}
+
+bool CAccess::IsProven(const CClient &client) const
+{
+	return HasLogin(client) || m_Logins.Has(client.GetCallsign().GetBase(), client.GetIp().GetAddress(), std::time(nullptr));
+}
+
+void CAccess::SeeLogins(void)
+{
+	const auto now = std::time(nullptr);
+	CClients *clients = g_Reflector.GetClients();
+	for (const auto &client : *clients)
+		if (!client->IsPeer() && !client->IsLink() && HasLogin(*client))
+			m_Logins.Seen(client->GetCallsign().GetBase(), client->GetIp().GetAddress(), now);
+	g_Reflector.ReleaseClients();
+}
+
+void CAccess::SaveLogins(void)
+{
+	const auto error = m_Logins.Save();
+	if (!error.empty() && RejectLog("Access: logins.dat", ""))
+		std::cerr << "Access: " << error << std::endl;
+}
+
+nlohmann::json CAccess::LinksOf(const std::string &callsign, const std::string &address) const
+{
+	const auto now = std::time(nullptr);
+	const auto place = CLinkLogins::Place(address);
+	auto links = nlohmann::json::array();
+	CClients *clients = g_Reflector.GetClients();
+	for (const auto &client : *clients)
+	{
+		if (client->IsPeer() || client->IsLink() || EProtocol::service == client->GetProtocol() || client->GetCallsign().GetBase() != callsign)
+			continue;
+		auto link = NodeJson(*client);	// the address as the dashboard shows it
+		const std::string ip = client->GetIp().GetAddress();
+		link["here"] = !place.empty() && place == CLinkLogins::Place(ip);
+		link["until"] = m_Logins.AllowedUntil(callsign, ip, now);	// 0: not by the page
+		link["proven"] = IsProven(*client);
+		link["possible"] = !CLinkLogins::Place(ip).empty();
+		links.push_back(link);
+	}
+	g_Reflector.ReleaseClients();
+	return links;
+}
+
+nlohmann::json CAccess::LoginPage(const nlohmann::json &request, const std::string &address)
+{
+	const auto error = [](const std::string &message, const std::string &code = "") -> nlohmann::json
+	{
+		nlohmann::json j = { { "status", "error" }, { "message", message } };
+		if (!code.empty())
+			j["code"] = code;
+		return j;
+	};
+	if (!HasLoginPage())
+		return error("the login page is off ([Access] LoginPage)");
+	const std::string cmd = request["cmd"];
+	const auto text = [&request](const char *key) { return request.contains(key) && request[key].is_string() ? request[key].get<std::string>() : std::string(); };
+	const auto now = std::time(nullptr);
+
+	if ("link_login" == cmd)
+	{
+		const std::string place = CLinkLogins::Place(address), who = place.empty() ? address : place;
+		const std::string user = text("user"), password = text("password");
+		if (m_LoginPause.IsPaused(who))
+			return error("too many attempts, try again later");
+		if (user.empty() || user.size() > 9 || user.find_first_not_of("0123456789") != std::string::npos || password.empty())
+			return error("a DMR ID and its password");
+		// a hotspot's ID may have a suffix of two digits, as at its login
+		const auto raw = uint32_t(std::stoul(user));
+		const uint32_t id = raw > 9999999 ? raw / 100 : raw;
+		auto &protocols = g_Reflector.GetProtocols();
+		protocols.Lock();
+		auto *mmdvm = static_cast<CDmrmmdvmProtocol *>(protocols.FindByType(EProtocol::dmrmmdvm));
+		protocols.Unlock();
+		if (!mmdvm)
+			return error("the MMDVM server is off");
+		switch (mmdvm->CheckPassword(id, password))
+		{
+		case CCredentialStore::EResult::error:
+			return error("the logins cannot be read right now, try again in a moment", "retry");
+		case CCredentialStore::EResult::notfound:
+			m_LoginPause.Failed(who);
+			std::cerr << "Access: login on the dashboard failed from " << address << std::endl;
+			return error("wrong DMR ID or password");
+		case CCredentialStore::EResult::found:
+			break;
+		}
+		m_LoginPause.Passed(who);
+		const std::string callsign = CCallsign("", id).GetBase();
+		if (callsign.empty())
+			return error("this ID is not in the DMR ID database");
+		std::random_device rd;
+		std::ostringstream ticket;
+		for (int i = 0; i < 4; i++)
+			ticket << std::hex << std::setfill('0') << std::setw(8) << rd();
+		{
+			std::lock_guard<std::mutex> lock(m_TicketMutex);
+			for (auto it = m_Tickets.begin(); it != m_Tickets.end(); )
+				it = now < it->second.until ? std::next(it) : m_Tickets.erase(it);
+			m_Tickets[ticket.str()] = { callsign, now + 600 };
+		}
+		return { { "status", "ok" }, { "ticket", ticket.str() }, { "callsign", callsign }, { "days", unsigned(m_LoginDays) }, { "links", LinksOf(callsign, address) } };
+	}
+
+	std::string callsign;
+	{
+		std::lock_guard<std::mutex> lock(m_TicketMutex);
+		const auto it = m_Tickets.find(text("ticket"));
+		if (it == m_Tickets.end() || now >= it->second.until)
+			return error("sign in again", "auth");
+		callsign = it->second.callsign;
+	}
+	if ("link_allow" == cmd || "link_end" == cmd)
+	{
+		const uint32_t id = request.contains("link") && request["link"].is_number_unsigned() ? request["link"].get<uint32_t>() : 0;
+		std::string ip;
+		CClients *clients = g_Reflector.GetClients();
+		for (const auto &client : *clients)
+			if (client->GetId() == id && !client->IsPeer() && !client->IsLink() && client->GetCallsign().GetBase() == callsign)
+				ip = client->GetIp().GetAddress();
+		g_Reflector.ReleaseClients();
+		if (ip.empty())
+			return error("this link is gone, sign in again to see those there are now");
+		if ("link_end" == cmd)
+			m_Logins.Take(callsign, ip);
+		else if (!m_Logins.Allow(callsign, ip, now + std::time_t(m_LoginDays) * 86400))
+			return error("this link cannot be allowed");
+		std::cout << "Access: " << callsign << " @ " << ip << ("link_end" == cmd ? " is no longer allowed" : " is allowed") << " by the dashboard's login page" << std::endl;
+		Changed();
+	}
+	return { { "status", "ok" }, { "links", LinksOf(callsign, address) } };
+}
+
+////////////////////////////////////////////////////////////////////////////////////////
 // changes
 
 void CAccess::Thread(void)
@@ -491,10 +660,23 @@ void CAccess::Thread(void)
 			std::lock_guard<std::mutex> ask(m_AskMutex);
 			answers = m_Answers.Tick(std::chrono::steady_clock::now()) && m_Enabled;
 		}
-		if (!m_Changed && !passed && !loaded && !answers)
+		bool over = false;	// a login
+		if (m_Enabled && m_NeedsLogin)
+		{
+			lock.unlock();
+			SeeLogins();
+			over = m_Logins.Tick(now);
+			SaveLogins();
+			lock.lock();
+			if (m_Stop)
+				return;
+		}
+		if (!m_Changed && !passed && !loaded && !answers && !over)
 			continue;
 		m_Changed = false;
 		lock.unlock();
+		if (m_NeedsLogin)
+			SeeLogins();	// perhaps only since this reload
 		Recheck();
 		lock.lock();
 	}

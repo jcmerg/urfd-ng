@@ -23,6 +23,9 @@
 // them, and what is linked is asked again. Nobody waits for the program: until it has answered
 // the answer is pending, after AskTimeout and without the program it is OnTimeout's. The answers
 // are kept in memory only (AccessAnswers.h) and nothing shows them.
+// Where a rule says talk=login the link has to be proven (LinkLogins.h): the client logged in with a
+// password itself, or its callsign did so from the same address, with a hotspot that is linked now
+// or on the dashboard's login page (LoginPage, for LoginDays; LoginPage()).
 // Links to other reflectors and networks (CClient::IsPeer, IsLink) and services are not asked.
 // A refusal has a log line, a yes has none.
 //
@@ -47,6 +50,8 @@
 #include "CredentialStore.h"
 #include "Defines.h"
 #include "IP.h"
+#include "LinkLogins.h"
+#include "LoginPause.h"
 #include "ServiceMessage.h"
 
 class CClient;
@@ -75,6 +80,13 @@ public:
 
 	// the program with the right to access has logged in, 0: it is gone. On the hub's thread
 	void OnService(uint32_t login);
+
+	// the dashboard's login page, for everybody: "link_login" (user: a DMR ID, password: its own of
+	// the MMDVM server) answers with a ticket and the links of its callsign, "link_allow" and
+	// "link_end" (ticket, link: a client's id) change one. address: the browser's. It may wait for
+	// the database of the logins
+	bool HasLoginPage(void) const { return m_Enabled && m_LoginPage; }
+	nlohmann::json LoginPage(const nlohmann::json &request, const std::string &address);
 
 	struct SStatus
 	{
@@ -114,6 +126,11 @@ private:
 	void OnResult(const SService &, uint32_t login, const nlohmann::json &);
 	void OnRevoke(const SService &, uint32_t login, const nlohmann::json &);
 	void Changed(void);
+	// whether the client's callsign is proven, with the clients locked or not
+	bool IsProven(const CClient &) const;
+	void SeeLogins(void);	// those of the clients linked now
+	void SaveLogins(void);
+	nlohmann::json LinksOf(const std::string &callsign, const std::string &address) const;
 	void Thread(void);
 	// the clients and transmissions of now against the rules of now
 	void Recheck(void);
@@ -141,6 +158,16 @@ private:
 	std::vector<SAccessRow> m_Rows;	// of the last reading
 	std::set<std::string> m_Bad;	// what is wrong with them, as logged
 	std::map<std::string, size_t> m_LeftOut;	// the same for SStatus
+
+	CLinkLogins m_Logins;
+	std::atomic<bool> m_NeedsLogin { false };	// a rule says so, or there is the page
+	std::atomic<bool> m_LoginPage { false };
+	std::atomic<unsigned> m_LoginDays { 30 };
+	bool m_LoginsLoaded = false;	// under m_Mutex
+	CLoginPause m_LoginPause;		// by the browser's place
+	struct STicket { std::string callsign; std::time_t until; };
+	std::mutex m_TicketMutex;
+	std::map<std::string, STicket> m_Tickets;	// of the page's logins
 
 	mutable std::mutex m_AskMutex;	// held alone, or taken with m_Mutex held
 	// under m_AskMutex

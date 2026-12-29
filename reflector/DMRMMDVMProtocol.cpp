@@ -1600,6 +1600,26 @@ void CDmrmmdvmProtocol::CleanupPendingAuth()
 ////////////////////////////////////////////////////////////////////////////////////////
 // user management
 
+CCredentialStore::EResult CDmrmmdvmProtocol::CheckPassword(uint32_t baseId, const std::string &password)
+{
+	SCredential cred;
+	auto result = CCredentialStore::EResult::notfound;
+	{
+		std::lock_guard<std::mutex> lock(m_PasswordMutex);
+		const auto it = m_Passwords.find(baseId);
+		if (it != m_Passwords.end())
+		{
+			cred.password = it->second;
+			result = CCredentialStore::EResult::found;
+		}
+	}
+	if (CCredentialStore::EResult::notfound == result)
+		result = g_Credentials.Lookup(ECredService::mmdvm, std::to_string(baseId), cred);
+	if (CCredentialStore::EResult::found == result && (cred.password.empty() || !SameSecret(password, cred.password)))
+		return CCredentialStore::EResult::notfound;
+	return result;
+}
+
 // a user in urfd.ini stays there, a new one goes to the credential database if there is one
 bool CDmrmmdvmProtocol::AddUser(uint32_t baseId, const std::string &password, bool *saved)
 {

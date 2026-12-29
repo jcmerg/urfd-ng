@@ -10,6 +10,7 @@ person, a mode, a module and a time. They stand in `urfd.ini`, in a database, or
 - [Rules in urfd.ini](#rules-in-urfdini), [which rule counts](#which-rule-counts), [what a no does](#what-a-no-does)
 - [Rules from a database](#rules-from-a-database)
 - [A program decides](#a-program-decides)
+- [Talking only with a login](#talking-only-with-a-login), also for D-Star, YSF and M17
 - [What it can and cannot do](#what-it-can-and-cannot-do), [log and admin page](#log-and-admin-page), [all settings](#all-settings)
 
 ## Rules in urfd.ini
@@ -51,7 +52,7 @@ A rule says first who it is for, then what holds, with `;` between:
 | `mode=` | all | one protocol, by the names in [Blocking protocols](CONFIGURATION.md#blocking-protocols) (`MMDVM`, `M17`, `SVX`, `DCS` ...) |
 | `modules=` | all | module letters; `-` stands for private calls and texts |
 | `listen=` | `yes` | `yes`, `no` or [`ask`](#a-program-decides) |
-| `talk=` | `yes` | the same; with `listen=no` it is `no` as well |
+| `talk=` | `yes` | the same, or [`login`](#talking-only-with-a-login); with `listen=no` it is `no` as well |
 | `from=`, `until=` | always | UTC, `2030-01-10` or `2030-01-10T18:00`; from `until` on the rule no longer counts |
 
 `Default` holds for whom no rule counts: `allow`, `listen` (no talking) or `deny`.
@@ -110,6 +111,49 @@ In another mode than DMR a rule for an ID works only when the station is in the 
 - Whitelist, blacklist, passwords and `Protocols<M>` come first. A rule cannot allow what they refuse.
 - **Not asked**: interlinked reflectors, connections to other networks, the client connectors and
   announcements of a service. Whoever comes over one of them was let in at the other end.
+
+## Talking only with a login
+
+DCS, DExtra, DPlus, G3, YSF, NXDN, P25 and M17 send a callsign and no password. With `talk=login` urfd
+takes the proof from beside the protocol, and nothing changes in the hotspot:
+
+```ini
+[Access]
+Rule1 = *; modules=S; talk=login
+Rule2 = N0CALL; modules=S
+LoginPage = true
+```
+
+Everybody hears S, but only who has logged in talks there; N0CALL is an exception and needs no login.
+A link without a login stays connected, it is only not heard.
+
+A link counts as logged in when one of these is true:
+
+- **It has a password itself**: an MMDVM hotspot, an SvxLink node, a plugin's radio with an account.
+- **The same callsign has such a login from the same internet connection.** A hotspot that is linked with
+  DMR as well needs nothing more. This holds for 10 minutes after that login is gone, so a reconnect does
+  not interrupt.
+- **It was allowed on the login page.** With `LoginPage = true` the dashboard has a page "Hotspot login". There
+  one signs in with the DMR ID and password of `[MMDVM]` or the [credential database](CREDENTIALS.md),
+  sees the links of the own callsign and picks one's own. The browser may be on another connection. It
+  holds for `LoginDays` days, or until the address of the link changes, and can be taken back there.
+
+What to know:
+
+- **An empty password does not count**, nor does a login with `RequireAuth = false`: nothing was checked.
+- **The page needs HTTPS** ([HTTPS.md](HTTPS.md)); over plain HTTP it takes no password.
+- **The same connection** is the same IPv4 address, or the same /64 network with IPv6. Behind one address of a
+  mobile network there may be many people, so the callsign has to match as well.
+- **It proves the hotspot, not who speaks.** Whoever talks over a hotspot that is logged in can set any
+  callsign, as with DMR.
+- **An exception** like that for N0CALL counts for the callsign that speaks, and anybody can set that one. Make
+  few of them.
+- **A repeater of the repeater plugin** has no password of its own. Except its mode, for example
+  `Rule3 = *; mode=IPSC; modules=S`.
+- **Taking a permission away**: a link allowed on the page stays allowed until its end, also when its password
+  is removed. A rule `N0CALL; talk=no` stops it at once.
+- **What is kept**: callsign, address and end of each link allowed on the page, in `logins.dat` next to
+  `urfd.ini`, until it is over. There is no history.
 
 ## Rules from a database
 
@@ -265,7 +309,7 @@ a restart of urfd.
 ## What it can and cannot do
 
 **Everybody can set any DMR ID in a radio,** and D-Star, YSF and M17 have no password. A rule keeps
-order among people who mean well. For DMR and SvxLink a password of its own for each hotspot or node
+order among people who mean well; `talk=login` asks for a [login beside them](#talking-only-with-a-login). For DMR and SvxLink a password of its own for each hotspot or node
 makes it stronger ([credentials](CREDENTIALS.md)). For a module that is really closed combine a rule
 with `Protocols<M>` and passwords.
 
@@ -300,5 +344,7 @@ which rows were left out and why. It does not say whom they are about. For scrip
 | `Service` | | the service that decides, with `Allow = access` |
 | `AskTimeout` | `1000` | milliseconds an answer may take (100 to 30000) |
 | `OnTimeout` | `last` | `last`, `deny` or `allow` |
+| `LoginPage` | `false` | the dashboard's page for `talk=login` |
+| `LoginDays` | `30` | days a link stays allowed by it (1 to 365) |
 
 A reload takes over all of it. `inicheck` finds a rule it cannot read.

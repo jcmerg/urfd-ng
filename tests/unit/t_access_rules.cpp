@@ -177,6 +177,9 @@ static void Parse()
 	CHECK(r.listen == EAccess::no && r.talk == EAccess::no);	// no listening, no talking
 	CHECK(ParseAccessRule("N0CALL; listen=no; talk=yes", r, err));
 	CHECK(r.talk == EAccess::no);
+	CHECK(ParseAccessRule("*; modules=S; talk=login", r, err) && r.talk == EAccess::login && r.listen == EAccess::yes);
+	CHECK(!ParseAccessRule("*; listen=login", r, err) && err == "listen \"login\": yes, no or ask");
+	CHECK(ParseAccessRow({ "N0CALL", "", "S", "", "login", "", "", "" }, r, err) && r.talk == EAccess::login);
 	CHECK(ParseAccessRule("N0CALL; listen=ask; talk=yes", r, err));
 	CHECK(r.listen == EAccess::ask && r.talk == EAccess::yes);
 

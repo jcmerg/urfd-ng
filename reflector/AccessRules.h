@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-enum class EAccess { no, yes, ask };
+enum class EAccess { no, yes, ask, login };	// login, for talking only: over a link that is proven (LinkLogins.h)
 
 struct SAccessRule
 {

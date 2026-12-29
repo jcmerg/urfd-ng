@@ -23,6 +23,7 @@
 #include <set>
 #include <unordered_map>
 
+#include "CredentialStore.h"
 #include "DmrPrivate.h"
 #include "DMRMMDVMClient.h"
 #include "Defines.h"
@@ -59,6 +60,9 @@ public:
 	// user management (thread-safe, called from admin socket)
 	// saved: false when urfd.ini could not be changed (the change holds until a restart)
 	bool AddUser(uint32_t baseId, const std::string &password, bool *saved = nullptr);
+	// a password of its own, checked as at a login; one without a password is not found. error: the
+	// logins cannot be read, or a program is only asked now. From any thread
+	CCredentialStore::EResult CheckPassword(uint32_t baseId, const std::string &password);
 	bool AddUserByCallsign(const std::string &callsign, const std::string &password, bool *saved = nullptr);
 	// 1 = removed, 0 = not found, -1 = the credential database failed
 	int RemoveUser(uint32_t baseId, bool *saved = nullptr);

@@ -11,6 +11,7 @@ Datenbank, oder ein Programm entscheidet.
 - [Regeln in der urfd.ini](#regeln-in-der-urfdini), [welche Regel gilt](#welche-regel-gilt), [was ein Nein bewirkt](#was-ein-nein-bewirkt)
 - [Regeln aus einer Datenbank](#regeln-aus-einer-datenbank)
 - [Ein Programm entscheidet](#ein-programm-entscheidet)
+- [Senden nur mit Login](#senden-nur-mit-login), auch für D-Star, YSF und M17
 - [Was es kann und was nicht](#was-es-kann-und-was-nicht), [Log und Admin-Seite](#log-und-admin-seite), [alle Einstellungen](#alle-einstellungen)
 
 ## Regeln in der urfd.ini
@@ -52,7 +53,7 @@ Eine Regel sagt zuerst, für wen sie ist, dann, was gilt, mit `;` dazwischen:
 | `mode=` | alle | ein Protokoll, mit den Namen aus [Protokolle sperren](CONFIGURATION.de.md#protokolle-sperren) (`MMDVM`, `M17`, `SVX`, `DCS` ...) |
 | `modules=` | alle | Modulbuchstaben; `-` steht für private Rufe und Texte |
 | `listen=` | `yes` | hören: `yes`, `no` oder [`ask`](#ein-programm-entscheidet) |
-| `talk=` | `yes` | sprechen, ebenso; bei `listen=no` ist es auch `no` |
+| `talk=` | `yes` | sprechen, ebenso, oder [`login`](#senden-nur-mit-login); bei `listen=no` ist es auch `no` |
 | `from=`, `until=` | immer | UTC, `2030-01-10` oder `2030-01-10T18:00`; ab `until` gilt die Regel nicht mehr |
 
 `Default` gilt, wenn keine Regel passt: `allow` (alles), `listen` (nur hören) oder `deny` (nichts).
@@ -115,6 +116,51 @@ ID-Datenbank steht.
 - **Nicht gefragt** wird bei gekoppelten Reflektoren, Verbindungen zu anderen Netzen, den
   Client-Anbindungen und den Durchsagen eines Dienstes. Wer darüber kommt, wurde am anderen Ende
   hereingelassen.
+
+## Senden nur mit Login
+
+DCS, DExtra, DPlus, G3, YSF, NXDN, P25 und M17 schicken ein Rufzeichen und kein Passwort. Mit `talk=login`
+holt sich urfd den Nachweis neben dem Protokoll, am Hotspot ändert sich nichts:
+
+```ini
+[Access]
+Rule1 = *; modules=S; talk=login
+Rule2 = N0CALL; modules=S
+LoginPage = true
+```
+
+Alle hören S, sprechen darf dort nur, wer angemeldet ist; N0CALL ist eine Ausnahme und braucht keinen Login.
+Eine Verbindung ohne Login bleibt bestehen, sie wird nur nicht gehört.
+
+Als angemeldet gilt eine Verbindung, wenn eines davon zutrifft:
+
+- **Sie hat selbst ein Passwort**: ein MMDVM-Hotspot, ein SvxLink-Knoten, das Funkgerät eines Plugins mit
+  einem Konto.
+- **Dasselbe Rufzeichen hat einen solchen Login vom selben Internetanschluss.** Ein Hotspot, der auch mit
+  DMR verbunden ist, braucht nichts weiter. Das gilt noch 10 Minuten, nachdem dieser Login weg ist, damit
+  ein neuer Verbindungsaufbau nicht stört.
+- **Sie wurde auf der Login-Seite erlaubt.** Mit `LoginPage = true` hat das Dashboard eine Seite „Hotspot
+  login“. Dort meldet man sich mit DMR-ID und Passwort aus `[MMDVM]` oder der
+  [Zugangsdatenbank](CREDENTIALS.de.md) an, sieht die Verbindungen des eigenen Rufzeichens und wählt die
+  eigene aus. Der Browser darf an einem anderen Anschluss sein. Es gilt `LoginDays` Tage oder bis sich die
+  Adresse der Verbindung ändert und lässt sich dort zurücknehmen.
+
+Gut zu wissen:
+
+- **Ein leeres Passwort zählt nicht**, ebenso wenig ein Login mit `RequireAuth = false`: Da wurde nichts geprüft.
+- **Die Seite braucht HTTPS** ([HTTPS.de.md](HTTPS.de.md)); über einfaches HTTP nimmt sie kein Passwort an.
+- **Derselbe Anschluss** heißt: dieselbe IPv4-Adresse, bei IPv6 dasselbe /64-Netz. Hinter einer Adresse eines
+  Mobilfunknetzes können viele sein, deshalb muss auch das Rufzeichen passen.
+- **Nachgewiesen ist der Hotspot, nicht wer spricht.** Wer über einen angemeldeten Hotspot spricht, kann jedes
+  Rufzeichen einstellen, wie bei DMR.
+- **Eine Ausnahme** wie die für N0CALL gilt für das Rufzeichen, das spricht, und das kann jeder einstellen.
+  Also sparsam damit umgehen.
+- **Ein Repeater des Repeater-Plugins** hat kein eigenes Passwort. Dafür die Betriebsart ausnehmen, zum
+  Beispiel `Rule3 = *; mode=IPSC; modules=S`.
+- **Eine Erlaubnis entziehen**: Eine auf der Seite erlaubte Verbindung bleibt es bis zum Ablauf, auch wenn das
+  Passwort gelöscht wird. Eine Regel `N0CALL; talk=no` beendet sie sofort.
+- **Gespeichert** werden Rufzeichen, Adresse und Ende jeder auf der Seite erlaubten Verbindung, in `logins.dat`
+  neben der `urfd.ini`, bis sie abgelaufen ist. Einen Verlauf gibt es nicht.
 
 ## Regeln aus einer Datenbank
 
@@ -272,7 +318,8 @@ Programm, aber keinen Neustart von urfd.
 
 ## Was es kann und was nicht
 
-**In einem Funkgerät lässt sich jede DMR-ID einstellen,** und D-Star, YSF und M17 haben kein Passwort. Eine
+**In einem Funkgerät lässt sich jede DMR-ID einstellen,** und D-Star, YSF und M17 haben kein Passwort. `talk=login`
+verlangt einen [Login daneben](#senden-nur-mit-login). Eine
 Regel hält Ordnung unter Leuten, die es gut meinen. Bei DMR und SvxLink macht ein eigenes Passwort für
 jeden Hotspot und Knoten sie stärker ([Zugangsdaten](CREDENTIALS.de.md)). Für ein Modul, das wirklich
 geschlossen sein soll, eine Regel mit `Protocols<M>` und Passwörtern verbinden.
@@ -309,5 +356,7 @@ Zeilen aus welchem Grund wegblieben. Um wen es geht, steht dort nicht. Für Scri
 | `Service` | | der Dienst, der entscheidet, mit `Allow = access` |
 | `AskTimeout` | `1000` | Millisekunden, die eine Antwort dauern darf (100 bis 30000) |
 | `OnTimeout` | `last` | `last`, `deny` oder `allow` |
+| `LoginPage` | `false` | die Seite des Dashboards für `talk=login` |
+| `LoginDays` | `30` | Tage, die eine Verbindung dadurch erlaubt bleibt (1 bis 365) |
 
 Ein Neuladen übernimmt alles davon. `inicheck` findet eine Regel, die es nicht lesen kann.
