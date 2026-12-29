@@ -286,7 +286,7 @@ Last-Heard-Liste, für alle auf dem Modul in jeder Betriebsart.
 {"type": "announce_start", "ref": 3, "module": "A"}
 {"type": "announce_state", "ref": 3, "module": "A", "state": "up", "call": 9}
 {"type": "announce_end", "call": 9}
-{"type": "ended", "call": 9, "module": "A"}
+{"type": "announce_state", "call": 9, "module": "A", "state": "ended"}
 ```
 
 Die zweite und die vierte kommen vom Programm. Dazwischen geht das Audio wie bei einem Anruf, mit der
@@ -342,7 +342,7 @@ Ein Programm mit `position` bekommt eine Nachricht, wenn urfd die Position einer
 [APRS-IS](CONFIGURATION.de.md#aprs-is) schickt:
 
 ```json
-{"type": "position", "from": {"id": 1234567, "call": "N0CALL-9"}, "lat": 48.8583, "lon": 2.295, "precision": 0}
+{"type": "position", "from": {"id": 1234567, "call": "N0CALL-9"}, "lat": 12.3456, "lon": -45.6789, "precision": 0}
 ```
 
 Es ist genau das, was dort öffentlich wird, ebenso gerundet (`precision` 0 ist genau, 4 ein Grad). Was

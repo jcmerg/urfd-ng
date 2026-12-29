@@ -283,7 +283,7 @@ heard list, for everybody on the module in every mode.
 {"type": "announce_start", "ref": 3, "module": "A"}
 {"type": "announce_state", "ref": 3, "module": "A", "state": "up", "call": 9}
 {"type": "announce_end", "call": 9}
-{"type": "ended", "call": 9, "module": "A"}
+{"type": "announce_state", "call": 9, "module": "A", "state": "ended"}
 ```
 
 The second and the fourth are the program's. The audio goes between them, as in a call, with the
@@ -338,7 +338,7 @@ A program with `position` gets a message when urfd sends a station's position to
 [APRS-IS](CONFIGURATION.md#aprs-is):
 
 ```json
-{"type": "position", "from": {"id": 1234567, "call": "N0CALL-9"}, "lat": 48.8583, "lon": 2.295, "precision": 0}
+{"type": "position", "from": {"id": 1234567, "call": "N0CALL-9"}, "lat": 12.3456, "lon": -45.6789, "precision": 0}
 ```
 
 It is exactly what becomes public there, rounded in the same way (`precision` 0 is exact, 4 one
