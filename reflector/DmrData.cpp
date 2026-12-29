@@ -219,8 +219,8 @@ static void AddPreambles(std::vector<SDmrBurst> &bursts, const SDmrMessage &msg,
 {
 	for (size_t i = 1; i <= count; i++)
 	{
-		// data follows to one station, and how many bursts
-		uint8_t block[12] = { 0x80 | 0x3D, 0, 0x80, uint8_t(std::min<size_t>(255, count - i + behind)) };
+		// data follows, to one station or a talkgroup, and how many bursts
+		uint8_t block[12] = { 0x80 | 0x3D, 0, uint8_t(msg.group ? 0xC0 : 0x80), uint8_t(std::min<size_t>(255, count - i + behind)) };
 		PutId(block + 4, msg.dst);
 		PutId(block + 7, msg.src);
 		bursts.push_back(ControlBurst(DT_CSBK, block, colourCode));
@@ -295,7 +295,8 @@ bool CDmrDataAssembler::Header(const uint8_t *burst)
 	default:
 		return End(EDmrDataError::unsupported);
 	}
-	if (h[0] & 0x80)
+	m_Msg.group = h[0] & 0x80;
+	if (m_Msg.group != m_Group)
 		return End(EDmrDataError::unsupported);
 	if (SAP_PROPRIETARY == m_Msg.sap)
 		return End(EDmrDataError::manufacturer);
@@ -397,7 +398,7 @@ std::vector<SDmrBurst> EncodeDmrMessage(const SDmrMessage &msg, uint8_t colourCo
 
 	AddPreambles(bursts, msg, colourCode, preambles, 1 + total);
 	uint8_t h[12] = {};
-	h[0] = (msg.wantsAck ? 0x40 : 0) | (pad & 0x10) | (msg.confirmed ? DPF_CONFIRMED : DPF_UNCONFIRMED);
+	h[0] = (msg.group ? 0x80 : 0) | (msg.wantsAck ? 0x40 : 0) | (pad & 0x10) | (msg.confirmed ? DPF_CONFIRMED : DPF_UNCONFIRMED);
 	h[1] = uint8_t(msg.sap << 4) | (pad & 0x0F);
 	PutId(h + 2, msg.dst);
 	PutId(h + 5, msg.src);

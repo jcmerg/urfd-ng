@@ -70,7 +70,8 @@ const char *DmrKind(const CDmrDataAssembler &packet);
 // A text as a confirmed packet. number is the sender's running number: that of the text
 // (Motorola: its low 7 bits), the IP packet's, and msg.ns. To send it again take the next msg.ns alone.
 // False: format unknown, no text, or longer than kDmrTextUnits
-bool EncodeDmrText(const SDmrFormat &format, const std::string &utf8, uint32_t src, uint32_t dst, uint16_t number, SDmrMessage &msg);
+// group: to the talkgroup dst, unconfirmed
+bool EncodeDmrText(const SDmrFormat &format, const std::string &utf8, uint32_t src, uint32_t dst, uint16_t number, SDmrMessage &msg, bool group = false);
 
 // A text in parts of at most units UTF-16 units each, together the whole text. Cut behind a
 // space in the second half of a part if there is one, never within a character

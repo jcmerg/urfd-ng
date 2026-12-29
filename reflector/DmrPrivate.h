@@ -73,6 +73,8 @@
 #define DMR_PACKET_PAUSE            0.5
 // a radio sends one again that was not confirmed within about 6 s
 #define DMR_REPEAT_WAIT             8
+// how long a text to a talkgroup waits for a free timeslot (seconds)
+#define DMR_GROUP_TEXT_WAIT         60
 
 ////////////////////////////////////////////////////////////////////////////////////////
 // class
@@ -161,6 +163,11 @@ protected:
 	// false: only for the hang time, then a group call may take it; the text is dropped if that has
 	// the slot when the next try is due. A constant, on its own thread
 	virtual bool KeepsSlotForAnswer(void) const { return false; }
+	// With TakesGroupTexts. The module a client's text to this TG goes to, ' ': none
+	virtual char GroupTextModule(const CClient &, uint8_t /*slot*/, uint32_t /*tg*/) const { return ' '; }
+	// The TG and slot on which a client gets those of the module, 0: it does not. Both on the
+	// protocol's thread, with the clients locked
+	virtual uint32_t GroupTextTG(const CClient &, char /*module*/, uint8_t & /*slot*/) const { return 0; }
 
 	////////////////////////////////////////////////////////////////////////////////////////
 	// for the protocol's task
@@ -261,7 +268,7 @@ private:
 	// and its way out: the bursts of PushData on this protocol's thread
 	void HandleData(void);
 	void SendData(const SPrivateData &);
-	static CBuffer DataPacket(uint32_t src, uint32_t dst, uint8_t slot, uint32_t streamId, uint8_t seq, uint8_t dataType, const uint8_t *burst);
+	static CBuffer DataPacket(uint32_t src, uint32_t dst, uint8_t slot, uint32_t streamId, uint8_t seq, uint8_t dataType, const uint8_t *burst, bool unit = true);
 	void ReadBurst(SMessage &, const SDataBurst &, const CBuffer &);
 	void ReadPacket(SMessage &, const CBuffer *);
 	// positions to a number of [APRS]
@@ -280,6 +287,10 @@ private:
 	SExchange *FindExchange(const std::shared_ptr<CClient> &, uint8_t slot, uint32_t radio, uint32_t station);
 	SExchange &GetExchange(const std::shared_ptr<CClient> &, uint8_t slot, uint32_t radio, uint32_t station, uint64_t pair);
 	void CheckExchanges(void);
+	// texts to a talkgroup
+	void OnGroupData(const CBuffer &, const CIp &, uint8_t slot);
+	void DeliverGroupText(const SGroupText &) override;
+	void CheckGroupTexts(void);
 	void EndText(SExchange &, DmrClock::time_point now);
 	void RunExchange(SExchange &, std::vector<std::pair<CBuffer, std::shared_ptr<CClient>>> &out);
 
@@ -373,6 +384,31 @@ private:
 		bool IsActive(void) const { return x.IsBusy() || handed || location || !texts.empty(); }
 	};
 	std::deque<SExchange> m_Exchanges;
+	// the texts to a talkgroup coming in, until STREAM_TIMEOUT after their last burst
+	struct SGroupIn {
+		std::shared_ptr<CClient> client;
+		uint8_t slot;
+		uint32_t src, tg;
+		uint64_t pair;
+		SPrivateLog log;
+		CDmrDataAssembler data { true };
+		CTimer time {};
+	};
+	std::vector<SGroupIn> m_GroupsIn;
+	// and those going out, one for each client: it waits for the slot, then a burst each kDmrBurstTime
+	struct SGroupOut {
+		std::shared_ptr<CClient> client;
+		uint8_t slot;
+		uint32_t src, tg;
+		uint64_t pair;
+		uint32_t streamId;
+		std::vector<SDmrBurst> bursts;
+		size_t next = 0;
+		DmrClock::time_point due {};
+		CTimer time {};
+	};
+	std::deque<SGroupOut> m_GroupsOut;
+	uint16_t m_GroupNumber = 0;
 	// the radios that registered with a number of [APRS] or report to it as they were asked to
 	struct SAprsRadio {
 		std::shared_ptr<CClient> client;

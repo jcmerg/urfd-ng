@@ -114,6 +114,9 @@ protected:
 	bool IsCommand(uint32_t dst) const;	// 4000 to 4026 and the IDs of the TG map
 	void SendPrivate(CBuffer &dmrd, CClient &);
 	std::string LogName(void) const { return "MMDVM"; }
+	bool TakesGroupTexts(void) const { return true; }
+	char GroupTextModule(const CClient &, uint8_t slot, uint32_t tg) const;
+	uint32_t GroupTextTG(const CClient &, char module, uint8_t &slot) const;
 	bool KeepsSlotForAnswer(void) const { return true; }
 	void Heard(const CDvHeaderPacket &, CClient &, uint8_t slot);
 

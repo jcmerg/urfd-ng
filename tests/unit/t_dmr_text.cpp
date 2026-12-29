@@ -221,7 +221,7 @@ static void Hytera()
 	bad[4]--;
 	CHECK(Unknown(Hdap(Summed(bad)), 4200));
 	bad = text;
-	bad[2] = 0xB1;
+	bad[2] = 0xC1;
 	CHECK(Unknown(Hdap(Summed(bad)), 4200));
 	// cut anywhere
 	for (size_t n = 0; n < text.size(); n++)
@@ -421,6 +421,29 @@ static void RoundTrips()
 	CHECK(!EncodeDmrText(EDmrTextFormat::unknown, "x", 1, 2, 0, m));
 }
 
+// to a talkgroup: unconfirmed, nobody acknowledges it
+static void Group()
+{
+	for (const auto format : { standard, motorola, hytera })
+	{
+		SDmrMessage m;
+		SDmrText t;
+		CHECK(EncodeDmrText(format, GRUSS, 1234567, 91, 5, m, true));
+		CHECK(m.group && !m.confirmed && !m.wantsAck && 225 == m.data[16] && 91 == m.data[19]);
+		const auto bursts = EncodeDmrMessage(m, 1, 2);
+		CDmrDataAssembler a(true), single;
+		CHECK(Feed(a, bursts) && a.Error() == EDmrDataError::none && a.Get().group && 91 == a.Get().dst && 1234567 == a.Get().src);
+		CHECK(DecodeDmrText(a.Get(), t) == format && t.utf8 == GRUSS && !t.wantsAck && !t.isAck);
+		Feed(single, bursts);
+		CHECK(single.Error() != EDmrDataError::none);
+		// one to a station is none for a talkgroup
+		CHECK(EncodeDmrText(format, GRUSS, 1234567, 91, 5, m) && !m.group);
+		CDmrDataAssembler b(true);
+		Feed(b, EncodeDmrMessage(m, 1, 2));
+		CHECK(b.Error() != EDmrDataError::none);
+	}
+}
+
 static void Split()
 {
 	typedef std::vector<std::string> Parts;
@@ -559,6 +582,7 @@ int main()
 	WholeMessages();
 	RoundTrips();
 	Split();
+	Group();
 	Random();
 	if (g_Failures)
 		return 1;

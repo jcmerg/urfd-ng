@@ -183,8 +183,13 @@ public:
 	// a text for a client of this protocol, from the thread of the caller's; false: too many
 	// wait already, nothing is logged
 	bool PushText(const SPrivateText &);
+	// texts to a talkgroup: one that has DeliverGroupText, with HandleTexts in its task
+	virtual bool TakesGroupTexts(void) const { return false; }
 
 protected:
+	// gives one to every protocol that takes them, its own as well; from any thread
+	void SpreadGroupText(const SGroupText &) const;
+	virtual void DeliverGroupText(const SGroupText &) {}
 	// stream helpers
 	virtual void OnDvFramePacketIn(std::unique_ptr<CDvFramePacket> &, const CIp * = nullptr);
 
@@ -316,6 +321,7 @@ protected:
 	CWakeFd m_QueueWake;
 	std::mutex m_TextMutex;	// held alone
 	std::deque<SPrivateText> m_Texts;	// under m_TextMutex
+	std::deque<SGroupText> m_GroupTexts;	// the same
 
 	// thread
 	std::atomic<bool> keep_running;

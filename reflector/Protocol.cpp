@@ -79,13 +79,34 @@ bool CProtocol::PushText(const SPrivateText &text)
 	return true;
 }
 
+void CProtocol::SpreadGroupText(const SGroupText &text) const
+{
+	for (auto &p : g_Reflector.GetProtocols())
+	{
+		if (!p->TakesGroupTexts() || BlocksTarget(*p) || p->BlocksTarget(*this))
+			continue;
+		{
+			std::lock_guard<std::mutex> lock(p->m_TextMutex);
+			if (p->m_GroupTexts.size() >= kMaxTexts)
+				continue;
+			p->m_GroupTexts.push_back(text);
+		}
+		p->Wake();
+	}
+}
+
 void CProtocol::HandleTexts(void)
 {
 	std::deque<SPrivateText> texts;
+	std::deque<SGroupText> groupTexts;
 	{
 		std::lock_guard<std::mutex> lock(m_TextMutex);
 		texts.swap(m_Texts);
+		groupTexts.swap(m_GroupTexts);
 	}
+	for (const auto &text : groupTexts)
+		if (g_Private.CarriesMessages() && CarriesPrivate())
+			DeliverGroupText(text);
 	for (const auto &text : texts)
 	{
 		const bool there = g_Reflector.GetClients()->IsClient(text.route->target);

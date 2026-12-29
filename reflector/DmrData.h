@@ -30,7 +30,7 @@ enum class EDmrDataError
 	crc,			// a header or a block is damaged
 	tooLong,		// more than kDmrMaxData
 	manufacturer,	// a manufacturer's second header says how to read it: most often encrypted, but not always
-	unsupported		// to a talkgroup, or a packet format that is not read
+	unsupported		// to a talkgroup instead of a station or the other way round, or a packet format that is not read
 };
 
 struct SDmrBurst
@@ -43,6 +43,7 @@ struct SDmrMessage
 {
 	uint32_t src = 0, dst = 0;
 	uint8_t sap = 0;			// service access point: 3 UDP/IP with a compressed header, 4 IP, 10 short data
+	bool group = false;			// dst is a talkgroup: nobody responds
 	bool confirmed = false;		// confirmed data: its blocks are numbered, each with a CRC
 	bool wantsAck = false;		// the sender waits for a response
 	uint8_t ns = 0;				// confirmed: the packet number N(S), 0 to 7
@@ -64,6 +65,8 @@ struct SDmrMessage
 class CDmrDataAssembler
 {
 public:
+	// group: reads those to a talkgroup, else those to a station
+	explicit CDmrDataAssembler(bool group = false) : m_Group(group) {}
 	// true: this burst ended the message, see Error(). When the last block is lost no burst ends
 	// it: on a pause Error() is still incomplete, that is the end. A header begins a new message
 	// and replaces an incomplete one without a word: look at Error() and Get() before a header goes in
@@ -78,6 +81,7 @@ private:
 	bool End(EDmrDataError error);
 	bool Finish();
 
+	bool m_Group;
 	SDmrMessage m_Msg;
 	EDmrDataError m_Error = EDmrDataError::incomplete;
 	bool m_Collecting = false;

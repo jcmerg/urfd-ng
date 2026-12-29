@@ -616,6 +616,25 @@ SSlotOwner *CDmrmmdvmProtocol::SlotOwner(CClient &client, uint8_t slot) const
 	return static_cast<CDmrmmdvmClient &>(client).SlotOwner(slot);
 }
 
+// a text links no module: only one the hotspot has already
+char CDmrmmdvmProtocol::GroupTextModule(const CClient &client, uint8_t slot, uint32_t tg) const
+{
+	const auto &mmdvm = static_cast<const CDmrmmdvmClient &>(client);
+	if ( 4000 == tg )
+		return ' ';
+	char mod = DmrDstIdToModule(tg);
+	if ( ' ' == mod )
+		mod = SlotActiveModule(&mmdvm, slot);
+	return (' ' != mod && mmdvm.SlotOfModule(mod)) ? mod : ' ';
+}
+
+uint32_t CDmrmmdvmProtocol::GroupTextTG(const CClient &client, char module, uint8_t &slot) const
+{
+	const auto &mmdvm = static_cast<const CDmrmmdvmClient &>(client);
+	slot = mmdvm.SlotOfModule(module);
+	return slot ? GetClientTGForModule(&mmdvm, module, slot) : 0;
+}
+
 bool CDmrmmdvmProtocol::IsCommand(uint32_t dst) const
 {
 	return (dst >= 4000 && dst < 4027) || DmrDstIdToModule(dst) != ' ';
