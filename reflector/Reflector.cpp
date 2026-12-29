@@ -882,7 +882,7 @@ static ECodecType SourceCodec(EProtocol p, ECodecType packetCodec, const CProtoc
 		return ECodecType::p25;
 	case EProtocol::m17:
 		return ECodecType::c2_1600 == packetCodec ? ECodecType::c2_1600 : ECodecType::c2_3200;
-	case EProtocol::usrp: case EProtocol::service:	// a service's frames say service to tcd only
+	case EProtocol::usrp: case EProtocol::service:	// a service's frames say pcm to tcd only
 		return ECodecType::usrp;
 	case EProtocol::svx: case EProtocol::svxreflector:
 		return ECodecType::svx;

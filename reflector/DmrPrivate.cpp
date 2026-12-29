@@ -1467,7 +1467,10 @@ void CDmrPrivateProtocol::CheckAprs(void)
 		auto &r = m_AprsRadios[i];
 		const auto *old = FindExchange(r.client, r.slot, r.radio, r.station);
 		if ( old && old->IsActive() )
+		{
+			g_Reflector.GetAprs().NextMessage(this, r.radio, r.station, false);	// one that comes now waits for it
 			continue;
+		}
 		if ( const auto message = g_Reflector.GetAprs().NextMessage(this, r.radio, r.station, free[i]) )
 		{
 			SPrivateLog log { "Private message", "APRS", { r.station, "" }, { r.radio, "" } };

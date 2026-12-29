@@ -110,6 +110,7 @@ private:
 	{
 		uint16_t out = 0;	// its stream, 0 while there is none
 		CServicePacer pacer {};
+		ECodecType codec = ECodecType::pcm;	// usrp: a recording of FM, tcd takes its noise away
 	};
 	struct SCall
 	{
@@ -161,7 +162,7 @@ private:
 	void EndTalk(STalk &);
 	const char *SendDue(STalk &);
 	void SendAudio(void);
-	void StartAnnouncement(const Client &, const nlohmann::json &ref, char module);
+	void StartAnnouncement(const Client &, const nlohmann::json &ref, char module, bool analog);
 	Announcements::iterator EndAnnouncement(Announcements::iterator, const std::string &reason);
 	void HandleModulePacket(const CPacket &);
 	void SetModule(char module, bool talks);

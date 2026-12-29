@@ -46,7 +46,7 @@ CTranscoderPacket::CTranscoderPacket(const STCPacket &tcp) : tcpacket{}, not_sen
 		break;
 	case ECodecType::usrp:
 	case ECodecType::svx:
-	case ECodecType::service:
+	case ECodecType::pcm:
 		SetUSRPData(tcp.usrp);
 		break;
 	case ECodecType::c2_1600:

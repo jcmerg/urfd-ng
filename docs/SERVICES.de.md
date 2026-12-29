@@ -201,7 +201,7 @@ Gut zu wissen:
 Audio sieht in beiden Richtungen gleich aus: 8000 Abtastwerte in der Sekunde, 16 Bit, Little Endian,
 mono, in Stücken von 20 ms. Eine Binärnachricht hat 324 Byte: die Nummer des Anrufs (4 Byte, Little
 Endian), dann 160 Abtastwerte. tcd bringt es auf die Lautstärke der anderen Gespräche und lässt es
-sonst, wie es ist: ohne die Rauschunterdrückung für FM. Sein Monitor zeigt die Quelle als `Service`.
+sonst, wie es ist: ohne die Rauschunterdrückung für FM. Sein Monitor zeigt die Quelle als `PCM`.
 
 **Eine Station ruft an.** `call_start` kommt, wenn sie schon spricht, dann ihr Audio, dann `talk_end`,
 wenn sie die Taste loslässt:
@@ -302,6 +302,8 @@ Nummer aus `announce_state`.
   Antwort auf `announce_start` `"state": "busy"`.
 - **Lücken lassen.** In einen Durchgang kann keine Station hinein. Einen langen Rundspruch in Stücken
   senden und weitermachen, wenn das Modul wieder frei ist. So arbeitet `bulletin.py`.
+- **Ein FM-Mitschnitt** mit Rauschen in den Pausen: `"analog": true` in `announce_start`. tcd behandelt
+  ihn dann wie SvxLink und USRP, mit Rauschunterdrückung, und sein Monitor zeigt `USRP`.
 - Je Dienst eine Durchsage zur Zeit.
 - `[Modules] MaxTx` gilt für sie wie für eine Station.
 - `ended` hat einen `reason`, wenn das Programm sie nicht selbst beendet hat: `maxtx`, `no audio`

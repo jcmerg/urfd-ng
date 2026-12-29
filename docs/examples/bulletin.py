@@ -17,8 +17,8 @@ Then, for each Sunday at 19:00 (needs ffmpeg):
 
 A file that was already transmitted is left out: --state keeps the checksum of the last one. With
 --ask 1234567 that station first gets a text and the bulletin starts only when it answers START;
-STOP ends it, also in the middle. A MaxTx of the module has to be longer than a piece. The operator
-ends it with Stop on the admin page.
+STOP ends it, also in the middle. --analog is for a recording of FM, with noise in its pauses. A
+MaxTx of the module has to be longer than a piece. The operator ends it with Stop on the admin page.
 """
 import argparse
 import datetime
@@ -115,7 +115,7 @@ class Bulletin(Service):
         if self.left and self.free and self.on_air is None and not self.asked:
             with open(self.args.state, "w") as f:
                 f.write(self.digest + "\n")
-            self.on_air = self.announce(self.args.module, self.left[0])
+            self.on_air = self.announce(self.args.module, self.left[0], self.args.analog)
 
     def finish(self, how):
         print(f"bulletin: {how}", flush=True)
@@ -172,6 +172,7 @@ if __name__ == "__main__":
     p.add_argument("--day", type=lambda s: DAYS.index(s.lower()), help="mon, tue, ... sun")
     p.add_argument("--time", type=datetime.time.fromisoformat, help="HH:MM of this computer's clock")
     p.add_argument("--piece", type=int, default=150, help="seconds, at most (150)")
+    p.add_argument("--analog", action="store_true", help="the file is a recording of FM: tcd takes its noise away")
     p.add_argument("--ask", type=int, metavar="ID", help="the DMR ID of the station that has to answer START")
     p.add_argument("--wait", type=float, default=15, help="minutes to wait for it (15)")
     p.add_argument("--any-login", action="store_true", help="take its answer also when its hotspot has no password of its own")

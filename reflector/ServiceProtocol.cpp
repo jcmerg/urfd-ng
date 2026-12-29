@@ -340,7 +340,7 @@ void CServiceProtocol::OnAnnounce(const SService &service, uint32_t login, const
 	if (module.size() != 1 || std::string::npos == service.modules.find(module))
 		g_Services.Send(login, ServiceError(ref, "module: one of this service's Modules"));
 	else
-		Do([this, client, ref, m = module[0]] { StartAnnouncement(client, ref, m); });
+		Do([this, client, ref, m = module[0], analog = message.value("analog", false)] { StartAnnouncement(client, ref, m, analog); });
 }
 
 void CServiceProtocol::OnAudio(const SService &service, uint32_t, uint32_t number, const int16_t *pcm)
@@ -533,7 +533,7 @@ void CServiceProtocol::EndTalk(STalk &talk)
 	if (it != m_Streams.end())
 	{
 		const int16_t silence[kServiceSamples] = {};
-		auto frame = std::unique_ptr<CPacket>(new CDvFramePacket(silence, talk.out, true, ECodecType::service));
+		auto frame = std::unique_ptr<CPacket>(new CDvFramePacket(silence, talk.out, true, talk.codec));
 		frame->SetPacketModule(it->second->GetModule());
 		it->second->Push(std::move(frame));
 	}
@@ -555,7 +555,7 @@ const char *CServiceProtocol::SendDue(STalk &talk)
 	auto next = talk.pacer.Next(now, pcm);
 	for ( ; CServicePacer::ENext::frame == next; next = talk.pacer.Next(now, pcm))
 	{
-		auto frame = std::unique_ptr<CPacket>(new CDvFramePacket(pcm.data(), talk.out, false, ECodecType::service));
+		auto frame = std::unique_ptr<CPacket>(new CDvFramePacket(pcm.data(), talk.out, false, talk.codec));
 		frame->SetPacketModule(it->second->GetModule());
 		it->second->Push(std::move(frame));
 	}
@@ -683,7 +683,7 @@ void CServiceProtocol::StopService(const std::string &id)
 ////////////////////////////////////////////////////////////////////////////////////////
 // modules: this protocol's thread
 
-void CServiceProtocol::StartAnnouncement(const Client &client, const nlohmann::json &ref, char module)
+void CServiceProtocol::StartAnnouncement(const Client &client, const nlohmann::json &ref, char module, bool analog)
 {
 	const auto &service = client->GetService();
 	const auto answer = [&](const char *state) {
@@ -735,6 +735,7 @@ void CServiceProtocol::StartAnnouncement(const Client &client, const nlohmann::j
 	const uint32_t number = ++m_LastCall;
 	auto &talk = m_Announcements.emplace(number, SAnnouncement { number, client, module }).first->second.talk;
 	talk.out = streamId;
+	talk.codec = analog ? ECodecType::usrp : ECodecType::pcm;
 	talk.pacer.Start(CServicePacer::Clock::now());
 	auto m = answer("up");
 	m["call"] = number;

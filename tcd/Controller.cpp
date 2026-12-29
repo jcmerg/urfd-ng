@@ -1740,8 +1740,8 @@ void CController::StageIn(std::shared_ptr<CTranscoderPacket> packet)
 	case ECodecType::svx:
 		PcmToAudio(packet, "svx", true);
 		break;
-	case ECodecType::service:
-		PcmToAudio(packet, "service", false);
+	case ECodecType::pcm:
+		PcmToAudio(packet, "pcm", false);
 		break;
 	case ECodecType::c2_1600:
 	case ECodecType::c2_3200:
@@ -3532,7 +3532,7 @@ void CController::AudiotoUSRP(std::shared_ptr<CTranscoderPacket> packet)
 }
 
 // PCM (in the USRP frame): USRP and SVX are analog, noise suppression and the analog AGC;
-// a service's audio is clean, the digital AGC
+// pcm is clean, the digital AGC
 void CController::PcmToAudio(std::shared_ptr<CTranscoderPacket> packet, const char *label, bool analog)
 {
 	int16_t tmp[160];
@@ -3889,8 +3889,8 @@ void CController::Dump(const std::shared_ptr<CTranscoderPacket> p, const std::st
 		line << "*";
 	if (ECodecType::svx == in)
 		line << "(svx)";
-	if (ECodecType::service == in)
-		line << "(service)";
+	if (ECodecType::pcm == in)
+		line << "(pcm)";
 	if (p->IsSecond())
 		line << " IsSecond";
 	if (p->IsLast())

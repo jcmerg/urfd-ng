@@ -197,7 +197,7 @@ Good to know:
 Audio is the same in both directions: 8000 samples a second, 16 bit, little endian, mono, in pieces
 of 20 ms. One binary message has 324 bytes: the number of the call (4 bytes, little endian), then
 160 samples. tcd brings it to the level of the other calls and leaves the rest as it is: no noise
-suppression as for FM. Its monitor shows the source as `Service`.
+suppression as for FM. Its monitor shows the source as `PCM`.
 
 **A station calls you.** `call_start` comes when it talks already, then its audio, then `talk_end`
 when it releases the key:
@@ -295,6 +295,8 @@ number from `announce_state`.
   `announce_start` is `"state": "busy"`.
 - **Leave gaps.** A station cannot break into a transmission. Send a long bulletin in pieces, and go
   on when the module is free again. `bulletin.py` does it that way.
+- **A recording of FM** with noise in its pauses: `"analog": true` in `announce_start`. tcd then
+  treats it like SvxLink and USRP, with noise suppression, and its monitor shows `USRP`.
 - One announcement at a time for each service.
 - `[Modules] MaxTx` counts for it as for a station.
 - `ended` has a `reason` when you did not end it yourself: `maxtx`, `no audio` (2 seconds without),

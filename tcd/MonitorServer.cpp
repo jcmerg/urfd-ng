@@ -102,7 +102,7 @@ void CMonitorServer::Stop()
 // HTTP + WebSocket thread (libwebsockets)
 
 static const char *s_codec_names[] = {
-	"none", "D-Star", "DMR/YSF", "Codec2 1600", "Codec2 3200", "IMBE (P25, YSF VW)", "USRP", "SVX", "Service"
+	"none", "D-Star", "DMR/YSF", "Codec2 1600", "Codec2 3200", "IMBE (P25, YSF VW)", "USRP", "SVX", "PCM"
 };
 
 static const char *codec_name(uint8_t c)
