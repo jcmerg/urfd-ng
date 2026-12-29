@@ -470,7 +470,7 @@ def test_login_page():
             others = [n["id"] for n in nodes("M17", "DL1KKK")]
             assert others and ask(ws, "link_allow", ticket=ticket, link=others[0])["status"] == "error"
             r = ask(ws, "link_allow", ticket=ticket, link=link)
-            assert r["links"][0]["proven"] and 0 < r["links"][0]["until"] - time.time() <= 2 * 86400, r
+            assert r["links"][0]["proven"] and not r["links"][0]["login"] and 0 < r["links"][0]["until"] - time.time() <= 2 * 86400, r
             res["allowed"] = heard(lambda: mine.send_pcm(pcm), listener)
             res["foreign"] = heard(lambda: foreign.send_pcm(pcm), listener)
             # the ticket on another connection, as after a reload of the page

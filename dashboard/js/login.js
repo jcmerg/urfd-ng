@@ -24,7 +24,8 @@ function row(l) {
     if (l.until) {
         state = 'Allowed until ' + h(date(l.until));
         button = '<button class="btn small" type="button" data-link="' + (l.id | 0) + '" data-cmd="link_end">Take back</button>';
-    } else if (l.proven) state = 'Logged in with a password';
+    } else if (l.login) state = 'Logged in with a password';
+    else if (l.proven) state = 'Allowed, another device of yours is logged in';
     else if (!l.possible) state = '<span class="muted">Not possible for this link</span>';
     else {
         state = 'Not allowed yet';
