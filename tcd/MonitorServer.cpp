@@ -160,6 +160,7 @@ std::string CMonitorServer::BuildStatsJson()
 		js << "\"" << jlabel(mod) << "\":{"
 		   << "\"private\":" << (priv ? "true" : "false")
 		   << ",\"codec_in\":\"" << codec_name(m.codec_in.load(std::memory_order_relaxed)) << "\""
+		   << ",\"codec_out\":\"" << codec_name(m.codec_out.load(std::memory_order_relaxed)) << "\""
 		   << ",\"last_codec\":\"" << codec_name(m.last_codec.load(std::memory_order_relaxed)) << "\""
 		   << ",\"stream_id\":" << (priv ? 0 : m.stream_id.load(std::memory_order_relaxed))
 		   << ",\"rms_in\":" << m.rms_in.load(std::memory_order_relaxed)

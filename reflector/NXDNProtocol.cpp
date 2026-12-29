@@ -306,6 +306,14 @@ void CNXDNProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header,
 			// update client's linked module to match RAN (like YSF DG-ID)
 			if (client->GetReflectorModule() != m)
 			{
+				const auto may = g_Access.MayListen(client->GetCallsign(), EProtocol::nxdn, m, Ip);
+				if (CAccess::EAnswer::yes != may)
+				{
+					if (CAccess::IsUndecided(may))
+						client->DropStream(Header->GetStreamId());
+					g_Reflector.ReleaseClients();
+					return;
+				}
 				std::cout << "NXDN: RAN module switch for " << client->GetCallsign()
 				          << " from " << client->GetReflectorModule() << " to " << m << std::endl;
 				client->SetReflectorModule(m);
@@ -322,7 +330,7 @@ void CNXDNProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header,
 		g_Reflector.ReleaseClients();
 
 		// update last heard
-		if ( g_Reflector.IsValidModule(rpt2.GetCSModule()) && (stream || g_Reflector.ShowsHeard(rpt2.GetCSModule(), client)) )
+		if ( g_Reflector.IsValidModule(rpt2.GetCSModule()) && (stream || g_Reflector.ShowsHeard(rpt2.GetCSModule(), client, my)) )
 		{
 			g_Reflector.GetUsers()->Hearing(my, rpt1, rpt2, "NXDN");
 			g_Reflector.ReleaseUsers();

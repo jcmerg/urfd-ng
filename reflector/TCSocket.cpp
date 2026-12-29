@@ -590,7 +590,7 @@ void CTCServer::KeepVersion(size_t pos, uint32_t ver)
 	line << " (first on module '" << ModuleLabel(m_Modules[pos]) << "')";
 	if (ver != own)
 		line << ", this urfd is " << URFD_VERSION_MAJOR << '.' << URFD_VERSION_MINOR << '.' << URFD_VERSION_REVISION
-		     << ": transcoding works, but use the same release for both (what a newer side adds needs the other one too)";
+		     << ": use the same release for both, else codecs may be missing or silent";
 	line << '\n';
 	std::cout << line.str() << std::flush;
 }

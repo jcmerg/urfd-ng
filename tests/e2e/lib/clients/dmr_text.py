@@ -2,7 +2,8 @@
 
 Written from the formats, not from urfd's encoder: confirmed data, its CRC-9 and the responses
 from ETSI TS 102 361-1 (8.2.2, B.3.10), the text on UDP port 5016 from TS 102 361-3 (5.7.1),
-Motorola's text message service (UDP port 4007) as captures of it show.
+Motorola's text message service (UDP port 4007) as captures of it show, Hytera's HDAP as the
+OK-DMR project describes it.
 """
 import struct
 import time
@@ -11,6 +12,7 @@ from clients.dmr import (DT_CSBK, DT_DATA_HEADER, DT_RATE_34, _INTERLEAVE, _POIN
                          crc_ccitt, crc_message, csbk, from_bits, int_bits, parse_data_burst, slot_burst, to_bits, trellis_encode)
 
 PORT_TMS, PORT_TEXT = 4007, 5016
+PORT_LOCATION, PORT_REGISTRATION = 4001, 4005     # LRRP and ARS, Motorola's
 ACK, NACK_CRC, NACK_FINAL = 0x08, 0x48, 0x60     # class, type and status of a response, without N(S)
 
 
@@ -51,15 +53,15 @@ def response(src, dst, code, ns, sap=4, preambles=16):
     return ahead(src, dst, preambles, 1) + [control_burst(head, DT_DATA_HEADER)]
 
 
-def udp(src, dst, port, payload):
-    """IP and UDP headers of a radio's packet, the addresses 12.x.x.x"""
+def udp(src, dst, port, payload, sport=None, net=12, snet=None):
+    """IP and UDP headers of a radio's packet, the addresses 12.x.x.x (Hytera: 10.x.x.x; snet: the source's)"""
     def total(data):
         s = sum(struct.unpack(f">{(len(data) + 1) // 2}H", data + bytes(len(data) % 2)))
         while s >> 16:
             s = (s & 0xFFFF) + (s >> 16)
         return s ^ 0xFFFF
-    a, b = struct.pack(">I", 12 << 24 | src), struct.pack(">I", 12 << 24 | dst)
-    head = struct.pack(">HHHH", port, port, 8 + len(payload), 0)
+    a, b = struct.pack(">I", (snet or net) << 24 | src), struct.pack(">I", net << 24 | dst)
+    head = struct.pack(">HHHH", sport or port, port, 8 + len(payload), 0)
     check = total(a + b + struct.pack(">HH", 17, 8 + len(payload)) + head + payload) or 0xFFFF
     ip = struct.pack(">BBHHHBBH", 0x45, 0, 28 + len(payload), 1, 0, 64, 17, 0) + a + b
     return ip[:10] + struct.pack(">H", total(ip)) + ip[12:] + head[:6] + struct.pack(">H", check) + payload
@@ -76,12 +78,27 @@ def tms_ack(number):
     return struct.pack(">H", len(body)) + body
 
 
+def hdap(opcode, src, dst, request, payload):
+    """Hytera's, an acknowledgement wanted"""
+    body = bytes([0x80, opcode]) + struct.pack(">HIII", 12 + len(payload), request, 10 << 24 | dst, 10 << 24 | src) + payload
+    return b"\x09" + body + bytes([((sum(body) & 0xFF ^ 0xFF) + 0x33) & 0xFF, 3])
+
+
+# a text of the OK-DMR project
+assert hdap(0xA1, 222222, 111111, 1, "OLIVER TEST".encode("utf-16-le")).hex()[-6:] == "007a03"
+
+
 def motorola(src, dst, text, number=1, ns=0, **kw):
     return confirmed(src, dst, udp(src, dst, PORT_TMS, tms(text, number)), ns, **kw)
 
 
 def standard(src, dst, text, ns=0, **kw):
     return confirmed(src, dst, udp(src, dst, PORT_TEXT, text.encode("utf-16-be")), ns, **kw)
+
+
+def hytera(src, dst, text, number=1, ns=0, ports=(4100, 4200), **kw):
+    """ports: from and to"""
+    return confirmed(src, dst, udp(src, dst, ports[1], hdap(0xA1, src, dst, number, text.encode("utf-16-le")), ports[0], net=10), ns, **kw)
 
 
 # ------------------------------------------------------------------ what the radio gets
@@ -109,8 +126,8 @@ def control(burst, mask):
 
 def read_packet(got):
     """One packet of MMDVMClient.data_packets as a dict: begin and end (when its bursts came), gaps
-    between them, preambles, src, dst, sap, and either response and ns, or ns, port and data with
-    text, number and tms_ack where it is one. None: not all of it is there yet."""
+    between them, preambles, src, dst, sap, and either response and ns, or ns, port, sport and data with
+    text, number and tms_ack or hdap_ack where it is one. None: not all of it is there yet."""
     p = {"begin": got[0]["t"], "end": got[-1]["t"], "gaps": [b["t"] - a["t"] for a, b in zip(got, got[1:])], "preambles": 0}
     assert [g["seq"] for g in got] == list(range(len(got))), got
     head = [i for i, g in enumerate(got) if g["dt"] == DT_DATA_HEADER]
@@ -141,12 +158,23 @@ def read_packet(got):
     assert crc_message(data[:-4]) == data[-4:]
     pad = (h[0] & 0x10) | (h[1] & 0x0F)
     data = data[:len(data) - 4 - pad]
-    p.update(ns=h[9] >> 4, port=int.from_bytes(data[22:24], "big"), data=data)
+    p.update(ns=h[9] >> 4, sport=int.from_bytes(data[20:22], "big"), port=int.from_bytes(data[22:24], "big"), data=data)
     # as ours but for the identification and with it the header's checksum
-    ours = udp(p["src"], p["dst"], p["port"], data[28:])
-    assert ours[:4] + ours[6:10] + ours[12:] == data[:4] + data[6:10] + data[12:], data.hex()
     user = data[28:]
-    if p["port"] == PORT_TEXT:
+    is_hdap = user[:1] == b"\x09" and p["port"] != PORT_LOCATION
+    ours = udp(p["src"], p["dst"], p["port"], user, p["sport"], net=10 if is_hdap else 12,
+               snet=13 if p["port"] in (PORT_LOCATION, PORT_REGISTRATION) else None)
+    assert ours[:4] + ours[6:10] + ours[12:] == data[:4] + data[6:10] + data[12:], data.hex()
+    if is_hdap:
+        p["number"] = int.from_bytes(user[5:9], "big")
+        assert user == hdap(user[2], p["src"], p["dst"], p["number"], user[17:-2]), user.hex()
+        if user[2] == 0xA2:
+            assert user[17:-2] == b"\0", user.hex()
+            p["hdap_ack"] = True
+        else:
+            assert user[2] == 0xA1, user.hex()
+            p["text"] = user[17:-2].decode("utf-16-le")
+    elif p["port"] == PORT_TEXT:
         p["text"] = user.decode("utf-16-be")
     elif p["port"] == PORT_TMS:
         assert int.from_bytes(user[:2], "big") == len(user) - 2 and user[3] == 0
@@ -162,8 +190,9 @@ def read_packet(got):
 class Radio:
     """The radio at a hotspot: its texts to one station, and what comes back from that."""
 
-    def __init__(self, hotspot, station, slot=2):
-        self.hotspot, self.me, self.station, self.slot = hotspot, hotspot.dmrid, station, slot
+    def __init__(self, hotspot, station, slot=2, me=None):
+        """me: the radio's ID, unless it is the hotspot's"""
+        self.hotspot, self.me, self.station, self.slot = hotspot, me or hotspot.dmrid, station, slot
         self.ns = 0
         self.seen = 0       # packets that wait() has given
 
@@ -187,7 +216,7 @@ class Radio:
         return None
 
     def send(self, bursts):
-        self.hotspot.send_data(self.station, bursts, slot=self.slot)
+        self.hotspot.send_data(self.station, bursts, slot=self.slot, src=self.me)
 
     def write(self, text, fmt=motorola, **kw):
         """a text, each a new packet"""

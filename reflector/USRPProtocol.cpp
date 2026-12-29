@@ -287,7 +287,7 @@ void CUSRPProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header,
 		g_Reflector.ReleaseClients();
 
 		// update last heard
-		if ( stream || g_Reflector.ShowsHeard(rpt2.GetCSModule(), client) )
+		if ( stream || g_Reflector.ShowsHeard(rpt2.GetCSModule(), client, my) )
 		{
 			g_Reflector.GetUsers()->Hearing(my, rpt1, rpt2, "USRP");
 			g_Reflector.ReleaseUsers();

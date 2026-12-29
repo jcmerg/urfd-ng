@@ -70,15 +70,38 @@ std::vector<uint32_t> CStationTable::HeardIds(uint32_t client, PrivateClock::tim
 	return ids;
 }
 
-void CStationTable::Wrote(uint32_t dmrid, EDmrTextFormat format, PrivateClock::time_point now)
+void CStationTable::SetFormat(uint32_t dmrid, const SDmrFormat &format, bool wrote)
 {
-	m_Format[dmrid] = SFormat{format, now};
+	m_Format[dmrid] = SFormat{format, wrote, m_FormatOrder++};
+	if (m_Format.size() > kMaxFormats)
+		m_Format.erase(std::min_element(m_Format.begin(), m_Format.end(), [](const auto &a, const auto &b) { return a.second.order < b.second.order; }));
 }
 
-EDmrTextFormat CStationTable::TextFormat(uint32_t dmrid, PrivateClock::time_point now) const
+void CStationTable::Wrote(uint32_t dmrid, const SDmrFormat &format)
+{
+	SetFormat(dmrid, format, true);
+}
+
+void CStationTable::Registered(uint32_t dmrid)
 {
 	const auto it = m_Format.find(dmrid);
-	return it != m_Format.end() && Valid(it->second, now) ? it->second.format : EDmrTextFormat::unknown;
+	if (it == m_Format.end() || !it->second.wrote)
+		SetFormat(dmrid, EDmrTextFormat::motorola, false);
+}
+
+SDmrFormat CStationTable::TextFormat(uint32_t dmrid) const
+{
+	if (const auto set = m_SetFormat.find(dmrid); set != m_SetFormat.end())
+		return set->second;
+	const auto it = m_Format.find(dmrid);
+	return it != m_Format.end() ? it->second.format : SDmrFormat();
+}
+
+void CStationTable::Forget(void)
+{
+	m_Location.clear();
+	m_Conversation.clear();
+	m_Channel.clear();
 }
 
 void CStationTable::ClientGone(uint32_t client)
@@ -87,6 +110,8 @@ void CStationTable::ClientGone(uint32_t client)
 		it = (it->second.place.client == client) ? m_Location.erase(it) : std::next(it);
 	for (auto it = m_Conversation.begin(); it != m_Conversation.end();)
 		it = (it->second.clients[0] == client || it->second.clients[1] == client) ? m_Conversation.erase(it) : std::next(it);
+	for (auto it = m_Channel.begin(); it != m_Channel.end();)
+		it = (it->second.clients[0] == client || it->second.clients[1] == client) ? m_Channel.erase(it) : std::next(it);
 }
 
 void CStationTable::Purge(PrivateClock::time_point now)
@@ -95,20 +120,46 @@ void CStationTable::Purge(PrivateClock::time_point now)
 		it = Valid(it->second, now) ? std::next(it) : m_Location.erase(it);
 	for (auto it = m_Conversation.begin(); it != m_Conversation.end();)
 		it = Valid(it->second, now) ? std::next(it) : m_Conversation.erase(it);
-	for (auto it = m_Format.begin(); it != m_Format.end();)
-		it = Valid(it->second, now) ? std::next(it) : m_Format.erase(it);
+	for (auto it = m_Channel.begin(); it != m_Channel.end();)
+		it = Valid(it->second, now) ? std::next(it) : m_Channel.erase(it);
 }
 
-int PickPrivateStream(const std::vector<SPoolEntry> &pool, bool sameCodec, PrivateClock::time_point now)
+void CStationTable::KeepChannel(uint64_t pair, int channel, const SStationPlace &a, const SStationPlace &b, PrivateClock::time_point now)
+{
+	const auto it = m_Channel.find(pair);
+	if (it != m_Channel.end() && Valid(it->second, now))
+		it->second = SChannel{it->second.channel, { a.client, b.client }, now};
+	else if (channel >= 0 && m_ReplyTimeout.count())
+		m_Channel[pair] = SChannel{channel, { a.client, b.client }, now};
+}
+
+int CStationTable::Channel(uint64_t pair, PrivateClock::time_point now) const
+{
+	const auto it = m_Channel.find(pair);
+	return it != m_Channel.end() && Valid(it->second, now) ? it->second.channel : -1;
+}
+
+bool CStationTable::IsKept(int channel, PrivateClock::time_point now) const
+{
+	return std::any_of(m_Channel.begin(), m_Channel.end(), [&](const auto &c) { return c.second.channel == channel && Valid(c.second, now); });
+}
+
+int PickPrivateStream(const std::vector<SPoolEntry> &pool, bool sameCodec, int own)
 {
 	int best = -1;
-	for (int i = 0; i < int(pool.size()); i++)
+	const auto better = [&](int i)
 	{
-		const auto &e = pool[i];
-		if (!e.IsFree(now) || (!e.transcoder && !sameCodec))
-			continue;
-		if (best < 0 || (e.transcoder != pool[best].transcoder ? e.transcoder : e.closed < pool[best].closed))
+		const auto &e = pool[i], &b = pool[best];
+		if (e.transcoder != b.transcoder)
+			return e.transcoder;
+		if (own == i || own == best)
+			return own == i;
+		if (e.kept != b.kept)
+			return b.kept;
+		return e.kept && e.closed < b.closed;
+	};
+	for (int i = 0; i < int(pool.size()); i++)
+		if (!pool[i].open && (pool[i].transcoder || sameCodec) && (best < 0 || better(i)))
 			best = i;
-	}
 	return best;
 }

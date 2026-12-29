@@ -28,7 +28,7 @@ import floors
 from base import Admin, env_host, last_heard_list
 from clients.dmr import (DT_CSBK, MMDVMClient, control_burst, csbk, data_burst, data_message, data_response, encode_pcm,
                          load_dmrid, SYNC_MS_DATA)
-from clients.dmr_text import NACK_CRC, NACK_FINAL, Radio, confirmed, motorola, response, standard, tms, tms_ack, udp
+from clients.dmr_text import NACK_CRC, NACK_FINAL, Radio, confirmed, hdap, hytera, motorola, response, standard, tms, tms_ack, udp
 from clients.m17 import M17Client, crc16, encode_callsign
 from reload import Reload
 from test_ambe import api, stick, Module
@@ -38,6 +38,8 @@ OUT = "/e2e/out/results/private"
 RELOAD = Reload(os.environ.get("PRIVATE_CTL", ""))
 ALICE, BOB, CAROL, DAVE = 1234001, 1234002, 1234003, 1234004
 GRACE, HEIDI, MIKE = 1234007, 1234008, 1234013      # by M17
+FRANK, IVAN, JUDY, KEN, LENA = 1234006, 1234009, 1234010, 1234011, 1234012   # radios of the tests on formats alone; Ivan never writes
+NOBODY = 1234567
 CALLSIGNS = {i: cs for i, (cs, _) in load_dmrid().items()}
 DL1AAA, DL1BBB, DL1GGG, DL1HHH, DL1MMM = (CALLSIGNS[i] for i in (ALICE, BOB, GRACE, HEIDI, MIKE))
 TEXT = "SECRETTEXT7"      # of the messages
@@ -289,6 +291,18 @@ def assert_private(air, parties, private=None, group=(), talked=()):
 
 # ------------------------------------------------------------------ the call
 
+def assert_coded(want, module=r"P\d+", timeout=5.0):
+    """the codecs tcd-a's line (StreamLog) names for the last stream on the module: in and out, no other"""
+    end = time.monotonic() + timeout
+    while True:
+        lines = [line for line in RELOAD.ask("logs tcd-a-1").splitlines() if re.search(rf"Stream 0x\w+ module {module}: ", line)]
+        got = [" ".join(part.split()[:2]) for part in lines[-1].split("; ")[1:]] if lines else []
+        if sorted(got) == sorted(want):
+            return
+        assert time.monotonic() < end, (want, lines[-3:])
+        time.sleep(0.3)
+
+
 def test_dmr_to_dmr():
     with Air("dmr_to_dmr") as air:
         pcm = speech(8)
@@ -307,7 +321,8 @@ def test_dmr_to_dmr():
         assert m["talker_alias"] == "DL1AAA Alice" and m["talker_alias_complete"], m
         started, ended = air.private_log()
         stations = r"Private call P\d MMDVM -> MMDVM from DL1AAA \(1234001\) to DL1BBB \(1234002\) "
-        assert re.search(stations + "started, transcoded$", started) and re.search(stations + r"ended after \d+ s$", ended), air.private_log()
+        assert re.search(stations + "started, through tcd, level only$", started) and re.search(stations + r"ended after \d+ s$", ended), air.private_log()
+        assert_coded(["DMR in"])
         private = audio.quality(pcm, air.pcm(air.bob), "private")
 
         # the same on module A
@@ -317,6 +332,7 @@ def test_dmr_to_dmr():
         air.quiet(air.bob)
         group = audio.quality(pcm, air.pcm(air.bob), "module")
         assert terminators(air.bob) == 1
+        assert_coded(["DMR in", "D-Star out", "P25 out", "M17 out"], "A")
         assert [s.ended for s in air.heard(air.m17)] == [True], air.caps[air.m17].summary()
         floor = audio.quality(pcm, audio.decode("dmr", encode_pcm(pcm)))["pesq"] - floors.get("dmr_loopback_margin")
         assert private["pesq"] >= floor, (private, floor)
@@ -746,8 +762,36 @@ def test_dmr_message():
         air.quiet()
         assert_private(air, (ALICE, BOB))
         assert_silent(air, air.bob)
-        assert_message_log(air, *[(ALICE, BOB, ", 5 blocks, delivered")] * 3)
+        assert_message_log(air, *[(ALICE, BOB, ", data, 5 blocks, delivered")] * 3)
         assert "MMDVM -> MMDVM" in message_log(air)[0]
+
+
+def test_dmr_message_kinds():
+    """The log says what a message is as far as urfd knows it, and nothing of what is in it."""
+    def compressed(port_id, payload):
+        """behind the compressed header of a Motorola radio, both ports by their id"""
+        return confirmed(ALICE, BOB, bytes([0x12, 0x34, 1, port_id, port_id]) + payload, sap=3)
+
+    place = bytes.fromhex("0d0e22047fffffff69") + b"PLACE-01"
+    text = motorola(ALICE, BOB, TEXT)
+    torn = [(dt, bytes(b ^ 0xFF for b in burst[:10]) + burst[10:]) if i == 18 else (dt, burst) for i, (dt, burst) in enumerate(text)]
+    with Air("dmr_message_kinds") as air:
+        ends = []
+        for kind, sent in (("text", text), ("text", standard(ALICE, BOB, TEXT)),
+                           ("position", compressed(0x5F, place)), ("position", confirmed(ALICE, BOB, udp(ALICE, BOB, 4001, place))),
+                           ("registration", compressed(0x61, bytes.fromhex("000cf02007") + str(ALICE).encode() + bytes(2))),
+                           ("response", confirmed(ALICE, BOB, udp(ALICE, BOB, 4007, tms_ack(1)))),
+                           ("data", compressed(0x62, bytes(4))), ("damaged", torn), ("damaged", text[:-1])):
+            air.bob.raw_rx = []
+            air.alice.send_data(BOB, sent)
+            time.sleep(HOLD)
+            assert_message(air.bob, ALICE, BOB, sent)
+            n = len(sent) - 17
+            ends.append((ALICE, BOB, f", {kind}, {n} block{'s' * (n > 1)}, delivered"))
+        assert_private(air, (ALICE, BOB))
+        assert_silent(air, air.bob)
+        assert_message_log(air, *ends)
+        assert not [line for line in air.log() if "PLACE" in line or place[-8:].hex() in line.lower()]
 
 
 def test_dmr_message_slot():
@@ -760,7 +804,7 @@ def test_dmr_message_slot():
         air.alice.send_data(BOB, sent)
         time.sleep(HOLD)
         assert_message(air.bob, ALICE, BOB, sent, slot=1)
-        assert_message_log(air, (ALICE, BOB, ", 4 blocks, delivered"))
+        assert_message_log(air, (ALICE, BOB, ", data, 4 blocks, delivered"))
 
 
 def test_dmr_message_repeated():
@@ -770,7 +814,7 @@ def test_dmr_message_repeated():
         air.alice.send_data(BOB, sent * 2)
         time.sleep(HOLD)
         assert [(p["dt"], p["burst"]) for p in air.bob.data_packets()] == (sent[:1] + sent[3:]) * 2
-        assert_message_log(air, (ALICE, BOB, ", 8 blocks, delivered"))
+        assert_message_log(air, (ALICE, BOB, ", data, 8 blocks, delivered"))
 
 
 def test_dmr_message_reply():
@@ -787,14 +831,14 @@ def test_dmr_message_reply():
         time.sleep(0.3)
         assert_message(air.bob, ALICE, BOB, sent + sent[-2:])
         time.sleep(HOLD)
-        assert_message_log(air, (ALICE, BOB, ", 6 blocks, delivered"))
+        assert_message_log(air, (ALICE, BOB, ", data, 6 blocks, delivered"))
         air.alice.raw_rx = []
         air.bob.send_data(ALICE, answer)
         time.sleep(HOLD)
         assert_message(air.alice, BOB, ALICE, answer)
         assert_private(air, (ALICE, BOB))
         assert_silent(air, air.alice, air.bob)
-        assert_message_log(air, (ALICE, BOB, ", 6 blocks, delivered"), (BOB, ALICE, ", 3 blocks, delivered"))
+        assert_message_log(air, (ALICE, BOB, ", data, 6 blocks, delivered"), (BOB, ALICE, ", data, 3 blocks, delivered"))
 
 
 def test_dmr_message_reply_dropped():
@@ -804,7 +848,7 @@ def test_dmr_message_reply_dropped():
         time.sleep(HOLD)
         assert_private(air, (ALICE, DAVE))
         assert_silent(air)
-        assert_message_log(air, *[(ALICE, DAVE, " dropped: not reachable")] * 2)
+        assert_message_log(air, *[(ALICE, DAVE, ", response, dropped: not reachable")] * 2)
 
 
 def test_dmr_message_stream_ids():
@@ -816,7 +860,7 @@ def test_dmr_message_stream_ids():
         assert_message(air.bob, ALICE, BOB, sent)
         assert_private(air, (ALICE, BOB))
         assert_silent(air, air.bob)
-        assert_message_log(air, (ALICE, BOB, ", 6 blocks, delivered"))
+        assert_message_log(air, (ALICE, BOB, ", data, 6 blocks, delivered"))
 
 
 def test_dmr_message_busy():
@@ -875,7 +919,7 @@ def test_dmr_message_two():
         assert_message(air.bob, ALICE, BOB, first)
         assert_silent(air, air.bob)
         assert_private(air, (ALICE, BOB, CAROL))
-        assert_message_log(air, (CAROL, BOB, " dropped: busy"), (ALICE, BOB, ", 20 blocks, delivered"))
+        assert_message_log(air, (CAROL, BOB, " dropped: busy"), (ALICE, BOB, ", data, 20 blocks, delivered"))
 
 
 def test_dmr_message_target_talks():
@@ -891,7 +935,7 @@ def test_dmr_message_target_talks():
         assert 5 <= len(got) <= 15 and got == carried(first)[:len(got)], len(got)
         assert_message(air.carol, BOB, CAROL, other)
         assert_private(air, (ALICE, BOB, CAROL))
-        assert_message_log(air, (ALICE, BOB, " dropped: the called station talks itself"), (BOB, CAROL, ", 4 blocks, delivered"))
+        assert_message_log(air, (ALICE, BOB, " dropped: the called station talks itself"), (BOB, CAROL, ", data, 4 blocks, delivered"))
 
 
 def test_dmr_message_target_gone():
@@ -979,6 +1023,229 @@ def assert_paced(p):
     assert p["end"] - p["begin"] >= 0.06 * len(p["gaps"]) - 0.015 and min(p["gaps"]) > 0.03 and max(p["gaps"]) < 0.15, p["gaps"]
 
 
+def translated(way, end):
+    return f", text, {way}, {end}"
+
+
+STANDARD, MOTOROLA = "motorola to standard", "standard to motorola"
+BOTH = "MMDVM -> MMDVM"
+
+
+def formats(alice, bob, more=""):
+    """urfd-a with the formats of their radios set"""
+    return RELOAD.ini_changed(f"[Private]\nFormat{ALICE} = {alice}\nFormat{BOB} = {bob}\n{more}")
+
+
+def confirm(radio, port):
+    """the radio gets the text there and confirms it as its kind does"""
+    p = radio.wait()
+    assert p and (p["port"], p["text"]) == (port, SMILE), p
+    assert_paced(p)
+    radio.respond(p)
+    if port == 4007:
+        time.sleep(1.5)
+        radio.ack_text(p)
+        assert radio.wait()["response"] == 0x08
+    return p
+
+
+def test_dmr_message_translated():
+    """What a radio reads is learned from its own texts and its registration. To one nobody knows the
+    message goes as it came, to one of the other format as a text of that; the sender has its
+    acknowledgement from the reflector."""
+    with Air("dmr_message_translated") as air:
+        ken, lena = Radio(air.alice, LENA, me=KEN), Radio(air.bob, KEN, me=LENA)
+        key_up(air.bob, src=LENA)
+        key_up(air.carol, src=JUDY)
+        time.sleep(0.3)
+        ken.write(SMILE, standard)
+        assert lena.wait()["port"] == 5016      # not known: unchanged, and the response is the radio's
+        assert not ken.wait(2)
+        lena.write("first", number=11)          # nor is what she writes in, until this
+        assert (ken.wait() or {}).get("port") == 4007
+        time.sleep(HANG + 1)
+        lena.write(SMILE, number=12)
+        p, ack = lena.wait(), lena.wait()
+        assert p and (p["response"], p["ns"]) == (0x08, 1) and ack and ack["tms_ack"] and ack["number"] == 12, (p, ack)
+        lena.respond(ack)
+        confirm(ken, 5016)
+        time.sleep(1)
+        ken.write(SMILE + "!", standard)
+        p, q = ken.wait(), lena.wait()
+        assert p and (p["response"], p["ns"]) == (0x08, 1), p
+        assert q and (q["port"], q["text"]) == (4007, SMILE + "!"), q
+        lena.respond(q)
+        time.sleep(HANG + 1)
+        # Judy's registers, with an ID nobody has
+        air.carol.send_data(NOBODY, confirmed(JUDY, NOBODY, udp(JUDY, NOBODY, 4005, b"\0\1\xf0")), src=JUDY)
+        time.sleep(HOLD)
+        judy = Radio(air.carol, KEN, me=JUDY)
+        to_judy = Radio(air.alice, JUDY, me=KEN)
+        to_judy.write(SMILE, standard)
+        assert to_judy.wait()["response"] == 0x08
+        confirm(judy, 4007)
+        time.sleep(HOLD)
+        assert_private(air, (KEN, LENA, JUDY, NOBODY))
+        assert_silent(air, air.alice, air.bob, air.carol)
+        log = message_log(air)
+        assert_lines(air, (BOTH, KEN, LENA, log[0].split(")")[-1]), (BOTH, LENA, KEN, log[1].split(")")[-1]), (BOTH, LENA, KEN, translated(STANDARD, CONFIRMED)),
+                     (BOTH, KEN, LENA, translated(MOTOROLA, CONFIRMED)), ("MMDVM -> ?", JUDY, NOBODY, " dropped: not reachable"),
+                     (BOTH, KEN, JUDY, translated(MOTOROLA, CONFIRMED)))
+        assert all(line.endswith(" delivered") and "standard" not in line for line in log[:2]), log
+
+
+def test_dmr_message_not_translated():
+    """The same format, or TranslateMessages = false: burst by burst as it came."""
+    with Air("dmr_message_not_translated") as air:
+        sent = [motorola(ALICE, BOB, SMILE), standard(ALICE, BOB, SMILE)]
+        for bursts, ini in ((sent[0], formats("motorola", "motorola")), (sent[1], formats("motorola", "standard", "TranslateMessages = false\n"))):
+            with ini:
+                air.bob.raw_rx = []
+                air.alice.send_data(BOB, bursts)
+                time.sleep(0.3)     # with the last burst it is all there
+                assert_message(air.bob, ALICE, BOB, bursts)
+                time.sleep(HOLD)
+        assert_silent(air, air.bob)
+        assert_private(air, (ALICE, BOB))
+        assert len(message_log(air)) == 2 and all(line.endswith(" delivered") for line in message_log(air)), message_log(air)
+
+
+def test_dmr_message_held_no_text():
+    """Between two formats, but not to be translated: a text in the called radio's own format, an unconfirmed one
+    with a block lost, no text and a response go on as they came."""
+    with Air("dmr_message_held_no_text") as air, formats("motorola", "standard"):
+        text = motorola(ALICE, BOB, SMILE)
+        for bursts in (standard(ALICE, BOB, SMILE), message(ALICE, BOB, 5)[:-2] + message(ALICE, BOB, 5)[-1:], message(ALICE, BOB, 5, preambles=16), response(ALICE, BOB, 0x08, 0)):
+            air.bob.raw_rx = []
+            air.alice.send_data(BOB, bursts)
+            time.sleep(2 + 0.06 * len(bursts))
+            assert_message(air.bob, ALICE, BOB, bursts)
+        assert not air.alice.data_packets()
+        # and one that is translated is behind them
+        radio, bob = Radio(air.alice, BOB), Radio(air.bob, ALICE)
+        air.bob.raw_rx = []
+        radio.send(text)
+        assert radio.wait()["response"] == 0x08 and radio.wait()["tms_ack"]
+        confirm(bob, 5016)
+        time.sleep(HOLD)
+        assert_silent(air, air.alice, air.bob)
+        assert_private(air, (ALICE, BOB))
+        assert message_log(air)[-1].endswith(translated(STANDARD, CONFIRMED)), message_log(air)
+
+
+def test_dmr_message_held_lost_block():
+    """A block of a held text is lost: its radio is asked for it again, nothing goes out until it is whole."""
+    with Air("dmr_message_held_lost_block") as air, formats("motorola", "standard"):
+        radio, bob = Radio(air.alice, BOB), Radio(air.bob, ALICE)
+        bursts = motorola(ALICE, BOB, SMILE)
+        for lost in (18, len(bursts) - 1):
+            radio.send(bursts[:lost] + bursts[lost + 1:])
+            p = radio.wait()
+            assert p and p["response"] == NACK_CRC, p
+        assert not air.bob.data_packets() and not message_log(air)
+        radio.send(bursts)
+        assert radio.wait()["response"] == 0x08 and radio.wait()["tms_ack"]
+        confirm(bob, 5016)
+        time.sleep(HOLD)
+        assert_silent(air, air.alice, air.bob)
+        assert_private(air, (ALICE, BOB))
+        assert_message_log(air, (ALICE, BOB, translated(STANDARD, CONFIRMED)))
+
+
+def test_dmr_message_held_lost_end():
+    """An unconfirmed message without its last block, and the next one at once: it goes on as it came, ahead
+    of the text."""
+    with Air("dmr_message_held_lost_end") as air, formats("motorola", "standard"):
+        first = message(ALICE, BOB, 5)[:-1]
+        air.alice.send_data(BOB, first + motorola(ALICE, BOB, SMILE, preambles=6))
+        first = carried(first)
+        assert [(p["dt"], p["burst"]) for p in air.bob.data_packets()][:len(first)] == first
+        air.bob.raw_rx = air.bob.raw_rx[len(first):]
+        confirm(Radio(air.bob, ALICE), 5016)
+        time.sleep(HOLD)
+        assert_private(air, (ALICE, BOB))
+        assert_silent(air, air.alice, air.bob)
+        log = message_log(air)
+        assert len(log) == 2 and any(line.endswith("damaged, 4 blocks, delivered") for line in log), log
+        assert any(line.endswith(translated(STANDARD, CONFIRMED)) for line in log), log
+
+
+def test_dmr_message_behind_held():
+    """A radio that has changed to the called one's format: that text is held and goes on as it came. The
+    message right behind it is not held, and does not get into it."""
+    with Air("dmr_message_behind_held") as air:
+        key_up(air.bob, src=LENA)
+        for hotspot, me, fmt in ((air.alice, KEN, motorola), (air.bob, LENA, standard)):
+            hotspot.send_data(NOBODY, fmt(me, NOBODY, SMILE, preambles=3), src=me)
+        time.sleep(HOLD)
+        air.bob.raw_rx = []
+        first, second = standard(KEN, LENA, SMILE, preambles=3), message(KEN, LENA, 5, preambles=1)
+        air.alice.send_data(LENA, first + second, src=KEN)
+        time.sleep(2.5)
+        got = air.bob.data_packets()
+        assert [(p["dt"], p["burst"]) for p in got] == carried(first) + carried(second)
+        gaps = [b["t"] - a["t"] for a, b in zip(got, got[1:])]
+        assert min(gaps) > 0.03, gaps
+        time.sleep(HOLD)
+        assert_private(air, (KEN, LENA, NOBODY))
+        assert_silent(air, air.bob)
+
+
+def test_dmr_message_after_call_channel_reused():
+    """Alice's call to Bob has ended and its channel is in another call: her message still reaches him."""
+    dave = Air.hotspot(DAVE)
+    with Air("dmr_message_after_call_channel_reused", dave) as air, RELOAD.ini_changed("[Private]\nReplyTimeout = 0\n"):
+        call(air.alice, BOB, speech(1))
+        time.sleep(0.5)
+        c = background(call, air.carol, DAVE, speech(4))
+        air.on_air(dave, 0.3)
+        sent = message(ALICE, BOB)
+        air.alice.send_data(BOB, sent)
+        c.join()
+        air.quiet()
+        used = [re.search(r"Private call (P\d+)", line).group(1) for line in air.private_log() if "started" in line]
+        assert len(used) == 2 and used[0] == used[1], used
+        assert [(p["dt"], p["burst"]) for p in air.bob.data_packets()] == carried(sent), message_log(air)
+        assert_private(air, (ALICE, BOB, CAROL, DAVE), {air.bob: 1, dave: 1})
+
+
+def test_dmr_message_held_two():
+    """Two at once to one radio: the first has its slot, the other is refused as with a call there. The
+    radio does not confirm the first: three tries."""
+    with Air("dmr_message_held_two") as air, formats("motorola", "standard", f"Format{CAROL} = motorola\n"):
+        first, second, bob = Radio(air.alice, BOB), Radio(air.carol, BOB), Radio(air.bob, ALICE)
+        a = background(first.write, SMILE)
+        time.sleep(0.3)
+        second.write(SMILE)
+        a.join()
+        assert first.wait()["response"] == 0x08 and first.wait()["tms_ack"]
+        tries = [bob.wait() for _ in range(3)]
+        assert all(tries) and [(p["port"], p["text"]) for p in tries] == [(5016, SMILE)] * 3, tries
+        time.sleep(7)
+        assert not second.got() and len(bob.got()) == 3
+        assert_silent(air, air.alice, air.bob)
+        assert_private(air, (ALICE, BOB, CAROL))
+        assert_message_log(air, (CAROL, BOB, " dropped: busy"), (ALICE, BOB, translated(STANDARD, UNCONFIRMED)))
+
+
+def test_dmr_message_held_caller_gone():
+    """The sender's hotspot leaves while its text is held: one line, nothing goes out, and the called
+    radio's slot is free again."""
+    with Air("dmr_message_held_caller_gone") as air, formats("motorola", "standard", f"Format{CAROL} = motorola\n"):
+        bursts = motorola(ALICE, BOB, SMILE)
+        air.alice.send_data(BOB, bursts[:-3])
+        air.alice.disconnect()
+        time.sleep(HANG + 1)
+        assert not air.bob.data_packets()
+        carol, bob = Radio(air.carol, BOB), Radio(air.bob, CAROL)
+        carol.write(SMILE)
+        assert carol.wait()["response"] == 0x08 and carol.wait()["tms_ack"]
+        confirm(bob, 5016)
+        time.sleep(HOLD)
+        assert_private(air, (ALICE, BOB, CAROL))
+        assert_message_log(air, (ALICE, BOB, " dropped: the caller's client is gone"), (CAROL, BOB, translated(STANDARD, CONFIRMED)))
+
+
 def test_dmr_message_to_m17():
     """A text in the DMR standard reaches the M17 station, umlauts and all, and the radio gets the
     response it waits for, nothing else."""
@@ -1015,6 +1282,29 @@ def test_dmr_message_to_m17_motorola():
         time.sleep(HOLD)
         assert len(radio.got()) == 8
         t.check([SMILE, "other"], to_m17(f"{len(SMILE)} characters, delivered"), *[to_m17(f"{len(SMILE)} characters, {AGAIN}")] * 2, to_m17("5 characters, delivered"), but=[t.air.alice])
+
+
+def test_dmr_message_to_m17_hytera():
+    """Hytera's: its acknowledgement goes to the ports the text came from and to, and so does the answer
+    from M17, in the same format."""
+    with Texts("dmr_message_to_m17_hytera", parties=(FRANK, GRACE)) as t:
+        radio = Radio(t.air.alice, GRACE, me=FRANK)
+        radio.write(SMILE, hytera, number=0x12345678, ports=(4100, 4200))
+        p, ack = radio.wait(), radio.wait()
+        assert p and (p["response"], p["ns"]) == (0x08, 0), p
+        assert ack and ack["hdap_ack"] and ack["number"] == 0x12345678 and (ack["sport"], ack["port"]) == (4200, 4100), ack
+        assert 1.5 <= ack["begin"] - p["end"] - 14 * 0.06 < 1.8, ack["begin"] - p["end"]
+        radio.respond(ack)
+        time.sleep(1)
+        sms(t.grace, CALLSIGNS[FRANK], "answer")
+        p = radio.wait()
+        assert p and p["text"] == "answer" and (p["sport"], p["port"]) == (4200, 4100), p
+        radio.respond(p)
+        time.sleep(1.5)
+        radio.send(confirmed(FRANK, GRACE, udp(FRANK, GRACE, 4200, hdap(0xA2, FRANK, GRACE, p["number"], b"\0"), 4100, net=10), 1, preambles=3))
+        assert radio.wait()["response"] == 0x08
+        time.sleep(HOLD)
+        t.check([SMILE], to_m17(f"{len(SMILE)} characters, delivered", FRANK), to_dmr(CONFIRMED, FRANK, 6), but=[t.air.alice], sender=FRANK)
 
 
 def test_dmr_message_to_m17_repeated_at_once():
@@ -1074,7 +1364,7 @@ def test_dmr_message_to_m17_unknown_format():
         radio.send(confirmed(ALICE, GRACE, udp(ALICE, GRACE, 4007, tms(SMILE, 1)), 2, sap=9))
         time.sleep(HOLD)
         assert not radio.got()
-        t.check([], to_m17("dropped: unknown format (SAP 4, DPF 3, port 4005)"), to_m17("dropped: encrypted"))
+        t.check([], to_m17("registration, dropped: unknown format (SAP 4, DPF 3, port 4005)"), to_m17("dropped: encrypted"))
 
 
 def test_dmr_message_to_m17_split():
@@ -1131,10 +1421,11 @@ def test_m17_message_to_dmr():
 
 
 def test_m17_message_to_dmr_format_follows_radio():
-    """In the format the radio wrote in last, one that wrote none (Carol's) in MessageFormat, also after a reload."""
+    """In the format the radio wrote in last, one that wrote none (Ivan's) in MessageFormat, also after a reload."""
     with Texts("m17_message_to_dmr_format_follows_radio") as t:
-        alice, carol = Radio(t.air.alice, GRACE), Radio(t.air.carol, GRACE)
-        for fmt, port in ((standard, 5016), (motorola, 4007), (standard, 5016)):
+        alice, ivan = Radio(t.air.alice, GRACE), Radio(t.air.carol, GRACE, me=IVAN)
+        key_up(t.air.carol, src=IVAN)
+        for fmt, port in ((motorola, 4007), (standard, 5016), (motorola, 4007)):
             alice.write(f"in {port} {time.monotonic()}", fmt)
             assert alice.wait()["response"] == 0x08
             if fmt == motorola:
@@ -1149,15 +1440,15 @@ def test_m17_message_to_dmr_format_follows_radio():
                 assert alice.wait()["response"] == 0x08
         for value, port in (("Standard", 5016), ("MOTOROLA", 4007)):
             with RELOAD.ini_changed(f"[Private]\nMessageFormat = {value}\n"):
-                sms(t.grace, CALLSIGNS[CAROL], SMILE)
-                p = carol.wait()
+                sms(t.grace, CALLSIGNS[IVAN], SMILE)
+                p = ivan.wait()
                 assert p and (p["port"], p["text"]) == (port, SMILE), p
-                carol.respond(p)
+                ivan.respond(p)
                 time.sleep(1.0)
         log = message_log(t.air)
         assert len([line for line in log if line.endswith(CONFIRMED)]) == 5 and len(log) == 8, log
         assert_silent(t.air, t.air.alice, t.air.carol)
-        assert_private(t.air, (ALICE, CAROL, GRACE))
+        assert_private(t.air, (ALICE, IVAN, GRACE))
 
 
 def test_m17_message_to_dmr_busy():
@@ -1393,7 +1684,7 @@ def test_dmr_message_control_block():
         assert_private(air, (ALICE, BOB))
         assert_silent(air)
         why = " dropped: a control block that is not carried"
-        assert_message_log(air, (ALICE, BOB, why), (ALICE, BOB, why), (ALICE, BOB, ", 4 blocks, delivered"),
+        assert_message_log(air, (ALICE, BOB, why), (ALICE, BOB, why), (ALICE, BOB, ", data, 4 blocks, delivered"),
                            (ALICE, BOB, " dropped: addressed to another station"))
 
 
@@ -1406,7 +1697,7 @@ def test_dmr_message_encrypted():
         announced = message(ALICE, BOB, sap=9)
         ahead, blocks = announced[:4], announced[4:]
         plain, privacy = second(0x1F, 0x10, 0x02), second(0x4F, 0x10, 0x11, 1, 0, 0, 1, 2, 3, 4)
-        encrypted, delivered = " dropped: encrypted", ", 4 blocks, delivered"
+        encrypted, delivered = " dropped: encrypted", ", data, 4 blocks, delivered"
         ends = []
         for sent, out, *end in (
                 (announced, ahead, encrypted),
@@ -1470,7 +1761,7 @@ def test_dmr_message_off():
 # ------------------------------------------------------------------ the rest
 
 def test_channel_reused():
-    """Nine calls, more than there are channels with a tcd: each target has its caller's only."""
+    """Nine calls of two conversations: each target has its caller's only, and each conversation one channel."""
     dave = Air.hotspot(DAVE)
     with Air("channel_reused", dave) as air:
         calls = [(air.alice, ALICE, air.bob, BOB, speech(1.5)), (dave, DAVE, air.carol, CAROL, speech(1.5, "de_female"))]
@@ -1487,7 +1778,7 @@ def test_channel_reused():
                 q = audio.quality(pcm, air.pcm(rx, n))
                 assert q["env_corr"] > 0.8, (n, q)
         used = [re.search(r"Private call (P\d+)", line).group(1) for line in air.private_log() if "started" in line]
-        assert len(used) == 9 and len(set(used)) < 9, used
+        assert len(used) == 9 and len(set(used[::2])) == len(set(used[1::2])) == 1 and used[0] != used[1], used
 
 
 def test_link_commands_kept():
@@ -1550,7 +1841,8 @@ def test_m17_to_m17():
         s = air.heard(heidi)[0]
         assert_m17(heidi, s, DL1GGG, DL1HHH, n)
         assert abs(s.meta["gnss"][0] - 50.0) < 0.01, s.meta        # his radio gets it, no list does
-        assert any(re.search(r"P\d M17 -> M17 from DL1GGG to DL1HHH started, transcoded", line) for line in air.private_log()), air.private_log()
+        assert any(re.search(r"P\d M17 -> M17 from DL1GGG to DL1HHH started, through tcd, level only$", line) for line in air.private_log()), air.private_log()
+        assert_coded(["M17 in"])
         assert_level(air, heidi, pcm, lambda: grace.send_pcm(pcm), floors.get("c2_3200"))
 
 
@@ -1597,7 +1889,8 @@ def test_dmr_to_m17():
         air.quiet(grace)
         assert_private(air, (ALICE, GRACE), {grace: 1})
         assert_m17(grace, air.heard(grace)[0], DL1AAA, DL1GGG)
-        assert any(re.search(r"P\d MMDVM -> M17 from DL1AAA \(1234001\) to DL1GGG started, transcoded", line) for line in air.private_log()), air.private_log()
+        assert any(re.search(r"P\d MMDVM -> M17 from DL1AAA \(1234001\) to DL1GGG started, transcoded DMR to M17$", line) for line in air.private_log()), air.private_log()
+        assert_coded(["DMR in", "M17 out"])
         assert_level(air, grace, pcm, lambda: air.alice.send_pcm(pcm), 2.0)
 
 
@@ -1611,7 +1904,8 @@ def test_m17_to_dmr():
         s = air.heard(air.bob)[0]
         assert_call(s, GRACE, BOB)
         assert s.meta["talker_alias"] == "DL1GGG Grace" and s.meta["talker_alias_complete"], s.meta
-        assert any(re.search(r"P\d M17 -> MMDVM from DL1GGG to DL1BBB \(1234002\) started, transcoded", line) for line in air.private_log()), air.private_log()
+        assert any(re.search(r"P\d M17 -> MMDVM from DL1GGG to DL1BBB \(1234002\) started, transcoded M17 to DMR$", line) for line in air.private_log()), air.private_log()
+        assert_coded(["M17 in", "DMR out"])
         assert_level(air, air.bob, pcm, lambda: grace.send_pcm(pcm), 2.0)
 
 
@@ -2156,7 +2450,7 @@ def assert_transcoded(air, caller, listener):
     pcm = speech(2)
     call(caller, to, pcm)
     air.quiet(listener)
-    assert [line for line in air.private_log()[seen:] if re.search("MMDVM -> M17 from .* started, transcoded", line)], air.private_log()
+    assert [line for line in air.private_log()[seen:] if re.search("MMDVM -> M17 from .* started, transcoded DMR to M17$", line)], air.private_log()
     s = air.heard(listener)[-1]
     assert_m17(listener, s, CALLSIGNS[caller.dmrid], listener.callsign)
     q = audio.quality(pcm, air.pcm(listener, -1))
@@ -2352,7 +2646,7 @@ def test_channels_used_up():
         air.quiet()
         assert_private(air, (ALICE, BOB, CAROL, DAVE, GRACE), {air.bob: 1, dave: 1})
         assert_call(air.heard(air.bob)[0], ALICE, BOB)
-        assert len([line for line in air.private_log() if "started, transcoded" in line]) == 1, air.private_log()
+        assert len([line for line in air.private_log() if "started, through tcd" in line]) == 1, air.private_log()
         assert len(dropped(air, "no transcoder channel free")) == 1, air.private_log()
 
 
@@ -2516,7 +2810,7 @@ def test_devices_on():
         air.quiet(air.bob)
         assert len(air.heard(air.bob)) == 1, air.caps[air.bob].summary()
         assert_call(air.heard(air.bob)[0], ALICE, BOB, n[0])
-        assert [line for line in air.private_log() if "started, transcoded" in line], air.private_log()
+        assert [line for line in air.private_log() if "started, through tcd, level only" in line], air.private_log()
         # decoded there for the AGC; from DMR to DMR nothing is encoded, the level is set in the frame
         assert both - alone >= 0.95 * n[0], (alone, both, n)
 

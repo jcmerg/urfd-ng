@@ -84,13 +84,28 @@ void CDplusProtocol::Task(void)
 			// callsign authorized?
 			if ( g_GateKeeper.MayLink(Callsign, Ip, EProtocol::dplus) )
 			{
+				// a login names no module: refused when the client may not listen on any
+				auto client = std::make_shared<CDplusClient>(Callsign, Ip);
+				client->CheckAccess(true);
+				const bool refused = client->IsRefused();
+
 				// acknowledge the request
-				EncodeLoginAckPacket(&Buffer);
+				if ( refused )
+				{
+					if ( RejectLog("Access: DPlus logins", Ip.GetAddress()) )
+						std::cout << "Access: " << Callsign << " @ " << Ip << " may not listen on any module using protocol DPlus" << std::endl;
+					EncodeLoginNackPacket(&Buffer);
+				}
+				else
+					EncodeLoginAckPacket(&Buffer);
 				Send(Buffer, Ip);
 
-				// create the client and append
-				g_Reflector.GetClients()->AddClient(std::make_shared<CDplusClient>(Callsign, Ip));
-				g_Reflector.ReleaseClients();
+				if ( !refused )
+				{
+					// append the client
+					g_Reflector.GetClients()->AddClient(client);
+					g_Reflector.ReleaseClients();
+				}
 			}
 			else
 			{
@@ -187,6 +202,7 @@ void CDplusProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header
 		// first, check module is valid
 		if ( g_Reflector.IsValidModule(rpt2.GetCSModule()) )
 		{
+			bool refused = false;	// by [Access]: not in the last heard list
 			// find this client
 			std::shared_ptr<CClient>client = g_Reflector.GetClients()->FindClient(Ip, EProtocol::dplus);
 			if ( client )
@@ -209,13 +225,18 @@ void CDplusProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header
 					// keep the handle
 					m_Streams[stream->GetStreamId()] = stream;
 				}
+				else
+					refused = CAccess::EAnswer::yes != g_Access.MayTalk(my, *client, rpt2.GetCSModule());
 			}
 			// release
 			g_Reflector.ReleaseClients();
 
 			// update last heard
-			g_Reflector.GetUsers()->Hearing(my, rpt1, rpt2, "DPlus");
-			g_Reflector.ReleaseUsers();
+			if ( !refused )
+			{
+				g_Reflector.GetUsers()->Hearing(my, rpt1, rpt2, "DPlus");
+				g_Reflector.ReleaseUsers();
+			}
 		}
 		else
 		{
@@ -258,7 +279,7 @@ void CDplusProtocol::HandleQueue(void)
 			for ( const auto &client : clients->OfProtocol(EProtocol::dplus) )
 			{
 				// is this client busy ?
-				if ( !client->IsAMaster() )
+				if ( !client->IsAMaster() && static_cast<const CDplusClient *>(client.get())->Hears(mod) )
 					targets.push_back({ client->GetIp(), client->IsDextraDongle(), client->HasModule() });
 			}
 			g_Reflector.ReleaseClients();
@@ -349,15 +370,15 @@ void CDplusProtocol::HandleKeepalives(void)
 			client->Alive();
 		}
 		// check it's still with us
-		else if ( !client->IsAlive() )
+		else if ( !client->IsAlive() || client->IsRefused() )
 		{
-			// no, disconnect
+			// no, or it may not listen anywhere any more: disconnect
 			CBuffer disconnect;
 			EncodeDisconnectPacket(&disconnect);
 			Send(disconnect, client->GetIp());
 
 			// and remove it
-			std::cout << "DPlus client " << client->GetCallsign() << " keepalive timeout" << std::endl;
+			std::cout << "DPlus client " << client->GetCallsign() << (client->IsRefused() ? " is no longer allowed to link" : " keepalive timeout") << std::endl;
 			clients->RemoveClient(client);
 		}
 	}

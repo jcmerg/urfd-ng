@@ -41,7 +41,6 @@ services:
         ipv6_address: ${E2E_NET6:-fd00:30:0}::10
     volumes:
       - ${E2E_CONFIG:-./config}/urfd-a:/usr/local/etc/urfd
-      - ${E2E_CONFIG:-./config}/dashboard.inc.php:/var/www/urfd-dashboard/pgs/config.inc.php:ro
       - ./out/${E2E_PROJECT:-urfd-e2e}/urfd-a:/var/log/e2e
     environment:
       - TCD_MONITOR_PORT=8080
@@ -67,7 +66,6 @@ services:
         ipv6_address: ${E2E_NET6:-fd00:30:0}::20
     volumes:
       - ${E2E_CONFIG:-./config}/urfd-b:/usr/local/etc/urfd
-      - ${E2E_CONFIG:-./config}/dashboard.inc.php:/var/www/urfd-dashboard/pgs/config.inc.php:ro
       - ./out/${E2E_PROJECT:-urfd-e2e}/urfd-b:/var/log/e2e
 
   tcd-b:
@@ -94,6 +92,7 @@ services:
     volumes:
       - .:/e2e
       - ${E2E_FIXTURES:-./fixtures}:/e2e/fixtures:ro
+      - ../../docs/examples:/examples:ro
     working_dir: /e2e
     command: ["sleep", "infinity"]
     environment:

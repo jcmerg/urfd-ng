@@ -51,6 +51,10 @@ public:
 
 	// state of packet
 	ECodecType GetCodecIn() const;
+	// whether urfd takes this codec of the packet (c2_3200 for M17, usrp for PCM):
+	// the one it names, all when it names none, and the one the packet came in
+	bool IsWanted(ECodecType codec) const;
+	ECodecType GetCodecOut() const;
 	uint16_t GetStreamId() const;
 	// the stream id with the module: two modules may carry the same stream id at
 	// once (it is random or made from the sender's address), and every state tcd

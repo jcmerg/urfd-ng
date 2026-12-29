@@ -119,8 +119,8 @@ struct SJsonKeys {
 	struct ADMIN { const std::string enable, port, user, password, bindaddress; }
 	admin { "adminEnable", "adminPort", "adminUser", "adminPassword", "adminBindAddress" };
 
-	struct CRED { const std::string backend, path, host, port, database, user, password, table, timeout, cachettl, negativettl, cachesize; }
-	cred { "credBackend", "credPath", "credHost", "credPort", "credDatabase", "credUser", "credPassword", "credTable", "credTimeout", "credCacheTTL", "credNegativeTTL", "credCacheSize" };
+	struct CRED { const std::string backend, path, host, port, database, user, password, table, timeout, cachettl, negativettl, cachesize, service; }
+	cred { "credBackend", "credPath", "credHost", "credPort", "credDatabase", "credUser", "credPassword", "credTable", "credTimeout", "credCacheTTL", "credNegativeTTL", "credCacheSize", "credService" };
 
 	struct WS { const std::string enable, port, bindaddress, maxclients, queuelen, pinginterval, idletimeout; }
 	ws { "wsEnable", "wsPort", "wsBindAddress", "wsMaxClients", "wsQueueLen", "wsPingInterval", "wsIdleTimeout" };
@@ -134,12 +134,24 @@ struct SJsonKeys {
 	dht { "dhtEnable" };
 
 	// [APRS]: positions to APRS-IS (Aprs.h); Sources<M> and Precision<M> per module, see below
-	struct APRS { const std::string enable, callsign, passcode, server, modules, sources, precision, ssid, latitude, longitude; }
-	aprs { "aprsEnable", "aprsCallsign", "aprsPasscode", "aprsServer", "aprsModules", "aprsSources", "aprsPrecision", "aprsSsid", "aprsLatitude", "aprsLongitude" };
+	struct APRS { const std::string enable, callsign, passcode, server, modules, sources, precision, ssid, latitude, longitude, numbers, standard, interval, ids; }
+	aprs { "aprsEnable", "aprsCallsign", "aprsPasscode", "aprsServer", "aprsModules", "aprsSources", "aprsPrecision", "aprsSsid", "aprsLatitude", "aprsLongitude",
+		"aprsNumbers", "aprsDefault", "aprsInterval", "aprsIds" };	// ids: the Id<n> lines
 
 	// [Private]: private calls and messages ("priv": private is a keyword)
-	struct PRIV { const std::string enable, channels, maxtx, locationtimeout, replytimeout, messages, messageformat; }
-	priv { "privEnable", "privChannels", "privMaxTx", "privLocationTimeout", "privReplyTimeout", "privMessages", "privMessageFormat" };
+	struct PRIV { const std::string enable, channels, maxtx, locationtimeout, replytimeout, messages, messageformat, translatemessages, formats; }
+	priv { "privEnable", "privChannels", "privMaxTx", "privLocationTimeout", "privReplyTimeout", "privMessages", "privMessageFormat", "privTranslateMessages", "privFormats" };
+
+	// [Access]: who may listen and talk (Access.h); enable: the section is there; the rules
+	// one per line, in the order of their numbers
+	struct ACCESS { const std::string enable, backend, fallback, rules, path, host, port, database, user, password, table, timeout, refresh, service, asktimeout, ontimeout; }
+	access { "accessEnable", "accessBackend", "accessDefault", "accessRules",
+		"accessPath", "accessHost", "accessPort", "accessDatabase", "accessUser", "accessPassword", "accessTable", "accessTimeout", "accessRefresh",
+		"accessService", "accessAskTimeout", "accessOnTimeout" };
+
+	// the [Service.<id>] sections (ServiceHub.h), an object: id to an object of its keys and values
+	struct SERVICE { const std::string sections; }
+	service { "services" };
 };
 
 // [APRS] Sources<M> and Precision<M>: a module's own value, before Sources and Precision

@@ -180,6 +180,7 @@ void CProtocol::Thread()
 		case EProtocol::ysfclient:    name = "ysf-cl";    break;
 		case EProtocol::mmdvmclient:  name = "mmdvm-cl";  break;
 		case EProtocol::svxreflector: name = "svx-cl";    break;
+		case EProtocol::service:      name = "svc-proto"; break;	// the hub's is urfd-services
 		default:
 			// a plugin's protocol, too: its name, cut at 15 characters
 			name = "proto";
@@ -412,11 +413,16 @@ void CProtocol::CheckStreamsTimeout(void)
 			if ( it->second->IsPrivate() )
 			{
 				// (nothing for one that was cut: its line is out)
-				g_Private.Cut(it->second->GetModule(), "cut after " + std::to_string(it->second->GetMaxTx()) + " s (MaxTx)");
+				g_Private.Cut(it->second->GetModule(), "cut after " + std::to_string(it->second->GetMaxTx()) + " s (MaxTx)", it->second->GetStreamId());
 			}
 			else
-				std::cout << "Stream of " << it->second->GetUserCallsign() << " on module " << it->second->GetModule()
-						  << " cut after " << it->second->GetMaxTx() << " s (MaxTx)" << std::endl;
+			{
+				std::cout << "Stream of " << it->second->GetUserCallsign() << " on module " << it->second->GetModule();
+				if ( it->second->IsCut() )
+					std::cout << " cut, not allowed any more (Access)" << std::endl;
+				else
+					std::cout << " cut after " << it->second->GetMaxTx() << " s (MaxTx)" << std::endl;
+			}
 			// a station waits for its PTT release; a peer or a connector carries others
 			// too, its next stream is taken (an AllStar node is one station)
 			if ( owner && !it->second->IsPrivate() && !owner->IsPeer() && (!owner->IsLink() || owner->GetProtocol() == EProtocol::usrp) )
@@ -452,7 +458,7 @@ void CProtocol::CloseStreamsOf(const CIp &Ip, bool privateOnly)
 		if ( owner && (*owner == Ip) && (!privateOnly || it->second->IsPrivate()) )
 		{
 			if ( it->second->IsPrivate() )
-				g_Private.Cut(it->second->GetModule(), "cut: the caller's client is gone");
+				g_Private.Cut(it->second->GetModule(), "cut: the caller's client is gone", it->second->GetStreamId());
 			it = CloseStreamAt(it);
 		}
 		else
@@ -596,13 +602,13 @@ bool CProtocol::ReceiveDS(CBuffer &buf, CIp &ip, int time_ms)
 ////////////////////////////////////////////////////////////////////////////////////////
 // dual stack senders
 
-std::vector<CIp> CProtocol::Listeners(EProtocol protocol, char module) const
+std::vector<CIp> CProtocol::Listeners(EProtocol protocol, char module, bool peers) const
 {
 	std::vector<CIp> out;
 	CClients *clients = g_Reflector.GetClients();
 	for ( const auto &client : clients->OfProtocol(protocol) )
 	{
-		if ( !client->IsAMaster() && (client->GetReflectorModule() == module) )
+		if ( !client->IsAMaster() && (client->GetReflectorModule() == module) && (peers || !client->IsPeer()) )
 			out.push_back(client->GetIp());
 	}
 	g_Reflector.ReleaseClients();

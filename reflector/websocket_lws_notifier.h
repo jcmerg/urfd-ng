@@ -12,6 +12,8 @@
 #include <unordered_map>
 #include <nlohmann/json.hpp>
 
+#include "ServiceHub.h"
+
 // libwebsockets listener for the dashboard. lws is single threaded: every lws
 // call except lws_cancel_service() happens in the service thread. Publish()
 // only queues the message and wakes that thread, which asks for the writes in
@@ -21,6 +23,9 @@
 // again, and the admin commands of the admin socket after an "auth" with the
 // [Admin] Password or a token from an earlier one. These run one after the other
 // in their own thread, the snapshot too, so a slow one never holds up the events.
+//
+// The path /service is for the operator's programs (ServiceHub.h): they get nothing of the
+// above and their messages go to the hub only. Without a service it is refused.
 class CWebsocketLwsNotifier
 {
 public:
@@ -32,6 +37,7 @@ public:
 
 	// any thread
 	void Publish(const std::string &msg);
+	void Wake(void);
 
 	static int Callback(struct lws *wsi, enum lws_callback_reasons reason, void *user, void *in, size_t len);
 
@@ -61,6 +67,16 @@ private:
 	int  OnReceive(struct lws *wsi, const char *in, size_t len);
 	void OnCancelled(void);
 
+	// a program's connection
+	struct SProgram
+	{
+		CServiceHub::Conn conn;
+		bool closing = false;
+	};
+	SProgram *Program(struct lws *wsi);
+	int  OnProgram(struct lws *wsi, SProgram &program, enum lws_callback_reasons reason, const char *in, size_t len);
+	void Serve(struct lws *wsi, SProgram &program);
+
 	// a request of one client and its answer, which only that client gets
 	void Request(struct lws *wsi, uint64_t serial, const nlohmann::json &req);
 	nlohmann::json RunAdmin(const SJob &job);
@@ -71,6 +87,7 @@ private:
 	std::mutex m_Mutex;
 	std::unordered_map<struct lws *, SConn> m_Clients;
 	uint64_t m_NextSerial = 1;
+	std::unordered_map<struct lws *, SProgram> m_Programs;	// service thread only
 
 	// admin requests, for AdminLoop
 	std::thread m_AdminThread;

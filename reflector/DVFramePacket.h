@@ -89,7 +89,7 @@ public:
 	void SetDvData(const uint8_t *);
 	void SetCodecData(const STCPacket *pack);
 	void SetDmrData(const uint8_t *ambe2);	// the 9 bytes of the AMBE+2 frame
-	void SetTCParams(uint32_t seq, char module);
+	void SetTCParams(uint32_t seq, char module, ECodecType codec_out = ECodecType::none);
 	void SetYsfData(uint8_t ft, const uint8_t *dch);	// dch nullptr: its FEC failed
 
 	// the round-trip timer

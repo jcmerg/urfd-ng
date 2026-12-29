@@ -18,6 +18,7 @@
 
 
 #include <string.h>
+#include "Global.h"
 #include "Client.h"
 #include "Utils.h"
 
@@ -66,6 +67,58 @@ void CClient::Alive(void)
 	m_LastKeepaliveTime.start();
 }
 
+////////////////////////////////////////////////////////////////////////////////////////
+// module
+
+void CClient::SetReflectorModule(char c)
+{
+	const bool other = (c != m_ReflectorModule);
+	m_ReflectorModule = c;
+	CheckAccess(other);
+}
+
+bool CClient::CheckAccess(bool fresh)
+{
+	const bool refused = Refuses(m_ReflectorModule, !fresh && !m_Refused);
+	return m_Refused.exchange(refused) != refused;
+}
+
+bool CClient::Refuses(char module, bool linked) const
+{
+	if ( ' ' == module || IsPeer() || IsLink() )
+		return false;
+	const auto answer = g_Access.MayListen(m_Callsign, GetProtocol(), module, m_Ip, !linked, this);
+	return CAccess::IsOver(answer) || (CAccess::EAnswer::pending == answer && !linked);
+}
+
+bool CClient::IsNewReject(uint16_t sid)
+{
+	for (const auto id : m_Rejects)
+		if (id == sid)
+			return false;
+	m_Rejects[m_NextReject++ % 4] = sid;
+	return true;
+}
+
+void CClient::DropStream(uint16_t sid)
+{
+	if (IsDropped(sid))
+		return;
+	auto &d = m_Dropped[m_NextDropped++ % 4];
+	d.sid = sid;
+	d.asked.start();
+}
+
+bool CClient::IsDropped(uint16_t sid)
+{
+	for (auto &d : m_Dropped)
+		if (d.sid == sid && d.asked.time() < 1.0)
+		{
+			d.asked.start();
+			return true;
+		}
+	return false;
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////
 // operators

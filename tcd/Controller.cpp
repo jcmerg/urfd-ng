@@ -557,6 +557,8 @@ bool CController::Transcode(uint32_t to, CSoftCodec *from, bool decoded, float s
 {
 	if (!from || !from->HasTranscode())
 		return false;
+	if (!packet->IsWanted(TCD_CODEC_DSTAR == to ? ECodecType::dstar : TCD_CODEC_DMR == to ? ECodecType::dmr : ECodecType::p25))
+		return false;
 	// a frame not coded directly leaves a transmission on the direct path to the
 	// audio path for its rest (its target, if direct, is on the decoder's plugin)
 	if (!decoded || !g_Stats.config.transcode_direct.load(std::memory_order_relaxed))
@@ -1392,7 +1394,7 @@ void CController::ReadReflectorThread()
 			// there is only one CTranscoderPacket created for each new STCPacket received from the reflector
 			auto packet = std::make_shared<CTranscoderPacket>(*queue.front());
 			queue.pop();
-			g_Stats.PacketIn(packet->GetModule(), packet->GetStreamId(), packet->GetCodecIn());
+			g_Stats.PacketIn(packet->GetModule(), packet->GetStreamId(), packet->GetCodecIn(), packet->GetCodecOut());
 			// a D-Star end frame whose voice bytes are the end pattern carries no
 			// voice: it is transcoded as the silence frame, not decoded as it is
 			if (ECodecType::dstar == packet->GetCodecIn() && AmbeFrameCheck::DStarEndPattern(packet->GetDStarData()))
@@ -1754,6 +1756,14 @@ void CController::SendIfDone(const std::shared_ptr<CTranscoderPacket> &packet)
 		SendToReflector(packet);
 }
 
+bool CController::Skip(ECodecType codec, const std::shared_ptr<CTranscoderPacket> &packet)
+{
+	if (packet->IsWanted(codec))
+		return false;
+	SendIfDone(packet);	// the packet may need nothing more (DMR to DMR)
+	return true;
+}
+
 // 4th order Butterworth high-pass, 300 Hz at 8 kHz, two biquads (direct form II
 // transposed). The IMBE decoder puts 4-5 dB more energy below 120 Hz than the
 // original had, which throws Codec2's pitch and voicing estimation off: P25 to
@@ -1790,6 +1800,8 @@ void CController::HighPass(char module, uint16_t streamid, int16_t *samples)
 
 void CController::AudiotoCodec2(std::shared_ptr<CTranscoderPacket> packet)
 {
+	if (Skip(ECodecType::c2_3200, packet))
+		return;
 	int16_t gained[160];
 	memcpy(gained, packet->GetAudioSamples(), sizeof(gained));
 	ApplyGain(gained, 160, outgain_m17_num);
@@ -3380,6 +3392,8 @@ void CController::NoVocoder(int k, const std::shared_ptr<CTranscoderPacket> &pac
 
 void CController::ToDStar(std::shared_ptr<CTranscoderPacket> packet)
 {
+	if (Skip(ECodecType::dstar, packet))
+		return;
 	if (!HasVocoder(kChoiceDStar))
 	{
 		NoVocoder(kChoiceDStar, packet);
@@ -3404,6 +3418,8 @@ void CController::ToDStar(std::shared_ptr<CTranscoderPacket> packet)
 
 void CController::ToDmr(std::shared_ptr<CTranscoderPacket> packet)
 {
+	if (Skip(ECodecType::dmr, packet))
+		return;
 	if (!HasVocoder(kChoiceDMR))
 	{
 		NoVocoder(kChoiceDMR, packet);
@@ -3449,6 +3465,8 @@ CSoftCodec *CController::DecodeIMBE(const std::shared_ptr<CTranscoderPacket> &pa
 
 void CController::AudiotoIMBE(std::shared_ptr<CTranscoderPacket> packet)
 {
+	if (Skip(ECodecType::p25, packet))
+		return;
 	if (packet->P25IsSet())	// coded from the source's frame already (Transcode)
 	{
 		SwCodec(TCD_CODEC_P25, packet);	// its StreamLog count, as EncodeIMBE's lookup would make it
@@ -3498,6 +3516,8 @@ void CController::IMBEtoAudio(std::shared_ptr<CTranscoderPacket> packet)
 
 void CController::AudiotoUSRP(std::shared_ptr<CTranscoderPacket> packet)
 {
+	if (Skip(ECodecType::usrp, packet))
+		return;
 	int16_t tmp[160];
 	memcpy(tmp, packet->GetAudioSamples(), sizeof(tmp));
 	ApplyGain(tmp, 160, outgain_usrp_num);

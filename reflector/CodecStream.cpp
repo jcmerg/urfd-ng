@@ -100,7 +100,7 @@ void CCodecStream::Stop(void)
 	}
 }
 
-void CCodecStream::ResetStats(uint16_t streamid, ECodecType type)
+void CCodecStream::ResetStats(uint16_t streamid, ECodecType type, ECodecType target)
 {
 	{
 		// the codec thread reads and changes these as it sends and takes answers
@@ -117,6 +117,7 @@ void CCodecStream::ResetStats(uint16_t streamid, ECodecType type)
 
 		m_IsOpen = true;
 		m_eCodecIn = type;
+		m_eCodecOut = target;
 		m_RTMin = -1;
 		m_RTMax = -1;
 		m_RTSum = 0;
@@ -570,7 +571,7 @@ void CCodecStream::Task(void)
 				m_Queue.Pop();
 				continue;
 			}
-			Frame->SetTCParams(m_uiTotalPackets++, m_CSModule);
+			Frame->SetTCParams(m_uiTotalPackets++, m_CSModule, m_eCodecOut);
 		}
 
 		Frame->m_rtTimer.start();

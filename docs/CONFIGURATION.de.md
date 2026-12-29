@@ -10,7 +10,7 @@ Jede Funktion von urfd-ng mit ihren Einstellungen in der `urfd.ini`. Die komment
 - D-Star: [Client-Anbindungen](#d-star-client-anbindungen-dcs-dextra-dplus), [Slow Data](#d-star-slow-data-für-transcodierte-streams), [G3](#g3)
 - [YSF](#ysf), [M17](#m17), [NXDN](#nxdn), [P25](#p25)
 - SvxLink: [SvxReflector-Client](#svxreflector-client), [SVXServer](#svxserver); [USRP (AllStar)](#usrp-allstar)
-- [Private Rufe](#private-rufe), [Protokolle sperren](#protokolle-sperren), [Reflektor-Kopplung](#reflektor-kopplung), [Echo-Modul](#echo-modul), [Plugins](#plugins)
+- [Private Rufe](#private-rufe), [Dienste](#dienste), [Zugangsregeln](#zugangsregeln), [Protokolle sperren](#protokolle-sperren), [Reflektor-Kopplung](#reflektor-kopplung), [Echo-Modul](#echo-modul), [Plugins](#plugins)
 - [Admin-Schnittstelle](#admin-schnittstelle), [Zugangsdatenbank](#zugangsdatenbank), [WebSocket](#websocket), [Dashboard](#dashboard)
 - [Konfiguration per SIGHUP neu laden](#konfiguration-per-sighup-neu-laden)
 
@@ -230,7 +230,7 @@ Aus betreibt urfd keinen DHT-Knoten (kein Port 17171/udp), und `Bootstrap` in `[
 
 ## APRS-IS
 
-urfd lädt die Positionen der Stationen, die auf ausgewählten Modulen sprechen, zu APRS-IS hoch, wo aprs.fi und andere APRS-Karten sie zeigen. Es sendet nur und liest nichts zurück. Aus, solange es nicht eingeschaltet ist:
+urfd lädt die Positionen der Stationen, die auf ausgewählten Modulen sprechen, und die, die DMR-Funkgeräte [an eine Nummer senden](#positionen-von-dmr-funkgeräten), zu APRS-IS hoch, wo aprs.fi und andere APRS-Karten sie zeigen. Es sendet nur und liest nichts zurück. Aus, solange es nicht eingeschaltet ist:
 
 ```ini
 [APRS]
@@ -246,9 +246,10 @@ Modules = AB                   # die Module, deren Stationen gemeldet werden
 # Ssid = 10                    # SSID im Paket einer Station, 0 bis 15 (0: keine)
 # Latitude = 48.8583           # mit Longitude: der Reflektor als Objekt
 # Longitude = 2.295
+# Numbers = 262999             # DMR-IDs, die Positionen annehmen, braucht [Private]; siehe „Positionen von DMR-Funkgeräten“
 ```
 
-`Callsign` (Buchstaben und Ziffern, mit einer SSID von 0 bis 15 oder ohne, insgesamt höchstens 9 Zeichen: `N0CALL-10`) und `Passcode` (0 bis 32767) sind mit `Enable = true` Pflicht; ein Fehler hält urfd beim Start an, `inicheck` zeigt ihn vorher. Ohne `Modules` wird nichts gemeldet, mit einer Warnung. Ein Schlüssel für ein Modul, das urfd nicht hat, wird mit einer Warnung gelöscht. urfd meldet sich als `Callsign` mit seiner Version an, verbindet sich nach 5 s neu, verdoppelt bis 5 Minuten, und schreibt jede Änderung der Verbindung einmal ins Log. Eine Station, die gehört wird, während keine Verbindung besteht, wird verworfen, nicht gestaut. Sprache wartet nie auf APRS-IS: Ein eigener Thread erledigt das Netz.
+`Callsign` (Buchstaben und Ziffern, mit einer SSID von 0 bis 15 oder ohne, insgesamt höchstens 9 Zeichen: `N0CALL-10`) und `Passcode` (0 bis 32767) sind mit `Enable = true` Pflicht; ein Fehler hält urfd beim Start an, `inicheck` zeigt ihn vorher. Ohne `Modules` und `Numbers` wird nichts gemeldet, mit einer Warnung. Ein Schlüssel für ein Modul, das urfd nicht hat, wird mit einer Warnung gelöscht. urfd meldet sich als `Callsign` mit seiner Version an, verbindet sich nach 5 s neu, verdoppelt bis 5 Minuten, und schreibt jede Änderung der Verbindung einmal ins Log. Eine Station, die gehört wird, während keine Verbindung besteht, wird verworfen, nicht gestaut. Sprache wartet nie auf APRS-IS: Ein eigener Thread erledigt das Netz.
 
 **Quellen.** Auf einem Modul aus `Modules` gehen die Positionen von D-Star (DPRS) und von DMR-Geräten (GPS, von Hotspots, DMR+, MMDVMClient, OpenBridge und Plugins, die DMR-GPS lesen) immer hinaus. YSF- und M17-Positionen nur, wo `Sources<M>` (ohne es `Sources`) sie nennt: Deren Hotspot-Gateways laden sie oft schon hoch, und APRS-IS zeigte die Station dann doppelt. Ein anderer Name als `YSF` und `M17` ist dort ein Fehler. Nie hochgeladen werden:
 
@@ -278,6 +279,51 @@ Der Standard 3 ist gröber als der Locator, den das Dashboard zeigt (6 Stellen, 
 **Neu laden.** Ein SIGHUP liest `[APRS]` neu: `Enable = false` oder kein Abschnitt schließt die Verbindung; ein neues `Callsign`, `Passcode` oder `Server` verbindet sofort neu; ein geändertes Objekt geht sofort wieder hinaus. Der Takt der Stationen bleibt.
 
 Der Passcode erscheint nie im Log, im Admin-Status oder im Dashboard. Der Admin-Status (`status`) hat `aprs`: `enabled`, `connected`, `server`, `sent` (Pakete seit dem Start) und `last_sent` (Unix-Zeit oder `null`). Das Dashboard markiert die meldenden Module auf der Seite Modules mit **APRS** (nach einem Neuladen in Dashboards, die sich danach verbinden).
+
+### Positionen von DMR-Funkgeräten
+
+Ein DMR-Funkgerät mit GPS kann seine Position von selbst senden, ohne dass jemand spricht: als Daten an eine Nummer, wie bei BrandMeister an die 262999. Mit `Numbers` nimmt urfd diese Positionen an und schickt sie zu APRS-IS.
+
+```ini
+[Private]
+Enable = true
+
+[APRS]
+Enable = true
+Callsign = N0CALL-10
+Passcode = 12345
+Numbers = 262999
+# Default = on                 # on oder off, für eine Station ohne eigene Einstellungen
+# Interval = 300               # Sekunden zwischen zwei Meldungen, um die das Funkgerät gebeten wird (60-3600)
+# Id1 = 1234567; interval=600; ssid=9; text=Unterwegs
+# Id2 = 1234568; off
+```
+
+**Die Position ist genau und öffentlich.** Jeder sieht sie auf den APRS-Karten, und in deren Archiven bleibt sie. Es ist von Haus aus an: Ein Funkgerät, das auf eine der `Numbers` eingestellt ist, wird ohne Nachfrage gesendet. Mit `Default = off` gehen nur die hinaus, die es selbst einschalten oder die der Betreiber einschaltet. Den Nutzern sagen, was davon gilt.
+
+**Im Funkgerät**: die Nummer als Ziel für GPS und für die Anmeldung (ARS) eintragen; der Hotspot muss mit diesem Reflektor verbunden sein. urfd beantwortet die Anmeldung und bittet das Funkgerät alle `Interval` Sekunden um eine Meldung. Hinaus geht eine Station trotzdem höchstens einmal in der Minute, und eine, die sich nicht bewegt, alle 30 Minuten. Es zählen nur Funkgeräte an eigenen Hotspots, Repeatern und Plugins dieses Reflektors, nicht die eines verbundenen Netzes, und die ID muss in der DMR-ID-Datenbank stehen.
+
+**Per Text.** Eine Station ändert ihre Einstellungen mit einem Text an die Nummer:
+
+| Text | Wirkung |
+|---|---|
+| `APRS` | antwortet mit den Einstellungen: `APRS on, every 5 min, N0CALL-10, via URF999` |
+| `APRS ON`, `APRS OFF` | die Position senden oder nicht |
+| `APRS INT 10` | alle 10 Minuten eine Meldung (1 bis 60) |
+| `APRS SSID 9` | die SSID hinter dem Rufzeichen (0 bis 15, 0 für keine) |
+| `APRS TXT Unterwegs` | der Kommentar, bis zu 27 Zeichen; ohne Text wieder der Standard |
+
+**Welche Einstellung gilt**: die aus dem Text der Station selbst, dann die der Admin-Seite, dann `Id<n>`, dann der Standard (der von der Admin-Seite vor `Default` und `Interval`). **Ein `APRS OFF` kann der Betreiber also nicht aufheben**, nur ein Text von derselben ID. Ist eine ID abgeschaltet, auch vom Betreiber, geht auch von den Modulen nichts mehr mit diesem Rufzeichen hinaus. SSID und Kommentar gelten auch für die Meldungen von den Modulen.
+
+**In einem Funkgerät lässt sich eine fremde DMR-ID einstellen,** und damit kann jemand für sie eine Position senden oder ihre Einstellungen ändern, auch ihr `APRS OFF` aufheben. urfd merkt es nicht.
+
+- `Id<n> = <DMR-ID>; on; interval=600; ssid=9; text=...`: davon, was gebraucht wird, `on` oder `off` ohne Schlüssel. Der Kommentar hat bis zu 27 druckbare ASCII-Zeichen ohne `|` und `~`.
+- Für `Numbers` gehen die IDs, die auch ein [Dienst](SERVICES.de.md#einstellungen) haben könnte: keine zugeordnete Sprechgruppe, nicht 4000 bis 4026, nicht 9990, keine Nummer eines Dienstes. Es braucht `[Private] Enable = true` und `Messages`.
+- **BrandMeister und andere Netze**: Anmeldungen und Positionen an eine der `Numbers` bleiben hier, sie erreichen das Netz nicht mehr. Andere Texte an die Nummer gehen wie sonst dorthin; ist es nicht erreichbar, antwortet urfd mit der Liste der Befehle. Ein verschlüsselter Text ist nicht zu lesen und geht nicht weiter. Ein Ruf an die Nummer wird verworfen.
+- [`[Access]`](ACCESS.de.md) gilt wie bei einem Text (Modul `-`).
+- Die Einstellungen der Stationen und der Admin-Seite stehen in `aprs.dat` neben der `urfd.ini`, ohne Positionen und Zeiten. Ist die Datei nicht lesbar, geht von niemandem eine Position hinaus, bis sie repariert und urfd neu geladen ist. Positionen stehen weder im Log noch auf dem Dashboard oder der Admin-Seite.
+
+Die Admin-Seite hat einen Bereich „APRS“ mit dem Standard und den Stationen, die eigene Einstellungen haben.
 
 ## MMDVM-Server
 
@@ -779,7 +825,9 @@ Enable = true
 # LocationTimeout = 1440       # Minuten, die eine Station nach dem letzten Hören erreichbar bleibt (1-10080)
 # ReplyTimeout = 10            # Minuten, in denen eine Antwort den Weg des Rufs zurückgeht, 0 = immer dahin, wo die Station zuletzt gehört wurde (0-1440)
 # Messages = true              # Textnachrichten (false: eine Nachricht an eine Station wird verworfen, nicht aufs Modul gesendet)
-# MessageFormat = motorola     # eines Textes von M17 an ein Funkgerät, das selbst noch keinen an M17 geschrieben hat: motorola oder standard
+# MessageFormat = motorola     # eines Textes von M17 an ein Funkgerät, dessen Format nicht bekannt ist: motorola oder standard
+# TranslateMessages = true     # ein Text zwischen Funkgeräten mit verschiedenen Formaten in dem des gerufenen (false: immer so, wie er gesendet wurde)
+# Format1234567 = motorola     # was das Funkgerät mit dieser ID liest: motorola oder standard
 ```
 
 **Mit privaten Rufen ist ein M17-Client, dessen Ziel das Rufzeichen einer Station ist, nicht auf seinem Modul zu hören.** Das gilt für fast jedes Ziel mit einer Ziffer darin, `TG262` und `YSF001 A` ebenso wie `N0CALL`: Die Aussendung geht an die Station dieses Namens oder, wenn es keine gibt, nirgendwohin (ebenso eine Textnachricht). Nur `@ALL`, `ECHO`, `PARROT`, Reflektor-Adressen (`URF999 B`, `M17-XXX B`, `XLX999 C`, `DCS001 C`, `XRF001 B`, `REF001C`) und Wörter ohne Ziffer bleiben auf dem Modul. Ein Funkgerät oder eine App, die an den Reflektor als `URF999 B` oder an `@ALL` sendet, ist nicht betroffen. Ein Name aus 8 oder 9 Zeichen ohne Zusatz (`N0CALLAB`) lässt sich von M17 aus nicht rufen und wird verworfen, weil von einem Rufzeichen nur 7 Zeichen behalten werden.
@@ -792,20 +840,24 @@ Enable = true
 | M17 | M17 | ja | ja |
 | DMR (`[MMDVM]`), M17 | DMR-Netz (`[MMDVMClient]` oder `[OpenBridge]` mit `PrivateCalls`) | ja | ja |
 | DMR-Netz (`[MMDVMClient]` oder `[OpenBridge]` mit `PrivateCalls`) | DMR (`[MMDVM]`), M17 | ja | ja |
+| DMR, M17 | ein [Dienst](#dienste), in beide Richtungen | mit `voice` | mit `text` |
 
 Stationen an anderen Protokollen und Anbindungen (D-Star, YSF, Kopplungen, Plugins, die es nicht unterstützen) rufen nicht und werden nicht gerufen. Eine DMR-Station tastet einen privaten Ruf an die ID der anderen Station (Sprechgruppen und die Kommandos 4000 bis 4026 gelten wie sonst); eine M17-Station sendet an ihr Rufzeichen, mit oder ohne Zusatz (`N0CALL` erreicht `N0CALL-P`).
 
+- **Dienste zuerst**: Eine Nummer oder ein Name eines [Dienstes](#dienste) und die `Numbers` von `[APRS]` gehen jeder Station vor, auch einer mit dieser ID.
 - **Station finden**: Jede angenommene Aussendung eines Hotspots oder M17-Clients dieses Reflektors (auch ein Gruppenruf oder ein Kommando) merkt sich für `LocationTimeout` Minuten, wo die Station ist. Ein Hotspot, der sich mit der ID (oder der ID und zwei Ziffern mehr; Repeater mit 6-stelliger ID nicht) angemeldet hat, wird auch ohne gehört worden zu sein gefunden. Die Suche geht in dieser Reihenfolge. Eine ID: ein laufendes Gespräch oder wo diese ID zuletzt gehört wurde, dann ein darunter angemeldeter Hotspot, dann der M17-Client, dessen Rufzeichen die ID-Datenbank dazu nennt. Ein Rufzeichen: ein laufendes Gespräch oder wo es zuletzt gehört wurde, dann der M17-Client dieses Namens (sonst dasselbe Rufzeichen mit anderem Zusatz), dann die zuletzt darunter gehörte DMR-ID, dann der Hotspot der ID, die die Datenbank dazu nennt. Eine so nicht gefundene Station wird auf den Verbindungen zu DMR-Netzen mit `PrivateCalls` gesucht, siehe [unten](#über-ein-dmr-netz). Ohne Treffer wird der Ruf verworfen.
 - **Anrufer**: DMR zu M17 braucht das Rufzeichen des Anrufers in der ID-Datenbank, M17 zu DMR seine DMR-ID dort. `FallbackDmrId` wird nicht benutzt. Eine Station auf der Blacklist oder ein M17-Client im Nur-Hören-Modus ruft nicht, `BlockProtocols` gilt zwischen den Protokollen.
 - **Antworten**: `ReplyTimeout` Minuten nach einem Ruf geht die Antwort der anderen Station den Weg des Rufs zurück (derselbe Client und Slot), egal wo sie seitdem gehört wurden. Weitere Rufe des Anrufers gehen bis `ReplyTimeout` Minuten nach der letzten Antwort der anderen Station (ohne Antwort: nach dem ersten Ruf) an dieselbe Stelle, danach dorthin, wo sie zuletzt gehört wurde.
 - **Besetzt**: Ein Zeitschlitz eines Hotspots oder ein M17-Client als Ganzes trägt einen Ruf zur Zeit. Ein Ruf auf einen Slot, auf dem ein anderer Ruf läuft oder vor weniger als 5 s endete, wird verworfen, nicht eingereiht. Die Antwort des Gesprächspartners wartet diese 5 s nicht ab, nur bis das eigene Senden des gerufenen Clients beendet ist. Das eigene Tasten des Anrufers bekommt seinen Slot immer.
-- **Audio**: Ein Ruf wird in einem privaten Kanal des Transcoders codiert (`Channels` davon, je einer pro Ruf; [tcd/README.de.md](../tcd/README.de.md#private-rufe)), der ihn auch auf den Pegel aller anderen Rufe bringt. Ohne tcd oder ohne freien Kanal gehen DMR zu DMR und M17 zu M17 direkt und ohne AGC durch, DMR zu M17 und M17 zu DMR werden verworfen. Ein hängender tcd wird nach bis zu 20 s aufgegeben; ein Ruf, der in dieser Zeit beginnt, kann stumm sein. `MaxTx` beendet einen Durchgang wie [`[Modules] MaxTx`](#begrenzung-der-sendezeit).
-- **Textnachrichten zwischen DMR-Stationen**: Eine Nachricht geht so an das gerufene Funkgerät, wie sie gesendet wurde (von ihren Präambeln nur die erste, ein Hotspot macht daraus eigene), gleich in welchem Format, und ebenso dessen Bestätigung zurück an den Absender; urfd liest sie nicht. Für das Finden der Station, Antworten und besetzte Slots gelten die Regeln eines Rufs; eine wegen besetztem Slot verworfene Nachricht wird nicht aufgehoben, das sendende Funkgerät wiederholt sie oder zeigt sie als nicht zugestellt. Andere Daten zwischen zwei Funkgeräten (etwa Positionen) gehen denselben Weg. Steuerblöcke nicht, bis auf die Präambel, die das Funkgerät aufweckt: Manche von ihnen sperren ein Funkgerät.
-- **Textnachrichten von DMR zu M17**: urfd liest Motorolas Format (UDP-Port 4007) und das des DMR-Standards (UDP-Port 5016) und sendet den Text an den M17-Client, einen längeren, als ein M17-Paket fasst (821 Byte), in mehreren. Das Funkgerät auf eines der beiden einstellen; ein anderes Format wird verworfen, das Log nennt SAP, DPF und Port. Das Funkgerät bekommt die Bestätigungen, die es verlangt, sobald der Text an den M17-Client gegangen ist: **Für den Absender heißt das, dass der Reflektor die Nachricht angenommen hat, nicht, dass die M17-Station sie empfangen oder gelesen hat**, M17 kennt keine Bestätigung. Für eine verworfene Nachricht gibt es keine. Eine beschädigte fordert urfd beim Funkgerät noch einmal an. Derselbe Text an dieselbe Station innerhalb von 30 s wird bestätigt, aber nicht ein zweites Mal zugestellt, das Log vermerkt es.
-- **Textnachrichten von M17 zu DMR**: Das Funkgerät bekommt den Text in dem Format seines eigenen letzten Textes an eine M17-Station (Nachrichten an DMR-Stationen werden nicht gelesen und zählen nicht; `LocationTimeout` Minuten lang gemerkt, nicht über einen Neustart), sonst in `MessageFormat`: `motorola` oder `standard`. Ein Text von mehr als 140 Zeichen geht in Teilen hinaus. Ein Teil, den das Funkgerät nicht bestätigt, wird dreimal gesendet, im Abstand von 5 s, und die Teile dahinter gehen nicht mehr hinaus. Im Log steht danach `delivered, the radio confirmed it` oder `sent 3 times, the radio did not confirm it`, bei einem Text in Teilen mit dem, bei dem es endete (`part 2 of 3 sent 3 times, ...`); der M17-Absender erfährt es nicht. Der Zeitschlitz ist bis zum Ende belegt, weitere Texte derselben Station an dasselbe Funkgerät warten (bis zu 8), der einer anderen wird als besetzt verworfen, ebenso ein Ruf, auch einer derselben Station. Spricht die gerufene Station selbst, wird der Rest verworfen. Von den Paketen von M17 gehen nur Textnachrichten an ein Funkgerät.
+- **Audio**: Ein Ruf wird in einem privaten Kanal des Transcoders codiert (`Channels` davon, je einer pro Ruf; [tcd/README.de.md](../tcd/README.de.md#private-rufe)), der ihn auch auf den Pegel aller anderen Rufe bringt. Die Rufe eines Gesprächs behalten den Kanal des ersten bis `ReplyTimeout` Minuten nach dem letzten; ein neues Gespräch nimmt den ersten freien Kanal, den kein anderes behält. Reserviert ist keiner: Sind alle behalten, wird der am längsten unbenutzte genommen, und ein Ruf, dessen eigener Kanal besetzt ist, nimmt einen anderen. Codiert wird nur, was die gerufene Seite braucht; das Log sagt `transcoded DMR to M17`, oder `through tcd, level only`, wenn beide Seiten denselben Codec haben. Ohne tcd oder ohne freien Kanal gehen DMR zu DMR und M17 zu M17 direkt und ohne AGC durch (`without transcoder`), DMR zu M17 und M17 zu DMR werden verworfen. Ein hängender tcd wird nach bis zu 20 s aufgegeben; ein Ruf, der in dieser Zeit beginnt, kann stumm sein. `MaxTx` beendet einen Durchgang wie [`[Modules] MaxTx`](#begrenzung-der-sendezeit).
+- **Textnachrichten zwischen DMR-Stationen**: Eine Nachricht geht so an das gerufene Funkgerät, wie sie gesendet wurde (von ihren Präambeln nur die erste, ein Hotspot macht daraus eigene), und ebenso dessen Bestätigung zurück an den Absender; urfd sieht nur nach, welche Art Nachricht es ist, für das Log. Für das Finden der Station, Antworten und besetzte Slots gelten die Regeln eines Rufs; eine wegen besetztem Slot verworfene Nachricht wird nicht aufgehoben, das sendende Funkgerät wiederholt sie oder zeigt sie als nicht zugestellt. Andere Daten zwischen zwei Funkgeräten (etwa Positionen) gehen denselben Weg. Das Log nennt die Art vor der Zahl der Blöcke (`..., position, 2 blocks, delivered`): `text`, `position` (Motorolas Standortdienst, UDP-Port 4001), `registration` (die Anmeldung eines Funkgeräts bei diesem Dienst, Port 4005), `response` (eine Bestätigung), `damaged` (Blöcke fehlen oder eine Prüfsumme stimmt nicht; das Funkgerät sendet sie meist noch einmal) oder `data`. Steuerblöcke nicht, bis auf die Präambel, die das Funkgerät aufweckt: Manche von ihnen sperren ein Funkgerät.
+- **Funkgeräte mit verschiedenen Formaten**: Motorolas Format (UDP-Port 4007) und das des DMR-Standards (UDP-Port 5016) liest nicht jedes Funkgerät. Ein Text an ein Funkgerät an diesem Reflektor (Hotspot, Repeater, Plugin), dessen Format bekannt und nicht das des Absenders ist, wird ganz empfangen, übersetzt und wie ein Text von M17 gesendet, siehe unten; das Log sagt `..., text, motorola to standard, delivered, the radio confirmed it`. Das Funkgerät des Absenders bekommt seine Bestätigung von urfd: **Sie heißt, dass der Reflektor die Nachricht angenommen hat, nicht, dass das gerufene Funkgerät sie empfangen hat**. Auch Hyteras eigenes Format (HDAP, nach der Beschreibung des [OK-DMR-Projekts](https://github.com/OK-DMR)) wird gelesen, und geschrieben nur an ein Funkgerät, das es benutzt hat, an die Ports seines Textes: Im Log steht dann `hytera`. Einen beschädigten Text fordert urfd beim Funkgerät noch einmal an. Alles andere geht so weiter, wie es gesendet wurde: an ein Funkgerät mit demselben Format oder wenn eines der beiden nicht bekannt ist (**ein Funkgerät, das noch niemand kennt, bekommt die Nachricht unverändert**, und sein eigener erster Text geht unverändert weiter), an ein DMR-Netz, in einem anderen Format, und alles, was kein Text ist. `TranslateMessages = false` schaltet die Übersetzung ab.
+- **Das Format eines Funkgeräts** ist das seines eigenen letzten Textes, gleich an wen er ging. Eines, das noch keinen geschrieben hat, sich aber bei einem Motorola-Dienst anmeldet (UDP-Port 4005), gilt als `motorola`. Das bleibt gemerkt, bis urfd endet, für die 10.000 Funkgeräte, die zuletzt geschrieben oder sich angemeldet haben. `Format<ID> = motorola` oder `standard` legt es für ein Funkgerät fest, gleich was es selbst schreibt, und gilt auch nach einem Neustart und vor seinem ersten Text.
+- **Textnachrichten von DMR zu M17**: urfd liest Motorolas Format (UDP-Port 4007), das des DMR-Standards (UDP-Port 5016) und Hyteras eigenes (HDAP, auf jedem Port) und sendet den Text an den M17-Client, einen längeren, als ein M17-Paket fasst (821 Byte), in mehreren. Das Funkgerät auf eines davon einstellen; ein anderes Format wird verworfen, das Log nennt SAP, DPF und Port. Das Funkgerät bekommt die Bestätigungen, die es verlangt, sobald der Text an den M17-Client gegangen ist: **Für den Absender heißt das, dass der Reflektor die Nachricht angenommen hat, nicht, dass die M17-Station sie empfangen oder gelesen hat**, M17 kennt keine Bestätigung. Für eine verworfene Nachricht gibt es keine. Eine beschädigte fordert urfd beim Funkgerät noch einmal an. Derselbe Text an dieselbe Station innerhalb von 30 s wird bestätigt, aber nicht ein zweites Mal zugestellt, das Log vermerkt es.
+- **Textnachrichten von M17 zu DMR**: Das Funkgerät bekommt den Text in seinem Format wie oben, und wenn das nicht bekannt ist, in `MessageFormat`: `motorola` oder `standard`. Ein Text von mehr als 140 Zeichen geht in Teilen hinaus. Ein Teil, den das Funkgerät nicht bestätigt, wird dreimal gesendet, im Abstand von 5 s, und die Teile dahinter gehen nicht mehr hinaus. Im Log steht danach `delivered, the radio confirmed it` oder `sent 3 times, the radio did not confirm it`, bei einem Text in Teilen mit dem, bei dem es endete (`part 2 of 3 sent 3 times, ...`); der M17-Absender erfährt es nicht. Der Zeitschlitz ist bis zum Ende belegt, weitere Texte derselben Station an dasselbe Funkgerät warten (bis zu 8), der einer anderen wird als besetzt verworfen, ebenso ein Ruf, auch einer derselben Station. Spricht die gerufene Station selbst, wird der Rest verworfen. Von den Paketen von M17 gehen nur Textnachrichten an ein Funkgerät.
 - **Verschlüsselung**: Verschlüsselte DMR-Rufe und -Nachrichten werden nicht übertragen. Bei einem Ruf wird es nicht bemerkt, wenn dem Header das Privacy-Bit fehlt und der PI-Header verloren geht; ein Ruf, dessen Header verloren ging, beginnt 60 ms später. Eine verschlüsselte Nachricht wird nicht bemerkt, wenn ihr erster Header den zweiten, in dem es steht, nicht ankündigt: MMDVMHost gibt diesen zweiten Header nicht weiter.
-- **Nur im Log zu sehen**: Es nennt beide Stationen jedes privaten Rufs und jeder privaten Nachricht, mit Beginn, Ende, Kanal (`P1`), Protokollen (eine Verbindung zu einem DMR-Netz mit ihrem Namen, `MMDVMClient.<Name>` oder `OpenBridge`), der Länge einer Nachricht und dem Grund eines Verwerfens (`delivered` allein heißt an den Hotspot oder Client übergeben, nicht von der Station gelesen), und zeigt damit jedem mit Zugang zum Log oder zur Admin-Seite, wer wen gerufen hat. Was von einem nicht verbundenen oder angemeldeten Client kommt, bekommt einmal pro Stunde eine Zeile. Der Text einer privaten Nachricht steht nie darin, der Text einer Nachricht an `@ALL` schon. Keine Last-Heard-Liste, kein Dashboard, kein WebSocket und kein Admin-Status zeigt private Rufe und Nachrichten.
-- **Neu laden**: Ein SIGHUP setzt alles außer `Channels` ein; das wird gelesen, wenn private Rufe zum ersten Mal eingeschaltet werden (Start oder Reload), und bleibt dann; Ausschalten beendet laufende Rufe und vergisst, wo die Stationen waren.
+- **Nur im Log zu sehen**: Es nennt beide Stationen jedes privaten Rufs und jeder privaten Nachricht, mit Beginn, Ende, Kanal (`P1`), Protokollen (eine Verbindung zu einem DMR-Netz mit ihrem Namen, `MMDVMClient.<Name>` oder `OpenBridge`), der Art und Länge einer Nachricht und dem Grund eines Verwerfens (`delivered` allein heißt an den Hotspot oder Client übergeben, nicht von der Station gelesen), und zeigt damit jedem mit Zugang zum Log oder zur Admin-Seite, wer wen gerufen hat. Was von einem nicht verbundenen oder angemeldeten Client kommt, bekommt einmal pro Stunde eine Zeile. Der Text einer privaten Nachricht und eine Position stehen nie darin, der Text einer Nachricht an `@ALL` schon. Keine Last-Heard-Liste, kein Dashboard, kein WebSocket und kein Admin-Status zeigt private Rufe und Nachrichten.
+- **Neu laden**: Ein SIGHUP setzt alles außer `Channels` ein; das wird gelesen, wenn private Rufe zum ersten Mal eingeschaltet werden (Start oder Reload), und bleibt dann; Ausschalten beendet laufende Rufe und vergisst, wo die Stationen waren, nicht die Formate ihrer Funkgeräte.
 
 ### Über ein DMR-Netz
 
@@ -823,6 +875,7 @@ Mit `PrivateCalls = true` trägt eine [`[MMDVMClient]`](#mmdvmclient)-Verbindung
   ```
 
   - `PrivateIds` mit einer ganzen ID: Rufe und Nachrichten an sie gehen immer über diese Verbindung, egal was urfd gehört hat und auch, wenn eine Station hier die ID hat. Steht die Verbindung nicht, werden sie verworfen und gehen in kein anderes Netz.
+  - Die 262999 gehört nur ohne `[APRS] Numbers = 262999` als ganze ID in `PrivateIds`. Mit ihr nimmt urfd Anmeldungen und Positionen selbst an, siehe [Positionen von DMR-Funkgeräten](#positionen-von-dmr-funkgeräten); der Eintrag sagt dann nur, wohin die anderen Texte an die Nummer gehen.
   - `PrivateIds` mit einem Muster, `?` für eine Ziffer und `*` am Ende für beliebig viele (`262???` hat sechs Ziffern, `262*` beginnt mit 262): nur für IDs, die nirgends gehört wurden. Sie gehen über diese Verbindung oder, solange sie nicht steht, nirgendwohin.
   - Eine ID in mehreren Verbindungen: Eine ganze ID geht vor einem Muster, dann das Muster mit mehr Ziffern, dann die erste Verbindung, die steht.
   - `PrivateCalls = in`: Eine nirgends bekannte ID geht nicht über diese Verbindung, außer sie steht in deren `PrivateIds`.
@@ -830,13 +883,42 @@ Mit `PrivateCalls = true` trägt eine [`[MMDVMClient]`](#mmdvmclient)-Verbindung
 - **Herein**: Ein privater Ruf aus dem Netz geht an eine Station dieses Reflektors, gefunden wie oben, oder nirgendwohin (`not reachable`). Er kommt nie auf ein Modul, egal an welche ID: Die Nummer einer zugeordneten Sprechgruppe und die Kommandos 4000 bis 4026 bewirken nichts. Einer, der nicht übertragen wird, wird auf einer FreeDMR-Verbindung gequencht. Er geht auch nie weiter in ein Netz, auch nicht in ein anderes.
 - **Zeitschlitz** (MMDVMClient): Ein hinausgehender Ruf hat seinen Zeitschlitz der Verbindung bis 5 s nach seinem Ende. So lange geht kein Gruppenruf auf diesem Slot hinaus, ein dann noch laufender folgt danach. Während ein Gruppenruf dort hinausgeht und 5 s danach wird ein privater Ruf als besetzt verworfen. Ein Ruf vom Master bekommt seinen Slot jederzeit und beendet den privaten Ruf, der dort hinausgeht; ein privater Ruf vom Master, der verworfen wird (`not reachable`), nicht. OpenBridge hat keine Zeitschlitze: Beliebig viele private Rufe laufen gleichzeitig, neben den Gruppenrufen.
 - **Verbindung weg**: Fällt sie aus oder schaltet ein Neuladen `PrivateCalls` ab, enden die Rufe darüber. Jedes Neuladen meldet die MMDVMClient-Verbindungen neu an und beendet damit auch ihre Rufe, die über OpenBridge laufen weiter. Eine FreeDMR-Verbindung ist weg, wenn 60 s nichts kam oder die andere Seite sie gestunnt hat, eine klassische hat kein Lebenszeichen und gilt als stehend. Ein FreeDMR-Server kann einen einzelnen Ruf mit seinem Source Quench beenden.
-- **Textnachrichten** gehen nach den Regeln oben über eine solche Verbindung, wenn `[Private] Messages` an ist: zwischen einem Hotspot und dem Netz unverändert (ins Netz mit allen Präambeln, zu einem Hotspot mit einer), zwischen dem Netz und einer M17-Station als Text, mit den Bestätigungen und bis zu drei Versuchen wie bei einem Funkgerät am Hotspot. `delivered` allein heißt an das Netz übergeben. Auf einer MMDVMClient-Verbindung belegt eine Nachricht den Zeitschlitz wie ein Ruf; ein Text von M17, der auf seine Bestätigung wartet, überlässt ihn 5 s nach jedem Versuch einem Gruppenruf und wird mit `busy` verworfen, wenn ein Ruf den Zeitschlitz hat, sobald der nächste Versuch fällig ist. Über OpenBridge laufen beliebig viele Nachrichten gleichzeitig. Eine Nachricht, die nicht übertragen wird, wird auf einer FreeDMR-Verbindung gequencht, und eine, die der FreeDMR-Server quencht, endet mit einer Zeile. Fällt die Verbindung aus, wird eine laufende Nachricht mit einer Zeile verworfen.
+- **Textnachrichten** gehen nach den Regeln oben über eine solche Verbindung, wenn `[Private] Messages` an ist: zwischen einem Hotspot und dem Netz unverändert (ins Netz mit allen Präambeln, zu einem Hotspot mit einer), eine aus dem Netz an ein hiesiges Funkgerät mit einem anderen Format aber übersetzt wie [oben](#private-rufe), zwischen dem Netz und einer M17-Station als Text, mit den Bestätigungen und bis zu drei Versuchen wie bei einem Funkgerät am Hotspot. `delivered` allein heißt an das Netz übergeben. Auf einer MMDVMClient-Verbindung belegt eine Nachricht den Zeitschlitz wie ein Ruf; ein Text von M17, der auf seine Bestätigung wartet, überlässt ihn 5 s nach jedem Versuch einem Gruppenruf und wird mit `busy` verworfen, wenn ein Ruf den Zeitschlitz hat, sobald der nächste Versuch fällig ist. Über OpenBridge laufen beliebig viele Nachrichten gleichzeitig. Eine Nachricht, die nicht übertragen wird, wird auf einer FreeDMR-Verbindung gequencht, und eine, die der FreeDMR-Server quencht, endet mit einer Zeile. Fällt die Verbindung aus, wird eine laufende Nachricht mit einer Zeile verworfen.
+
+## Dienste
+
+Einem eigenen Programm kann man schreiben und es anrufen wie eine Station; es kann Rundsprüche auf einem Modul senden, eines mithören oder entscheiden, wer hereindarf. Es verbindet sich mit urfds [WebSocket](#websocket) und darf, was sein Abschnitt erlaubt:
+
+```ini
+[Service.echo]
+Token = 0123456789abcdef0123456789abcdef   # mindestens 16 Zeichen
+Allow = text,voice             # text, voice, announce, listen, position, access, credentials
+Numbers = 9990100              # die DMR-IDs, unter denen es antwortet
+Name = TEXTBOT                 # sein Name für M17
+```
+
+`text` und `voice` brauchen `[Private] Enable = true`; `Channels` sollte mindestens um eins größer sein als die Zahl der gleichzeitigen Anrufe. Alle Schlüssel, die Nachrichten und der erste Dienst in fünf Minuten: [docs/SERVICES.de.md](SERVICES.de.md). Fertige Beispiele: [docs/examples](examples/README.de.md).
+
+Wer Anrufe oder ein Modul aufnimmt oder verschriftlicht, muss es den Anrufern oder Nutzern sagen.
+
+## Zugangsregeln
+
+Regeln sagen, wer hören und sprechen darf, in welcher Betriebsart, auf welchem Modul und bis wann. Ohne den Abschnitt darf es jeder, soweit Whitelist, Blacklist und `Protocols<M>` es zulassen.
+
+```ini
+[Access]
+Default = allow                # wenn keine Regel passt: allow, listen (nur hören) oder deny
+Rule1 = *; modules=S; listen=no
+Rule2 = N0CALL; modules=S; until=2030-01-10T18:00
+```
+
+Weitere Regeln können aus einer Datenbank kommen, und ein Dienst kann im laufenden Betrieb entscheiden. In einem Funkgerät lässt sich jede DMR-ID einstellen, und D-Star, YSF und M17 haben kein Passwort: Eine Regel allein macht ein Modul nicht sicher. Alles dazu: [docs/ACCESS.de.md](ACCESS.de.md).
 
 ## Protokolle sperren
 
 `BlockProtocols` hält Audio der genannten Protokolle von einer Verbindung fern, in beide Richtungen. Es wirkt bei MMDVM, MMDVMClient, OpenBridge, SvxReflector, SVXServer, DCSClient, DExtraClient, DPlusClient und YSFClient. Eine Client-Anbindung schickt ihr eigenes Audio nie zurück (z.B. schickt MMDVMClient BrandMeisters Audio nie zurück an BrandMeister).
 
-Protokollnamen (durch Komma getrennt): `MMDVM`, `MMDVMClient` (jede Verbindung) oder der Name einer Verbindung (`MMDVMClient.TGIF`, `MMDVMClient1` bis `MMDVMClient9`), `OpenBridge`, `SvxReflector`, `SVX` oder `SVXServer`, `DExtra`, `DExtraClient`, `DPlus`, `DPlusClient`, `DCS`, `DCSClient`, `DMRPlus`, `YSF`, `YSFClient`, `M17`, `NXDN`, `P25`, `USRP`, `URF`, `XLXPeer`, `G3` und der Name eines geladenen [Plugins](#plugins). Die Admin-Seite sperrt und entsperrt Paare im laufenden Betrieb (nicht über einen Neustart behalten; „Reset to Config Default“ stellt die INI-Einstellungen wieder her).
+Protokollnamen (durch Komma getrennt): `MMDVM`, `MMDVMClient` (jede Verbindung) oder der Name einer Verbindung (`MMDVMClient.TGIF`, `MMDVMClient1` bis `MMDVMClient9`), `OpenBridge`, `SvxReflector`, `SVX` oder `SVXServer`, `DExtra`, `DExtraClient`, `DPlus`, `DPlusClient`, `DCS`, `DCSClient`, `DMRPlus`, `YSF`, `YSFClient`, `M17`, `NXDN`, `P25`, `USRP`, `URF`, `XLXPeer`, `G3`, `Service` ([Dienste](#dienste)) und der Name eines geladenen [Plugins](#plugins). Die Admin-Seite sperrt und entsperrt Paare im laufenden Betrieb (nicht über einen Neustart behalten; „Reset to Config Default“ stellt die INI-Einstellungen wieder her).
 
 ## Reflektor-Kopplung
 
@@ -942,8 +1024,13 @@ Die Admin-Seite (π in der Fußzeile des Dashboards oder `?show=admin`, sichtbar
 - **D-Star- und YSF-Verbindungen**: DCS-, DExtra-, DPlus- und YSF-Reflektorverbindungen hinzufügen und entfernen
 - **MMDVM-Server und SVXServer**: Benutzer, TG-Zuordnungen und verbundene Knoten (DMR-ID, Frequenzen, Standort, Software)
 - **Neu verbinden**: MMDVMClient, SvxReflector und die Client-Anbindungen
+- **Dienste** (Services): welche verbunden sind und was sie dürfen; **Stop** beendet Durchsage und Anrufe eines Dienstes
+- **Zugangsregeln** (Access rules): woher sie kommen, wie viele es sind, welche Zeilen wegblieben; nicht, um wen es geht
+- **APRS**: der Standard und die Einstellungen einzelner Stationen für [Positionen von DMR-Funkgeräten](#positionen-von-dmr-funkgeräten)
 - **Transcoder**: Verbindung, Codec, Paketzähler und Laufzeit je Modul
 - **Log**: die letzten 2000 Zeilen, die neuen alle 10 s geholt, mit einer Suche, die nur die Zeilen mit ihrem Text zeigt; Zeilen nach Art eingefärbt (Fehler, abgewiesen, Warnungen, Anmeldungen, Abmeldungen, Aussendungen, Admin), die Legende zeigt die Anzahl und filtert nach einer Art; **Last heard leeren**
+
+<img src="images/dashboard-admin-services.png" alt="Die Admin-Seite mit Diensten, Zugangsregeln und APRS">
 
 **Socket-Protokoll**: zeilenweises JSON über TCP. Zuerst anmelden, dann Befehle mit dem zurückgegebenen Token schicken:
 ```json
@@ -968,22 +1055,22 @@ Die Admin-Seite (π in der Fußzeile des Dashboards oder `?show=admin`, sichtbar
 {"cmd": "blacklist_remove", "token": "...", "callsign": "N0CALL"}
 ```
 
-Die Befehle der D-Star- und YSF-Anbindungen, des MMDVM-Servers und des SVXServers stehen in ihren Abschnitten oben; die Zugangsdatenbank hat `credentials_status` und `credentials_flush`.
+Die Befehle der D-Star- und YSF-Anbindungen, des MMDVM-Servers und des SVXServers stehen in ihren Abschnitten oben; die Zugangsdatenbank hat `credentials_status` und `credentials_flush`; für Dienste, Zugangsregeln und APRS siehe [docs/WEBSOCKET.md](WEBSOCKET.md#requests) (englisch).
 
 ## Zugangsdatenbank
 
-Die Logins von `[MMDVM]` und `[SVXServer]` (und von [Plugins](#plugins), die sie nutzen) können auch aus einer Datenbank kommen, damit ein anderes Programm sie verwalten kann: SQLite, MySQL/MariaDB oder PostgreSQL. Benutzer in der `urfd.ini` gelten weiter und haben Vorrang; nur ein Benutzer, der dort nicht steht, wird nachgeschlagen, und die Antwort bleibt in einem Zwischenspeicher (`CacheTTL`, Standard 300 s; unbekannte Benutzer `NegativeTTL`, 60 s). Fällt die Datenbank aus, funktionieren zwischengespeicherte Logins weiter. Die Admin-Seite legt neue Benutzer in der Datenbank an. Passwörter stehen im Klartext, weil die Protokolle sie für ihre Challenge brauchen. Standardmäßig aus:
+Die Logins von `[MMDVM]` und `[SVXServer]` (und von [Plugins](#plugins), die sie nutzen) können auch aus einer Datenbank kommen, damit ein anderes Programm sie verwalten kann: SQLite, MySQL/MariaDB oder PostgreSQL. Mit `Backend = api` antwortet stattdessen ein [Dienst](#dienste). Benutzer in der `urfd.ini` gelten weiter und haben Vorrang; nur ein Benutzer, der dort nicht steht, wird nachgeschlagen, und die Antwort bleibt in einem Zwischenspeicher (`CacheTTL`, Standard 300 s; unbekannte Benutzer `NegativeTTL`, 60 s). Fällt die Datenbank aus, funktionieren zwischengespeicherte Logins weiter. Die Admin-Seite legt neue Benutzer in der Datenbank an. Passwörter stehen im Klartext, weil die Protokolle sie für ihre Challenge brauchen. Standardmäßig aus:
 
 ```ini
 [Credentials]
-Backend = sqlite           # ini (no database), sqlite, mysql or postgresql
+Backend = sqlite           # ini (keine Datenbank), sqlite, mysql, postgresql oder api (ein Dienst)
 Path = /usr/local/etc/urfd/credentials.db
 # Host = localhost         # mysql, postgresql: Host, Port, Database, User, Password
 # Table = urfd_credentials
 # CacheTTL = 300
 ```
 
-Tabelle, Zwischenspeicher, Bauen und die Admin-Befehle: [docs/CREDENTIALS.md](CREDENTIALS.md) (englisch).
+Tabelle, Zwischenspeicher, Bauen und die Admin-Befehle: [docs/CREDENTIALS.de.md](CREDENTIALS.de.md).
 
 ## WebSocket
 
@@ -1030,6 +1117,7 @@ sudo pkill -HUP -x urfd
 - `[Private]` außer `Channels`, siehe [Private Rufe](#private-rufe), und `PrivateCalls` und `PrivateIds` der MMDVMClient-Verbindungen und von OpenBridge
 - Die Begrenzung der Sendezeit (`[Modules] MaxTx`, `MaxTx<M>`), ab dem nächsten Durchgang
 - `[APRS]`, siehe [APRS-IS](#aprs-is)
+- `[Service.<Name>]`, siehe [docs/SERVICES.de.md](SERVICES.de.md) (ein geänderter Dienst wird getrennt und meldet sich neu an), und `[Access]`, siehe [docs/ACCESS.de.md](ACCESS.de.md) (seine Tabelle wird sofort gelesen)
 - Die Abschnitte der Plugins und in der Zugangsdatenbank geänderte Logins (ihr Zwischenspeicher wird geleert; `[Credentials]` selbst braucht einen Neustart)
 - `[Dashboard]` und die Metadaten des Reflektors (Sponsor, Land, URLs) für Dashboards, die sich danach verbinden; das XLX-Verzeichnis behält `DashboardUrl` bis zum Neustart
 

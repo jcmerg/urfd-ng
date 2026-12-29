@@ -35,7 +35,12 @@ cd tests/e2e
 - `-p` runs each group in a stack of its own, at most `E2E_MAX_PARALLEL` stacks at a time
   (default 4, `0`: all). Each stack has two tcds coding in software and a runner rating
   with PESQ, so more stacks starve each other's timing. The output of each group goes to
-  `out/logs/<group>.log`, with a summary at the end.
+  `out/logs/<group>.log`, with a summary at the end. `private`, the longest group, runs as
+  four stacks then: `private-calls`, `private-messages`, `private-links` and `private-rest`
+  (each can be named; `tools/private_parts_check.sh` checks that every test is in one part).
+- `./run_all.sh access-asan` runs `<group>-asan`, a core group on the sanitizer images (built
+  first, `E2E_NO_BUILD=1` skips that), in a stack of its own, the reports in
+  `out/results/<group>-asan/sanitizer.txt`.
 - `-q` leaves out the tests marked `slow` (they mostly wait for timers: keepalives,
   timeouts, lockouts, a restart) and, when no group is named, the `matrix` and `links`
   groups. For a change `-p -q` is enough; a release run takes everything.
@@ -66,6 +71,8 @@ cd tests/e2e
 | `multiref` | one tcd for both reflectors (`tools/multiref_run.sh`) |
 | `tcdcodecs` | P25 and M17 on tcd's built-in vocoders, per tcd-a configuration `op25`, `nop25`, `nobuiltin` (`tools/tcdcodecs_run.sh`) |
 | `modaccess` | per-module protocol access and `HideUnlisted` |
+| `access` | `[Access]`: who may link, listen and talk, `until` and reloads, a program that decides live and has the logins (`Backend = api`), `docs/examples/gate.py` (`tools/access_run.sh`) |
+| `service` | the operator's own programs (`[Service.<id>]`) on the WebSocket path `/service`: login, broken messages, reloads, texts from and to radios, M17 and a DMR network, `docs/examples/echo.py`; and together with `[Access]`, translated texts and `[APRS]`, over a reload and a restart (`tools/service_run.sh`) |
 | `aprs` | the `[APRS]` upload to a pretend APRS-IS server in the runner (`tools/fake_aprsis.py`, `tools/aprs_run.sh`) |
 | `private` | private calls and messages (`[Private]`) between hotspots and M17 clients, and over MMDVMClient connections to two simulated masters: who hears them, the slots, late entry, logouts, and that nothing about them shows; without tcd, with a frozen one, a standby one, one for both reflectors and one with a pretend AMBE device (`tools/private_run.sh`, in phases) |
 | `ipv6` | every protocol over IPv6, audio between IPv4 and IPv6 clients |

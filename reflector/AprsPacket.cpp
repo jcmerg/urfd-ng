@@ -90,6 +90,32 @@ std::string AprsPosition(const std::string &src, double lat, double lon, unsigne
 	return src + ">" APRS_TOCALL ",TCPIP*:!" + AprsLat(lat, level) + "/" + AprsLon(lon, level) + "[" + Comment(comment);
 }
 
+std::string AprsMotion(std::optional<double> speed, std::optional<unsigned> course, std::optional<double> altitude)
+{
+	std::string s;
+	char buf[32];
+	if (speed && *speed >= 0.0)
+	{
+		const unsigned degrees = course ? (*course ? *course : 360) : 0;
+		snprintf(buf, sizeof(buf), "%03u/%03u", degrees, unsigned(std::min(*speed * 3600.0 / 1852.0, 999.0)));
+		s += buf;
+	}
+	if (altitude)
+	{
+		snprintf(buf, sizeof(buf), "/A=%06ld", long(std::clamp(*altitude / 0.3048, -99999.0, 999999.0)));
+		s += buf;
+	}
+	return s;
+}
+
+double AprsSent(double v, unsigned level)
+{
+	static const double fields[] = { 1, 10, 100, 1000, 6000 };	// hundredths of a minute
+	const double field = fields[std::min(level, 4u)], a = std::fabs(v) * 6000.0;
+	const double sent = (level ? (std::floor((a + 1e-6) / field) + 0.5) * field : double(std::lround(a))) / 6000.0;
+	return v < 0.0 ? -sent : sent;
+}
+
 // a callsign of the header: 1 to 9 letters, digits and '-'
 static bool HeaderCall(const std::string &s)
 {

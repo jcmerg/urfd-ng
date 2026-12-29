@@ -33,7 +33,7 @@ public:
 	bool Connect(std::string &err) override
 	{
 		// the passwords are plain text: a new file is for its owner only
-		const int fd = open(m_Cfg.path.c_str(), O_RDWR | O_CREAT, 0600);
+		const int fd = open(m_Cfg.path.c_str(), O_RDWR | (m_Cfg.create ? O_CREAT : 0), 0600);
 		if (fd < 0)
 		{
 			err = m_Cfg.path + ": " + strerror(errno);
@@ -63,11 +63,28 @@ public:
 		const std::string sql = "CREATE TABLE IF NOT EXISTS " + m_Cfg.table + " ("
 			"service TEXT NOT NULL, username TEXT NOT NULL, password TEXT NOT NULL, callsign TEXT, "
 			"enabled INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (service, username))";
-		char *msg = nullptr;
-		if (SQLITE_OK == sqlite3_exec(m_Db, sql.c_str(), nullptr, nullptr, &msg))
+		return Run(sql, err);
+	}
+
+	bool CreateAccessTable(std::string &err) override
+	{
+		return Run("CREATE TABLE IF NOT EXISTS " + m_Cfg.table + " ("
+			"id INTEGER PRIMARY KEY, who TEXT NOT NULL, mode TEXT NOT NULL DEFAULT '*', modules TEXT NOT NULL DEFAULT '*', "
+			"listen TEXT NOT NULL DEFAULT 'yes', talk TEXT NOT NULL DEFAULT 'yes', valid_from TEXT, valid_until TEXT, "
+			"enabled INTEGER NOT NULL DEFAULT 1)", err);
+	}
+
+	bool ListAccess(std::vector<SAccessRow> &out, std::string &err) override
+	{
+		SStmt st(m_Db, AccessQuery(m_Cfg.table));
+		if (!st.Bind({}, err))
+			return false;
+		int rc;
+		while (SQLITE_ROW == (rc = sqlite3_step(st.s)))
+			out.push_back({ Text(st.s, 0), Text(st.s, 1), Text(st.s, 2), Text(st.s, 3), Text(st.s, 4), Text(st.s, 5), Text(st.s, 6), Text(st.s, 7) });
+		if (SQLITE_DONE == rc)
 			return true;
-		err = msg ? msg : sqlite3_errmsg(m_Db);
-		sqlite3_free(msg);
+		err = sqlite3_errmsg(m_Db);
 		return false;
 	}
 
@@ -129,6 +146,16 @@ public:
 	}
 
 private:
+	bool Run(const std::string &sql, std::string &err)
+	{
+		char *msg = nullptr;
+		if (SQLITE_OK == sqlite3_exec(m_Db, sql.c_str(), nullptr, nullptr, &msg))
+			return true;
+		err = msg ? msg : sqlite3_errmsg(m_Db);
+		sqlite3_free(msg);
+		return false;
+	}
+
 	// a prepared statement that finalizes itself
 	struct SStmt
 	{

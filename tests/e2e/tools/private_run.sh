@@ -14,10 +14,26 @@
 #             tcd-a with a pretend DV3003 (tools/ambe_stack.sh) and one codec plugin:
 #             PrivateDevices = off, on, and off without that plugin
 # tools/hup_watch.sh does what the tests ask of the host in PRIVATE_CTL (out/stacks/<stack>/private).
-#   tools/private_run.sh <stack> [<phase> ...]       1 when tests failed
+# PRIVATE_PART runs a part of the group (run_all.sh -p runs the four at once, each in a stack of its
+# own); a test lands in one part by its file and name, nothing to list:
+#   calls     phase voice of test_private.py, the tests without "message" in their name
+#   messages  phase voice of test_private.py, the tests with "message" in their name
+#   links     phase voice of test_private_links.py
+#   rest      all other phases
+#   [PRIVATE_PART=<part>] tools/private_run.sh <stack> [<phase> ...]       1 when tests failed
 cd "$(dirname "$0")/.."
 name=$1; shift
-[ $# -gt 0 ] || set -- voice notcd blocked off standby multiref devices_off devices_on devices_noplugin
+case "${PRIVATE_PART:-}" in
+    calls)    files=tests/test_private.py; sel="not message"; phases="voice" ;;
+    messages) files=tests/test_private.py; sel="message"; phases="voice" ;;
+    links)    files=tests/test_private_links.py; sel=""; phases="voice" ;;
+    rest)     files="tests/test_private.py tests/test_private_links.py"; sel=""
+              phases="notcd blocked off standby multiref devices_off devices_on devices_noplugin" ;;
+    "")       files="tests/test_private.py tests/test_private_links.py"; sel=""
+              phases="voice notcd blocked off standby multiref devices_off devices_on devices_noplugin" ;;
+    *)        echo "private_run.sh: no part $PRIVATE_PART" >&2; exit 1 ;;
+esac
+[ $# -gt 0 ] || set -- $phases
 proj="e2e-$name"; ctl="out/stacks/$name/private"; cfg="out/stacks/$name/config"
 pw="e2eprivate"
 rm -rf "$ctl"; mkdir -p "$ctl/standby"
@@ -56,7 +72,7 @@ phase() {   # <name>: the tests of a phase
     local t0=$SECONDS
     echo "--- private phase $1"
     ./stack.sh exec "$name" env E2E_PHASE="$1" PRIVATE_CTL="/e2e/$ctl" \
-        pytest -q tests/test_private.py tests/test_private_links.py -p no:cacheprovider || { rc=1; save_logs "$1"; }
+        pytest -q $files ${sel:+-k "$sel"} -p no:cacheprovider || { rc=1; save_logs "$1"; }
     echo "--- private phase $1: $((SECONDS - t0)) s"
 }
 

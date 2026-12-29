@@ -92,7 +92,9 @@ void CDextraProtocol::Task(void)
 			if ( g_GateKeeper.MayLink(Callsign, Ip, EProtocol::dextra) )
 			{
 				// valid module ?
-				if ( g_Reflector.MayLinkModule(ToLinkModule, EProtocol::dextra) )
+				const bool valid = g_Reflector.MayLinkModule(ToLinkModule, EProtocol::dextra);
+				const auto may = valid ? g_Access.MayListen(Callsign, EProtocol::dextra, ToLinkModule, Ip) : CAccess::EAnswer::no;
+				if ( CAccess::EAnswer::yes == may )
 				{
 					// acknowledge the request
 					EncodeConnectAckPacket(&Buffer, ProtRev);
@@ -102,9 +104,10 @@ void CDextraProtocol::Task(void)
 					g_Reflector.GetClients()->AddClient(std::make_shared<CDextraClient>(Callsign, Ip, ToLinkModule, ProtRev));
 					g_Reflector.ReleaseClients();
 				}
-				else
+				else if ( CAccess::EAnswer::no == may )
 				{
-					std::cout << "DExtra node " << Callsign << " connect attempt on non-existing module" << std::endl;
+					if ( !valid )
+						std::cout << "DExtra node " << Callsign << " connect attempt on non-existing module" << std::endl;
 
 					// deny the request
 					EncodeConnectNackPacket(&Buffer);
@@ -246,7 +249,7 @@ void CDextraProtocol::HandleKeepalives(void)
 			client->Alive();
 		}
 		// otherwise check if still with us
-		else if ( !client->IsAlive() )
+		else if ( !client->IsAlive() || client->IsRefused() )
 		{
 			std::shared_ptr<CPeer>peer = peers->FindPeer(client->GetCallsign(), client->GetIp(), EProtocol::dextra);
 			if ( peer != nullptr && peer->GetReflectorModules()[0] == client->GetReflectorModule() )
@@ -255,13 +258,13 @@ void CDextraProtocol::HandleKeepalives(void)
 			}
 			else
 			{
-				// no, disconnect
+				// no, or it may not listen there any more: disconnect
 				CBuffer disconnect;
-				EncodeDisconnectPacket(&disconnect, client->GetReflectorModule());
+				EncodeDisconnectPacket(&disconnect, client->GetSetModule());
 				Send(disconnect, client->GetIp());
 
 				// remove it
-				std::cout << "DExtra client " << client->GetCallsign() << " keepalive timeout" << std::endl;
+				std::cout << "DExtra client " << client->GetCallsign() << (client->IsRefused() ? " is no longer allowed to link" : " keepalive timeout") << std::endl;
 				clients->RemoveClient(client);
 			}
 		}
@@ -339,7 +342,7 @@ void CDextraProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Heade
 		g_Reflector.ReleaseClients();
 
 		// update last heard
-		if ( stream || g_Reflector.ShowsHeard(rpt2.GetCSModule(), client) )
+		if ( stream || g_Reflector.ShowsHeard(rpt2.GetCSModule(), client, my) )
 		{
 			g_Reflector.GetUsers()->Hearing(my, rpt1, rpt2, "DExtra");
 			g_Reflector.ReleaseUsers();

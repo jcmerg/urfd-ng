@@ -24,7 +24,7 @@ FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 python3-pip python3-venv python3-dev build-essential \
-    libopus0 libopus-dev iproute2 iputils-ping tcpdump netcat-openbsd curl ca-certificates \
+    libopus0 libopus-dev iproute2 iputils-ping tcpdump netcat-openbsd curl ca-certificates ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 RUN python3 -m venv /opt/venv && /opt/venv/bin/pip install --no-cache-dir \
     numpy scipy pesq pystoi pytest pytest-timeout opuslib websockets cryptography soundfile

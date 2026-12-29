@@ -35,6 +35,7 @@
 #include "DPlusClientProtocol.h"
 #include "YSFClientProtocol.h"
 #include "NXDNProtocol.h"
+#include "ServiceProtocol.h"
 #include "Notifier.h"
 #include "Plugins.h"
 #include "ProtocolNames.h"
@@ -162,9 +163,14 @@ bool CReflector::Start(void)
 		cc.cachettl = g_Configure.GetUnsigned(g_Keys.cred.cachettl);
 		cc.negativettl = g_Configure.GetUnsigned(g_Keys.cred.negativettl);
 		cc.cachesize = g_Configure.GetUnsigned(g_Keys.cred.cachesize);
+		cc.service = g_Configure.GetString(g_Keys.cred.service);
 		if (! g_Credentials.Open(cc))
 			return true;
 	}
+
+	// who may listen and talk, before the protocols that ask
+	if (g_Services.Start() || g_Access.Start())
+		return true;
 
 	// echo module
 	if (g_Configure.Contains(g_Keys.echo.module)
@@ -385,6 +391,10 @@ void CReflector::ReloadConfig(const std::string &configPath)
 				}
 
 		g_Private.Reload();
+		g_Services.Reload();
+		if (auto *proto = m_Protocols.FindByType(EProtocol::service))
+			static_cast<CServiceProtocol *>(proto)->Reload();
+		g_Access.Reload();
 
 		std::cout << "Configuration reloaded successfully" << std::endl;
 	}
@@ -401,6 +411,8 @@ void CReflector::Stop(void)
 	// stop admin socket and WebSocket
 	g_AdminSocket.Stop();
 	CNotifierManager::Instance().Stop();
+	g_Services.Stop();
+	g_Access.Stop();
 
 	// stop & delete all threads
 	keep_running = false;
@@ -585,14 +597,7 @@ std::shared_ptr<CPacketStream> CReflector::OpenStream(std::unique_ptr<CDvHeaderP
 
 	// a rejected stream is logged once: DCS repeats the header in every packet, and
 	// the callers retry with them (the clients are locked, one caller at a time)
-	static uint16_t lastRejectedId = 0;
-	const auto logReject = [&DvHeader]()
-	{
-		if (DvHeader->GetStreamId() == lastRejectedId)
-			return false;
-		lastRejectedId = DvHeader->GetStreamId();
-		return true;
-	};
+	const auto logReject = [&DvHeader, &client]() { return client->IsNewReject(DvHeader->GetStreamId()); };
 
 	// check if no stream with same streamid already open
 	// to prevent loops
@@ -611,6 +616,25 @@ std::shared_ptr<CPacketStream> CReflector::OpenStream(std::unique_ptr<CDvHeaderP
 		{
 			if (logReject())
 				std::cout << "Module " << target << " is closed to " << g_GateKeeper.ProtocolName(client->GetProtocol()) << ", rejecting stream from " << client->GetCallsign() << std::endl;
+			return nullptr;
+		}
+
+		// the rules of [Access]: the client on the module, and the station that talks
+		if (' ' == target && client->IsRefused())
+		{
+			// perhaps it is only not decided yet: then not from the middle on
+			client->DropStream(DvHeader->GetStreamId());
+			return nullptr;
+		}
+		if (client->IsDropped(DvHeader->GetStreamId()))
+			return nullptr;
+		const auto may = g_Access.MayTalk(DvHeader->GetMyCallsign(), *client, target);
+		if (CAccess::IsUndecided(may))
+			client->DropStream(DvHeader->GetStreamId());
+		if (CAccess::EAnswer::yes != may)
+		{
+			if (CAccess::EAnswer::no == may && logReject())
+				std::cout << "Access: " << DvHeader->GetMyCallsign() << " may not talk on module " << target << ", rejecting stream from " << client->GetCallsign() << std::endl;
 			return nullptr;
 		}
 	}
@@ -801,6 +825,16 @@ bool CReflector::IsModuleOpenTo(char module, EProtocol p) const
 	return it == m_ModuleProtocols.end() || it->second.count(p) > 0;
 }
 
+bool CReflector::ShowsHeard(char module, const std::shared_ptr<CClient> &client, const CCallsign &my) const
+{
+	if (!client)
+		return true;
+	if (module == ' ')
+		module = client->GetReflectorModule();
+	return IsModuleOpenTo(module, client->GetProtocol()) && (module != ' ' || !client->IsRefused())
+		&& CAccess::EAnswer::yes == g_Access.MayTalk(my, *client, module);
+}
+
 bool CReflector::MayLinkModule(char module, EProtocol p) const
 {
 	if (!IsValidModule(module))
@@ -848,7 +882,7 @@ static ECodecType SourceCodec(EProtocol p, ECodecType packetCodec, const CProtoc
 		return ECodecType::p25;
 	case EProtocol::m17:
 		return ECodecType::c2_1600 == packetCodec ? ECodecType::c2_1600 : ECodecType::c2_3200;
-	case EProtocol::usrp:
+	case EProtocol::usrp: case EProtocol::service:
 		return ECodecType::usrp;
 	case EProtocol::svx: case EProtocol::svxreflector:
 		return ECodecType::svx;
@@ -876,7 +910,7 @@ static bool CarriesCodec(const CProtocol &proto, ECodecType c)
 		return ECodecType::p25 == c;
 	case EProtocol::m17:
 		return ECodecType::c2_1600 == c || ECodecType::c2_3200 == c;
-	case EProtocol::usrp: case EProtocol::svx: case EProtocol::svxreflector:
+	case EProtocol::usrp: case EProtocol::svx: case EProtocol::svxreflector: case EProtocol::service:
 		return ECodecType::usrp == c || ECodecType::svx == c;	// PCM both
 	default:
 		return true;	// interlinks take every stream
@@ -904,6 +938,21 @@ static bool TcdCodesFor(const CProtocol &proto, const CPacketStream &stream)
 	}
 }
 
+// the protocols that carry a module on to other networks and reflectors. DCS and M17 have
+// interlinks beside their stations (CPacket::IsForStations)
+static bool IsLinkProtocol(EProtocol p)
+{
+	switch (p)
+	{
+	case EProtocol::mmdvmclient: case EProtocol::openbridge: case EProtocol::svxreflector:
+	case EProtocol::dcsclient: case EProtocol::dextraclient: case EProtocol::dplusclient: case EProtocol::ysfclient:
+	case EProtocol::urf: case EProtocol::xlxpeer: case EProtocol::usrp:
+		return true;
+	default:
+		return false;
+	}
+}
+
 void CReflector::RouterThread(const char ThisModule)
 {
 	SetThreadName(std::string("urfd-router-") + char(std::tolower((unsigned char)ThisModule)));
@@ -914,6 +963,8 @@ void CReflector::RouterThread(const char ThisModule)
 		return;
 	}
 	const auto streamIn = pitem->second;
+	auto *services = static_cast<CServiceProtocol *>(m_Protocols.FindByType(EProtocol::service));
+	std::set<EProtocol> linkPlugins;	// of the transmission: the plugins with a link on the module
 	while (keep_running)
 	{
 		// wait until something shows up, nullptr when shutting down
@@ -928,6 +979,7 @@ void CReflector::RouterThread(const char ThisModule)
 		// Refresh dynamic TG timers on all protocols when a new transmission starts
 		if (packet->IsDvHeader())
 		{
+			services->ModuleTalks(ThisModule, true);
 			m_Protocols.Lock();
 			for (auto *cli : m_Protocols.MmdvmClients())
 				cli->GetTGMap().RefreshActivityByModule(ThisModule);
@@ -953,6 +1005,16 @@ void CReflector::RouterThread(const char ThisModule)
 			srcProto = ownerClient->GetProtocol();
 			srcInstance = ownerClient->GetOwnerProtocol();
 		}
+		// what a service sends, without Links: the reflector's own stations only
+		const bool forStations = EProtocol::service == srcProto && !static_cast<const CServiceClient &>(*ownerClient).GetService().links;
+		if (forStations && packet->IsDvHeader())
+		{
+			linkPlugins.clear();
+			for (const auto &client : *GetClients())
+				if (IsPluginProtocol(client->GetProtocol()) && client->IsLink() && client->IsLinkedTo(ThisModule))
+					linkPlugins.insert(client->GetProtocol());
+			ReleaseClients();
+		}
 
 		// iterate on all protocols
 		m_Protocols.Lock();
@@ -965,6 +1027,10 @@ void CReflector::RouterThread(const char ThisModule)
 		{
 			// bidirectional block: skip if target blocks source or vice versa
 			EProtocol dstProto = (*it)->GetProtocolType();
+			if (EProtocol::service == dstProto && !services->Listens(ThisModule))
+				continue;
+			if (forStations && (IsLinkProtocol(dstProto) || linkPlugins.count(dstProto)))
+				continue;
 			if ((*it)->IsSourceBlocked(srcProto))
 			{
 				if (packet->IsDvHeader() && srcProto != dstProto)
@@ -1015,6 +1081,8 @@ void CReflector::RouterThread(const char ThisModule)
 				continue;
 
 			auto copy = packet->Copy();
+			if (forStations)
+				copy->SetForStations();
 
 			// if packet is header, update RPT2 according to protocol
 			if ( copy->IsDvHeader() )
@@ -1045,10 +1113,14 @@ void CReflector::RouterThread(const char ThisModule)
 
 		// the last packet is out: the stream can close (CProtocol::CheckStreamsTimeout)
 		if (packet->IsDvFrame() && packet->IsLastPacket())
+		{
 			streamIn->SetLastRouted(packet->GetStreamId());
+			services->ModuleTalks(ThisModule, false);
+		}
 
-		// echo: buffer packets for echo module (skip echo playback packets)
-		if (ThisModule == m_EchoModule && !echoPlayback)
+		// echo: buffer packets for echo module (skip echo playback packets, and a service's: the
+		// playback has no owner, so it would go to links and back to the program)
+		if (ThisModule == m_EchoModule && !echoPlayback && EProtocol::service != srcProto)
 		{
 			std::lock_guard<std::mutex> lock(m_EchoMutex);
 			if (packet->IsDvHeader())

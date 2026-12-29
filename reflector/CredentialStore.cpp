@@ -27,6 +27,23 @@ std::string CCredentialStore::BuiltBackends(void)
 	return s;
 }
 
+std::unique_ptr<CCredentialBackend> NewCredentialBackend(const SCredConfig &cfg)
+{
+	if (cfg.backend == "sqlite")
+		return NewSqliteBackend(cfg);
+	if (cfg.backend == "mysql")
+		return NewMysqlBackend(cfg);
+	if (cfg.backend == "postgresql")
+		return NewPgsqlBackend(cfg);
+	return nullptr;
+}
+
+std::string CCredentialBackend::AccessQuery(const std::string &table)
+{
+	return "SELECT who, mode, modules, listen, talk, valid_from, valid_until, id FROM " + table
+		+ " WHERE enabled <> 0 ORDER BY id LIMIT " + std::to_string(kMaxAccessRows + 1);
+}
+
 const ECredService ECredService::mmdvm("mmdvm");
 const ECredService ECredService::svx("svx");
 
@@ -54,14 +71,14 @@ bool CCredentialStore::ValidUser(const std::string &user)
 bool CCredentialStore::Open(const SCredConfig &cfg)
 {
 	m_Cfg = cfg;
-	if (cfg.backend == "sqlite")
-		m_Backend = NewSqliteBackend(cfg);
-	else if (cfg.backend == "mysql")
-		m_Backend = NewMysqlBackend(cfg);
-	else if (cfg.backend == "postgresql")
-		m_Backend = NewPgsqlBackend(cfg);
-	else
-		return true;	// ini: no database
+	if (cfg.backend == "ini")
+		return true;	// no database
+	if (cfg.backend == "api")
+	{
+		StartProgram();
+		return true;
+	}
+	m_Backend = NewCredentialBackend(cfg);
 	if (!m_Backend)
 	{
 		std::cerr << "Credentials: this urfd was built without " << cfg.backend << " support" << std::endl;
@@ -158,7 +175,7 @@ void CCredentialStore::CachePut(const std::string &key, bool found, const SCrede
 
 CCredentialStore::EResult CCredentialStore::Lookup(const ECredService &service, const std::string &user, SCredential &cred)
 {
-	if (!m_Backend || !ValidUser(user))
+	if (!Enabled() || !ValidUser(user))
 		return EResult::notfound;
 
 	const std::string key = Key(service, user);
@@ -179,7 +196,7 @@ CCredentialStore::EResult CCredentialStore::Lookup(const ECredService &service, 
 				cred = e->cred;
 				return EResult::found;
 			}
-			// expired, but better than nothing while the database is down
+			// expired, but better than nothing while the database is down or the program gone
 			if (e->found)
 			{
 				haveStale = true;
@@ -187,6 +204,20 @@ CCredentialStore::EResult CCredentialStore::Lookup(const ECredService &service, 
 			}
 		}
 		m_Misses++;
+	}
+
+	if (m_ByProgram)
+	{
+		if (Ask(service, user))
+			return EResult::error;	// not answered yet
+		{
+			std::lock_guard<std::mutex> lock(m_CacheMutex);
+			m_Errors++;
+		}
+		if (!haveStale)
+			return EResult::error;
+		cred = stale;
+		return EResult::found;
 	}
 
 	SCredential c;
@@ -240,13 +271,16 @@ bool CCredentialStore::List(const ECredService &service, std::vector<std::pair<s
 {
 	out.clear();
 	if (!m_Backend)
-		return true;
+		return !m_ByProgram;
 	std::lock_guard<std::mutex> lock(m_DbMutex);
 	return Run("list", [&](std::string &err) { return m_Backend->List(ServiceName(service), out, err) ? 1 : -1; }) > 0;
 }
 
+// an answer that is under way may be the one that is to be forgotten
 void CCredentialStore::Flush(void)
 {
+	std::lock_guard<std::mutex> ask(m_AskMutex);
+	m_Asked.clear();
 	std::lock_guard<std::mutex> lock(m_CacheMutex);
 	m_Lru.clear();
 	m_Index.clear();
@@ -254,8 +288,12 @@ void CCredentialStore::Flush(void)
 
 void CCredentialStore::Flush(const ECredService &service, const std::string &user)
 {
+	const std::string key = Key(service, user);
+	std::lock_guard<std::mutex> ask(m_AskMutex);
+	for (auto it = m_Asked.begin(); it != m_Asked.end(); )
+		it = it->second.key == key ? m_Asked.erase(it) : std::next(it);
 	std::lock_guard<std::mutex> lock(m_CacheMutex);
-	auto it = m_Index.find(Key(service, user));
+	auto it = m_Index.find(key);
 	if (it == m_Index.end())
 		return;
 	m_Lru.erase(it->second);
@@ -265,7 +303,13 @@ void CCredentialStore::Flush(const ECredService &service, const std::string &use
 CCredentialStore::SStatus CCredentialStore::GetStatus(void) const
 {
 	SStatus s;
-	s.backend = m_Backend ? m_Cfg.backend : std::string("ini");
+	s.backend = Enabled() ? m_Cfg.backend : std::string("ini");
+	if (m_ByProgram)
+	{
+		std::lock_guard<std::mutex> lock(m_AskMutex);
+		s.connected = 0 != m_Login;
+	}
+	else
 	{
 		std::lock_guard<std::mutex> lock(m_DbMutex);
 		s.connected = m_Backend && m_Backend->IsConnected();

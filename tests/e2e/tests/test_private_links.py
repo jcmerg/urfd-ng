@@ -17,12 +17,13 @@ import floors
 from base import last_heard_list
 from clients.dmr import data_response, encode_pcm
 from clients.dmr_master import DmrMaster
-from clients.dmr_text import Radio
+from clients.dmr_text import Radio, motorola, standard
 from clients.ysf import YSFClient
 from test_private import (ALICE, BOB, CALLSIGNS, CAROL, CONFIRMED, DL1AAA, DL1GGG, DL1HHH, GRACE, HANG, HEIDI, HOLD, HOST,
-                          RELOAD, SMILE, TEXT, UNCONFIRMED, Air, Texts, assert_call, assert_lines, assert_m17, assert_message,
-                          assert_paced, assert_private, assert_silent, background, call, carried, cut, dropped, got_packets, key_up,
-                          m17_call, m17_packets, message, message_log, sms, speech, terminators, to_dmr, to_m17)
+                          RELOAD, SMILE, STANDARD, TEXT, UNCONFIRMED, Air, Texts, assert_call, assert_lines, assert_m17, assert_message,
+                          assert_paced, assert_private, assert_silent, background, call, carried, confirm, cut, dropped, got_packets, key_up,
+                          m17_call, m17_packets, message, message_log, sms, speech, terminators, to_dmr, to_m17,
+                          translated)
 
 NINA, OTTO, PAUL = 1234014, 1234015, 1234016
 JUDY = 1234010          # heard nowhere
@@ -80,7 +81,7 @@ def test_link_out(masters):
         assert (m["emb_lc_flco"], m["emb_lc_src"], m["emb_lc_dst"]) == (3, ALICE, NINA), m
         started, ended = air.private_log()
         stations = r"Private call P\d MMDVM -> MMDVMClient\.NET1 from DL1AAA \(1234001\) to DL1NNN \(1234014\) "
-        assert re.search(stations + "started, transcoded$", started) and re.search(stations + r"ended after \d+ s$", ended), air.private_log()
+        assert re.search(stations + "started, through tcd, level only$", started) and re.search(stations + r"ended after \d+ s$", ended), air.private_log()
         floor = audio.quality(pcm, audio.decode("dmr", encode_pcm(pcm)))["pesq"] - floors.get("dmr_loopback_margin")
         assert audio.quality(pcm, air.pcm(air.net1), "link")["pesq"] >= floor
 
@@ -433,14 +434,14 @@ def test_link_message(masters):
         assert_message(air.net1, ALICE, NINA, sent, network=True)
         assert_message(air.alice, NINA, ALICE, ack)
         time.sleep(HOLD)
-        assert_lines(air, (OUT, ALICE, NINA, ", 5 blocks, delivered"))
+        assert_lines(air, (OUT, ALICE, NINA, ", data, 5 blocks, delivered"))
         air.alice.raw_rx = []
         air.net1.send_data(ALICE, answer)
         time.sleep(HOLD)
         assert_message(air.alice, NINA, ALICE, answer)
         assert_private(air, (ALICE, NINA))
         assert_silent(air, air.alice, air.net1)
-        assert_lines(air, (OUT, ALICE, NINA, ", 5 blocks, delivered"), (IN, NINA, ALICE, ", 3 blocks, delivered"))
+        assert_lines(air, (OUT, ALICE, NINA, ", data, 5 blocks, delivered"), (IN, NINA, ALICE, ", data, 3 blocks, delivered"))
 
 
 def test_link_message_in(masters):
@@ -456,7 +457,7 @@ def test_link_message_in(masters):
         time.sleep(HOLD)
         assert_private(air, (PAUL, BOB, NOBODY, TG1, 4000))
         assert_silent(air, air.bob)
-        assert_lines(air, (IN, PAUL, BOB, ", 4 blocks, delivered"),
+        assert_lines(air, (IN, PAUL, BOB, ", data, 4 blocks, delivered"),
                      *[("MMDVMClient.NET1 -> ?", PAUL, to, " dropped: not reachable") for to in (NOBODY, TG1, 4000)])
 
 
@@ -488,6 +489,54 @@ def test_link_message_no_loop(masters, sid):
         assert_private(air, (ALICE, NINA, GRACE))
         back = [line for line in message_log(air) if NOT_ON in line]
         assert 3 <= len(back) <= 4 and len(message_log(air)) == 3 + len(back), message_log(air)
+
+
+def test_link_message_formats(masters):
+    """To a network a text goes as it came, it translates itself; one from there is translated for the
+    radio here, and the network's radio gets the acknowledgement."""
+    ini = f"[Private]\nFormat{ALICE} = standard\nFormat{NINA} = motorola\n"
+    with link_ini(ini), Net("message_formats", masters) as air:
+        sent = standard(ALICE, NINA, SMILE)
+        air.alice.send_data(NINA, sent)
+        time.sleep(HOLD)
+        assert_message(air.net1, ALICE, NINA, sent, network=True)
+        assert not air.alice.data_packets()
+        nina, alice = Radio(air.net1, ALICE), Radio(air.alice, NINA)
+        air.net1.raw_rx = []
+        nina.write(SMILE, number=9)
+        p, ack = nina.wait(), nina.wait()
+        assert p and p["response"] == 0x08 and ack and ack["tms_ack"] and ack["number"] == 9, (p, ack)
+        confirm(alice, 5016)
+        time.sleep(HOLD)
+        assert_private(air, (ALICE, NINA))
+        assert_silent(air, air.alice, air.net1)
+        first = message_log(air)[0]
+        assert first.endswith(" delivered") and "standard" not in first, first
+        assert_lines(air, (OUT, ALICE, NINA, first.split(")")[-1]), (IN, NINA, ALICE, translated(STANDARD, CONFIRMED)))
+
+
+def test_link_message_answer_unchanged(masters):
+    """The radio here writes back while the translated text from the network still waits for its confirmation:
+    that goes to the network as it was sent."""
+    ini = f"[Private]\nFormat{ALICE} = motorola\nFormat{NINA} = standard\n"
+    with link_ini(ini), Net("message_answer_unchanged", masters) as air:
+        nina, alice = Radio(air.net1, ALICE), Radio(air.alice, NINA)
+        nina.write(SMILE, standard)
+        assert nina.wait()["response"] == 0x08
+        p = alice.wait()
+        assert p and (p["port"], p["text"]) == (4007, SMILE), p
+        air.net1.raw_rx = []
+        sent = motorola(ALICE, NINA, "answer")
+        air.alice.send_data(NINA, sent)
+        time.sleep(3)
+        assert_message(air.net1, ALICE, NINA, sent, network=True)
+        time.sleep(18)
+        assert len(alice.got()) == 3 and {q.get("text") for q in alice.got()} == {SMILE}, alice.got()
+        assert_private(air, (ALICE, NINA))
+        assert_silent(air, air.alice, air.net1)
+        log = message_log(air)
+        assert len(log) == 2 and "text, " in log[0] and log[0].endswith(" blocks, delivered") and "standard" not in log[0], log
+        assert log[1].endswith(", text, standard to motorola, " + UNCONFIRMED), log
 
 
 def test_link_message_to_link(masters):
@@ -583,7 +632,7 @@ def test_link_message_busy(masters):
         time.sleep(HOLD)
         assert_message(air.net1, ALICE, NINA, sent, network=True)
         assert not air.heard(air.net1), air.caps[air.net1].summary()
-        assert len(dropped(air, "busy")) == 3 and message_log(air)[-1].endswith(", 40 blocks, delivered"), air.private_log()
+        assert len(dropped(air, "busy")) == 3 and message_log(air)[-1].endswith(", data, 40 blocks, delivered"), air.private_log()
 
 
 def test_link_message_master_wins(masters):

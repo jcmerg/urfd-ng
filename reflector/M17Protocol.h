@@ -44,7 +44,7 @@ public:
 
 	CDvHeaderPacket m_dvHeader;
 	uint32_t        m_iSeqCounter;
-	bool            m_bFromPeer = false;   // from an interlinked mrefd, not sent to other ones
+	bool            m_bNotForPeers = false; // from an interlinked mrefd, or not for other reflectors
 };
 
 class CM17Protocol : public CProtocol
@@ -59,6 +59,7 @@ public:
 	// private calls (Protocol.h)
 	bool CarriesPrivate(void) const { return true; }
 	bool TakePrivateSlot(CClient &, uint8_t slot, char code, uint64_t pair, bool own);
+	bool IsPrivateSlotFree(CClient &, uint8_t slot, uint64_t pair) const;
 	bool CarriesTexts(void) const { return true; }
 
 protected:

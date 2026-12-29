@@ -317,10 +317,19 @@ void CSvxProtocol::NotifyTalker(uint16_t type, uint32_t tg, const std::string &c
 	SvxPack16(msg, type);
 	SvxPack32(msg, tg);
 	SvxPackString(msg, callsign);
+	const char module = TGToModule(tg);
 	for (auto &[id, peer] : m_Peers)
 	{
 		if (peer.authState != SSvxPeer::EAuthState::connected) continue;
 		if (peer.selectedTG != tg && peer.monitoredTGs.count(tg) == 0) continue;
+		// a node selects the TG of a talker it monitors: not one it may not listen on ([Access])
+		if (SVX_TCP_MSG_TALKER_START == type && module != ' ')
+		{
+			CCallsign cs;
+			cs.SetCallsign(SvxExtractCallsign(peer.callsign), false);
+			if (CAccess::EAnswer::yes != g_Access.MayListen(cs, EProtocol::svx, module, peer.tcpAddr, false))
+				continue;
+		}
 		TcpSendFrame(peer, msg);
 	}
 }
@@ -528,12 +537,14 @@ void CSvxProtocol::OnPeerAuthResponse(uint32_t clientId, const std::vector<uint8
 	bool dbDown = false;
 	if (password.empty())
 	{
-		// not in urfd.ini, maybe in the credential database: the callsign, then its base
+		// not in urfd.ini, maybe in the credential database: the callsign, then its base. While it
+		// is not known whether the callsign has a password of its own, that of the base is not
+		// used, only looked up for the next try
 		for (const std::string &cs : { callsign, SvxExtractCallsign(callsign) })
 		{
 			SCredential cred;
 			const auto r = g_Credentials.Lookup(ECredService::svx, cs, cred);
-			if (CCredentialStore::EResult::found == r && !cred.password.empty())
+			if (!dbDown && CCredentialStore::EResult::found == r && !cred.password.empty())
 			{
 				password = cred.password;
 				break;
@@ -543,11 +554,14 @@ void CSvxProtocol::OnPeerAuthResponse(uint32_t clientId, const std::vector<uint8
 	}
 	if (password.empty())
 	{
-		if (RejectLog("SVXServer: failed logins", peer.tcpAddr.GetAddress()))
-			std::cerr << "SVXServer: unknown callsign '" << callsign << "' from " << peer.tcpAddr << (dbDown ? " (credential database unavailable)" : "") << std::endl;
+		// a kind of its own: with a program the first login of a node always ends here, and must
+		// not keep a wrong password out of the log
+		const std::string why = dbDown ? std::string(" (") + g_Credentials.WhyError() + ")" : "";
+		if (RejectLog(("SVXServer: failed logins" + why).c_str(), peer.tcpAddr.GetAddress()))
+			std::cerr << "SVXServer: unknown callsign '" << callsign << "' from " << peer.tcpAddr << why << std::endl;
 		std::vector<uint8_t> err;
 		SvxPack16(err, SVX_TCP_MSG_ERROR);
-		SvxPackString(err, "unknown callsign");
+		SvxPackString(err, dbDown ? "the login cannot be checked now, try again" : "unknown callsign");
 		TcpSendFrame(peer, err);
 		DisconnectPeer(clientId);
 		return;
@@ -723,6 +737,22 @@ char CSvxProtocol::PeerModule(const SSvxPeer &peer) const
 			return mod;
 	}
 	return ' ';
+}
+
+bool CSvxProtocol::Hears(const SSvxPeer &peer, char module) const
+{
+	// its CClient has the answer
+	return ' ' == module || !g_Access.IsEnabled() || (peer.client && peer.clientModule == module && !peer.client->IsRefused());
+}
+
+CAccess::EAnswer CSvxProtocol::MayTalk(const SSvxPeer &peer, char module) const
+{
+	if (' ' == module)
+		return CAccess::EAnswer::yes;
+	CCallsign cs;
+	cs.SetCallsign(SvxExtractCallsign(peer.callsign), false);
+	const auto listen = g_Access.MayListen(cs, EProtocol::svx, module, peer.tcpAddr);
+	return CAccess::EAnswer::yes == listen ? g_Access.MayTalk(cs, EProtocol::svx, module, peer.tcpAddr) : listen;
 }
 
 // keeps the CClient of a peer on PeerModule() and its current address, adds
@@ -925,12 +955,33 @@ void CSvxProtocol::OnPeerUdpAudio(uint32_t clientId, const CBuffer &buffer)
 		// white- and blacklist per transmission, as for the other nodes: one changed on the
 		// admin page counts for a node logged in before. Asked at every packet of a refused
 		// talker, logged once until its FLUSH
+		if (peer.undecided)
+		{
+			peer.undecided = peer.undecidedTimer.time() < 1.0;
+			peer.undecidedTimer.start();
+			if (peer.undecided)
+				return;
+		}
 		CCallsign cs;
 		cs.SetCallsign(SvxExtractCallsign(peer.callsign), false);
 		const bool logged = peer.gateRefused;
 		peer.gateRefused = !g_GateKeeper.MayTransmit(cs, peer.tcpAddr, EProtocol::svx, ' ', !logged);
 		if (peer.gateRefused)
 			return;
+		const auto may = MayTalk(peer, TGToModule(tg));
+		if (CAccess::IsUndecided(may))
+		{
+			peer.undecided = true;
+			peer.undecidedTimer.start();
+			return;
+		}
+		if (CAccess::EAnswer::no == may)
+		{
+			peer.gateRefused = true;
+			if (!logged)
+				std::cout << "Access: " << peer.callsign << " may not talk on TG" << tg << std::endl;
+			return;
+		}
 		m_TgTalker[tg] = clientId;
 		peer.inStream = SSvxPeer::SInStream();
 		peer.inStream.tg = tg;
@@ -941,6 +992,13 @@ void CSvxProtocol::OnPeerUdpAudio(uint32_t clientId, const CBuffer &buffer)
 			std::cout << " Module " << peer.inStream.module;
 		std::cout << std::endl;
 	}
+	// its stream was cut because it may not talk any more ([Access]): nor to the nodes
+	else if (peer.inStream.open && !m_Streams.count(peer.inStream.streamId) && CAccess::EAnswer::yes != MayTalk(peer, peer.inStream.module))
+	{
+		ClosePeerInStream(clientId);
+		peer.gateRefused = true;
+		return;
+	}
 	peer.inStream.audioTimer.start();
 
 	// the other nodes on the TG get the packet as it came
@@ -948,7 +1006,7 @@ void CSvxProtocol::OnPeerUdpAudio(uint32_t clientId, const CBuffer &buffer)
 	{
 		if (id == clientId) continue;
 		if (other.authState != SSvxPeer::EAuthState::connected) continue;
-		if (other.selectedTG != tg) continue;
+		if (other.selectedTG != tg || !Hears(other, peer.inStream.module)) continue;
 		SendUdpToPeer(other, SVX_UDP_MSG_AUDIO, buffer.data() + 6, 2 + opusLen);
 	}
 
@@ -975,6 +1033,7 @@ void CSvxProtocol::OnPeerUdpFlush(uint32_t clientId)
 	auto it = m_Peers.find(clientId);
 	if (it != m_Peers.end())
 	{
+		it->second.undecided = false;
 		it->second.gateRefused = false;	// the transmission ended: the next one is asked at once
 		SendUdpToPeer(it->second, SVX_UDP_MSG_ALL_FLUSHED);
 	}
@@ -1111,7 +1170,7 @@ void CSvxProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header, 
 	}
 
 	g_Reflector.ReleaseClients();
-	if ( stream || g_Reflector.ShowsHeard(rpt2.GetCSModule(), client) )
+	if ( stream || g_Reflector.ShowsHeard(rpt2.GetCSModule(), client, my) )
 	{
 		g_Reflector.GetUsers()->Hearing(my, rpt1, rpt2, "SVX");
 		g_Reflector.ReleaseUsers();
@@ -1209,7 +1268,7 @@ void CSvxProtocol::HandleQueue(void)
 			for (auto &[id, peer] : m_Peers)
 			{
 				if (peer.authState != SSvxPeer::EAuthState::connected) continue;
-				if (peer.selectedTG != tg) continue;
+				if (peer.selectedTG != tg || !Hears(peer, module)) continue;
 				SendUdpToPeer(peer, SVX_UDP_MSG_AUDIO, payload, 2 + opusLen);
 			}
 		}

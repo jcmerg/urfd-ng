@@ -110,7 +110,8 @@ nlohmann::json NodeJson(const CClient &client)
 			j["ts2"] = dmr->GetSlotModules(2);
 		AddDynamicSlots(j, *dmr);
 	}
-	AddIP(j, client.GetIp(), g_Keys.dashboard.linksip);
+	if (EProtocol::service != client.GetProtocol())	// that one has none
+		AddIP(j, client.GetIp(), g_Keys.dashboard.linksip);
 	return j;
 }
 
@@ -202,6 +203,12 @@ void CNotifierManager::Stop(void)
 	// still finds it, and Publish() on a stopped listener does nothing
 	if (m_Ws)
 		m_Ws->Stop();
+}
+
+void CNotifierManager::Wake(void)
+{
+	if (m_Running)
+		m_Ws->Wake();
 }
 
 #define DEFER_MAX 4096	// events waiting; more means the thread is stuck, a dashboard catches up with its next snapshot

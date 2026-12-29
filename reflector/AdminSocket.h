@@ -12,6 +12,8 @@
 #include <thread>
 #include <nlohmann/json.hpp>
 
+#include "LoginPause.h"
+
 class CAdminSocket
 {
 public:
@@ -82,8 +84,12 @@ private:
 	nlohmann::json CmdSvxsUserRemove(const nlohmann::json &cmd);
 	nlohmann::json CmdSvxsUserList(void);
 	nlohmann::json CmdSvxsPeerList(void);
+	nlohmann::json CmdServiceStop(const nlohmann::json &cmd);
+	nlohmann::json CmdAprsList(void);
+	nlohmann::json CmdAprsSet(const std::string &command, const nlohmann::json &cmd);
 	nlohmann::json CmdCredentialsFlush(const nlohmann::json &cmd);
 	nlohmann::json CmdCredentialsStatus(void);
+	nlohmann::json CmdAccessStatus(void);
 
 	// MMDVM Server user management
 	nlohmann::json CmdMmdvmUserAdd(const nlohmann::json &cmd);
@@ -107,8 +113,7 @@ private:
 
 	// Auth tokens
 	mutable std::mutex m_TokenMutex;
-	struct SAuthFailures { unsigned count = 0; std::chrono::steady_clock::time_point last; };
-	std::unordered_map<std::string, SAuthFailures> m_AuthFailures;   // by address, guarded by m_TokenMutex
+	CLoginPause m_Pause;	// by address
 	std::unordered_map<std::string, std::chrono::steady_clock::time_point> m_Tokens;
 
 	// Thread

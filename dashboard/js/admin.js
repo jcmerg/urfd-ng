@@ -80,6 +80,9 @@ function showAdmin() {
     refreshSvxsUserList();
     refreshMmdvmUserList();
     refreshAccessLists();
+    refreshServices();
+    refreshAccessRules();
+    refreshAprs();
     refreshTCStats();
     refreshCredentials();
     refreshLog();
@@ -95,6 +98,9 @@ function showAdmin() {
         refreshMmdvmPeerList();
         refreshSvxsPeerList();
         refreshPluginSections();
+        refreshServices();
+        refreshAccessRules();
+        refreshAprs();
         refreshTCStats();
         refreshCredentials();
         refreshLog();
@@ -325,6 +331,7 @@ function removeYsfMap(localMod) {
 
 function refreshSvxsUserList() {
     adminPost('svxs_user_list', {}, function (resp) {
+        managedHint('svxs-user-managed', resp.managed_by);
         var body = tbody('svxs-user-table-body');
         if (resp.status === 'ok' && resp.users) {
             resp.users.forEach(function (u) {
@@ -426,6 +433,7 @@ function removeAccess(list, callsign) {
 
 function refreshMmdvmUserList() {
     adminPost('mmdvm_user_list', {}, function (resp) {
+        managedHint('mmdvm-user-managed', resp.managed_by);
         var body = tbody('mmdvm-user-table-body');
         if (resp.status === 'ok' && resp.users) {
             resp.users.forEach(function (u) {
@@ -855,6 +863,15 @@ function dbTag(source) {
     return source === 'db' ? ' <span class="muted">(database)</span>' : '';
 }
 
+// the service that has the users who are not in urfd.ini ([Credentials] Backend = api)
+function managedHint(id, service) {
+    var e = q(id);
+    if (e) e.textContent = service ? 'Service ' + service + ' manages the users. Here are only those in urfd.ini, and only they can be changed.' : '';
+    display(id, !!service);
+}
+
+function connState(on) { return on ? '<span class="state-ok">connected</span>' : '<span class="state-bad">not connected</span>'; }
+
 function refreshCredentials() {
     adminPost('credentials_status', {}, function (resp) {
         var body = tbody('cred-table-body');
@@ -867,12 +884,13 @@ function refreshCredentials() {
             display('btn-cred-flush', false);
             return;
         }
+        var program = resp.backend === 'api';
         [
-            ['Backend', esc(resp.backend)],
-            ['Database', resp.connected ? '<span class="state-ok">connected</span>' : '<span class="state-bad">not connected</span>'],
+            ['Backend', program ? 'service ' + esc(resp.service) : esc(resp.backend)],
+            [program ? 'Program' : 'Database', connState(resp.connected)],
             ['Logins in the cache', esc(resp.cached)],
             ['Cache hits / misses', esc(resp.hits) + ' / ' + esc(resp.misses)],
-            ['Database errors', esc(resp.errors)]
+            [program ? 'Lookups without the program' : 'Database errors', esc(resp.errors)]
         ].forEach(function (r) { append(body, '<tr><th scope="row">' + r[0] + '</th><td>' + r[1] + '</td></tr>'); });
         display('btn-cred-flush', true);
     });
@@ -883,6 +901,100 @@ function doCredentialsFlush() {
         showAlert(resp, 'cred-alerts');
         refreshCredentials();
     });
+}
+
+// the operator's programs ([Service.<name>]); the section is there with one at least
+function refreshServices() {
+    adminPost('services_status', {}, function (resp) {
+        var list = resp.status === 'ok' ? resp.services : [];
+        display('sec-services', list.length > 0);
+        syncIndex();
+        var body = tbody('services-table-body');
+        list.forEach(function (s) {
+            var talks = s.connected && s.allow.some(function (a) { return a === 'voice' || a === 'announce'; });
+            append(body, '<tr><td>' + esc(s.name) + '</td><td>' +
+                connState(s.connected) +
+                '</td><td>' + esc(s.allow.join(', ')) + '</td><td class="act">' +
+                (talks ? '<button class="btn small danger" data-name="' + esc(s.name) + '" onclick="URFAdmin.doServiceStop(this.dataset.name)">Stop</button>' : '') + '</td></tr>');
+        });
+    });
+}
+
+function doServiceStop(name) {
+    adminPost('service_stop', { name: name }, function (resp) { showAlert(resp, 'services-alerts'); });
+}
+
+// how the rules of [Access] are read and who decides, never whom they are about; the section is
+// there with [Access] only
+function refreshAccessRules() {
+    adminPost('access_status', {}, function (resp) {
+        var there = resp.status === 'ok' && resp.enabled;
+        display('sec-rules', there);
+        syncIndex();
+        if (!there) return;
+        var program = resp.backend === 'api', database = !program && resp.backend !== 'ini';
+        var rows = [['Backend', program ? 'service' : esc(resp.backend)]];
+        if (database) rows.push(['Database', connState(resp.connected)]);
+        if (resp.service) rows.push(['Deciding service', esc(resp.service) + ', ' + connState(resp.service_connected)]);
+        rows.push(['Rules', esc(resp.rules)],
+            ['Last read', resp.last_read ? esc(new Date(resp.last_read * 1000).toLocaleString()) : 'never'],
+            ['Without a rule', program ? 'the service decides' : ({ allow: 'listen and talk', listen: 'listen only', deny: 'nothing' })[resp['default']] + ' <span class="muted">(Default = ' + esc(resp['default']) + ')</span>']);
+        if (resp.left_out.length) rows.push(['Rows left out', resp.left_out.map(function (l) {
+            return '<span class="state-bad">' + (l.rows ? esc(l.rows) + ' &times; ' : '') + esc(l.reason) + '</span>';
+        }).join('<br>')]);
+        var body = tbody('rules-table-body');
+        rows.forEach(function (r) { append(body, '<tr><th scope="row">' + r[0] + '</th><td>' + r[1] + '</td></tr>'); });
+    });
+}
+
+// the settings of the stations that send their position to a number of [APRS]; the section is
+// there with a number at least. No answer has a position or when one came
+var APRS_BY = { station: 'by the station', admin: 'here', ini: 'in urfd.ini', 'default': 'default' };
+
+function refreshAprs() {
+    adminPost('aprs_list', {}, function (resp) {
+        var there = resp.status === 'ok' && !!resp.numbers;
+        display('sec-aprs', there);
+        syncIndex();
+        if (!there) return;
+        q('aprs-default').textContent = 'Default of ' + resp.numbers.split(',').join(', ') + ': ' + (resp['default'].on ? 'on' : 'off') +
+            (resp['default'].on_by === 'admin' ? ' (set here)' : '') + ', every ' + resp['default'].interval + ' s' + (resp['default'].interval_by === 'admin' ? ' (set here)' : '') +
+            (resp.readable ? '' : '. aprs.dat cannot be read, nobody is sent (see the log).');
+        var body = tbody('aprs-table-body');
+        var cell = function (value, by) { return '<td>' + esc(value) + (by === 'default' ? '' : ' <span class="muted">' + APRS_BY[by] + '</span>') + '</td>'; };
+        resp.stations.forEach(function (s) {
+            var state = s.on ? 'on' : 'off, ' + APRS_BY[s.on_by];
+            append(body, '<tr><td>' + esc(s.dmrid) + '</td><td>' + esc(s.call || '-') + '</td>' +
+                (s.on ? cell(state, s.on_by) : '<td><span class="state-bad">' + esc(state) + '</span></td>') +
+                cell(s.interval + ' s', s.interval_by) + cell(s.ssid === null ? '-' : s.ssid, s.ssid_by) + cell(s.text || '-', s.text_by) + '<td class="act">' +
+                (s.admin ? '<button class="btn small danger" data-id="' + esc(s.dmrid) + '" onclick="URFAdmin.removeAprs(this.dataset.id)">Remove</button>' : '') + '</td></tr>');
+        });
+        if (!resp.stations.length)
+            append(body, '<tr class="empty"><td colspan="7">Every station has the default</td></tr>');
+    });
+}
+
+// a field left empty is not set: urfd.ini or the default has it
+function aprsFields(prefix, names) {
+    var f = {};
+    names.forEach(function (n) {
+        var v = String(val(prefix + n)).trim();
+        if (v !== '') f[n] = n === 'on' ? v === 'on' : n === 'text' ? v : Number(v);
+    });
+    return f;
+}
+
+function setAprs() {
+    var f = aprsFields('aprs-', ['dmrid', 'on', 'interval', 'ssid', 'text']);
+    adminPost('aprs_set', f, function (resp) { showAlert(resp, 'aprs-alerts'); refreshAprs(); });
+}
+
+function setAprsDefault() {
+    adminPost('aprs_default', aprsFields('aprs-default-', ['on', 'interval']), function (resp) { showAlert(resp, 'aprs-alerts'); refreshAprs(); });
+}
+
+function removeAprs(id) {
+    adminPost('aprs_unset', { dmrid: Number(id) }, function (resp) { showAlert(resp, 'aprs-alerts'); refreshAprs(); });
 }
 
 // the index marks the section in view: the last one whose top has passed a quarter of the window
@@ -950,6 +1062,9 @@ var MARKUP = '' +
 '            <a href="#mmdvm-peers-section">MMDVM nodes</a>' +
 '            <a href="#sec-access">Access lists</a>' +
 '            <a href="#sec-cred">Credentials</a>' +
+'            <a href="#sec-services">Services</a>' +
+'            <a href="#sec-rules">Access rules</a>' +
+'            <a href="#sec-aprs">APRS</a>' +
 '            <a href="#sec-tc">Transcoder</a>' +
 '            <a href="#sec-ctl">Protocol controls</a>' +
 '            <a href="#sec-maint">Maintenance</a>' +
@@ -996,6 +1111,7 @@ var MARKUP = '' +
 '            </section>' +
 '            <section class="admin-sec" id="svxs-user-section" style="display:none;">' +
 '                <header><h2>SVX users</h2><button class="btn small quiet" onclick="URFAdmin.refreshSvxsUserList()">Refresh</button></header>' +
+'                <p class="hint" id="svxs-user-managed" style="display:none;"></p>' +
 '                <form class="form-row" data-submit="addSvxsUser">' +
 '                    <label>Callsign <input type="text" class="field w-s" id="svxs-callsign" placeholder="N0CALL" required></label>' +
 '                    <label>Password <input type="text" class="field w-m" id="svxs-password" required></label>' +
@@ -1012,6 +1128,7 @@ var MARKUP = '' +
 '            <div id="plugin-sections"></div>' +
 '            <section class="admin-sec" id="mmdvm-user-section" style="display:none;">' +
 '                <header><h2>MMDVM users</h2><button class="btn small quiet" onclick="URFAdmin.refreshMmdvmUserList()">Refresh</button></header>' +
+'                <p class="hint" id="mmdvm-user-managed" style="display:none;"></p>' +
 '                <div id="mmdvm-user-alerts"></div>' +
 '                <form class="form-row" data-submit="addMmdvmUser">' +
 '                    <label>Callsign or DMR ID <input type="text" class="field w-m" id="mmdvm-user-id" placeholder="N0CALL or 2634000" required></label>' +
@@ -1049,9 +1166,42 @@ var MARKUP = '' +
 '            <section class="admin-sec" id="sec-cred">' +
 '                <header><h2>Credential database</h2><button class="btn small quiet" onclick="URFAdmin.refreshCredentials()">Refresh</button></header>' +
 '                <div id="cred-alerts"></div>' +
-'                <p class="hint">Logins of MMDVM and SVX users (and those of plugins) who are not in urfd.ini. After a change made directly in the database, flush the cache so it counts at the next login; changes made on this page count at once.</p>' +
+'                <p class="hint">Logins of MMDVM and SVX users (and those of plugins) who are not in urfd.ini. After a change made directly in the database or by the service with the logins, flush the cache so it counts at the next login; changes made on this page count at once.</p>' +
 '                <div class="scroll"><table class="t narrow"><tbody id="cred-table-body"><tr class="empty"><td colspan="2">Loading</td></tr></tbody></table></div>' +
 '                <div style="margin-top:0.75rem"><button class="btn" id="btn-cred-flush" onclick="URFAdmin.doCredentialsFlush()" style="display:none;">Flush cache</button></div>' +
+'            </section>' +
+'            <section class="admin-sec" id="sec-services" style="display:none;">' +
+'                <header><h2>Services</h2><button class="btn small quiet" onclick="URFAdmin.refreshServices()">Refresh</button></header>' +
+'                <div id="services-alerts"></div>' +
+'                <p class="hint">Your own programs ([Service.&lt;name&gt;] in urfd.ini). Stop ends the announcement and the calls of one, it stays connected.</p>' +
+'                <div class="scroll"><table class="t narrow"><thead><tr><th>Name</th><th>Connection</th><th>Allow</th><th></th></tr></thead>' +
+'                    <tbody id="services-table-body"></tbody></table></div>' +
+'            </section>' +
+'            <section class="admin-sec" id="sec-rules" style="display:none;">' +
+'                <header><h2>Access rules</h2><button class="btn small quiet" onclick="URFAdmin.refreshAccessRules()">Refresh</button></header>' +
+'                <p class="hint">Who may listen and talk ([Access] in urfd.ini). While the database cannot be read, the rules read last count; the reason is in the log, as are the numbers of the rows left out.</p>' +
+'                <div class="scroll"><table class="t narrow"><tbody id="rules-table-body"></tbody></table></div>' +
+'            </section>' +
+'            <section class="admin-sec" id="sec-aprs" style="display:none;">' +
+'                <header><h2>APRS</h2><button class="btn small quiet" onclick="URFAdmin.refreshAprs()">Refresh</button></header>' +
+'                <div id="aprs-alerts"></div>' +
+'                <p class="hint">DMR radios that send their position to a number of [APRS] go to APRS-IS, where it is public. What a station sets itself by text counts first, then this page, then urfd.ini. A station that switched itself off stays off.</p>' +
+'                <p id="aprs-default"></p>' +
+'                <form class="form-row" data-submit="setAprsDefault">' +
+'                    <label>Default <select class="field w-s" id="aprs-default-on"><option value="">as urfd.ini</option><option value="on">on</option><option value="off">off</option></select></label>' +
+'                    <label>Interval in s <input type="number" class="field w-s" id="aprs-default-interval" min="60" max="3600" placeholder="as urfd.ini"></label>' +
+'                    <button type="submit" class="btn">Set default</button>' +
+'                </form>' +
+'                <form class="form-row" data-submit="setAprs">' +
+'                    <label>DMR ID <input type="number" class="field w-s" id="aprs-dmrid" min="1" max="16777215" placeholder="1234567" required></label>' +
+'                    <label>Send <select class="field w-s" id="aprs-on"><option value="">default</option><option value="on">on</option><option value="off">off</option></select></label>' +
+'                    <label>Interval in s <input type="number" class="field w-s" id="aprs-interval" min="60" max="3600"></label>' +
+'                    <label>SSID <input type="number" class="field w-xs" id="aprs-ssid" min="0" max="15"></label>' +
+'                    <label>Text <input type="text" class="field w-m" id="aprs-text" maxlength="27"></label>' +
+'                    <button type="submit" class="btn primary">Set station</button>' +
+'                </form>' +
+'                <div class="scroll"><table class="t"><thead><tr><th>DMR ID</th><th>Callsign</th><th>Position</th><th>Interval</th><th>SSID</th><th>Text</th><th></th></tr></thead>' +
+'                    <tbody id="aprs-table-body"></tbody></table></div>' +
 '            </section>' +
 '            <section class="admin-sec" id="sec-tc">' +
 '                <header><h2>Transcoder</h2><button class="btn small quiet" onclick="URFAdmin.refreshTCStats()">Refresh</button></header>' +
@@ -1100,12 +1250,12 @@ window.URFAdmin = {
     removeTG: removeTG, doKerchunk: doKerchunk, doReconnect: doReconnect, removeDstarMap: removeDstarMap,
     removeYsfMap: removeYsfMap, removeSvxsUser: removeSvxsUser, removeMmdvmUser: removeMmdvmUser,
     doToggleBlock: doToggleBlock, doBlockReset: doBlockReset, doClearUsers: doClearUsers, doLogout: doLogout,
-    doCredentialsFlush: doCredentialsFlush, refreshTGList: refreshTGList, refreshDcsMapList: refreshDcsMapList,
+    doServiceStop: doServiceStop, refreshServices: refreshServices, refreshAccessRules: refreshAccessRules, refreshAprs: refreshAprs, removeAprs: removeAprs, doCredentialsFlush: doCredentialsFlush, refreshTGList: refreshTGList, refreshDcsMapList: refreshDcsMapList,
     refreshYsfMapList: refreshYsfMapList, refreshSvxsUserList: refreshSvxsUserList, refreshSvxsPeerList: refreshSvxsPeerList,
     refreshMmdvmUserList: refreshMmdvmUserList, refreshMmdvmPeerList: refreshMmdvmPeerList, refreshCredentials: refreshCredentials,
     refreshTCStats: refreshTCStats, refreshLog: refreshLog, setLogFilter: setLogFilter, refreshAccessLists: refreshAccessLists, removeAccess: removeAccess
 };
-var forms = { addTG: addTG, addDcsMap: addDcsMap, addYsfMap: addYsfMap, addSvxsUser: addSvxsUser, addMmdvmUser: addMmdvmUser,
+var forms = { addTG: addTG, addDcsMap: addDcsMap, addYsfMap: addYsfMap, addSvxsUser: addSvxsUser, addMmdvmUser: addMmdvmUser, setAprs: setAprs, setAprsDefault: setAprsDefault,
     addWhitelist: function () { addAccess('white'); }, addBlacklist: function () { addAccess('black'); } };
 
 URF.pages.admin = {

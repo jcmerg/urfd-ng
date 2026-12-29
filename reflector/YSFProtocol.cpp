@@ -273,8 +273,11 @@ void CYsfProtocol::ReturnDgidClients(void)
 		if ( ysf->DgidIdle() < 60.0 * m_DgidReturn )
 			continue;
 		const char home = ysf->GetHomeModule();
+		const auto may = g_Reflector.MayLinkModule(home, EProtocol::ysf) ? g_Access.MayListen(client->GetCallsign(), EProtocol::ysf, home, client->GetIp()) : CAccess::EAnswer::no;
+		if ( CAccess::IsUndecided(may) )
+			continue;	// asked again at the next look
 		ysf->ClearHome();
-		if ( !g_Reflector.MayLinkModule(home, EProtocol::ysf) )
+		if ( CAccess::EAnswer::yes != may )
 			continue;
 		std::cout << "YSF: DG-ID return of " << client->GetCallsign() << " from " << client->GetReflectorModule() << " to " << home << std::endl;
 		client->SetReflectorModule(home);
@@ -309,6 +312,15 @@ void CYsfProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header, 
 			if (m_EnableDGID && dgid >= 10 && dgid <= 35) {
 				char newModule = 'A' + (dgid - 10);
 				if (client->GetReflectorModule() != newModule) {
+					// the call is dropped, it does not go out on the client's module instead
+					const auto may = g_Access.MayListen(client->GetCallsign(), EProtocol::ysf, newModule, Ip);
+					if (CAccess::EAnswer::yes != may)
+					{
+						if (CAccess::IsUndecided(may))
+							client->DropStream(Header->GetStreamId());
+						g_Reflector.ReleaseClients();
+						return;
+					}
 					std::cout << "YSF: DGID module switch for " << client->GetCallsign() << " from " << client->GetReflectorModule() << " to " << newModule << std::endl;
 					// [YSF] DGIDReturn: remember where it came from; back home by DG-ID, nothing to return to
 					auto ysf = std::dynamic_pointer_cast<CYsfClient>(client);
@@ -343,7 +355,7 @@ void CYsfProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header, 
 		g_Reflector.ReleaseClients();
 
 		// update last heard
-		if ( g_Reflector.IsValidModule(rpt2.GetCSModule()) && (stream || g_Reflector.ShowsHeard(rpt2.GetCSModule(), client)) )
+		if ( g_Reflector.IsValidModule(rpt2.GetCSModule()) && (stream || g_Reflector.ShowsHeard(rpt2.GetCSModule(), client, my)) )
 		{
 			g_Reflector.GetUsers()->Hearing(my, rpt1, rpt2, "YSF", mode);
 			g_Reflector.ReleaseUsers();

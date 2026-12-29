@@ -21,6 +21,7 @@
 #include "Aprs.h"
 #include "AprsPacket.h"
 #include "Global.h"
+#include "ServiceMessage.h"
 #include "ThreadName.h"
 
 #ifndef MSG_NOSIGNAL
@@ -64,6 +65,9 @@ CAprs::SSettings CAprs::Read(void)
 	}
 	s.reflector = str(g_Keys.names.callsign);
 	s.url = str(g_Keys.names.url);
+	ServiceRemarks errors;	// inicheck and the start have named them
+	for (const uint32_t n : ParseNumbers(str(k.numbers), errors))
+		s.numbers.insert(n);
 	s.object = g_Configure.Contains(k.latitude) && g_Configure.Contains(k.longitude);
 	if (s.object)
 	{
@@ -71,6 +75,44 @@ CAprs::SSettings CAprs::Read(void)
 		s.lon = std::stod(g_Configure.GetString(k.longitude));
 	}
 	return s;
+}
+
+void CAprs::LoadStations(void)
+{
+	const auto &k = g_Keys.aprs;
+	SAprsSettings standard, station;
+	if (g_Configure.Contains(k.standard))
+		standard.on = g_Configure.GetBoolean(k.standard);
+	if (g_Configure.Contains(k.interval))
+		standard.interval = g_Configure.GetUnsigned(k.interval);
+	std::map<uint32_t, SAprsSettings> stations;
+	std::istringstream lines(g_Configure.Contains(k.ids) ? g_Configure.GetString(k.ids) : "");
+	std::string error;
+	uint32_t id = 0;
+	for (std::string line; std::getline(lines, line); )
+		if (ParseAprsId(line, id, station, error))
+			stations[id] = station;
+	m_Stations.SetIni(standard, std::move(stations));
+	// once: after that urfd's own state is the newer one
+	if (m_Stations.IsReadable() && m_StationsLoaded)
+		return;
+	m_StationsLoaded = true;
+	const std::string &ini = g_Configure.GetPath();
+	const auto slash = ini.rfind('/');
+	error = m_Stations.Load((std::string::npos == slash ? std::string() : ini.substr(0, slash + 1)) + "aprs.dat");
+	if (!error.empty())
+		std::cerr << "APRS: " << error << std::endl;
+}
+
+void CAprs::SaveStations(bool now)
+{
+	if (!now && Now() < m_NextSave)
+		return;
+	const auto error = m_Stations.Save();
+	if (!error.empty() && error != m_LastSaveError)
+		std::cerr << "APRS: " << error << "; until it can, the stations' new settings are gone after a restart" << std::endl;
+	m_LastSaveError = error;
+	m_NextSave = error.empty() ? 0 : Now() + 60;
 }
 
 // on a module of Modules, from D-Star or DMR, or from YSF or M17 where Sources<M>
@@ -155,9 +197,10 @@ std::string CAprs::ObjectLine(const SSettings &s)
 {
 	if (!s.object)
 		return std::string();
-	std::string comment = "Modules " + s.modules;
-	if (!s.url.empty() && comment.size() + 1 + s.url.size() <= APRS_COMMENT_LEN)
-		comment += " " + s.url;
+	std::string comment = s.modules.empty() ? "" : "Modules " + s.modules;
+	const std::string url = (comment.empty() ? "" : " ") + s.url;
+	if (comment.size() + url.size() <= APRS_COMMENT_LEN)
+		comment += url;
 	return AprsObject(s.callsign, s.reflector, std::time(nullptr), s.lat, s.lon, comment);
 }
 
@@ -166,14 +209,15 @@ std::string CAprs::ObjectLine(const SSettings &s)
 
 void CAprs::Start(void)
 {
+	LoadStations();
 	{
 		std::lock_guard<std::mutex> lock(m_Mutex);
 		m_Settings = Read();
 		m_Run = true;
 		m_Backoff = APRS_BACKOFF_MIN;
 	}
-	if (m_Settings.enabled && m_Settings.modules.empty())
-		std::cout << "APRS: [APRS] Modules is empty, no position is reported" << std::endl;
+	if (m_Settings.enabled && m_Settings.modules.empty() && m_Settings.numbers.empty())
+		std::cout << "APRS: [APRS] Modules and Numbers are empty, no position is reported" << std::endl;
 	try
 	{
 		// always: a reload may switch it on
@@ -198,10 +242,12 @@ void CAprs::Stop(void)
 	m_Wake.notify_all();
 	if (m_Future.valid())
 		m_Future.get();
+	SaveStations(true);
 }
 
 void CAprs::Reload(void)
 {
+	LoadStations();
 	SSettings s = Read();
 	bool off = false;
 	{
@@ -232,13 +278,89 @@ void CAprs::Reload(void)
 		std::cout << "APRS: switched off" << std::endl;
 }
 
-void CAprs::Report(const SPosition &pos)
+bool CAprs::IsOff(const CCallsign &callsign) const
+{
+	bool unknown = false;
+	const auto off = m_Stations.Off(unknown);
+	const std::string base = callsign.GetBase();
+	return unknown || std::any_of(off.begin(), off.end(), [&](uint32_t id) { return id == callsign.GetDmrid() || CCallsign("", id).GetBase() == base; });
+}
+
+void CAprs::Queue(uint32_t dmrid, const std::string &src, const std::string &packet, unsigned level, double lat, double lon)
+{
+	if (src.empty() || packet.empty() || !Due(src, level, lat, lon))
+		return;
+	nlohmann::json from = { { "call", src } };
+	if (dmrid)
+		from["id"] = dmrid;
+	m_Queue.push_back({ packet, { { "type", "position" }, { "from", from }, { "lat", AprsSent(lat, level) }, { "lon", AprsSent(lon, level) }, { "precision", level } } });
+	while (m_Queue.size() > APRS_QUEUE_MAX)
+		m_Queue.pop_front();
+}
+
+void CAprs::Report(uint32_t dmrid, const SDmrPosition &pos)
+{
+	const CCallsign callsign("", dmrid);
+	const auto station = m_Stations.Get(dmrid);
+	if (!station.on)
+		return;
+	std::lock_guard<std::mutex> lock(m_Mutex);
+	if (!m_Connected || !m_Settings.enabled)
+		return;
+	const std::string src = AprsSource(callsign.GetBase(), station.ssid.value_or(m_Settings.ssid));
+	const std::string text = station.text.empty() ? "via " + m_Settings.reflector : station.text;
+	if (!src.empty())
+		Queue(dmrid, src, AprsPosition(src, pos.lat, pos.lon, 0, AprsMotion(pos.speed, pos.course, pos.altitude) + text), 0, pos.lat, pos.lon);
+}
+
+bool CAprs::IsNumber(uint32_t dmrid) const
 {
 	std::lock_guard<std::mutex> lock(m_Mutex);
-	if (!m_Connected || !Reports(m_Settings, pos))
+	return m_Settings.enabled && m_Settings.numbers.count(dmrid);
+}
+
+bool CAprs::Asks(uint32_t dmrid, uint32_t number, unsigned &interval) const
+{
+	const auto station = m_Stations.Get(dmrid);
+	interval = station.interval;
+	return station.on && IsNumber(number);
+}
+
+std::string CAprs::Numbers(void) const
+{
+	std::string list;
+	std::lock_guard<std::mutex> lock(m_Mutex);
+	if (m_Settings.enabled)
+		for (const uint32_t n : m_Settings.numbers)
+			list += (list.empty() ? "" : ",") + std::to_string(n);
+	return list;
+}
+
+std::optional<std::string> CAprs::Command(uint32_t dmrid, const std::string &callsign, const std::string &text)
+{
+	std::string call, reflector;
+	{
+		std::lock_guard<std::mutex> lock(m_Mutex);
+		call = AprsSource(callsign, m_Settings.ssid);
+		reflector = m_Settings.reflector;
+	}
+	return m_Stations.Command(dmrid, text, call, reflector);
+}
+
+void CAprs::Report(const SPosition &pos)
+{
+	{
+		std::lock_guard<std::mutex> lock(m_Mutex);
+		if (!m_Connected || !Reports(m_Settings, pos))
+			return;
+	}
+	if (IsOff(pos.callsign))
 		return;
+	const uint32_t dmrid = pos.callsign.GetDmrid();
+	const auto station = m_Stations.Get(dmrid);
+	std::lock_guard<std::mutex> lock(m_Mutex);
 	const unsigned level = Precision(m_Settings, pos.module);
-	const std::string comment = "via " + m_Settings.reflector + " " + std::string(1, pos.module);
+	const std::string comment = station.text.empty() ? "via " + m_Settings.reflector + " " + std::string(1, pos.module) : station.text;
 	const std::string base = pos.callsign.GetBase();
 	std::string src, packet;
 	// D-Star GPS-A on an exact module: the radio's own packet, when it is the talker's
@@ -251,15 +373,11 @@ void CAprs::Report(const SPosition &pos)
 	// never on APRS-IS under two sources (rounded here, exact from its own gateway)
 	if (packet.empty())
 	{
-		src = AprsSource(base, m_Settings.ssid);
+		src = AprsSource(base, station.ssid.value_or(m_Settings.ssid));
 		if (!src.empty())
 			packet = AprsPosition(src, pos.lat, pos.lon, level, comment);
 	}
-	if (src.empty() || packet.empty() || !Due(src, level, pos.lat, pos.lon))
-		return;
-	m_Queue.push_back(packet);
-	while (m_Queue.size() > APRS_QUEUE_MAX)
-		m_Queue.pop_front();
+	Queue(dmrid, src, packet, level, pos.lat, pos.lon);
 }
 
 nlohmann::json CAprs::Status(void) const
@@ -303,8 +421,15 @@ bool CAprs::Interrupted(void)
 
 bool CAprs::Wait(unsigned seconds)
 {
-	std::unique_lock<std::mutex> lock(m_Mutex);
-	return m_Wake.wait_for(lock, std::chrono::seconds(seconds), [this] { return !m_Run || m_ReconnectNow; });
+	// in steps of a second, to save what a text changes meanwhile
+	while (seconds--)
+	{
+		SaveStations();
+		std::unique_lock<std::mutex> lock(m_Mutex);
+		if (m_Wake.wait_for(lock, std::chrono::seconds(1), [this] { return !m_Run || m_ReconnectNow; }))
+			return true;
+	}
+	return false;
 }
 
 void CAprs::Thread(void)
@@ -506,7 +631,8 @@ void CAprs::Session(int fd, const SSettings &s)
 			LogState("nothing from " + s.server + " for " + std::to_string(APRS_SILENCE) + " s, connecting again");
 			return;
 		}
-		std::deque<std::string> out;
+		SaveStations();
+		std::deque<SLine> out;
 		bool off = false, again = false;
 		{
 			std::lock_guard<std::mutex> lock(m_Mutex);
@@ -522,7 +648,7 @@ void CAprs::Session(int fd, const SSettings &s)
 					objectDue = m_ObjectNow = false;
 					const std::string object = ObjectLine(m_Settings);
 					if (!object.empty())
-						out.push_back(object);
+						out.push_back({ object, nullptr });
 					objectSent = Now();
 				}
 				for (auto &packet : m_Queue)
@@ -535,15 +661,17 @@ void CAprs::Session(int fd, const SSettings &s)
 			LogState(off ? "disconnected from " + s.server : "[APRS] changed, connecting again");
 			return;
 		}
-		for (const auto &packet : out)
+		for (const auto &line : out)
 		{
-			if (!SendLine(fd, packet))
+			if (!SendLine(fd, line.packet))
 			{
 				if (Interrupted())
 					break;	// Stop or Reload: the next round says which
 				LogState("lost the connection to " + s.server + ", trying again");
 				return;
 			}
+			if (!line.position.is_null())
+				g_Services.SendAll(&SService::position, line.position);
 			std::lock_guard<std::mutex> lock(m_Mutex);
 			m_Sent++;
 			m_LastSent = std::time(nullptr);

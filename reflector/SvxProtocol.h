@@ -11,6 +11,7 @@
 // Copyright (C) 2026
 // Licensed under the GNU General Public License v3 or later
 
+#include "Access.h"
 #include "Defines.h"
 #include "Timer.h"
 #include "Protocol.h"
@@ -126,6 +127,10 @@ protected:
 		// refused by the gatekeeper as a talker (listed after login): its audio is dropped,
 		// the refusal logged once until its FLUSH
 		bool gateRefused = false;
+		// began to talk before it was known whether it may ([Access]): dropped until its
+		// FLUSH, or a second without audio
+		bool undecided = false;
+		CTimer undecidedTimer;
 
 		// TCP receive buffer (partial frame accumulation)
 		std::vector<uint8_t> tcpRecvBuf;
@@ -177,6 +182,10 @@ protected:
 
 	// CClient entry of a peer for the module of its selected TG
 	char PeerModule(const SSvxPeer &peer) const;
+	// [Access]: whether the node hears the TG it has selected, which is on this module (' ':
+	// on none, the nodes among themselves), and whether it may talk there
+	bool Hears(const SSvxPeer &peer, char module) const;
+	CAccess::EAnswer MayTalk(const SSvxPeer &peer, char module) const;
 	void UpdatePeerClient(SSvxPeer &peer, bool remove = false);
 
 	// stream helpers

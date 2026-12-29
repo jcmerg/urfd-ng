@@ -22,6 +22,7 @@
 #include <string>
 #include <regex>
 #include <map>
+#include <set>
 #include <vector>
 #include <utility>
 #include <functional>
@@ -30,10 +31,11 @@
 #include <nlohmann/json.hpp>
 #include "JsonKeys.h"
 #include "PrivateCode.h"
+#include "ServiceMessage.h"
 
 enum class ErrorLevel { fatal, mild };
 enum class ERefreshType { file, http, both };
-enum class ESection { none, names, ip, modules, urf, dplus, dextra, dcs, g3, dmrplus, mmdvm, nxdn, bm, ysf, p25, m17, usrp, dmrid, nxdnid, ysffreq, files, tc, mmdvmclient, echo, svx, svxserver, plugins, extra, admin, dcsclient, ysfclient, dextraclient, dplusclient, callinghome, websocket, dashboard, credentials, openbridge, dht, aprs, priv };
+enum class ESection { none, names, ip, modules, urf, dplus, dextra, dcs, g3, dmrplus, mmdvm, nxdn, bm, ysf, p25, m17, usrp, dmrid, nxdnid, ysffreq, files, tc, mmdvmclient, echo, svx, svxserver, plugins, extra, admin, dcsclient, ysfclient, dextraclient, dplusclient, callinghome, websocket, dashboard, credentials, openbridge, dht, aprs, priv, access, service };
 
 // the lines of an ini section in the order of the file: key, value
 using CIniSection = std::vector<std::pair<std::string, std::string>>;
@@ -98,7 +100,15 @@ private:
 	bool checkModules(std::string &m) const;
 	bool aprsSources(const std::string &value, std::string &list) const;
 	void checkAprs(bool &rval);
+	void checkAprsNumbers(bool &rval);	// after everything else: Numbers against what others have
+	std::set<uint32_t> talkgroups(void) const;	// the DMR talkgroups: of the modules, and the TG lines
 	void checkPrivate();
+	void checkAccess(const std::map<unsigned, std::pair<unsigned, std::string>> &rules, bool &rval);	// number: line, text
+	// [Access] and [Credentials], after checkServices: the program that key (Service) names
+	void checkProgram(const std::string &section, const std::string &key, const std::string &right, bool needed, bool &rval);
+	// a [Service.<id>] section: its line, its keys and the line of each
+	struct SServiceSection { unsigned line; ServiceKeys keys; std::map<std::string, unsigned> lines; };
+	void checkServices(const std::map<std::string, SServiceSection> &sections, bool &rval);	// by id
 	void checkFile(const std::string &section, const std::string &key, const std::string &filepath) const;
 #ifdef INICHECK
 	void checkInterlinkWithoutDht(const std::string &filepath) const;

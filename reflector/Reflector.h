@@ -103,13 +103,9 @@ public:
 	// a link request: the module exists and is open to the protocol (a refusal is logged)
 	bool MayLinkModule(char module, EProtocol p) const;
 	// whether a station whose stream was not opened goes into last heard: not on a
-	// module closed to its protocol (a busy module still shows it); ' ' is the client's module
-	bool ShowsHeard(char module, const std::shared_ptr<CClient> &client) const
-	{
-		if (!client)
-			return true;
-		return IsModuleOpenTo(module == ' ' ? client->GetReflectorModule() : module, client->GetProtocol());
-	}
+	// module closed to its protocol or to the station by [Access] (a busy module still shows
+	// it); ' ' is the client's module
+	bool ShowsHeard(char module, const std::shared_ptr<CClient> &client, const CCallsign &my) const;
 	char GetEchoModule(void) const                  { return m_EchoModule; }
 	// the stream id of the (last) echo playback
 	bool IsEchoStream(uint16_t sid) const           { return (0 != sid) && (sid == m_EchoStreamId); }

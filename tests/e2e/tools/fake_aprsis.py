@@ -38,13 +38,15 @@ class FakeAprsIs:
         self._sock.listen(8)
         self._sock.settimeout(0.2)
         self._run = True
-        threading.Thread(target=self._accept, daemon=True).start()
+        self._thread = threading.Thread(target=self._accept, daemon=True)
+        self._thread.start()
         return self
 
     def stop(self):
         self._run = False
         self.drop_clients()
         if self._sock:
+            self._thread.join()              # else the port is not free yet
             self._sock.close()
             self._sock = None
 

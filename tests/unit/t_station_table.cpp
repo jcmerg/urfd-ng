@@ -186,24 +186,94 @@ static void Codes()
 	CHECK(ModuleLabel('B') == "B");
 }
 
-// the format a radio wrote its last text in
+// the channel of a conversation: that of its first call, until ReplyTimeout after its last transmission
+static void Channels()
+{
+	const uint64_t AB = 11, AC = 12;
+	const SStationPlace a{1, 2, false}, b{2, 2, false}, c{3, 0, false};
+	CStationTable t;
+	CHECK(t.Channel(AB, t0) == -1 && !t.IsKept(0, t0));
+	// a message has none to keep
+	t.KeepChannel(AB, -1, a, b, t0);
+	CHECK(t.Channel(AB, t0) == -1);
+	t.KeepChannel(AB, 0, a, b, t0);
+	t.KeepChannel(AC, 1, a, c, t0);
+	CHECK(t.Channel(AB, t0) == 0 && t.Channel(AC, t0) == 1 && t.IsKept(0, t0) && t.IsKept(1, t0) && !t.IsKept(2, t0));
+	// a call that went elsewhere does not change it, nor does a message; both keep it longer
+	t.KeepChannel(AB, 5, b, a, t0 + min(9));
+	CHECK(t.Channel(AB, t0 + min(18)) == 0 && !t.IsKept(5, t0 + min(9)));
+	t.KeepChannel(AB, -1, b, a, t0 + min(18));
+	CHECK(t.Channel(AB, t0 + min(27)) == 0);
+	CHECK(t.Channel(AC, t0 + min(10)) == -1 && !t.IsKept(1, t0 + min(10)));
+	// over: the next call is a first one
+	t.KeepChannel(AB, 3, a, b, t0 + min(28));
+	CHECK(t.Channel(AB, t0 + min(28)) == 3);
+	t.Purge(t0 + min(37));
+	CHECK(t.Channel(AB, t0 + min(37)) == 3);
+	t.ClientGone(3);
+	CHECK(t.Channel(AB, t0 + min(37)) == 3);
+	t.ClientGone(2);
+	CHECK(t.Channel(AB, t0 + min(37)) == -1);
+	t.KeepChannel(AB, 3, a, b, t0);
+	t.Forget();
+	CHECK(t.Channel(AB, t0) == -1);
+	t.SetTimeouts(1440, 0);
+	t.KeepChannel(AB, 3, a, b, t0);
+	CHECK(t.Channel(AB, t0) == -1);
+}
+
+// the format a radio reads
 static void Formats()
 {
+	const auto unknown = EDmrTextFormat::unknown, standard = EDmrTextFormat::standard, motorola = EDmrTextFormat::motorola;
 	CStationTable t;
-	CHECK(t.TextFormat(1234001, t0) == EDmrTextFormat::unknown);
-	t.Wrote(1234001, EDmrTextFormat::standard, t0);
-	CHECK(t.TextFormat(1234001, t0 + min(1439)) == EDmrTextFormat::standard);
-	CHECK(t.TextFormat(1234002, t0) == EDmrTextFormat::unknown);
-	t.Wrote(1234001, EDmrTextFormat::motorola, t0 + min(10));
+	CHECK(t.TextFormat(1234001) == unknown);
+	t.Wrote(1234001, motorola);
+	t.Wrote(1234001, standard);
+	CHECK(t.TextFormat(1234001) == standard && t.TextFormat(1234002) == unknown);
+	// one that registered, until it writes; not against what it wrote
+	t.Registered(1234001);
+	t.Registered(1234002);
+	CHECK(t.TextFormat(1234001) == standard && t.TextFormat(1234002) == motorola);
+	t.Wrote(1234002, standard);
+	t.Registered(1234002);
+	CHECK(t.TextFormat(1234002) == standard);
+	// nothing of the places ends it
 	t.ClientGone(1);
-	t.Purge(t0 + min(1445));
-	CHECK(t.TextFormat(1234001, t0 + min(1445)) == EDmrTextFormat::motorola);
-	CHECK(t.TextFormat(1234001, t0 + min(1450)) == EDmrTextFormat::unknown);
+	t.Purge(t0 + min(100000));
+	t.Forget();
+	CHECK(t.TextFormat(1234001) == standard);
+	// the one set for it wins
+	t.SetFormats({ { 1234001, motorola }, { 1234003, standard } });
+	t.Wrote(1234003, motorola);
+	CHECK(t.TextFormat(1234001) == motorola && t.TextFormat(1234003) == standard);
+	t.SetFormats({});
+	CHECK(t.TextFormat(1234001) == standard && t.TextFormat(1234003) == motorola);
+	// with its ports, which go with the format
+	t.Wrote(1234001, { EDmrTextFormat::hytera, 4100, 4200 });
+	const auto f = t.TextFormat(1234001);
+	CHECK(f == EDmrTextFormat::hytera && f.radioPort == 4100 && f.port == 4200);
+	t.Wrote(1234001, standard);
+	CHECK(t.TextFormat(1234001).port == 0);
+}
+
+// the oldest goes first, writing again makes it new
+static void FormatsOldestGoes()
+{
+	CStationTable t;
+	for (uint32_t id = 1; id <= CStationTable::kMaxFormats; id++)
+		t.Wrote(id, EDmrTextFormat::standard);
+	t.Wrote(1, EDmrTextFormat::motorola);
+	t.Wrote(20000, EDmrTextFormat::standard);
+	CHECK(t.TextFormat(1) == EDmrTextFormat::motorola && t.TextFormat(2) == EDmrTextFormat::unknown);
+	CHECK(t.TextFormat(3) == EDmrTextFormat::standard && t.TextFormat(20000) == EDmrTextFormat::standard);
 }
 
 int main()
 {
+	Channels();
 	Formats();
+	FormatsOldestGoes();
 	Moves();
 	LinkNeverReplacesLocal();
 	WithoutLinks();

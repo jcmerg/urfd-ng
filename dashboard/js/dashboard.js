@@ -6,7 +6,7 @@
 (function () {
 'use strict';
 
-var DASHBOARD_VERSION = '4.49.3';   // the urfd-ng release (urfd, tcd and dashboard share one version)
+var DASHBOARD_VERSION = '4.50.1';   // the urfd-ng release (urfd, tcd and dashboard share one version)
 var REPO_URL = 'https://github.com/jcmerg/urfd-ng';
 
 var $ = function (id) { return document.getElementById(id); };
@@ -814,7 +814,8 @@ function nodeModules(n) {
     if (n.ts1) out.push(slot(n.ts1, 'TS1', 'ts1'));
     if (n.ts2) out.push(slot(n.ts2, 'TS2', 'ts2'));
     if (out.length) return out.join(' ');
-    return '<span class="mod on">' + h(String(n.reflector_module || '').trim()) + '</span>';
+    // a service listens to several
+    return String(n.modules || n.reflector_module || '').trim().split('').map(function (m) { return '<span class="mod on">' + h(m) + '</span>'; }).join(' ');
 }
 
 URF.pages.repeaters = {

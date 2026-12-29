@@ -4,7 +4,7 @@
 
 Basiert auf [urfd](https://github.com/n7tae/urfd) von Thomas Early N7TAE, mit erweiterten Funktionen, dem hybriden Transcoder [tcd](tcd/) und einem Setup-Script, das beides installiert.
 
-**Version 4.49.3** (urfd, tcd und Dashboard)
+**Version 4.50.1** (urfd, tcd und Dashboard)
 
 **Neu hier? Mit dem Setup-Script installieren, siehe [docs/INSTALL.de.md](docs/INSTALL.de.md):**
 
@@ -52,6 +52,9 @@ urfd läuft im Dual-Stack (IPv4 + IPv6) und koppelt sich mit anderen URF-, XLX-,
 - Statisches Dashboard mit Live-Aktualisierung über einen WebSocket, helles und dunkles Design, Admin-Seite
 - Admin-Socket für Scripte, Neuladen von Zuordnungen und Listen per SIGHUP, `inicheck` für die `urfd.ini`
 - Modulzugang je Protokoll, Protokollsperren, Logins aus einer Zugangsdatenbank
+- Regeln, wer hören und sprechen darf, nach Person, Betriebsart, Modul und Zeit, auch aus einer Datenbank ([docs/ACCESS.de.md](docs/ACCESS.de.md))
+- Dienste: eigene Programme beantworten Texte und Anrufe, senden Rundsprüche oder entscheiden, wer hereindarf, mit Beispielen in Python ([docs/SERVICES.de.md](docs/SERVICES.de.md))
+- Positionen zu APRS-IS, aus Durchgängen und von DMR-Funkgeräten, die sie als Daten senden ([docs/CONFIGURATION.de.md](docs/CONFIGURATION.de.md#aprs-is))
 - Private Rufe zwischen zwei Stationen, DMR-Hotspots und M17 (standardmäßig aus, [docs/CONFIGURATION.de.md](docs/CONFIGURATION.de.md#private-rufe))
 - Eintrag im XLX-Verzeichnis, damit Hotspot-Software den Reflektor anbietet
 
@@ -103,7 +106,7 @@ Die Vorlagen in [`config/`](config/) führen jeden Schlüssel mit einem kurzen H
 - D-Star: [Client-Anbindungen](docs/CONFIGURATION.de.md#d-star-client-anbindungen-dcs-dextra-dplus), [Slow Data](docs/CONFIGURATION.de.md#d-star-slow-data-für-transcodierte-streams)
 - [YSF](docs/CONFIGURATION.de.md#ysf), [M17](docs/CONFIGURATION.de.md#m17), [NXDN](docs/CONFIGURATION.de.md#nxdn)
 - SvxLink: [SvxReflector-Client](docs/CONFIGURATION.de.md#svxreflector-client), [SVXServer](docs/CONFIGURATION.de.md#svxserver); AllStar: [USRP](docs/CONFIGURATION.de.md#usrp-allstar)
-- [Private Rufe](docs/CONFIGURATION.de.md#private-rufe), [Protokolle sperren](docs/CONFIGURATION.de.md#protokolle-sperren), [Reflektor-Kopplung](docs/CONFIGURATION.de.md#reflektor-kopplung), [Echo-Modul](docs/CONFIGURATION.de.md#echo-modul), [Plugins](docs/CONFIGURATION.de.md#plugins)
+- [Private Rufe](docs/CONFIGURATION.de.md#private-rufe), [Dienste](docs/CONFIGURATION.de.md#dienste), [Zugangsregeln](docs/CONFIGURATION.de.md#zugangsregeln), [Protokolle sperren](docs/CONFIGURATION.de.md#protokolle-sperren), [Reflektor-Kopplung](docs/CONFIGURATION.de.md#reflektor-kopplung), [Echo-Modul](docs/CONFIGURATION.de.md#echo-modul), [Plugins](docs/CONFIGURATION.de.md#plugins)
 - [Admin-Schnittstelle](docs/CONFIGURATION.de.md#admin-schnittstelle), [Zugangsdatenbank](docs/CONFIGURATION.de.md#zugangsdatenbank), [WebSocket](docs/CONFIGURATION.de.md#websocket), [Dashboard](docs/CONFIGURATION.de.md#dashboard)
 - [Was ein SIGHUP neu lädt](docs/CONFIGURATION.de.md#konfiguration-per-sighup-neu-laden)
 
@@ -141,7 +144,7 @@ Exit-Code 0 = OK, 1 = Fehler gefunden. Warnungen (fehlende optionale Felder) fü
 
 ### Admin-Seite
 
-Die Admin-Seite des Dashboards (π in der Fußzeile, mit `[Admin] Enable = true` und `[Dashboard] Admin = true`) verwaltet im laufenden Betrieb Sprechgruppen, D-Star- und YSF-Verbindungen, MMDVM- und SVX-Benutzer, White- und Blacklist, Protokollsperren und Neuverbindungen und zeigt den Transcoder und das Log. Scripte schicken dieselben Befehle als JSON über einen TCP-Socket. Siehe [Admin-Schnittstelle](docs/CONFIGURATION.de.md#admin-schnittstelle).
+Die Admin-Seite des Dashboards (π in der Fußzeile, mit `[Admin] Enable = true` und `[Dashboard] Admin = true`) verwaltet im laufenden Betrieb Sprechgruppen, D-Star- und YSF-Verbindungen, MMDVM- und SVX-Benutzer, White- und Blacklist, Protokollsperren und Neuverbindungen und zeigt die Dienste, den Transcoder und das Log. Scripte schicken dieselben Befehle als JSON über einen TCP-Socket. Siehe [Admin-Schnittstelle](docs/CONFIGURATION.de.md#admin-schnittstelle).
 
 <img src="docs/images/dashboard-admin.png" alt="Admin-Seite mit Sprechgruppen und D-Star-Verbindungen">
 
@@ -196,7 +199,7 @@ Offene Ports finden Internet-Scanner binnen Stunden. urfd weist sie ab und proto
 
 Mit `IPv6Binding` dieselben Ports auch über IPv6 (die IPv6-Firewall kennt keine Portweiterleitung: sie zur Adresse des Reflektors freigeben).
 
-Nur lokal, nicht öffnen: der Admin-Socket (`[Admin] Port`, 10101) und der WebSocket (`[WebSocket] Port`, 10102, erreichbar über `/ws` des Dashboards).
+Nur lokal, nicht öffnen: der Admin-Socket (`[Admin] Port`, 10101) und der WebSocket (`[WebSocket] Port`, 10102, erreichbar über `/ws` des Dashboards; für [Dienste](docs/SERVICES.de.md#anderer-rechner-tls-und-proxys) auf einem anderen Rechner ein VPN oder einen TLS-Proxy benutzen).
 
 Nur ausgehend, nichts zu öffnen: SvxReflector (zum Port des SvxLink-Servers, meist 5300), MMDVMClient (zum Master, `MasterPort`), die DCS-, DExtra-, DPlus- und YSF-Clients und die Meldung an das XLX-Verzeichnis.
 
@@ -209,7 +212,9 @@ Nur ausgehend, nichts zu öffnen: SvxReflector (zum Port des SvxLink-Servers, me
 | [docs/CONFIGURATION.de.md](docs/CONFIGURATION.de.md) | Jede Funktion mit ihren Einstellungen in der `urfd.ini` |
 | [docs/AUDIO.de.md](docs/AUDIO.de.md) | Was urfd mit Sprachstreams macht, Pegel, und die Messungen dahinter |
 | [docs/WEBSOCKET.md](docs/WEBSOCKET.md) | Nachrichten und Anfragen des WebSockets |
-| [docs/CREDENTIALS.md](docs/CREDENTIALS.md) | Die Zugangsdatenbank |
+| [docs/SERVICES.de.md](docs/SERVICES.de.md), [docs/examples](docs/examples/README.de.md) | Eigene Programme am Reflektor, mit Beispielen |
+| [docs/ACCESS.de.md](docs/ACCESS.de.md) | Regeln, wer hören und sprechen darf |
+| [docs/CREDENTIALS.de.md](docs/CREDENTIALS.de.md) | Logins aus einer Datenbank oder einem Programm |
 | [docs/PLUGINS.md](docs/PLUGINS.md) | Wie ein Plugin auf der Admin-Seite erscheint |
 | [tcd/README.de.md](tcd/README.de.md) | Der Transcoder |
 

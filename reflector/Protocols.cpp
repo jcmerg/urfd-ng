@@ -40,6 +40,7 @@
 #include "DPlusClientProtocol.h"
 #include "YSFClientProtocol.h"
 #include "G3Protocol.h"
+#include "ServiceProtocol.h"
 #include "Protocols.h"
 #include "Global.h"
 
@@ -247,6 +248,10 @@ bool CProtocols::initLocked(void)
 				return false;
 		}
 
+		// always there, as the list is fixed from here on: a reload may bring the first service
+		m_Protocols.emplace_back(std::unique_ptr<CServiceProtocol>(new CServiceProtocol));
+		if (! m_Protocols.back()->Initialize(nullptr, EProtocol::service, uint16_t(0), false, false))
+			return false;
 	}
 
 	// done

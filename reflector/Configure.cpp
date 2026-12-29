@@ -25,9 +25,11 @@
 #include <iomanip>
 #include <fstream>
 #include <cstring>
+#include <strings.h>
 #include <vector>
 #include <list>
 #include <map>
+#include <set>
 #include <algorithm>
 #include <regex>
 #include <stdexcept>
@@ -41,7 +43,9 @@
 #include "ExternalIp.h"
 #include "MmdvmClientConfig.h"
 #include "ProtocolNames.h"
+#include "AprsStations.h"
 #include "PrivateIds.h"
+#include "AccessRules.h"
 
 // ini file keywords
 #define JAUTOLINKMODULE          "AutoLinkModule"
@@ -76,7 +80,6 @@
 #define JIPV6EXTERNAL            "IPv6External"
 #define JIPCHECKURL              "IPCheckUrl"
 #define JIPCHECKINTERVAL         "IPCheckInterval"
-#define JJSONPATH                "JsonPath"
 #define JM17                     "M17"
 #define JMMDVM                   "MMDVM"
 #define JMODE                    "Mode"
@@ -108,8 +111,8 @@
 #define JDHT                     "DHT"
 #define JAPRS                    "APRS"
 #define JPRIVATE                 "Private"
+#define JACCESS                  "Access"
 #define JWHITELISTPATH           "WhitelistPath"
-#define JXMLPATH                 "XmlPath"
 #define JYSF                     "YSF"
 #define JYSFTXRXDB               "YSF TX/RX DB"
 #define JMMDVMCLIENT             "MMDVMClient"
@@ -186,6 +189,28 @@ static bool CredBackendBuilt(const std::string &backend)
 	return false;
 }
 
+// [Credentials] and [Access]: a program (checkProgram) or a database that this build has, and a
+// table name that can go into the SQL text
+static void CheckDatabase(const std::string &section, const std::string &backend, const std::string &table, bool &rval)
+{
+	const bool database = backend != "ini" && backend != "api";
+	if (database && backend != "sqlite" && backend != "mysql" && backend != "postgresql")
+	{
+		std::cerr << "ERROR: [" << section << "] Backend must be ini, sqlite, mysql, postgresql or api" << std::endl;
+		rval = true;
+	}
+	else if (database && !CredBackendBuilt(backend))
+	{
+		std::cerr << "ERROR: [" << section << "] Backend = " << backend << ", but this urfd was built without it (install its client library and rebuild)" << std::endl;
+		rval = true;
+	}
+	if (table.empty() || table.size() > 64 || !std::all_of(table.begin(), table.end(), [](unsigned char c) { return std::isalnum(c) || c == '_'; }))
+	{
+		std::cerr << "ERROR: [" << section << "] Table may only contain letters, digits and '_'" << std::endl;
+		rval = true;
+	}
+}
+
 std::function<bool(CConfigure &, const CIniSections &)> CConfigure::PluginHook;
 std::function<std::string(bool v6)> CConfigure::KnownExternalIp;
 
@@ -218,6 +243,10 @@ bool CConfigure::ReadData(const std::string &path)
 	unsigned cliInstance = 1;	// [MMDVMClient<n>] being read
 	unsigned cliNamed = 0;		// [MMDVMClient.<name>] sections so far, instances 2, 3, ...
 	bool cliNumbered = false;	// an [MMDVMClient2] ... [MMDVMClient9] seen
+	std::map<unsigned, std::pair<unsigned, std::string>> accessRules;	// [Access] Rule<n>: line, text
+	std::map<std::string, SServiceSection> services;	// [Service.<id>], by id
+	std::string serviceId;		// the one being read
+	std::set<uint32_t> aprsIds;	// of the [APRS] Id<n>
 	CIniSections extra;			// the sections urfd does not know, for the plugins
 	std::string extraName;
 
@@ -356,6 +385,25 @@ bool CConfigure::ReadData(const std::string &path)
 				section = ESection::aprs;
 			else if (0 == hname.compare(JPRIVATE))
 				section = ESection::priv;
+			else if (0 == hname.compare(JACCESS))
+			{
+				section = ESection::access;
+				data[g_Keys.access.enable] = true;
+			}
+			else if (0 == hname.compare(0, 8, "Service."))
+			{
+				section = ESection::service;
+				serviceId = hname.substr(8);
+				const bool twice = std::any_of(services.begin(), services.end(), [&](const auto &s) { return 0 == strcasecmp(s.first.c_str(), serviceId.c_str()); });
+				if (twice || !IsServiceId(serviceId))
+				{
+					std::cerr << "ERROR: line #" << counter << ": [" << hname << "] " << (twice ? "is there twice" : "needs a name of letters, digits, '-' and '_'") << std::endl;
+					rval = true;
+					serviceId.clear();
+				}
+				else
+					services[serviceId].line = counter;
+			}
 			else if (0 == hname.compare(JDCSCLIENT))
 				section = ESection::dcsclient;
 			else if (0 == hname.compare(JOPENBRIDGE))
@@ -388,7 +436,8 @@ bool CConfigure::ReadData(const std::string &path)
 		auto eqpos = line.find('=');
 		if (eqpos == std::string::npos)
 		{
-			std::cout << "WARNING: line #" << counter << ": '" << line << "' does not contain an equal sign, skipping" << std::endl;
+			// not the line itself: it may be a password
+			std::cout << "WARNING: line #" << counter << " does not contain an equal sign, skipping" << std::endl;
 			continue;
 		}
 		std::vector<std::string> tokens;
@@ -407,7 +456,7 @@ bool CConfigure::ReadData(const std::string &path)
 		const std::string value(tokens[1]);
 		if (key.empty())
 		{
-			std::cout << "WARNING: line #" << counter << ": missing key: '" << line << "'" << std::endl;
+			std::cout << "WARNING: line #" << counter << ": missing key" << std::endl;
 			continue;
 		}
 		switch (section)
@@ -1083,6 +1132,8 @@ bool CConfigure::ReadData(const std::string &path)
 					data[g_Keys.cred.negativettl] = getUnsigned(value, "Credentials NegativeTTL", 0, 86400, 60);
 				else if (0 == key.compare("CacheSize"))
 					data[g_Keys.cred.cachesize] = getUnsigned(value, "Credentials CacheSize", 0, 1000000, 1000);
+				else if (0 == key.compare("Service"))
+					data[g_Keys.cred.service] = value;
 				else
 					badParam(key);
 				break;
@@ -1100,8 +1151,6 @@ bool CConfigure::ReadData(const std::string &path)
 			case ESection::files:
 				if (0 == key.compare(JPIDPATH))
 					data[g_Keys.files.pid] = value;
-				else if (0 == key.compare(JXMLPATH) || 0 == key.compare(JJSONPATH))
-					std::cout << "INFO: line #" << counter << ": " << key << " is no longer used, the dashboard reads the WebSocket" << std::endl;
 				else if (0 == key.compare(JWHITELISTPATH))
 					data[g_Keys.files.white] = value;
 				else if (0 == key.compare(JBLACKLISTPATH))
@@ -1178,6 +1227,48 @@ bool CConfigure::ReadData(const std::string &path)
 					data[AprsPrecisionKeyOf(key[9])] = getUnsigned(value, "APRS " + key, 0, 4, 3);
 				else if (0 == key.compare("Ssid"))
 					data[g_Keys.aprs.ssid] = getUnsigned(value, "APRS Ssid", 0, 15, 10);
+				else if (0 == key.compare("Numbers"))
+				{
+					ServiceRemarks errors;
+					std::string list;
+					for (const uint32_t n : ParseNumbers(value, errors))
+						list += (list.empty() ? "" : ",") + std::to_string(n);
+					data[g_Keys.aprs.numbers] = list;
+					for (const auto &e : errors)
+					{
+						std::cerr << "ERROR: line #" << counter << ": [" << JAPRS << "] " << e.second << std::endl;
+						rval = true;
+					}
+				}
+				else if (0 == key.compare("Default"))
+				{
+					std::string on(value);
+					std::transform(on.begin(), on.end(), on.begin(), ::tolower);
+					if ("on" == on || "off" == on)
+						data[g_Keys.aprs.standard] = ("on" == on);
+					else
+					{
+						std::cerr << "ERROR: line #" << counter << ": [" << JAPRS << "] Default is on or off" << std::endl;
+						rval = true;
+					}
+				}
+				else if (0 == key.compare("Interval"))
+					data[g_Keys.aprs.interval] = getUnsigned(value, "APRS Interval", kAprsMinInterval, kAprsMaxInterval, 300);
+				else if (key.size() > 2 && 0 == key.compare(0, 2, "Id") && std::all_of(key.begin() + 2, key.end(), [](unsigned char c) { return std::isdigit(c); }))
+				{
+					uint32_t id = 0;
+					SAprsSettings settings;
+					std::string error;
+					if (ParseAprsId(value, id, settings, error) && !aprsIds.insert(id).second)
+						error = std::to_string(id) + " has a line already";
+					if (error.empty())
+						data[g_Keys.aprs.ids] = (data.contains(g_Keys.aprs.ids) ? data[g_Keys.aprs.ids].get<std::string>() + "\n" : "") + value;
+					else
+					{
+						std::cerr << "ERROR: line #" << counter << ": [" << JAPRS << "] " << key << ": " << error << std::endl;
+						rval = true;
+					}
+				}
 				else if (0 == key.compare("Latitude") || 0 == key.compare("Longitude"))
 				{
 					// the reflector's object: in range, or a configuration error
@@ -1211,6 +1302,20 @@ bool CConfigure::ReadData(const std::string &path)
 					data[g_Keys.priv.replytimeout] = getUnsigned(value, "Private ReplyTimeout", 0, 1440, 10);
 				else if (0 == key.compare("Messages"))
 					data[g_Keys.priv.messages] = IS_TRUE(value[0]);
+				else if (0 == key.compare("TranslateMessages"))
+					data[g_Keys.priv.translatemessages] = IS_TRUE(value[0]);
+				else if (key.size() > 6 && 0 == key.compare(0, 6, "Format") && std::all_of(key.begin() + 6, key.end(), [](unsigned char c) { return std::isdigit(c); }))
+				{
+					std::string f(value);
+					for (auto &c : f) c = char(std::tolower((unsigned char)c));
+					const std::string id = key.substr(6);
+					if (id.size() > 8 || 0 == std::stoul(id) || std::stoul(id) > 0xFFFFFFU)
+						std::cerr << "ERROR: line #" << counter << ": [" << JPRIVATE << "] " << key << ": " << id << " is no DMR ID, left out" << std::endl;
+					else if (f == "motorola" || f == "standard")
+						data[g_Keys.priv.formats][std::to_string(std::stoul(id))] = f;
+					else
+						std::cerr << "ERROR: line #" << counter << ": [" << JPRIVATE << "] " << key << " = " << value << ": only motorola or standard is known, left out" << std::endl;
+				}
 				else if (0 == key.compare("MessageFormat"))
 				{
 					std::string f(value);
@@ -1219,6 +1324,79 @@ bool CConfigure::ReadData(const std::string &path)
 						data[g_Keys.priv.messageformat] = f;
 					else
 						std::cerr << "ERROR: line #" << counter << ": [" << JPRIVATE << "] MessageFormat = " << value << ": only motorola or standard is known, motorola it is" << std::endl;
+				}
+				else
+					badParam(key);
+				break;
+			case ESection::access:
+				if (0 == key.compare("Backend"))
+				{
+					std::string b(value);
+					for (auto &c : b) c = char(std::tolower((unsigned char)c));
+					data[g_Keys.access.backend] = b;
+				}
+				else if (0 == key.compare("Default"))
+				{
+					std::string d(value);
+					for (auto &c : d) c = char(std::tolower((unsigned char)c));
+					if (d != "allow" && d != "listen" && d != "deny")
+					{
+						std::cerr << "ERROR: line #" << counter << ": [" << JACCESS << "] Default = " << value << ": allow, listen or deny" << std::endl;
+						rval = true;
+					}
+					data[g_Keys.access.fallback] = d;
+				}
+				else if (0 == key.compare("Path"))
+					data[g_Keys.access.path] = value;
+				else if (0 == key.compare("Host"))
+					data[g_Keys.access.host] = value;
+				else if (0 == key.compare(JPORT))
+					data[g_Keys.access.port] = getUnsigned(value, "Access Port", 1, 65535, 0);
+				else if (0 == key.compare("Database"))
+					data[g_Keys.access.database] = value;
+				else if (0 == key.compare("User"))
+					data[g_Keys.access.user] = value;
+				else if (0 == key.compare("Password"))
+					data[g_Keys.access.password] = value;
+				else if (0 == key.compare("Table"))
+					data[g_Keys.access.table] = value;
+				else if (0 == key.compare("Timeout"))
+					data[g_Keys.access.timeout] = getUnsigned(value, "Access Timeout", 1, 30, 3);
+				else if (0 == key.compare("Refresh"))
+					data[g_Keys.access.refresh] = getUnsigned(value, "Access Refresh", 5, 3600, 60);
+				else if (0 == key.compare("Service"))
+					data[g_Keys.access.service] = value;
+				else if (0 == key.compare("AskTimeout"))
+					data[g_Keys.access.asktimeout] = getUnsigned(value, "Access AskTimeout", 100, 30000, 1000);
+				else if (0 == key.compare("OnTimeout"))
+				{
+					std::string o(value);
+					for (auto &c : o) c = char(std::tolower((unsigned char)c));
+					if (o != "last" && o != "deny" && o != "allow")
+					{
+						std::cerr << "ERROR: line #" << counter << ": [" << JACCESS << "] OnTimeout = " << value << ": last, deny or allow" << std::endl;
+						rval = true;
+					}
+					data[g_Keys.access.ontimeout] = o;
+				}
+				else if (key.size() > 4 && key.size() <= 10 && 0 == key.compare(0, 4, "Rule") && std::all_of(key.begin() + 4, key.end(), [](unsigned char c) { return std::isdigit(c); }))
+				{
+					if (!accessRules.emplace(unsigned(std::stoul(key.substr(4))), std::make_pair(counter, value)).second)
+					{
+						std::cerr << "ERROR: line #" << counter << ": [" << JACCESS << "] " << key << " is there twice" << std::endl;
+						rval = true;
+					}
+				}
+				else
+					badParam(key);
+				break;
+			case ESection::service:
+				if (serviceId.empty())
+					break;	// refused above
+				if (IsServiceKey(key))
+				{
+					services[serviceId].keys[key] = value;
+					services[serviceId].lines[key] = counter;
 				}
 				else
 					badParam(key);
@@ -1618,30 +1796,13 @@ bool CConfigure::ReadData(const std::string &path)
 			{ g_Keys.cred.backend, "ini" }, { g_Keys.cred.path, dbpath },
 			{ g_Keys.cred.host, "localhost" }, { g_Keys.cred.port, 0u }, { g_Keys.cred.database, "urfd" },
 			{ g_Keys.cred.user, "urfd" }, { g_Keys.cred.password, "" }, { g_Keys.cred.table, "urfd_credentials" },
-			{ g_Keys.cred.timeout, 3u }, { g_Keys.cred.cachettl, 300u }, { g_Keys.cred.negativettl, 60u }, { g_Keys.cred.cachesize, 1000u } };	// unsigned, for GetUnsigned()
+			{ g_Keys.cred.timeout, 3u }, { g_Keys.cred.cachettl, 300u }, { g_Keys.cred.negativettl, 60u }, { g_Keys.cred.cachesize, 1000u }, { g_Keys.cred.service, "" } };	// unsigned, for GetUnsigned()
 		for (const auto &[key, def] : credDefaults)
 		{
 			if (!data.contains(key))
 				data[key] = def;
 		}
-		const std::string backend = GetString(g_Keys.cred.backend);
-		if (backend != "ini" && backend != "sqlite" && backend != "mysql" && backend != "postgresql")
-		{
-			std::cerr << "ERROR: [Credentials] Backend must be ini, sqlite, mysql or postgresql" << std::endl;
-			rval = true;
-		}
-		else if (backend != "ini" && !CredBackendBuilt(backend))
-		{
-			std::cerr << "ERROR: [Credentials] Backend = " << backend << ", but this urfd was built without it (install its client library and rebuild)" << std::endl;
-			rval = true;
-		}
-		// the table name goes into the SQL text
-		const std::string table = GetString(g_Keys.cred.table);
-		if (table.empty() || table.size() > 64 || !std::all_of(table.begin(), table.end(), [](unsigned char c) { return std::isalnum(c) || c == '_'; }))
-		{
-			std::cerr << "ERROR: [Credentials] Table may only contain letters, digits and '_'" << std::endl;
-			rval = true;
-		}
+		CheckDatabase("Credentials", GetString(g_Keys.cred.backend), GetString(g_Keys.cred.table), rval);
 	}
 	const bool credDb = (GetString(g_Keys.cred.backend) != "ini");
 
@@ -1894,6 +2055,10 @@ bool CConfigure::ReadData(const std::string &path)
 
 	// private calls: the defaults of an omitted section or key
 	checkPrivate();
+
+	// [Service.<id>]: after [WebSocket], [Private] and the talkgroups
+	checkServices(services, rval);
+	checkProgram("Credentials", g_Keys.cred.service, "credentials", "api" == GetString(g_Keys.cred.backend), rval);
 
 	// TS1 / TS2 = <modules> in an MMDVMClient section: each module's talkgroup
 	// ([Modules] TG<M>) on that timeslot, as if written TG<number> = <module>,TS<n>
@@ -2289,6 +2454,10 @@ bool CConfigure::ReadData(const std::string &path)
 			std::cout << "NOTE: [" << sec.first << "] is no section of urfd, perhaps one of a plugin: not checked here" << std::endl;
 	}
 
+	// [Access]: after the plugins, whose protocol names count too
+	checkAccess(accessRules, rval);
+	checkAprsNumbers(rval);
+
 	// [Modules] Protocols<M>: after the plugins, whose names count too
 	if (data.contains(g_Keys.modules.modules))
 	{
@@ -2498,7 +2667,8 @@ void CConfigure::checkAprs(bool &rval)
 		}
 	}
 	const std::pair<const std::string &, nlohmann::json> defaults[] = {
-		{ k.server, "rotate.aprs2.net:14580" }, { k.modules, "" }, { k.sources, "" }, { k.precision, 3u }, { k.ssid, 10u } };	// unsigned, for GetUnsigned()
+		{ k.server, "rotate.aprs2.net:14580" }, { k.modules, "" }, { k.sources, "" }, { k.precision, 3u }, { k.ssid, 10u },
+		{ k.numbers, "" }, { k.standard, true }, { k.interval, 300u }, { k.ids, "" } };	// unsigned, for GetUnsigned()
 	for (const auto &[key, def] : defaults)
 	{
 		if (!data.contains(key))
@@ -2538,8 +2708,8 @@ void CConfigure::checkAprs(bool &rval)
 			kept += m;
 	}
 	data[k.modules] = kept;
-	if (kept.empty())
-		std::cout << "WARNING: [" << JAPRS << "] Modules is not set: no position is reported" << std::endl;
+	if (kept.empty() && data[k.numbers].get<std::string>().empty())
+		std::cout << "WARNING: [" << JAPRS << "] neither Modules nor Numbers is set: no position is reported" << std::endl;
 
 	// the reflector as an object: with both coordinates only
 	const bool hasLat = data.contains(k.latitude), hasLon = data.contains(k.longitude);
@@ -2548,6 +2718,74 @@ void CConfigure::checkAprs(bool &rval)
 		std::cout << "WARNING: [" << JAPRS << "] Latitude and Longitude go together, the reflector is not sent as an object" << std::endl;
 		data.erase(k.latitude);
 		data.erase(k.longitude);
+	}
+}
+
+std::set<uint32_t> CConfigure::talkgroups(void) const
+{
+	std::set<uint32_t> tgs;
+	for (char m = 'A'; m <= 'Z'; m++)
+		if (data.contains(ModuleTGKey(m)))
+			tgs.insert(data[ModuleTGKey(m)].get<unsigned>());
+	std::vector<std::string> prefixes = { "mmdvmTG", "obpTG" };
+	for (unsigned n = 1; n <= MMDVMCLI_MAX_INSTANCES; n++)
+		prefixes.push_back(MmdvmClientPrefix(n) + "TG");
+	for (const auto &[key, value] : data.items())
+		for (const auto &p : prefixes)
+			if (key.size() > p.size() && key.size() <= p.size() + 8 && 0 == key.compare(0, p.size(), p) && std::all_of(key.begin() + p.size(), key.end(), [](unsigned char c) { return std::isdigit(c); }))
+				tgs.insert(uint32_t(std::stoul(key.substr(p.size()))));
+	return tgs;
+}
+
+void CConfigure::checkAprsNumbers(bool &rval)
+{
+	const bool on = data[g_Keys.aprs.enable].get<bool>();
+	std::map<uint32_t, std::string> services;
+	for (const auto &[id, section] : data[g_Keys.service.sections].items())
+	{
+		SService service;
+		ServiceRemarks errors, warnings;
+		ParseService(id, section.get<ServiceKeys>(), GetString(g_Keys.modules.modules), service, errors, warnings);
+		for (const uint32_t n : service.numbers)
+			services[n] = id;
+		if (service.position && !on)
+			std::cout << "NOTE: [Service." << id << "] Allow = position: without [" << JAPRS << "] Enable = true it gets none" << std::endl;
+	}
+	ServiceRemarks errors;
+	const auto numbers = ParseNumbers(data[g_Keys.aprs.numbers].get<std::string>(), errors);
+	if (!on || numbers.empty())
+		return;
+
+	const std::string where = std::string("[") + JAPRS + "] Numbers";
+	const auto tgs = talkgroups();
+	const auto bad = [&](const std::string &text)
+	{
+		std::cerr << "ERROR: " << where << text << std::endl;
+		rval = true;
+	};
+	if (!GetBoolean(g_Keys.priv.enable))
+		bad(std::string(" needs [") + JPRIVATE + "] Enable = true");
+	else if (!GetBoolean(g_Keys.priv.messages))
+		std::cout << "WARNING: " << where << " does nothing with [" << JPRIVATE << "] Messages = false" << std::endl;
+	for (const uint32_t n : numbers)
+	{
+		const std::string number = std::to_string(n);
+		if (tgs.count(n))
+			bad(": " + number + " is a mapped talkgroup");
+		if (services.count(n))
+			bad(": " + number + " belongs to [Service." + services[n] + "]");
+		const auto listed = [&](const std::string &section, const std::string &enable, const std::string &ids)
+		{
+			if (!data.contains(enable) || !GetBoolean(enable) || !data.contains(ids))
+				return;
+			CPrivateIds list;
+			list.Set(data[ids].get<std::string>());
+			if (list.Match(n))
+				std::cout << "NOTE: " << where << ": " << number << " is in PrivateIds of [" << section << "] as well: urfd takes the positions itself, only texts that are no APRS command still go there" << std::endl;
+		};
+		for (unsigned i = 1; i <= MMDVMCLI_MAX_INSTANCES; i++)
+			listed(data.contains(MmdvmClientNameKey(i)) ? data[MmdvmClientNameKey(i)].get<std::string>() : MmdvmClientDefaultName(i), MmdvmClientKeys(i).enable, MmdvmClientKeys(i).privateids);
+		listed(JOPENBRIDGE, g_Keys.openbridge.enable, g_Keys.openbridge.privateids);
 	}
 }
 
@@ -2564,12 +2802,151 @@ void CConfigure::checkPrivate()
 {
 	const auto &k = g_Keys.priv;
 	const std::pair<const std::string &, nlohmann::json> defaults[] = {
-		{ k.enable, false }, { k.channels, 8u }, { k.maxtx, 0u }, { k.locationtimeout, 1440u }, { k.replytimeout, 10u }, { k.messages, true }, { k.messageformat, "motorola" } };	// unsigned, for GetUnsigned()
+		{ k.enable, false }, { k.channels, 8u }, { k.maxtx, 0u }, { k.locationtimeout, 1440u }, { k.replytimeout, 10u }, { k.messages, true }, { k.messageformat, "motorola" }, { k.translatemessages, true }, { k.formats, nlohmann::json::object() } };	// unsigned, for GetUnsigned()
 	for (const auto &[key, def] : defaults)
 	{
 		if (!data.contains(key))
 			data[key] = def;
 	}
+}
+
+void CConfigure::checkAccess(const std::map<unsigned, std::pair<unsigned, std::string>> &rules, bool &rval)
+{
+	const auto &k = g_Keys.access;
+	const auto &c = g_Keys.cred;	// has its own defaults by now
+	const std::pair<const std::string &, nlohmann::json> defaults[] = { { k.enable, false }, { k.backend, "ini" }, { k.fallback, "allow" },
+		{ k.path, data[c.path] }, { k.host, data[c.host] }, { k.port, data[c.port] }, { k.database, data[c.database] }, { k.user, data[c.user] },
+		{ k.password, data[c.password] }, { k.timeout, data[c.timeout] }, { k.table, "urfd_access" }, { k.refresh, 60u },
+		{ k.service, "" }, { k.asktimeout, 1000u }, { k.ontimeout, "last" } };	// unsigned, for GetUnsigned()
+	for (const auto &[key, def] : defaults)
+	{
+		if (!data.contains(key))
+			data[key] = def;
+	}
+	CheckDatabase(JACCESS, GetString(k.backend), GetString(k.table), rval);
+	checkProgram(JACCESS, k.service, "access", "api" == GetString(k.backend), rval);
+	std::string list;
+	for (const auto &[number, line] : rules)
+	{
+		const std::string where = "line #" + std::to_string(line.first) + ": [" + JACCESS + "] Rule" + std::to_string(number) + ": ";
+		SAccessRule rule;
+		std::string err;
+		const bool parsed = ParseAccessRule(line.second, rule, err);
+		if (parsed && GetString(k.service).empty() && (EAccess::ask == rule.listen || EAccess::ask == rule.talk))
+			err = "ask needs Service";
+		else if (parsed && rule.mode != "*" && EProtocol::none == FindProtocolName(rule.mode))
+		{
+			// inicheck loads no plugin
+			if (PluginHook)
+				err = "unknown protocol " + rule.mode;
+			else
+				std::cout << "NOTE: " << where << rule.mode << " is no protocol of urfd, perhaps one of a plugin: not checked here" << std::endl;
+		}
+		if (!err.empty())
+		{
+			std::cerr << "ERROR: " << where << err << std::endl;
+			rval = true;
+			continue;
+		}
+		list += line.second + '\n';
+	}
+	data[k.rules] = list;
+}
+
+void CConfigure::checkProgram(const std::string &section, const std::string &key, const std::string &right, bool needed, bool &rval)
+{
+	const std::string id = GetString(key);
+	// ask in a rule needs no Backend = api, it may be in the database
+	const bool used = needed || (right == "access" && !id.empty());
+	std::string err;
+	if (id.empty() && needed)
+		err = "Backend = api needs Service";
+	else if (!id.empty() && !data[g_Keys.service.sections].contains(id))
+		err = "Service = " + id + ": there is no [Service." + id + "]";
+	for (const auto &[sid, keys] : data[g_Keys.service.sections].items())
+	{
+		SService service;
+		ServiceRemarks errors, warnings;
+		ParseService(sid, keys.get<ServiceKeys>(), "", service, errors, warnings);
+		const auto rights = service.Allow();
+		const bool has = rights.end() != std::find(rights.begin(), rights.end(), right);
+		if (sid == id && !has)
+			err = "Service = " + id + ": [Service." + id + "] needs Allow = " + right;
+		else if (has && !used)
+			std::cout << "WARNING: [Service." << sid << "] Allow = " << right << " does nothing without " << (right == "credentials" ? "Backend = api and " : "")
+			          << "Service = " << sid << " in [" << section << ']' << std::endl;
+	}
+	if (!err.empty())
+	{
+		std::cerr << "ERROR: [" << section << "] " << err << std::endl;
+		rval = true;
+	}
+}
+
+void CConfigure::checkServices(const std::map<std::string, SServiceSection> &sections, bool &rval)
+{
+	const std::string mods = data.contains(g_Keys.modules.modules) && data[g_Keys.modules.modules].is_string() ? data[g_Keys.modules.modules].get<std::string>() : std::string();
+	const auto tgs = talkgroups();
+	nlohmann::json list = nlohmann::json::object();
+	std::map<uint32_t, std::string> numbers;		// whose they are
+	std::map<std::string, std::string> names, rights;
+	for (const auto &[id, section] : sections)
+	{
+		SService service;
+		ServiceRemarks errors, warnings;
+		ParseService(id, section.keys, mods, service, errors, warnings);
+		const auto once = [&, &sid = id](auto &owners, const auto &what, const char *key, const std::string &text) {
+			const auto [it, first] = owners.emplace(what, sid);
+			if (!first)
+				errors.emplace_back(key, text + " [Service." + it->second + "] already");
+		};
+		for (const uint32_t n : service.numbers)
+		{
+			if (tgs.count(n))
+				errors.emplace_back("Numbers", "Numbers: " + std::to_string(n) + " is a mapped talkgroup");
+			once(numbers, n, "Numbers", "Numbers: " + std::to_string(n) + " belongs to");
+		}
+		if (!service.name.empty())
+			once(names, service.name, "Name", "Name: " + service.name + " belongs to");
+		if (service.access)
+			once(rights, std::string("access"), "Allow", "Allow: only one service has access,");
+		if (service.credentials)
+			once(rights, std::string("credentials"), "Allow", "Allow: only one service has credentials,");
+		if ((service.text || service.voice) && !GetBoolean(g_Keys.priv.enable))
+			errors.emplace_back("Allow", std::string("Allow: text and voice need [") + JPRIVATE + "] Enable = true");
+		// as for [USRP]: the audio is what tcd makes of a transmission
+		const std::string transcoded = GetUnsigned(g_Keys.tc.port) ? GetString(g_Keys.tc.modules) : std::string();
+		if (service.announce || service.listen)
+			for (const char m : service.modules)
+			{
+				if (std::string::npos == mods.find(m))
+					continue;	// it is among the errors
+				if (std::string::npos == transcoded.find(m))
+					errors.emplace_back("Modules", std::string("Modules: ") + m + " is not a transcoded module");
+				if (data.contains(ModuleProtocolsKey(m)))
+				{
+					const auto open = SplitProtocolList(GetString(ModuleProtocolsKey(m)));
+					if (open.end() == std::find(open.begin(), open.end(), "Service"))
+						errors.emplace_back("Modules", std::string("Modules: ") + m + " is closed to Service ([" + JMODULES + "] Protocols" + m + ")");
+				}
+			}
+		if (!GetBoolean(g_Keys.ws.enable))
+			errors.emplace_back("", std::string("needs [") + JWEBSOCKET + "] Enable = true");
+
+		const auto where = [&, &sid = id, &sec = section](const std::string &key) {
+			const auto it = sec.lines.find(key);
+			return "line #" + std::to_string(it != sec.lines.end() ? it->second : sec.line) + ": [Service." + sid + "] ";
+		};
+		for (const auto &[key, text] : warnings)
+			std::cout << "WARNING: " << where(key) << text << std::endl;
+		for (const auto &[key, text] : errors)
+		{
+			std::cerr << "ERROR: " << where(key) << text << std::endl;
+			rval = true;
+		}
+		list[id] = section.keys;
+	}
+	data[g_Keys.service.sections] = list;
 }
 
 // "host:port", "[v6]:port": true when it is one
@@ -2666,6 +3043,9 @@ void CConfigure::Dump(bool justpublic) const
 {
 	std::shared_lock<std::shared_mutex> lock(m_Lock);
 	nlohmann::json tmpjson = data;
+	if (tmpjson.contains(g_Keys.service.sections))
+		for (auto &service : tmpjson[g_Keys.service.sections])
+			service.erase("Token");
 	if (justpublic)
 	{
 		for (auto &it : data.items())

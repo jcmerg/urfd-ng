@@ -17,6 +17,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 
+#include "Global.h"
 #include "DPlusClient.h"
 
 
@@ -52,4 +53,22 @@ void CDplusClient::SetMasterOfModule(char c)
 {
 	CClient::SetMasterOfModule(c);
 	SetReflectorModule(c);
+}
+
+bool CDplusClient::CheckAccess(bool fresh)
+{
+	std::string refused;
+	bool any = false;	// one it hears, or may hear once that is known
+	for (const char m : g_Reflector.GetModules())
+	{
+		// no log line per module: the login's refusal has one, and a transmission's
+		const auto answer = g_Access.MayListen(m_Callsign, GetProtocol(), m, m_Ip, false);
+		if (CAccess::IsOver(answer) || (CAccess::EAnswer::pending == answer && (fresh || !Hears(m))))
+			refused += m;
+		any = any || CAccess::EAnswer::no != answer;
+	}
+	const bool changed = (refused != m_RefusedModules) || (m_Refused != !any);
+	m_RefusedModules = refused;
+	m_Refused = !any;
+	return changed;
 }

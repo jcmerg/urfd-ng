@@ -26,6 +26,7 @@
 #include "Notifier.h"
 #include "SvxReflectorProtocol.h"
 #include "SvxProtocol.h"
+#include "ServiceProtocol.h"
 #include "Plugins.h"
 #include "DCSClientProtocol.h"
 #include "DExtraClientProtocol.h"
@@ -35,10 +36,6 @@
 
 #define ADMIN_TOKEN_TTL_SECONDS   3600   // a login ends after an hour without a command
 #define ADMIN_MAX_MSG_SIZE        8192
-#define ADMIN_AUTH_FAIL_DELAY     2      // seconds without logins from that address after a wrong password,
-#define ADMIN_AUTH_FAIL_MAX       300    // doubling with every further one up to this
-#define ADMIN_AUTH_FAIL_KEEP      3600   // seconds an address's failures are remembered
-#define ADMIN_AUTH_FAIL_ENTRIES   4096   // addresses remembered at most
 
 static const auto &s_NameToProto = ProtocolNames();
 
@@ -412,6 +409,16 @@ nlohmann::json CAdminSocket::HandleCommand(const nlohmann::json &cmd, const std:
 		return CmdCredentialsFlush(cmd);
 	else if (command == "credentials_status")
 		return CmdCredentialsStatus();
+	else if (command == "access_status")
+		return CmdAccessStatus();
+	else if (command == "services_status")
+		return {{"status", "ok"}, {"services", g_Services.GetStatus()}};
+	else if (command == "service_stop")
+		return CmdServiceStop(cmd);
+	else if (command == "aprs_list")
+		return CmdAprsList();
+	else if (command == "aprs_set" || command == "aprs_unset" || command == "aprs_default")
+		return CmdAprsSet(command, cmd);
 	else if (command == "clear_users")
 	{
 		auto *users = g_Reflector.GetUsers();
@@ -461,58 +468,27 @@ nlohmann::json CAdminSocket::CmdAuth(const nlohmann::json &cmd, const std::strin
 
 	std::string pw = cmd["password"];
 
-	// after a wrong password, refuse every attempt from there for a while,
-	// longer with every further one, so that passwords can't be guessed at any speed
-	const auto now = std::chrono::steady_clock::now();
-	{
-		std::lock_guard<std::mutex> lock(m_TokenMutex);
-		auto it = m_AuthFailures.find(clientAddr);
-		if (it != m_AuthFailures.end())
-		{
-			const unsigned shift = std::min(it->second.count - 1, 16u);
-			const auto pause = std::chrono::seconds(std::min<long>(long(ADMIN_AUTH_FAIL_DELAY) << shift, ADMIN_AUTH_FAIL_MAX));
-			if (now - it->second.last < pause)
-				return {{"status", "error"}, {"message", "too many attempts, try again later"}};
-		}
-	}
+	if (m_Pause.IsPaused(clientAddr))
+		return {{"status", "error"}, {"message", "too many attempts, try again later"}};
 
-	// compare in constant time; with an [Admin] User the user as well
-	auto same = [](const std::string &given, const std::string &secret) {
-		size_t diff = given.size() ^ secret.size();	// no early return: the time tells no length
-		for (size_t i = 0; i < given.size(); i++)
-			diff |= (unsigned char)given[i] ^ (unsigned char)(i < secret.size() ? secret[i] : 0);
-		return 0 == diff;
-	};
+	// with an [Admin] User the user as well
 	const std::string user = cmd.contains("user") && cmd["user"].is_string() ? cmd["user"].get<std::string>() : std::string();
-	const bool userOk = same(user, m_User) || m_User.empty();
-	const bool match = !m_Password.empty() && same(pw, m_Password) && userOk;
+	const bool userOk = SameSecret(user, m_User) || m_User.empty();
+	const bool match = !m_Password.empty() && SameSecret(pw, m_Password) && userOk;
 	if (!match)
 	{
-		std::lock_guard<std::mutex> lock(m_TokenMutex);
-		// forget old failures, and the oldest ones when too many addresses tried
-		for (auto it = m_AuthFailures.begin(); it != m_AuthFailures.end(); )
-		{
-			if (now - it->second.last > std::chrono::seconds(ADMIN_AUTH_FAIL_KEEP))
-				it = m_AuthFailures.erase(it);
-			else
-				++it;
-		}
-		while (m_AuthFailures.size() >= ADMIN_AUTH_FAIL_ENTRIES)
-			m_AuthFailures.erase(std::min_element(m_AuthFailures.begin(), m_AuthFailures.end(),
-				[](const auto &a, const auto &b) { return a.second.last < b.second.last; }));
-		auto &f = m_AuthFailures[clientAddr];
-		f.count++;
-		f.last = now;
+		m_Pause.Failed(clientAddr);
 		std::cerr << "Admin: authentication failed from " << clientAddr << std::endl;
 		return {{"status", "error"}, {"message", m_User.empty() ? "invalid password" : "invalid user or password"}};
 	}
 
+	m_Pause.Passed(clientAddr);
 	std::string token = GenerateToken();
 
 	{
+		const auto now = std::chrono::steady_clock::now();
 		std::lock_guard<std::mutex> lock(m_TokenMutex);
-		m_AuthFailures.erase(clientAddr);
-		m_Tokens[token] = std::chrono::steady_clock::now() + std::chrono::seconds(ADMIN_TOKEN_TTL_SECONDS);
+		m_Tokens[token] = now + std::chrono::seconds(ADMIN_TOKEN_TTL_SECONDS);
 
 		// Purge expired tokens (now: of this login, above)
 		for (auto it = m_Tokens.begin(); it != m_Tokens.end(); )
@@ -898,6 +874,12 @@ static nlohmann::json UserReply(const std::string &who, bool added, bool saved)
 		: " removed, but urfd.ini could not be changed (see the log): it is back after a restart")}};
 }
 
+// a user who is not in urfd.ini, while a program knows the others
+static nlohmann::json ManagedReply(void)
+{
+	return {{"status", "error"}, {"message", "service " + g_Credentials.GetProgram() + " manages the users ([Credentials] Backend = api); here only those in urfd.ini can be changed"}};
+}
+
 nlohmann::json CAdminSocket::CmdSvxsUserAdd(const nlohmann::json &cmd)
 {
 	if (!cmd.contains("callsign") || !cmd.contains("password"))
@@ -920,7 +902,7 @@ nlohmann::json CAdminSocket::CmdSvxsUserAdd(const nlohmann::json &cmd)
 	protocols.Unlock();
 	bool saved = true;
 	if (!svxs->AddUser(callsign, password, &saved))
-		return {{"status", "error"}, {"message", "failed to add user (credential database)"}};
+		return g_Credentials.ByProgram() ? ManagedReply() : nlohmann::json{{"status", "error"}, {"message", "failed to add user (credential database)"}};
 
 	return UserReply("user " + callsign, true, saved);
 }
@@ -948,7 +930,7 @@ nlohmann::json CAdminSocket::CmdSvxsUserRemove(const nlohmann::json &cmd)
 	if (r < 0)
 		return {{"status", "error"}, {"message", "credential database unavailable, the user may still be there"}};
 	if (0 == r)
-		return {{"status", "error"}, {"message", "user not found"}};
+		return g_Credentials.ByProgram() ? ManagedReply() : nlohmann::json{{"status", "error"}, {"message", "user not found"}};
 	return UserReply("user " + callsign, false, saved);
 }
 
@@ -961,6 +943,8 @@ nlohmann::json CAdminSocket::CmdSvxsUserList(void)
 	protocols.Unlock();
 	nlohmann::json result;
 	result["status"] = "ok";
+	if (g_Credentials.ByProgram())
+		result["managed_by"] = g_Credentials.GetProgram();	// who has the users that are not listed
 	result["users"] = nlohmann::json::array();
 	if (proto)
 	{
@@ -1908,7 +1892,7 @@ nlohmann::json CAdminSocket::CmdMmdvmUserAdd(const nlohmann::json &cmd)
 		std::string callsign = cmd["callsign"];
 		bool saved = true;
 		if (!mmdvm->AddUserByCallsign(callsign, password, &saved))
-			return {{"status", "error"}, {"message", "failed to add user by callsign (not found in DMR ID database)"}};
+			return g_Credentials.ByProgram() ? ManagedReply() : nlohmann::json{{"status", "error"}, {"message", "failed to add user by callsign (not found in DMR ID database)"}};
 		return UserReply("user " + callsign, true, saved);
 	}
 	else if (cmd.contains("dmrid"))
@@ -1916,7 +1900,7 @@ nlohmann::json CAdminSocket::CmdMmdvmUserAdd(const nlohmann::json &cmd)
 		uint32_t dmrid = cmd["dmrid"];
 		bool saved = true;
 		if (!mmdvm->AddUser(dmrid, password, &saved))
-			return {{"status", "error"}, {"message", "failed to add user (credential database)"}};
+			return g_Credentials.ByProgram() ? ManagedReply() : nlohmann::json{{"status", "error"}, {"message", "failed to add user (credential database)"}};
 		return UserReply("user " + std::to_string(dmrid), true, saved);
 	}
 
@@ -1941,7 +1925,7 @@ nlohmann::json CAdminSocket::CmdMmdvmUserRemove(const nlohmann::json &cmd)
 		if (r < 0)
 			return {{"status", "error"}, {"message", "credential database unavailable, the user may still be there"}};
 		if (0 == r)
-			return {{"status", "error"}, {"message", "user not found"}};
+			return g_Credentials.ByProgram() ? ManagedReply() : nlohmann::json{{"status", "error"}, {"message", "user not found"}};
 		return UserReply("user " + callsign, false, saved);
 	}
 	else if (cmd.contains("dmrid"))
@@ -1952,7 +1936,7 @@ nlohmann::json CAdminSocket::CmdMmdvmUserRemove(const nlohmann::json &cmd)
 		if (r < 0)
 			return {{"status", "error"}, {"message", "credential database unavailable, the user may still be there"}};
 		if (0 == r)
-			return {{"status", "error"}, {"message", "user not found"}};
+			return g_Credentials.ByProgram() ? ManagedReply() : nlohmann::json{{"status", "error"}, {"message", "user not found"}};
 		return UserReply("user " + std::to_string(dmrid), false, saved);
 	}
 
@@ -1968,6 +1952,8 @@ nlohmann::json CAdminSocket::CmdMmdvmUserList(void)
 
 	nlohmann::json result;
 	result["status"] = "ok";
+	if (g_Credentials.ByProgram())
+		result["managed_by"] = g_Credentials.GetProgram();	// who has the users that are not listed
 	result["users"] = nlohmann::json::array();
 	if (proto)
 	{
@@ -2192,7 +2178,90 @@ nlohmann::json CAdminSocket::CmdSvxsPeerList(void)
 	return result;
 }
 
-// forgets cached database logins: all, or one with "service" (mmdvm, svx, a plugin's) and "user"
+// ends the calls and announcements of a service ("name")
+nlohmann::json CAdminSocket::CmdServiceStop(const nlohmann::json &cmd)
+{
+	if (!cmd.contains("name") || !cmd["name"].is_string())
+		return {{"status", "error"}, {"message", "missing required field: name"}};
+	const std::string name = cmd["name"];
+	auto *services = static_cast<CServiceProtocol *>(g_Reflector.GetProtocols().FindByType(EProtocol::service));
+	if (!services || !g_Services.IsConnected(name))
+		return {{"status", "error"}, {"message", "service " + name + " is not connected"}};
+	services->StopService(name);
+	std::cout << "Service " << name << " stopped by the operator" << std::endl;
+	return {{"status", "ok"}, {"message", "what service " + name + " sends has ended"}};
+}
+
+// the settings of the stations that send their position to a number of [APRS], and who made
+// them; never whether one was heard or where
+nlohmann::json CAdminSocket::CmdAprsList(void)
+{
+	auto &aprs = g_Reflector.GetAprs();
+	nlohmann::json j = aprs.Stations().List();
+	for (auto &s : j["stations"])
+		s["call"] = CCallsign("", s["dmrid"].get<uint32_t>()).GetBase();
+	j["status"] = "ok";
+	j["numbers"] = aprs.Numbers();
+	return j;
+}
+
+// "aprs_set" with "dmrid" and what is set of "on", "interval" (seconds), "ssid" and "text": the
+// operator's settings of one station in place of the earlier ones; "aprs_unset" with "dmrid": none
+// any more; "aprs_default" with "on", "interval": without one of them urfd.ini has it
+nlohmann::json CAdminSocket::CmdAprsSet(const std::string &command, const nlohmann::json &cmd)
+{
+	const auto wrong = [](const std::string &what) { return nlohmann::json{{"status", "error"}, {"message", what}}; };
+	const auto number = [&cmd](const char *key, unsigned least, unsigned most) { return cmd[key].is_number_integer() && cmd[key] >= least && cmd[key] <= most; };
+	const bool standard = ("aprs_default" == command);
+	uint32_t id = 0;
+	if (!standard)
+	{
+		if (!cmd.contains("dmrid") || !number("dmrid", 1, 0xFFFFFF))
+			return wrong("dmrid: a DMR ID");
+		id = cmd["dmrid"];
+	}
+	SAprsSettings settings;
+	if ("aprs_unset" != command)
+	{
+		if (cmd.contains("on"))
+		{
+			if (!cmd["on"].is_boolean())
+				return wrong("on: true or false");
+			settings.on = cmd["on"].get<bool>();
+		}
+		if (cmd.contains("interval"))
+		{
+			if (!number("interval", kAprsMinInterval, kAprsMaxInterval))
+				return wrong("interval: 60 to 3600 seconds");
+			settings.interval = cmd["interval"].get<unsigned>();
+		}
+		if (!standard && cmd.contains("ssid"))
+		{
+			if (!number("ssid", 0, 15))
+				return wrong("ssid: 0 to 15");
+			settings.ssid = cmd["ssid"].get<unsigned>();
+		}
+		if (!standard && cmd.contains("text"))
+		{
+			if (!cmd["text"].is_string() || !IsAprsText(cmd["text"]))
+				return wrong("text: up to " + std::to_string(kAprsText) + " characters of ASCII without | and ~");
+			settings.text = cmd["text"].get<std::string>();
+		}
+		if ("aprs_set" == command && settings.IsEmpty())
+			return wrong("nothing to set: on, interval, ssid or text");
+	}
+	auto &stations = g_Reflector.GetAprs().Stations();
+	auto error = standard ? stations.SetDefault(settings) : stations.SetAdmin(id, settings);
+	if (!error.empty())
+		return wrong(error);
+	const std::string done = standard ? "default" : "settings of " + std::to_string(id);
+	error = stations.Save();
+	if (!error.empty())
+		return wrong(done + " changed until a restart: " + error);
+	return {{"status", "ok"}, {"message", done + ("aprs_unset" == command ? " removed" : " saved")}};
+}
+
+// forgets cached logins of the database or the program: all, or one with "service" (mmdvm, svx, a plugin's) and "user"
 nlohmann::json CAdminSocket::CmdCredentialsFlush(const nlohmann::json &cmd)
 {
 	if (!cmd.contains("service") && !cmd.contains("user"))
@@ -2212,7 +2281,18 @@ nlohmann::json CAdminSocket::CmdCredentialsFlush(const nlohmann::json &cmd)
 nlohmann::json CAdminSocket::CmdCredentialsStatus(void)
 {
 	const auto st = g_Credentials.GetStatus();
-	return {{"status", "ok"}, {"backend", st.backend}, {"connected", st.connected}, {"cached", st.cached},
+	return {{"status", "ok"}, {"backend", st.backend}, {"service", g_Credentials.GetProgram()}, {"connected", st.connected}, {"cached", st.cached},
 		{"hits", st.hits}, {"misses", st.misses}, {"errors", st.errors}, {"built", CCredentialStore::BuiltBackends()}};
+}
+
+// how the rules of [Access] are read, never whom they are about
+nlohmann::json CAdminSocket::CmdAccessStatus(void)
+{
+	const auto st = g_Access.GetStatus();
+	nlohmann::json leftOut = nlohmann::json::array();
+	for (const auto &[reason, rows] : st.leftOut)
+		leftOut.push_back({{"rows", rows}, {"reason", reason}});
+	return {{"status", "ok"}, {"enabled", st.enabled}, {"backend", st.backend}, {"connected", st.connected}, {"rules", st.rules}, {"last_read", st.read},
+		{"default", st.fallback}, {"service", st.service}, {"service_connected", st.program}, {"left_out", leftOut}};
 }
 

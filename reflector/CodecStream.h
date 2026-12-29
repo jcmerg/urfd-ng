@@ -40,7 +40,8 @@ public:
 	CCodecStream(CPacketStream *packetstream, char module);
 	bool InitCodecStream();
 
-	void ResetStats(uint16_t streamid, ECodecType codectype);
+	// target: the only codec tcd codes the transmission to, none for all (STCPacket::codec_out)
+	void ResetStats(uint16_t streamid, ECodecType codectype, ECodecType target);
 
 	// destructor
 	virtual ~CCodecStream();
@@ -95,6 +96,7 @@ protected:
 	std::atomic<bool> m_IsOpen;
 	// data
 	ECodecType      m_eCodecIn;
+	ECodecType      m_eCodecOut = ECodecType::none;	// under m_StreamMutex
 
 	// associated packet stream
 	CPacketStream  *m_PacketStream;

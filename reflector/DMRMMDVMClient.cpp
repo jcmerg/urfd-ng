@@ -18,6 +18,8 @@
 
 
 #include <fstream>
+#include <algorithm>
+#include "Global.h"
 #include "DMRMMDVMClient.h"
 #include "Utils.h"
 
@@ -49,6 +51,14 @@ CDmrmmdvmClient::CDmrmmdvmClient(const CDmrmmdvmClient &client)
 bool CDmrmmdvmClient::IsAlive(void) const
 {
 	return (m_LastKeepaliveTime.time() < DMRMMDVM_KEEPALIVE_TIMEOUT);
+}
+
+const char *CDmrmmdvmClient::GetAuth(uint32_t dmrid) const
+{
+	// without the hotspot suffix
+	if (ELogin::open == m_Login || dmrid != (m_uiRawDmrId > 9999999 ? m_uiRawDmrId / 100 : m_uiRawDmrId))
+		return "none";
+	return ELogin::own == m_Login ? "login" : "shared";
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////
@@ -93,7 +103,7 @@ void CDmrmmdvmClient::SetSlotStatics(uint8_t slot, const std::vector<std::pair<c
 			Rebuild(i + 1);
 		}
 	}
-	Rebuild(slot);
+	CheckAccess();
 }
 
 void CDmrmmdvmClient::SetSlotDynamic(uint8_t slot, char mod, uint32_t tg)
@@ -106,7 +116,31 @@ void CDmrmmdvmClient::SetSlotDynamic(uint8_t slot, char mod, uint32_t tg)
 	s.tg[mod] = tg;
 	s.dynamicTime.start();
 	s.dynamicTalking = false;
-	Rebuild(slot);
+	CheckAccess();
+}
+
+bool CDmrmmdvmClient::CheckAccess(bool)
+{
+	const std::string before[2] = { m_Slot[0].modules, m_Slot[1].modules };
+	std::string refused;
+	for (uint8_t i = 0; i < 2; i++)
+	{
+		auto &s = m_Slot[i];
+		for (const char m : s.statics)
+			if (Refuses(m, before[i].find(m) != std::string::npos))
+				refused += m;
+		if (Refuses(s.dynamic, before[i].find(s.dynamic) != std::string::npos))
+			refused += s.dynamic;
+	}
+	m_RefusedModules = refused;
+	for (uint8_t slot = 1; slot <= 2; slot++)
+	{
+		const char dynamic = m_Slot[slot-1].dynamic;
+		if (dynamic != ' ' && refused.find(dynamic) != std::string::npos && CAccess::EAnswer::no == g_Access.MayListen(m_Callsign, GetProtocol(), dynamic, m_Ip, false, this))
+			ClearSlotDynamic(slot);
+		Rebuild(slot);
+	}
+	return before[0] != m_Slot[0].modules || before[1] != m_Slot[1].modules;
 }
 
 bool CDmrmmdvmClient::IsSlotDynamicExpired(uint8_t slot) const
@@ -185,4 +219,6 @@ void CDmrmmdvmClient::Rebuild(uint8_t slot)
 	s.modules = s.statics;
 	if (s.dynamic != ' ' && s.modules.find(s.dynamic) == std::string::npos)
 		s.modules += s.dynamic;
+	for (const char m : m_RefusedModules)
+		s.modules.erase(std::remove(s.modules.begin(), s.modules.end(), m), s.modules.end());
 }

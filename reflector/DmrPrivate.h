@@ -5,7 +5,9 @@
 // CDmrPrivateProtocol is the base of a protocol whose clients send and take DMR bursts as
 // packets of 55 bytes ("DMRD", as MMDVMHost has them; a protocol with frames of its own converts
 // them). It opens the private calls that come in, encodes those that go out, relays messages
-// between two DMR stations and reads and writes the texts to and from other protocols. What a
+// between two DMR stations and reads and writes the texts to and from other protocols and between
+// two radios of different formats (SPrivateRoute::translate). It takes what its own stations send to a
+// number of [APRS] (Aprs.h): their registration, positions and commands; other texts go on. What a
 // protocol does its own way are the hooks below. The bursts of a message to a station of another
 // protocol of this class go there with PushData.
 //
@@ -41,8 +43,10 @@
 #include <utility>
 #include <vector>
 
+#include "AprsStations.h"
 #include "DMREmbeddedLC.h"
 #include "DmrExchange.h"
+#include "DmrLocation.h"
 #include "DmrRelay.h"
 #include "Defines.h"
 #include "Timer.h"
@@ -113,6 +117,7 @@ public:
 	// private calls (Protocol.h)
 	bool CarriesPrivate(void) const override { return true; }
 	bool TakePrivateSlot(CClient &, uint8_t slot, char code, uint64_t pair, bool own) override;
+	bool IsPrivateSlotFree(CClient &, uint8_t slot, uint64_t pair) const override;
 	bool CarriesTexts(void) const override { return true; }
 	bool WaitsForSlot(const CClient &, uint8_t slot, uint64_t pair) const override;
 	// a burst for a client of this protocol, from the thread of the caller's; false: too many wait
@@ -234,11 +239,23 @@ private:
 	void DropNotLoggedIn(const SPrivateLog &, const CIp &) const;
 	void NoteLoneBurst(const CBuffer &, const CIp &, uint8_t slot, uint32_t id);
 	void CheckLoneBursts(void);
-	// a data burst of a private message: relayed to another DMR station, or read for another protocol
+	// a data burst of a private message: relayed to another DMR station, or read
 	void OnPrivateData(const CBuffer &, const CIp &, uint8_t slot);
 	bool RelayMessage(const CBuffer &, const std::shared_ptr<CClient> &, uint8_t slot, SPrivateData &out);
+	void GiveData(const SPrivateData &);
 	struct SMessage;
-	std::shared_ptr<const SPrivateRoute> OpenMessage(SMessage &, const CBuffer &);
+	struct SExchange;
+	struct SHeldBurst;
+	bool AdmitMessage(SMessage &, const CBuffer &);
+	std::shared_ptr<const SPrivateRoute> OpenMessage(SMessage &, const CBuffer &, bool read = false);
+	const char *WhyNotOn(const SMessage &) const;
+	bool PassBurst(SMessage &, const SHeldBurst &, SPrivateData &out);
+	void PassHeld(SMessage &, std::vector<SHeldBurst> held);
+	void SendPassed(SMessage &);
+	bool IsBehind(const SMessage &) const;
+	static void NoteFormat(const SMessage &);
+	static void Learn(SMessage &, const SHeldBurst &);
+	static bool IsListening(const SExchange *);
 	static void CutMessage(SMessage &, const std::string &why);
 	void CheckMessages(void);
 	// and its way out: the bursts of PushData on this protocol's thread
@@ -247,13 +264,22 @@ private:
 	static CBuffer DataPacket(uint32_t src, uint32_t dst, uint8_t slot, uint32_t streamId, uint8_t seq, uint8_t dataType, const uint8_t *burst);
 	void ReadBurst(SMessage &, const SDataBurst &, const CBuffer &);
 	void ReadPacket(SMessage &, const CBuffer *);
+	// positions to a number of [APRS]
+	bool OpenAprs(SMessage &, const CBuffer &);
+	void ReadAprs(SMessage &, const CBuffer &, SExchange &, EDmrGot got, std::vector<SHeldBurst> held);
+	void TakeLocation(SMessage &, SExchange &, const SDmrDatagram &);
+	bool PassAprs(SMessage &, const CBuffer &, std::vector<SHeldBurst> held);
+	void AnswerAprs(const SMessage &, SExchange &, const std::string &utf8);
+	struct SAprsRadio;
+	SAprsRadio *FindAprsRadio(const SExchange &);
+	void DropLocation(SExchange &);
+	void CheckAprs(void);
 	// texts between a radio and a station of another protocol
 	void DeliverText(const SPrivateText &) override;
-	struct SExchange;
 	SExchange *FindExchange(const std::shared_ptr<CClient> &, uint8_t slot, uint32_t radio, uint32_t station);
 	SExchange &GetExchange(const std::shared_ptr<CClient> &, uint8_t slot, uint32_t radio, uint32_t station, uint64_t pair);
 	void CheckExchanges(void);
-	static void EndText(SExchange &, DmrClock::time_point now);
+	void EndText(SExchange &, DmrClock::time_point now);
 	void RunExchange(SExchange &, std::vector<std::pair<CBuffer, std::shared_ptr<CClient>>> &out);
 
 	// private calls of which only burst A came so far, by the stream id as it is on the wire
@@ -267,6 +293,11 @@ private:
 	std::vector<SLoneBurst> m_LoneBursts;
 	// the text messages coming in, until STREAM_TIMEOUT after their last burst. By client, slot
 	// and the two stations: every packet may have a stream id of its own
+	struct SHeldBurst {
+		SDataBurst info;
+		uint8_t dataType;
+		std::array<uint8_t, 33> burst;
+	};
 	struct SMessage {
 		std::shared_ptr<CClient> source;
 		uint8_t slot;
@@ -282,16 +313,26 @@ private:
 		bool header = false;	// one went out
 		bool response = false;	// they are all of responses
 		unsigned blocks = 0;	// that went out after it
+		std::string kind {};	// DmrKind of its last whole packet, for its line at the end
 		std::shared_ptr<SMessageState> state {};	// SPrivateData::state
-		// for a station that is not on DMR nothing goes out, it is read
+		// for a station that is not on DMR, or whose radio has another format, nothing goes out,
+		// it is read
 		bool read = false;
+		bool hold = false;	// read, but its bursts go on as they came when it is not to be translated
+		std::vector<SHeldBurst> held {};	// of the packet that is read
+		std::deque<SPrivateData> passed {};	// they go on, one each kDmrBurstTime
+		DmrClock::time_point nextPassed {};
+		bool wasHeld = false;	// that is what happened
+		bool ended = false;	// the next message of the two has begun, only passed still goes out
+		bool heard = false;	// the station may transmit
 		uint64_t pair = 0;	// SPrivateRoute::pair
-		CDmrDataAssembler data {};
+		CDmrDataAssembler data {};	// also of one that goes on as it is, for its kind
 		bool open = false;	// a packet's header came, its end not yet
 		bool handed = false;	// over, as its text went to the other protocol
 		bool again = false;	// the radio will send the packet again: why has what was wrong
 		enum class EFailed { none, damaged, unknown } failed = EFailed::none;	// a packet that was not read, why has it
 		bool quiet = false;	// so far all were responses and the like, which have no log line
+		bool aprs = false;	// to a number of [APRS]
 	};
 	std::vector<SMessage> m_Messages;
 	// those that are over here while the called side still has bursts of them to send
@@ -320,14 +361,29 @@ private:
 		uint64_t pair;
 		CDmrExchange x;
 		std::string side {};	// the station's, for the log
+		bool dmr = false;	// the station has a radio as well
 		std::deque<SPrivateText> texts {};	// to the radio; the first is with x
 		std::shared_ptr<std::atomic<SPrivateText::EState>> handed {};	// the radio's, on its way to the other protocol
 		uint32_t streamId = 0;	// of the packet going out
 		uint8_t seq = 0;
+		std::string answer {};	// to its last command, of an SAprsRadio's station
+		bool location = false;	// what x has is no text but urfd's of an SAprsRadio
 		// something goes out or is waited for, more than what was said
-		bool IsActive(void) const { return x.IsBusy() || handed || !texts.empty(); }
+		bool IsActive(void) const { return x.IsBusy() || handed || location || !texts.empty(); }
 	};
 	std::deque<SExchange> m_Exchanges;
+	// the radios that registered with a number of [APRS] or report to it as they were asked to
+	struct SAprsRadio {
+		std::shared_ptr<CClient> client;
+		uint8_t slot;
+		uint32_t radio, station;
+		uint64_t pair;
+		CAprsRadio x {};
+		size_t last = 0;	// the hash of what it said, most of it comes twice; never the position itself
+		DmrClock::time_point lastTime {};
+	};
+	std::vector<SAprsRadio> m_AprsRadios;
+	DmrClock::time_point m_NextAprs {};
 	// of the private calls going out, by their code, until their terminator
 	std::unordered_map<char, CDmrmmdvmStreamCacheItem> m_PrivateCache;
 };

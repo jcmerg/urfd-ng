@@ -36,6 +36,8 @@ The Docker image has this block in `docker/nginx-dashboard.conf`, next to the st
 
 The browser connects with `new WebSocket("wss://" + location.host + "/ws")`; a subprotocol is optional (`urfd`).
 
+The same port has a second path, `/service`, for your own programs. It has its own login and messages, see [SERVICES.md](SERVICES.md). This nginx block does not pass it on.
+
 ## Connection lifecycle
 
 - When a client connects, the server sends an `initial_connect` event first. This contains static reflector metadata and startup timing information so the browser can render the reflector description before the live state arrives.
@@ -323,6 +325,22 @@ A client sends a JSON object with `cmd` and any `id` of its own; the answer is a
 - `auth`: logs this connection in to the admin commands, with `password` (the `[Admin] Password`) or a `token` from an earlier login, e.g. after a reload of the page. A wrong password pauses logins from that browser's address for 2 seconds, doubling with every further one up to 5 minutes (the address comes from `X-Forwarded-For` when urfd's peer is on loopback, i.e. nginx; a TLS proxy in front passes `X-Real-IP` to it, or all browsers share one pause); a token is valid until an hour after its last command. Answers `admin page disabled` without `[Admin] Enable = true` and `[Dashboard] Admin = true`.
 - `logout`: ends the login and makes its token invalid.
 - every command of the admin socket, with the same fields and answers (`status`, `tg_list`, `tg_add`, `log`, `mmdvm_user_add`, `plugin`, ...; see `reflector/AdminSocket.cpp`), without a `token`: the connection's login counts. Without one the answer is `authentication required`, with `"code": "auth"`. The commands run one after another in a thread of their own, so a slow one never holds up the events; at most 64 wait, 8 of them from one connection, else the answer is `busy, try again`.
+
+Commands for services, access rules, logins and APRS:
+
+| Command | Fields | Answer |
+|---|---|---|
+| `services_status` | | `services`: each with `name`, `connected` and `allow` |
+| `service_stop` | `name` | ends the announcement and the calls of the service, it stays connected |
+| `access_status` | | `enabled`, `backend`, `connected` (the database), `rules` (how many), `last_read` (Unix time), `default` (`ask` with `Backend = api`), `service`, `service_connected`, `left_out`: `rows` and `reason` (`rows` 0: the table has too many) |
+| `credentials_status` | | `backend`, `service`, `connected`, `cached`, `hits`, `misses`, `errors`, `built` |
+| `credentials_flush` | optional `service` with `user` | forgets the logins in the cache |
+| `aprs_list` | | `numbers`, `default` (`on`, `interval`), `readable` (`aprs.dat`), `stations`: `dmrid`, `call`, `on`, `interval`, `ssid`, `text`, each with who set it (`on_by`: `station`, `admin`, `ini` or `default`), and `admin` (the page has settings for it) |
+| `aprs_set` | `dmrid`, any of `on`, `interval` (seconds), `ssid`, `text` | sets a station, replaces what was set here before |
+| `aprs_unset` | `dmrid` | removes what was set here |
+| `aprs_default` | any of `on`, `interval` | the default for all stations; a field left out is that of `urfd.ini` |
+
+None of the answers has a message or a position, and none says whom the access rules are about.
 
 A request is at most 64 KB; a longer one closes the connection. The TCP admin socket (`[Admin] Port`) stays for scripts and takes the same commands with a `token` from its own `auth`.
 

@@ -268,16 +268,31 @@ static nlohmann::json BuildReflectorSnapshot()
 #define WS_MAX_JOBS_CLIENT 8			// of them from one client
 #define WS_SNAPSHOT_PERIOD 2			// seconds between two snapshots one client asks for
 
+static std::string PeerAddress(struct lws *wsi)
+{
+	char peer[64] = "";
+	lws_get_peer_simple(wsi, peer, sizeof(peer));
+	return peer;
+}
+
+static bool IsLoopback(const std::string &addr)
+{
+	return addr.compare(0, 4, "127.") == 0 || addr == "::1" || addr.compare(0, 11, "::ffff:127.") == 0;
+}
+
+static bool IsServicePath(struct lws *wsi)
+{
+	char path[16] = "";
+	return lws_hdr_copy(wsi, path, sizeof(path), WSI_TOKEN_GET_URI) > 0 && 0 == strcmp(path, "/service");
+}
+
 // the browser's address: its own, or behind the dashboard's nginx (urfd only
 // listens on loopback) the last one nginx put into X-Forwarded-For; a value a
 // client sends itself stands before that one and does not count
 static std::string ClientAddress(struct lws *wsi)
 {
-	char peer[64] = "";
-	lws_get_peer_simple(wsi, peer, sizeof(peer));
-	const std::string p(peer);
-	const bool local = p.compare(0, 4, "127.") == 0 || p == "::1" || p.compare(0, 11, "::ffff:127.") == 0;
-	if (!local)
+	const std::string p = PeerAddress(wsi);
+	if (!IsLoopback(p))
 		return p;
 	char xff[256] = "";
 	if (lws_hdr_copy(wsi, xff, sizeof(xff), WSI_TOKEN_X_FORWARDED_FOR) <= 0)
@@ -382,6 +397,7 @@ void CWebsocketLwsNotifier::Stop(void)
 	m_Ctx = nullptr;
 	std::lock_guard<std::mutex> lk(m_Mutex);
 	m_Clients.clear();
+	m_Programs.clear();
 }
 
 void CWebsocketLwsNotifier::ServiceLoop(void)
@@ -449,9 +465,24 @@ int CWebsocketLwsNotifier::Callback(struct lws *wsi, enum lws_callback_reasons r
 	auto *self = static_cast<CWebsocketLwsNotifier *>(lws_context_user(lws_get_context(wsi)));
 	if (!self)
 		return 0;
+	if (auto *program = self->Program(wsi))
+		return self->OnProgram(wsi, *program, reason, static_cast<const char *>(in), len);
 	switch (reason)
 	{
+	case LWS_CALLBACK_FILTER_PROTOCOL_CONNECTION:
+		return IsServicePath(wsi) && !g_Services.IsEnabled() ? -1 : 0;
 	case LWS_CALLBACK_ESTABLISHED:
+		if (IsServicePath(wsi))
+		{
+			// through a proxy on this host it is not local
+			const auto address = ClientAddress(wsi);
+			const auto conn = g_Services.Opened(address, IsLoopback(address));
+			if (!conn)
+				return -1;
+			self->m_Programs[wsi].conn = conn;
+			lws_set_timer_usecs(wsi, CServiceHub::kHelloSeconds * LWS_US_PER_SEC);
+			return 0;
+		}
 		return self->OnEstablished(wsi);
 	case LWS_CALLBACK_CLOSED:
 		self->OnClosed(wsi);
@@ -471,6 +502,82 @@ int CWebsocketLwsNotifier::Callback(struct lws *wsi, enum lws_callback_reasons r
 	}
 	return 0;
 }
+
+////////////////////////////////////////////////////////////////////////////////////////
+// the operator's programs, all in the service thread
+
+void CWebsocketLwsNotifier::Wake(void)
+{
+	std::lock_guard<std::mutex> lk(m_Mutex);
+	if (m_Running)
+		lws_cancel_service(m_Ctx);
+}
+
+CWebsocketLwsNotifier::SProgram *CWebsocketLwsNotifier::Program(struct lws *wsi)
+{
+	const auto it = m_Programs.find(wsi);
+	return it != m_Programs.end() ? &it->second : nullptr;
+}
+
+int CWebsocketLwsNotifier::OnProgram(struct lws *wsi, SProgram &program, enum lws_callback_reasons reason, const char *in, size_t len)
+{
+	const auto conn = program.conn;
+	bool open = true;
+	switch (reason)
+	{
+	case LWS_CALLBACK_RECEIVE:
+		open = g_Services.Received(conn, lws_frame_is_binary(wsi), in, len, lws_is_final_fragment(wsi) && 0 == lws_remaining_packet_payload(wsi));
+		break;
+	case LWS_CALLBACK_SERVER_WRITEABLE:
+	{
+		std::string data;
+		bool binary = false;
+		open = g_Services.Next(conn, data, binary);
+		if (!open || data.empty())
+			break;
+		std::vector<unsigned char> buf(LWS_PRE + data.size());
+		memcpy(buf.data() + LWS_PRE, data.data(), data.size());
+		if (lws_write(wsi, buf.data() + LWS_PRE, data.size(), binary ? LWS_WRITE_BINARY : LWS_WRITE_TEXT) < (int)data.size())
+			return -1;
+		break;
+	}
+	case LWS_CALLBACK_TIMER:
+		open = g_Services.CheckHello(conn);
+		break;
+	case LWS_CALLBACK_CLOSED:
+		g_Services.Closed(conn);
+		m_Programs.erase(wsi);
+		return 0;
+	default:
+		return 0;
+	}
+	if (open)
+	{
+		Serve(wsi, program);
+		return 0;
+	}
+	std::string why(CServiceHub::CloseReason(conn));
+	lws_close_reason(wsi, static_cast<enum lws_close_status>(CServiceHub::CloseCode(conn)), reinterpret_cast<unsigned char *>(&why[0]), why.size());
+	return -1;
+}
+
+// asks for the write that sends the next message or the closing frame
+void CWebsocketLwsNotifier::Serve(struct lws *wsi, SProgram &program)
+{
+	const auto todo = g_Services.Todo(program.conn);
+	if (CServiceHub::ETodo::nothing == todo)
+		return;
+	if (CServiceHub::ETodo::close == todo && !program.closing)
+	{
+		// one that does not read any more gets no write, it is cut
+		program.closing = true;
+		lws_set_timeout(wsi, PENDING_TIMEOUT_USER_REASON_BASE, 2);
+	}
+	lws_callback_on_writable(wsi);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////
+// the dashboard's clients
 
 int CWebsocketLwsNotifier::OnEstablished(struct lws *wsi)
 {
@@ -747,7 +854,9 @@ nlohmann::json CWebsocketLwsNotifier::RunAdmin(const SJob &job)
 
 void CWebsocketLwsNotifier::OnCancelled(void)
 {
-	// service thread, woken by Publish()
+	// service thread, woken by Publish() and Wake()
+	for (auto &[wsi, program] : m_Programs)
+		Serve(wsi, program);
 	std::lock_guard<std::mutex> lk(m_Mutex);
 	for (auto &[wsi, conn] : m_Clients)
 	{

@@ -52,7 +52,7 @@ bool CPacketStream::InitCodecStream()
 ////////////////////////////////////////////////////////////////////////////////////////
 // open / close
 
-bool CPacketStream::OpenPacketStream(const CDvHeaderPacket &DvHeader, std::shared_ptr<CClient>client, bool echo)
+bool CPacketStream::OpenPacketStream(const CDvHeaderPacket &DvHeader, std::shared_ptr<CClient>client, bool echo, ECodecType target)
 {
 	// not already open?
 	if ( !m_bOpen )
@@ -91,7 +91,7 @@ bool CPacketStream::OpenPacketStream(const CDvHeaderPacket &DvHeader, std::share
 		m_Transcode = !echo && m_CodecStream && g_Reflector.IsTranscoded(m_PSModule) && g_TCServer.HasVocoder(m_PSModule, DvHeader.GetCodecIn(), missing);
 		m_TcdMissing = m_Transcode ? missing : 0;
 		if (m_Transcode)
-			m_CodecStream->ResetStats(m_uiStreamId, m_DvHeader.GetCodecIn());
+			m_CodecStream->ResetStats(m_uiStreamId, m_DvHeader.GetCodecIn(), target);
 		// open once all of it is set: a close reads it (ClosePacketStream)
 		m_bOpen = true;
 		return true;

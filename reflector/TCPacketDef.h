@@ -31,6 +31,9 @@ using STCPacket = struct tcpacket_tag {
 	uint8_t m17[16];
 	uint8_t p25[11];
 	int16_t usrp[160];
+	// to tcd: the only codec the stream is coded to, none for all of them (a module's
+	// stream); c2_3200 for M17, usrp for PCM. The others come back as zeros
+	ECodecType codec_out;
 };
 
 // tcd's report of a stream, sent after its last frame: a packet of codec_in ping

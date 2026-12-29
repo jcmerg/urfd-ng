@@ -120,8 +120,8 @@ void CM17Protocol::Task(void)
 			// callsign authorized?
 			if ( g_GateKeeper.MayLink(Callsign, Ip, EProtocol::m17) && g_Reflector.MayLinkModule(ToLinkModule, EProtocol::m17) )
 			{
-				// valid module ?
-				if ( g_Reflector.MayLinkModule(ToLinkModule, EProtocol::m17) )
+				const auto may = g_Access.MayListen(Callsign, EProtocol::m17, ToLinkModule, Ip);
+				if ( CAccess::EAnswer::yes == may )
 				{
 					// acknowledge the request
 					Send("ACKN", Ip);
@@ -142,10 +142,8 @@ void CM17Protocol::Task(void)
 					clients->AddClient(std::make_shared<CM17Client>(Callsign, Ip, ToLinkModule, isListen ? EM17ClientType::listenonly : EM17ClientType::simple));
 					g_Reflector.ReleaseClients();
 				}
-				else
+				else if ( CAccess::EAnswer::no == may )
 				{
-					std::cout << "M17 node " << Callsign << " connect attempt on non-existing module" << std::endl;
-
 					// deny the request
 					Send("NACK", Ip);
 				}
@@ -317,7 +315,7 @@ void CM17Protocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Header, 
 		g_Reflector.ReleaseClients();
 
 		// update last heard
-		if ( stream || g_Reflector.ShowsHeard(rpt2.GetCSModule(), client) )
+		if ( stream || g_Reflector.ShowsHeard(rpt2.GetCSModule(), client, my) )
 		{
 			g_Reflector.GetUsers()->Hearing(my, rpt1, rpt2, "M17");
 			g_Reflector.ReleaseUsers();
@@ -363,12 +361,16 @@ void CM17Protocol::HoldSlot(const CIp &Ip, char mod, bool last)
 // private calls ([Private], PrivateCalls.h). Every one that goes nowhere leaves one log line
 
 // A station's name goes to the station or nowhere, whether it could link or not. Not one:
-// @ALL, a # address, a word without a digit (PARROT, ECHO) and a reflector (URF..., M17-...)
+// @ALL, a # address, a word without a digit (PARROT, ECHO) that is no service's name and a
+// reflector (URF..., M17-...)
 bool CM17Protocol::PrivateDestination(const uint8_t *addr, std::string &callsign) const
 {
 	const std::string name(M17Address(addr));
 	if ( !std::regex_match(name, m_StationRegEx) || std::regex_match(name, m_ReflectorRegEx) )
-		return false;
+	{
+		callsign = name.substr(0, name.find(' '));
+		return nullptr != g_Services.Find(callsign);
+	}
 	callsign.clear();
 	// CCallsign takes the 8th character for a module: DL100ABC would be DL100AB, another station
 	if ( name.size() >= CALLSIGN_LEN && std::string::npos == name.find_first_of(" -/.") )
@@ -478,6 +480,11 @@ bool CM17Protocol::TakePrivateSlot(CClient &client, uint8_t, char code, uint64_t
 	return static_cast<CM17Client &>(client).Slot().TakePrivate(code, pair, own);
 }
 
+bool CM17Protocol::IsPrivateSlotFree(CClient &client, uint8_t, uint64_t pair) const
+{
+	return SSlotOwner(static_cast<CM17Client &>(client).Slot()).TakePrivate(PrivateCode(0), pair, false);
+}
+
 void CM17Protocol::HandlePrivatePacket(const CPacket &packet)
 {
 	const char code = packet.GetPacketModule();
@@ -488,7 +495,7 @@ void CM17Protocol::HandlePrivatePacket(const CPacket &packet)
 		cache.m_iSeqCounter = 0;
 		return;
 	}
-	const auto route = g_Private.GetRoute(code);
+	const auto route = g_Private.GetRoute(code, packet.GetStreamId());
 	if ( !route || cache.m_dvHeader.GetStreamId() != packet.GetStreamId() )
 		return;		// the target is gone
 	const uint32_t seq = cache.m_iSeqCounter++;
@@ -511,7 +518,7 @@ void CM17Protocol::HandlePrivatePacket(const CPacket &packet)
 	if ( holds )
 		Send(frame, ip);
 	else
-		g_Private.TargetTalks(code);
+		g_Private.TargetTalks(code, packet.GetStreamId());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////
@@ -539,7 +546,7 @@ void CM17Protocol::HandleQueue(void)
 			// m_StreamsCache[module] will be created if it doesn't exist
 			m_StreamsCache[module].m_dvHeader = CDvHeaderPacket((const CDvHeaderPacket &)*packet.get());
 			m_StreamsCache[module].m_iSeqCounter = 0;
-			m_StreamsCache[module].m_bFromPeer = IsPeerMastering(module);
+			m_StreamsCache[module].m_bNotForPeers = packet->IsForStations() || IsPeerMastering(module);
 		}
 		else if (packet->IsDvFrame())
 		{
@@ -560,7 +567,7 @@ void CM17Protocol::HandleQueue(void)
 					// an interlinked reflector gets streams from here, but none from another one (as mrefd)
 					if ( std::static_pointer_cast<CM17Client>(client)->IsReflector() )
 					{
-						if ( !client->IsAMaster() && (client->GetReflectorModule() == module) && !m_StreamsCache[module].m_bFromPeer )
+						if ( !client->IsAMaster() && (client->GetReflectorModule() == module) && !m_StreamsCache[module].m_bNotForPeers )
 							peers.emplace_back(PeerPacket(frame, *client, module), client->GetIp());
 					}
 					// is this client busy ?
@@ -935,7 +942,8 @@ void CM17Protocol::OnPacketModePacketIn(const CBuffer &Buffer, const CIp &Ip, ch
 	else if ( sender != nullptr )
 	{
 		const char module = sender->GetReflectorModule();
-		const bool allowed = g_GateKeeper.MayTransmit(src, Ip, EProtocol::m17, module);
+		const bool allowed = !sender->IsRefused() && g_GateKeeper.MayTransmit(src, Ip, EProtocol::m17, module)
+			&& (CAccess::EAnswer::yes == g_Access.MayTalk(src, *sender, module));
 		if ( allowed && (' ' == peerModule) )
 			g_Private.Heard({ 0, CPrivateCalls::StationName(src) }, *sender, 0);
 		if ( !allowed )
@@ -1165,8 +1173,8 @@ void CM17Protocol::HandleKeepalives(void)
 			std::cout << "M17 client " << client->GetCallsign() << " keepalive timeout" << std::endl;
 			clients->RemoveClient(client);
 		}
-		// blacklisted since it linked? as the mrefd packet description says, DISC with our callsign
-		else if ( !g_GateKeeper.MayLink(client->GetCallsign(), client->GetIp(), EProtocol::m17) )
+		// blacklisted or refused by [Access] since it linked? as the mrefd packet description says, DISC with our callsign
+		else if ( client->IsRefused() || !g_GateKeeper.MayLink(client->GetCallsign(), client->GetIp(), EProtocol::m17) )
 		{
 			CBuffer disconnect;
 			disconnect.Set("DISC");

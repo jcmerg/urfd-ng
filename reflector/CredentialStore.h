@@ -1,7 +1,8 @@
 #pragma once
 
 // CredentialStore -- logins of the MMDVM and SVXServer servers (and of plugins) from a
-// database: SQLite, MySQL/MariaDB or PostgreSQL ([Credentials] in urfd.ini)
+// database: SQLite, MySQL/MariaDB or PostgreSQL, or from a program of the operator
+// ([Credentials] in urfd.ini)
 //
 // The users in urfd.ini stay valid and are checked first, by each protocol.
 // Only a user that is not in the ini file is looked up here. A looked-up login
@@ -21,12 +22,29 @@
 //   enabled  0 = the login is refused
 // urfd creates the table when it does not exist and the database user may.
 //
+// The same backends read the table of [Access] (Access.h), by default urfd_access, on a
+// connection of their own:
+//   id          number of the row
+//   who, mode, modules, listen, talk   text, as in Rule<n> of urfd.ini
+//   valid_from, valid_until            text, UTC as from and until there, may be NULL
+//   enabled     0 = the row does not count
+//
 // A lookup blocks the calling protocol thread for at most Timeout seconds,
 // twice that when a connection broke (the query is tried once more). It runs on
 // the protocol's own thread, so that protocol's audio waits as long; with the
 // database down that is one connect attempt every CRED_RETRY_SECONDS.
 // After a failed query the database is left alone for 10 seconds: logins in
 // the cache still work (also expired ones), all others are refused.
+//
+// With Backend = api a program knows the logins, the service (ServiceHub.h) with the right to
+// credentials (CredentialService.cpp):
+//   {"type":"credential","ref":5,"service":"mmdvm","user":"1234567"}
+//   {"type":"credential_result","ref":5,"found":true,"password":"...","callsign":"N0CALL"}
+// Nobody waits for it: a lookup that is not in the cache asks it and is an error, the login's
+// next try finds the answer. A protocol that knows the user before it needs the password asks
+// earlier (Prefetch). While the program is gone logins in the cache still work (also expired
+// ones). It manages the users itself: Store, Remove and List do nothing.
+// Passwords are never in the log, an error or an answer to the admin socket.
 //
 // Copyright (C) 2026
 // Licensed under the GNU General Public License v3 or later
@@ -35,10 +53,14 @@
 #include <string>
 #include <vector>
 #include <list>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <chrono>
 #include <unordered_map>
+
+#include "AccessRules.h"
+#include "ServiceMessage.h"
 
 // the service a login is for: mmdvm, svx, or a plugin's own, e.g. ECredService("foo")
 class ECredService
@@ -63,15 +85,20 @@ struct SCredential
 
 struct SCredConfig
 {
-	std::string backend;	// "ini" (no database), "sqlite", "mysql", "postgresql"
+	std::string backend;	// "ini" (no database), "sqlite", "mysql", "postgresql", "api"
+	std::string service;	// api: the program's id
 	std::string path;		// SQLite file
 	std::string host, database, user, password, table;
 	unsigned port = 0;		// 0 = the client library's default
 	unsigned timeout = 3;	// seconds, connect and query
+	bool create = true;		// a SQLite file that does not exist
 	unsigned cachettl = 300, negativettl = 60, cachesize = 1000;
 };
 
-// one database connection, used under CCredentialStore's lock
+constexpr size_t kMaxAccessRows = 10000;
+
+// one database connection, not for several threads at once: the logins' is used under
+// CCredentialStore's lock, the one of the rules by CAccess's thread only
 class CCredentialBackend
 {
 public:
@@ -88,9 +115,17 @@ public:
 	virtual int Remove(const std::string &service, const std::string &user, std::string &err) = 0;
 	// username and callsign of the enabled logins of a service
 	virtual bool List(const std::string &service, std::vector<std::pair<std::string, std::string>> &out, std::string &err) = 0;
+
+	virtual bool CreateAccessTable(std::string &err) = 0;
+	// the enabled rows in the order of their ids, one more than kMaxAccessRows at most
+	virtual bool ListAccess(std::vector<SAccessRow> &out, std::string &err) = 0;
+
+protected:
+	static std::string AccessQuery(const std::string &table);	// the columns in the order of SAccessRow
 };
 
-// factories, nullptr when urfd was built without that client library
+// a backend by its name in urfd.ini; it and the factories: nullptr when urfd was built without that client library
+std::unique_ptr<CCredentialBackend> NewCredentialBackend(const SCredConfig &cfg);
 std::unique_ptr<CCredentialBackend> NewSqliteBackend(const SCredConfig &cfg);
 std::unique_ptr<CCredentialBackend> NewMysqlBackend(const SCredConfig &cfg);
 std::unique_ptr<CCredentialBackend> NewPgsqlBackend(const SCredConfig &cfg);
@@ -115,9 +150,18 @@ public:
 	// error here, it is tried again on the next lookup
 	bool Open(const SCredConfig &cfg);
 	void Close(void);
-	bool Enabled(void) const { return m_Backend != nullptr; }
+	bool Enabled(void) const { return m_Backend != nullptr || m_ByProgram; }
+	bool ByProgram(void) const { return m_ByProgram; }
+	std::string GetProgram(void) const { return m_ByProgram ? m_Cfg.service : std::string(); }	// its id
+	// the program with the right to credentials has logged in, 0: it is gone. On the hub's thread
+	void OnService(uint32_t login);
+
+	// a login has begun: the program is asked unless its answer is in the cache. Never waits,
+	// does nothing with a database
+	void Prefetch(const ECredService &service, const std::string &user);
 
 	EResult Lookup(const ECredService &service, const std::string &user, SCredential &cred);
+	const char *WhyError(void) const;	// for the log, after EResult::error
 	bool Store(const ECredService &service, const std::string &user, const SCredential &cred);
 	// 1 = removed, 0 = not there, -1 = database error
 	int Remove(const ECredService &service, const std::string &user);
@@ -145,9 +189,15 @@ private:
 	bool Ready(std::string &err);
 	void Failed(const std::string &what, const std::string &err);
 	template <typename F> int Run(const char *what, F query);
+	// CredentialService.cpp; Ask: unless the answer is in the cache, false when the program is
+	// not connected
+	void StartProgram(void);
+	bool Ask(const ECredService &service, const std::string &user);
+	void OnResult(const SService &, uint32_t login, const nlohmann::json &);
 
 	SCredConfig m_Cfg;
 	std::unique_ptr<CCredentialBackend> m_Backend;
+	bool m_ByProgram = false;	// set by Open
 
 	// LRU: the front is the most recently used
 	mutable std::mutex m_CacheMutex;
@@ -157,4 +207,11 @@ private:
 
 	mutable std::mutex m_DbMutex;
 	std::chrono::steady_clock::time_point m_RetryAt;
+
+	// the program; taken before m_CacheMutex
+	struct SQuestion { std::string key; std::chrono::steady_clock::time_point asked; };
+	mutable std::mutex m_AskMutex;
+	uint32_t m_Login = 0;		// 0: not connected
+	uint64_t m_LastRef = 0;
+	std::map<uint64_t, SQuestion> m_Asked;	// by ref, not answered yet
 };

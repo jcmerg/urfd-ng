@@ -144,6 +144,8 @@ protected:
 	void RunJob(SJob &job);
 	// the packet to the reflector once every codec is set (only its worker sets them)
 	void SendIfDone(const std::shared_ptr<CTranscoderPacket> &packet);
+	// true: urfd does not take this codec of the packet, nothing to code
+	bool Skip(ECodecType codec, const std::shared_ptr<CTranscoderPacket> &packet);
 	// one per reflector (g_Modules.Reflector(r)), in line order; they know the
 	// modules by their letters, tcd by their codes (ModuleMap.h)
 	std::vector<std::unique_ptr<CTCClient>> tcClients;

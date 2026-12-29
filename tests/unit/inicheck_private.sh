@@ -43,6 +43,7 @@ expect omitted '"privLocationTimeout": 1440' "$out"
 expect omitted '"privReplyTimeout": 10' "$out"
 expect omitted '"privMessages": true' "$out"
 expect omitted '"privMessageFormat": "motorola"' "$out"
+expect omitted '"privTranslateMessages": true' "$out"
 
 # the ends of the ranges are in, one beyond is not
 for pair in "Channels 0 26 27" "MaxTx 0 3600 3601" "LocationTimeout 1 10080 0" "LocationTimeout 1 10080 10081" "ReplyTimeout 0 1440 1441"; do
@@ -64,6 +65,19 @@ done
 out=$(run "MessageFormat = hytera")
 expect messageformat "MessageFormat = hytera: only motorola or standard is known" "$out"
 expect messageformat '"privMessageFormat": "motorola"' "$out"
+
+# a radio's own format, by its ID
+out=$(run "TranslateMessages = false" "Format1234001 = Motorola" "Format1234002 = STANDARD")
+expect_not formats "ERROR" "$out"
+expect_not formats "Unexpected parameter" "$out"
+expect formats '"privTranslateMessages": false' "$out"
+expect formats '"1234001": "motorola"' "$out"
+expect formats '"1234002": "standard"' "$out"
+out=$(run "Format1234001 = hytera" "Format0 = motorola" "Format16777216 = motorola" "Format12x = motorola")
+expect formats_wrong "Format1234001 = hytera: only motorola or standard is known" "$out"
+expect formats_wrong "0 is no DMR ID" "$out"
+expect formats_wrong "16777216 is no DMR ID" "$out"
+expect formats_wrong "Unexpected parameter: 'Format12x'" "$out"
 
 # PrivateCalls of the MMDVMClient connections: off by default, a named one takes it from [MMDVMClient]
 links() {

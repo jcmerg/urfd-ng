@@ -6,6 +6,7 @@
 // Licensed under the GNU General Public License v3 or later
 
 #include <ctime>
+#include <optional>
 #include <string>
 
 // urfd's software id: the destination of the packets it builds
@@ -24,6 +25,13 @@ std::string AprsSource(const std::string &callsign, unsigned ssid);
 
 // "SRC>APURFD,TCPIP*:!" lat "/" lon "[" comment, the comment cut to 43 characters
 std::string AprsPosition(const std::string &src, double lat, double lon, unsigned level, const std::string &comment);
+
+// what stands before the text in a comment: "CSE/SPD" (degrees, knots; an unknown course is 000)
+// and "/A=" (feet), each when it is known; from metres per second and metres
+std::string AprsMotion(std::optional<double> speed, std::optional<unsigned> course, std::optional<double> altitude);
+// the latitude or longitude as a packet has it: at level 0 to a hundredth of a minute, else the
+// middle of the field that is left
+double AprsSent(double v, unsigned level);
 
 // a radio's own packet "CALL>DEST,ANY,PATH:info" as "CALL>DEST,TCPIP*:info"; "" when malformed
 std::string AprsPassThrough(const std::string &gpsa);

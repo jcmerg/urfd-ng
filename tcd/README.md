@@ -2,7 +2,7 @@
 
 **English** | [Deutsch](README.de.md)
 
-**Version 4.49.3** — the transcoder of [urfd-ng](../README.md), in the `tcd/` folder of the same repository. Based on [n7tae/tcd](https://github.com/n7tae/tcd). What changed from version to version is in the [release notes](https://github.com/jcmerg/urfd-ng/releases).
+**Version 4.50.1** — the transcoder of [urfd-ng](../README.md), in the `tcd/` folder of the same repository. Based on [n7tae/tcd](https://github.com/n7tae/tcd). What changed from version to version is in the [release notes](https://github.com/jcmerg/urfd-ng/releases).
 
 tcd converts voice between the digital modes on a URF reflector, so a D-Star user hears a DMR user and the other way round. The reflector hands the audio of its transcoded modules to tcd over TCP and gets every other mode back.
 
@@ -354,7 +354,9 @@ PrivateDevices = off
 - **`PrivateStandby`**: `auto` (default) makes a reflector's private channels stand by exactly when it has `StandbyModules`; `on` and `off` decide it. A channel on standby is taken only while no other tcd has it, see [Standby](#standby-a-second-tcd-for-the-same-modules).
 - **`PrivateDevices`**: `off` (default) codes private calls on the codec plugins only; `on` lets them use the AMBE devices as a module does, after the modules. With the devices on, a DMR to DMR call is decoded on the device, but its DMR is not encoded again: the level is set in the frame. In `pool` and `balance` a private call can then take a channel before a module's stream, which goes to the plugin. A private channel without a vocoder for DMR (devices off and no plugin for it) tells urfd, which passes DMR to DMR directly and drops DMR to M17.
 
-The [web dashboard](#web-dashboard) shows the private channels as a group of their own below the modules (channels in use with codec and level, the idle ones counted), and in the vocoder settings "Private calls use AMBE devices" switches `PrivateDevices` at run time, only with AMBE channels; Save writes it. `tcdmon` has a block "Private calls". Neither shows who calls whom, and a private channel has no stats CSV.
+A private call is coded to the codec of the called side only, not to every codec as a module's stream. From DMR to DMR and from M17 to M17 nothing is coded again: the frames are decoded for the AGC, whose gain goes into the frame.
+
+The [web dashboard](#web-dashboard) shows the private channels as a group of their own below the modules (channels in use with codec and level, the idle ones counted). A click on a channel in use opens the card with the level meters, as a module has it, with the call's target or "level only" (DMR to DMR, M17 to M17). It stays open, also for the next call on the channel, until the next click; the calls of a conversation keep their channel ([`[Private]`](../docs/CONFIGURATION.md#private-calls)). In the vocoder settings "Private calls use AMBE devices" switches `PrivateDevices` at run time, only with AMBE channels; Save writes it. `tcdmon` has a block "Private calls". Neither shows who calls whom, and a private channel has no stats CSV.
 
 ## Selecting the AMBE devices
 
@@ -591,7 +593,7 @@ journalctl -u tcd -f
 | `... is in use by another process` | another tcd or `dvsitest` holds the device: stop it (`pgrep -a tcd`) |
 | `Lost the AMBE device ...` / `... has not answered for 1000 ms` | the device was unplugged, reset or hung; a codec plugin takes its streams and tcd opens it again when it is back (`... is back on ...`). Without a plugin tcd stops and systemd restarts it after 5 s |
 | `... does not open or answer, trying again every 5 s` | a lost device is there but does not answer: unplug it and plug it in again |
-| `Stream 0x78aa module A: 201 frames in 4.0 s; D-Star in DV3003 ttyUSB8 ch0 ok; DMR out DV3003 ttyUSB8 ch1 ok; P25 out OP25; M17 out <plugin>` | `StreamLog`: for every codec `in` (decoded) or `out` (encoded) and the vocoder. On an AMBE device `ok`, or `fec 12 unc 3` (12 frames with bit errors corrected, 3 uncorrectable, which the device repeats) and `bad 201` for encoded frames that fail their FEC (the radios mute them: phase the device out and take it back, or replug it). `then ...` notes a vocoder change mid-stream, `(no last frame)` a stream whose last frame did not come |
+| `Stream 0x78aa module A: 201 frames in 4.0 s; D-Star in DV3003 ttyUSB8 ch0 ok; DMR out DV3003 ttyUSB8 ch1 ok; P25 out OP25; M17 out <plugin>` | `StreamLog`: for every codec `in` (decoded) or `out` (encoded) and the vocoder. On an AMBE device `ok`, or `fec 12 unc 3` (12 frames with bit errors corrected, 3 uncorrectable, which the device repeats) and `bad 201` for encoded frames that fail their FEC (the radios mute them: phase the device out and take it back, or replug it). `then ...` notes a vocoder change mid-stream, `(no last frame)` a stream whose last frame did not come. A [private call](#private-calls) (`module P1`) has only its own codec and the called side's: `DMR in ...; M17 out ...`, from DMR to DMR only `DMR in ...` |
 | `... the answer for module D stream 0x4c00 frame 812 was lost (...), a silent frame instead` | a byte of a device's answer was dropped on the serial line, see [Lost answers](#lost-answers-devicecompand); now and then is normal at 921600 baud with `DeviceCompand = linear`, `ulaw` takes it away |
 | `... an answer without its start byte, taken` / `... N bytes that are no answer skipped` | the same; the answer was used all the same / its channel is one frame behind until the stream ends |
 | the reflector shows no transcoder | `ServerAddress`, `Port` and `Password` in `tcd.ini`, the same `Modules` on both sides (or `[Transcoder] Modules = auto`), and port 10100/tcp reachable from the tcd machine |

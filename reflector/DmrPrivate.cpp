@@ -53,14 +53,15 @@ void CDmrPrivateProtocol::CheckPrivate(void)
 		const char *how = "cut: private calls were switched off";
 		for ( const auto &s : m_Streams )
 			if ( s.second->IsPrivate() )
-				g_Private.Cut(s.second->GetModule(), how);
+				g_Private.Cut(s.second->GetModule(), how, s.second->GetStreamId());
 		for ( const auto &c : m_PrivateCache )
-			g_Private.Cut(c.first, how);
+			g_Private.Cut(c.first, how, c.second.m_dvHeader.GetStreamId());
 	}
 	CheckLoneBursts();
 	CheckMessages();
 	HandleData();
 	HandleTexts();
+	CheckAprs();
 	CheckExchanges();
 }
 
@@ -72,16 +73,16 @@ void CDmrPrivateProtocol::EndPrivateCalls(const CClient &client, const std::stri
 			CutMessage(m, why);
 	for ( const auto &s : m_Streams )
 		if ( s.second->IsPrivate() && s.second->GetOwnerClient().get() == &client )
-			g_Private.Cut(s.second->GetModule(), how);
+			g_Private.Cut(s.second->GetModule(), how, s.second->GetStreamId());
 	for ( auto it = m_PrivateCache.begin(); it != m_PrivateCache.end(); )
 	{
-		const auto route = g_Private.GetRoute(it->first);
+		const auto route = g_Private.GetRoute(it->first, it->second.m_dvHeader.GetStreamId());
 		if ( !route || route->target.get() != &client )
 		{
 			it++;
 			continue;
 		}
-		g_Private.Cut(it->first, how);
+		g_Private.Cut(it->first, how, it->second.m_dvHeader.GetStreamId());
 		SendTerminator(it->second, *route);
 		it = m_PrivateCache.erase(it);
 	}
@@ -92,7 +93,7 @@ void CDmrPrivateProtocol::CutPrivateCall(uint32_t wireId, const char *why)
 {
 	for ( const auto &c : m_PrivateCache )
 		if ( c.second.m_uiWireId == wireId )
-			g_Private.Cut(c.first, std::string("cut: ") + why);
+			g_Private.Cut(c.first, std::string("cut: ") + why, c.second.m_dvHeader.GetStreamId());
 	for ( const auto &m : m_MessagesOut )
 		if ( m.streamId == wireId )
 			m.state->refused = why;
@@ -100,7 +101,9 @@ void CDmrPrivateProtocol::CutPrivateCall(uint32_t wireId, const char *why)
 		if ( e.streamId == wireId )
 		{
 			EndText(e, DmrClock::now());	// Stop() forgets it
-			if ( e.x.IsUnderWay() )
+			if ( e.location )
+				DropLocation(e);
+			else if ( e.x.IsUnderWay() )
 			{
 				e.texts.front().Drop(why);
 				e.texts.pop_front();
@@ -177,7 +180,7 @@ bool CDmrPrivateProtocol::OnPrivatePacketIn(const CBuffer &Buffer, const CIp &Ip
 	}
 	else if ( dataType == DMR_DT_VOICE_PI_HEADER )
 	{
-		g_Private.Cut(stream->GetModule(), "cut: encrypted");
+		g_Private.Cut(stream->GetModule(), "cut: encrypted", stream->GetStreamId());
 	}
 	else if ( std::unique_ptr<CDvFramePacket> last; IsValidDvLastFramePacket(Buffer, last, DMR_PRIVATE_CALL, sid) )
 		OnDvFramePacketIn(last, &Ip);
@@ -214,19 +217,23 @@ void CDmrPrivateProtocol::OnPrivateData(const CBuffer &Buffer, const CIp &Ip, ui
 	if ( !client )
 		DropNotLoggedIn(PrivateLog("Private message", Buffer), Ip);
 	else if ( goes )
-	{
-		auto *protocol = DmrSide(*out.route);
-		if ( protocol == this )
-			SendData(out);
-		else if ( !protocol->PushData(out) )
-			out.state->refused = "too many messages wait";
-	}
+		GiveData(out);
+}
+
+// a burst goes to the called station's protocol, without the clients lock
+void CDmrPrivateProtocol::GiveData(const SPrivateData &out)
+{
+	auto *protocol = DmrSide(*out.route);
+	if ( protocol == this )
+		SendData(out);
+	else if ( !protocol->PushData(out) )
+		out.state->refused = "too many messages wait";
 }
 
 bool CDmrPrivateProtocol::IsMessageRefused(const CBuffer &Buffer, const CClient &client, uint8_t slot) const
 {
 	const auto log = PrivateLog("Private message", Buffer);
-	return std::any_of(m_Messages.begin(), m_Messages.end(), [&](const SMessage &m) { return m.source.get() == &client && m.slot == slot && m.src == log.from.dmrid && m.dst == log.to.dmrid && m.over && !m.handed; });
+	return std::any_of(m_Messages.begin(), m_Messages.end(), [&](const SMessage &m) { return m.source.get() == &client && m.slot == slot && m.src == log.from.dmrid && m.dst == log.to.dmrid && m.over && !m.handed && !m.ended; });
 }
 
 // a burst of a message, with the clients locked: true when it goes on, as out has it. A message
@@ -237,7 +244,30 @@ bool CDmrPrivateProtocol::RelayMessage(const CBuffer &Buffer, const std::shared_
 	const auto log = PrivateLog("Private message", Buffer);
 	if ( !log.from.dmrid && !log.to.dmrid )
 		return false;		// what a hotspot makes of a damaged header alone
-	auto it = std::find_if(m_Messages.begin(), m_Messages.end(), [&](const SMessage &m) { return m.source == client && m.slot == slot && m.src == log.from.dmrid && m.dst == log.to.dmrid; });
+	std::string why;	// the burst is not carried
+	SHeldBurst b { {}, dataType, {} };
+	auto &burst = b.info;
+	memcpy(b.burst.data(), Buffer.data() + 20, b.burst.size());
+	const bool carried = RelayedData(b.burst.data(), dataType, why, &burst);
+
+	auto it = std::find_if(m_Messages.begin(), m_Messages.end(), [&](const SMessage &m) { return m.source == client && m.slot == slot && m.src == log.from.dmrid && m.dst == log.to.dmrid && !m.ended; });
+	// the next packet of the two
+	const bool next = it != m_Messages.end() && it->seen && (EDataBurst::preamble == burst.kind || EDataBurst::header == burst.kind);
+	const auto *exchange = FindExchange(client, slot, log.from.dmrid, log.to.dmrid);
+	if ( next && 2 == it->seen && it->hold && it->open && !it->over && !it->data.Get().confirmed && !it->data.Get().wantsAck )
+	{
+		// the last block of a held packet did not come, and its radio does not wait to be asked for it
+		if ( it->route && !IsListening(exchange) )
+			PassHeld(*it, it->held);
+		else
+			it->log.Drop("blocks are missing");
+	}
+	if ( next && !it->over && !it->read && (it->wasHeld || IsListening(exchange)) )
+	{
+		// this one may have to be read
+		it->ended = true;
+		it = m_Messages.end();
+	}
 	if ( it == m_Messages.end() )
 	{
 		if ( !IsPrivateOn() )
@@ -247,19 +277,10 @@ bool CDmrPrivateProtocol::RelayMessage(const CBuffer &Buffer, const std::shared_
 	}
 	auto &m = *it;
 	m.time.start();
-
-	std::string why;	// the burst is not carried
-	SDataBurst burst;
-	const bool carried = RelayedData(Buffer.data() + 20, dataType, why, &burst);
-	if ( m.over )
+	if ( m.over && next && IsPrivateOn() )
 	{
-		// the rest of it, or already the next packet of the two
-		const bool next = m.seen && (EDataBurst::preamble == burst.kind || EDataBurst::header == burst.kind);
-		if ( next && IsPrivateOn() )
-		{
-			m = { client, slot, m.src, m.dst, log };
-			m.time.start();
-		}
+		m = { client, slot, m.src, m.dst, log };
+		m.time.start();
 	}
 	if ( DMR_DT_DATA_HEADER == dataType )
 		m.seen = 1;
@@ -268,7 +289,14 @@ bool CDmrPrivateProtocol::RelayMessage(const CBuffer &Buffer, const std::shared_
 	else if ( EDataBurst::preamble == burst.kind )
 		m.seen = 0;
 	if ( m.over )
+	{
+		if ( carried )
+			Learn(m, b);
 		return false;
+	}
+	// for the line of one that is dropped here; a text that is read gets its length instead
+	if ( EDataBurst::header == burst.kind )
+		m.log.size = (burst.response && !m.read) ? "response" : "";
 
 	if ( carried )
 	{
@@ -287,6 +315,8 @@ bool CDmrPrivateProtocol::RelayMessage(const CBuffer &Buffer, const std::shared_
 		if ( m.read && DMR_DT_DATA_HEADER == dataType && EDataBurst::other == burst.kind )
 		{
 			m.data = CDmrDataAssembler();
+			m.held.clear();
+			m.kind.clear();
 			m.open = m.header = false;
 			m.why = why;
 			m.again = true;
@@ -305,50 +335,92 @@ bool CDmrPrivateProtocol::RelayMessage(const CBuffer &Buffer, const std::shared_
 
 	if ( !m.route && !m.read )
 	{
-		const auto *exchange = FindExchange(client, slot, m.src, m.dst);
-		if ( exchange && exchange->x.IsBusy() )
+		if ( !client->IsLink() && AreMessagesOn() && g_Reflector.GetAprs().IsNumber(m.dst) )
+			m.aprs = m.read = m.hold = OpenAprs(m, Buffer);
+		else if ( IsListening(exchange) )
 		{
 			// most likely the answer to what goes out there: read, also when that station has left
 			m.read = true;
+			m.hold = exchange->dmr;
 			m.pair = exchange->pair;
 			m.log.target = exchange->side;
 		}
 		else if ( (m.route = OpenMessage(m, Buffer)) )
 		{
-			m.read = !DmrSide(*m.route);
+			m.hold = m.route->translate;
+			m.read = m.hold || !DmrSide(*m.route);
 			m.pair = m.route->pair;
 		}
 	}
-	else if ( !m.read )
+	else if ( m.route && (!m.read || m.hold) )
 	{
-		const char *end = nullptr;
-		if ( !AreMessagesOn() )
-			end = "messages were switched off";
-		else if ( !g_Reflector.GetLockedClients().IsClient(m.route->target) )
-			end = "the called station's client is gone";
-		else if ( !m.route->protocol->TakePrivateSlot(*m.route->target, m.route->targetSlot, kPrivateData, m.route->pair, false) )
-			end = "the called station talks itself";
-		if ( end )
+		if ( const char *end = WhyNotOn(m) )
 		{
 			m.log.Drop(end);
 			m.route = nullptr;
+			m.read = m.hold = false;
 		}
 	}
 	if ( !m.route && !m.read )
 	{
 		m.over = true;
+		m.passed.clear();
+		Learn(m, b);
 		return false;
 	}
 	// the hotspot itself sends: nothing goes out to it, and the answer waits
 	TakePrivateSlot(*client, slot, kPrivateData, m.pair, true);
 	if ( m.read )
 	{
+		if ( m.hold )
+		{
+			// a new packet, the one before had no end
+			if ( (EDataBurst::preamble == burst.kind || EDataBurst::header == burst.kind) && !m.held.empty() && EDataBurst::preamble != m.held.back().info.kind )
+				m.held.clear();
+			m.held.push_back(b);
+			// a response that is not for urfd
+			if ( m.aprs && EDataBurst::header == burst.kind && burst.response && !IsListening(exchange) )
+			{
+				PassAprs(m, Buffer, m.held);
+				return false;
+			}
+			// no text, or none that can be read
+			if ( m.route && EDataBurst::header == burst.kind && (burst.response || burst.secondFollows) && !IsListening(exchange) )
+			{
+				PassHeld(m, m.held);
+				return false;
+			}
+		}
 		ReadBurst(m, burst, Buffer);
 		return false;
 	}
+	if ( !PassBurst(m, b, out) )
+		return false;
+	if ( m.passed.empty() && !IsBehind(m) )
+		return true;
+	m.passed.push_back(out);	// behind those that were held
+	return false;
+}
 
+// why a message that is under way does not go on, nullptr: it does. With the clients locked
+const char *CDmrPrivateProtocol::WhyNotOn(const SMessage &m) const
+{
+	const auto &r = *m.route;
+	if ( !AreMessagesOn() )
+		return "messages were switched off";
+	if ( !g_Reflector.GetLockedClients().IsClient(r.target) )
+		return "the called station's client is gone";
+	if ( m.hold && r.protocol->WaitsForSlot(*r.target, r.targetSlot, r.pair) )
+		return nullptr;
+	return r.protocol->TakePrivateSlot(*r.target, r.targetSlot, kPrivateData, r.pair, false) ? nullptr : "the called station talks itself";
+}
+
+// a burst that goes on as it came: true when it goes out, as out has it
+bool CDmrPrivateProtocol::PassBurst(SMessage &m, const SHeldBurst &b, SPrivateData &out)
+{
 	// to a hotspot one preamble of several in a row: MMDVMHost makes 15 of each, and its queue
 	// would run over with the 15 or 16 a radio sends
+	const auto &burst = b.info;
 	const bool again = (EDataBurst::preamble == burst.kind && m.preamble);
 	m.preamble = (EDataBurst::preamble == burst.kind);
 	if ( again && !DmrSide(*m.route)->TakesAllPreambles() )
@@ -364,24 +436,134 @@ bool CDmrPrivateProtocol::RelayMessage(const CBuffer &Buffer, const std::shared_
 		m.secondFollows = false;
 	else if ( EDataBurst::block == burst.kind )
 		m.blocks++;
+	Learn(m, b);
 
 	out.route = m.route;
-	out.dataType = dataType;
-	memcpy(out.burst.data(), Buffer.data() + 20, out.burst.size());
+	out.dataType = b.dataType;
+	out.burst = b.burst;
 	out.state = m.state;
 	return true;
 }
 
-std::shared_ptr<const SPrivateRoute> CDmrPrivateProtocol::OpenMessage(SMessage &m, const CBuffer &Buffer)
+// a message that was held is not to be translated: it goes on as it came
+void CDmrPrivateProtocol::PassHeld(SMessage &m, std::vector<SHeldBurst> held)
+{
+	m.read = m.hold = m.over = m.open = m.again = m.quiet = false;
+	m.header = m.secondFollows = false;
+	m.failed = SMessage::EFailed::none;
+	m.why.clear();
+	m.log.size.clear();
+	m.wasHeld = true;
+	m.nextPassed = DmrClock::now();
+	SPrivateData out;
+	for ( const auto &b : held )
+	{
+		if ( EDataBurst::header == b.info.kind && b.info.response )
+			m.log.size = "response";
+		if ( PassBurst(m, b, out) )
+			m.passed.push_back(out);
+	}
+	m.held.clear();
+}
+
+// what the same two sent before still goes out
+bool CDmrPrivateProtocol::IsBehind(const SMessage &m) const
+{
+	for ( const auto &before : m_Messages )
+	{
+		if ( &before == &m )
+			break;
+		if ( before.src == m.src && before.dst == m.dst && !before.passed.empty() )
+			return true;
+	}
+	return false;
+}
+
+// the next burst of those when it is due, without the clients lock
+void CDmrPrivateProtocol::SendPassed(SMessage &m)
+{
+	const auto now = DmrClock::now();
+	if ( now < m.nextPassed )
+		return;
+	g_Reflector.GetClients();
+	const char *end = WhyNotOn(m);
+	g_Reflector.ReleaseClients();
+	if ( end )
+	{
+		if ( !m.over )
+			m.log.Drop(end);
+		m.over = true;
+		m.passed.clear();
+		return;
+	}
+	GiveData(m.passed.front());
+	m.passed.pop_front();
+	// also for the next message of the two
+	for ( auto &o : m_Messages )
+		if ( o.src == m.src && o.dst == m.dst )
+			o.nextPassed = now + kDmrBurstTime;
+	m.time.start();
+}
+
+// what the packet that has ended says of its radio's format
+void CDmrPrivateProtocol::NoteFormat(const SMessage &m)
+{
+	if ( EDmrDataError::none != m.data.Error() || m.data.Get().IsResponse() )
+		return;
+	SDmrText text;
+	const auto format = DecodeDmrText(m.data.Get(), text);
+	if ( EDmrTextFormat::unknown != format && !text.isAck && !text.utf8.empty() )
+		g_Private.Wrote(m.src, { format, text.radioPort, text.port });
+	else if ( kDmrRegistrationPort == text.port )
+		g_Private.Registered(m.src);
+}
+
+// a burst of a message that is not read, also of one that goes nowhere: only for its kind and
+// the radio's format. Responses are left out, they have no line when they are delivered
+void CDmrPrivateProtocol::Learn(SMessage &m, const SHeldBurst &b)
+{
+	if ( !m.heard || EDataBurst::preamble == b.info.kind || b.info.response )
+		return;
+	if ( m.data.Add(b.dataType, b.burst.data()) && EDmrDataError::none == m.data.Error() )
+	{
+		m.kind = DmrKind(m.data);
+		NoteFormat(m);
+	}
+}
+
+// with an exchange between radios also shortly after its last acknowledgement: the response to
+// that is not the other radio's
+bool CDmrPrivateProtocol::IsListening(const SExchange *e)
+{
+	return e && (e->dmr ? e->x.IsListening(DmrClock::now()) : e->x.IsBusy());
+}
+
+// whether its station may send at all
+bool CDmrPrivateProtocol::AdmitMessage(SMessage &m, const CBuffer &Buffer)
 {
 	const auto header = CrackHeader(Buffer, 0, ' ');
+	const char *why = nullptr;
 	if ( !g_GateKeeper.MayTransmit(header->GetMyCallsign(), m.source->GetIp(), m_ProtocolType, ' ', false) )
-		return m.log.Drop("the station may not transmit");
-	if ( !m.src || !m.dst )
-		return m.log.Drop("no DMR ID");
+		why = "the station may not transmit";
+	else if ( !m.src || !m.dst )
+		why = "no DMR ID";
+	if ( why )
+	{
+		m.log.Drop(why);
+		return false;
+	}
 	Heard(*header, *m.source, m.slot);
+	m.heard = true;
 	m.state = std::make_shared<SMessageState>();
-	return g_Private.FindMessageTarget(m.log, { m.src, "" }, { m.dst, "" }, m.source, m.slot);
+	return true;
+}
+
+// read: its text was read already
+std::shared_ptr<const SPrivateRoute> CDmrPrivateProtocol::OpenMessage(SMessage &m, const CBuffer &Buffer, bool read)
+{
+	if ( !AdmitMessage(m, Buffer) )
+		return nullptr;
+	return g_Private.FindMessageTarget(m.log, { m.src, "" }, { m.dst, "" }, m.source, m.slot, true, read);
 }
 
 // a message under way ends here, one whose last burst is longer ago has come to its end
@@ -390,6 +572,7 @@ void CDmrPrivateProtocol::CutMessage(SMessage &m, const std::string &why)
 	if ( m.over || m.time.time() > MMDVM_DATA_GAP )
 		return;
 	m.over = true;
+	m.passed.clear();
 	if ( m.read ? !m.quiet : !m.response )
 		m.log.Drop(why);
 }
@@ -404,10 +587,28 @@ void CDmrPrivateProtocol::CheckMessages(void)
 		if ( const char *why = (it->state && !it->over) ? it->state->refused.load() : nullptr )
 		{
 			it->over = true;
+			it->passed.clear();
 			it->log.Drop(why);
 		}
+		if ( it->hold && !it->over && !it->quiet )
+		{
+			const bool there = g_Reflector.GetClients()->IsClient(it->source);
+			g_Reflector.ReleaseClients();
+			if ( !there )
+			{
+				it->over = true;
+				it->log.Drop("the caller's client is gone");
+			}
+		}
+		if ( !it->passed.empty() )
+		{
+			if ( !IsBehind(*it) )
+				SendPassed(*it);
+			it++;
+			continue;
+		}
 		// a pause ends a packet that is read, its last block was lost
-		if ( it->open && it->time.time() > DMR_PACKET_PAUSE )
+		if ( it->open && !it->over && it->time.time() > DMR_PACKET_PAUSE )
 			ReadPacket(*it, nullptr);
 		if ( it->time.time() <= (it->again && !it->over ? DMR_REPEAT_WAIT : STREAM_TIMEOUT) )
 		{
@@ -416,6 +617,8 @@ void CDmrPrivateProtocol::CheckMessages(void)
 		}
 		if ( it->read )
 		{
+			if ( !it->kind.empty() )
+				it->log.size = it->kind;
 			if ( !it->over && !it->quiet )
 				it->log.Drop(it->why.empty() ? "only its preambles came" : it->why);
 		}
@@ -423,7 +626,7 @@ void CDmrPrivateProtocol::CheckMessages(void)
 			it->log.Drop(it->why.empty() ? "only its preambles came" : it->why);
 		else if ( !it->over && !it->response )
 		{
-			it->log.size = std::to_string(it->blocks) + (1 == it->blocks ? " block" : " blocks");
+			it->log.size = (it->kind.empty() ? DmrKind(it->data) : it->kind) + ", " + std::to_string(it->blocks) + (1 == it->blocks ? " block" : " blocks");
 			m_MessageEnds.push_back({ it->log, it->state });
 		}
 		it = m_Messages.erase(it);
@@ -594,10 +797,17 @@ bool CDmrPrivateProtocol::TakePrivateSlot(CClient &client, uint8_t slot, char co
 	auto *owner = SlotOwner(client, slot);
 	if ( !owner )	// no slots: never busy; else one it does not have
 		return 0 == slot && !SlotOwner(client, DMR_SLOT1);
-	// a message does not go into a call that runs, not even between the same two stations
-	if ( !own && kPrivateData == code && g_Private.IsOpen(owner->mod) && owner->time.time() < MMDVM_SLOT_HANGTIME )
+	// a message does not go into a call that runs, not even between the same two stations. The
+	// channel may be in another call already
+	if ( !own && kPrivateData == code && g_Private.IsOpen(owner->mod, owner->pair) && owner->time.time() < MMDVM_SLOT_HANGTIME )
 		return false;
 	return owner->TakePrivate(code, pair, own);
+}
+
+bool CDmrPrivateProtocol::IsPrivateSlotFree(CClient &client, uint8_t slot, uint64_t pair) const
+{
+	const auto *owner = SlotOwner(client, slot);
+	return owner ? SSlotOwner(*owner).TakePrivate(PrivateCode(0), pair, false) : 0 == slot && !SlotOwner(client, DMR_SLOT1);
 }
 
 bool CDmrPrivateProtocol::WaitsForSlot(const CClient &client, uint8_t slot, uint64_t pair) const
@@ -609,7 +819,7 @@ bool CDmrPrivateProtocol::WaitsForSlot(const CClient &client, uint8_t slot, uint
 void CDmrPrivateProtocol::HandlePrivatePacket(const CPacket &packet)
 {
 	const char code = packet.GetPacketModule();
-	const auto route = g_Private.GetRoute(code);
+	const auto route = g_Private.GetRoute(code, packet.GetStreamId());
 	if ( !route )
 	{
 		m_PrivateCache.erase(code);	// the target is gone
@@ -666,7 +876,7 @@ void CDmrPrivateProtocol::HandlePrivatePacket(const CPacket &packet)
 		}
 	}
 	else
-		g_Private.TargetTalks(code);
+		g_Private.TargetTalks(code, packet.GetStreamId());
 	// a network waits for the end of a call, unlike a hotspot that talks itself
 	const bool ends = !holds && route->target->IsLink();
 	if ( ends && !packet.IsDvHeader() )
@@ -690,7 +900,8 @@ void CDmrPrivateProtocol::SendTerminator(CDmrmmdvmStreamCacheItem &cache, const 
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////
-// texts between a radio and a station of another protocol (DmrExchange.h). Never in the log
+// texts between a radio and a station of another protocol, or a radio of another format
+// (DmrExchange.h). Never in the log
 
 // a burst of a message that is read, with the clients locked
 void CDmrPrivateProtocol::ReadBurst(SMessage &m, const SDataBurst &burst, const CBuffer &Buffer)
@@ -708,17 +919,46 @@ void CDmrPrivateProtocol::ReadBurst(SMessage &m, const SDataBurst &burst, const 
 		ReadPacket(m, &Buffer);
 }
 
+// a held packet that is not to be translated: what is no text, none that can be read, or one in the
+// called radio's format. A damaged one neither, unless its radio sends it again when it is asked to
+static bool GoesAsItIs(const CDmrDataAssembler &data, EDmrTextFormat called)
+{
+	const auto &packet = data.Get();
+	if ( EDmrDataError::crc == data.Error() || EDmrDataError::incomplete == data.Error() )
+		return !packet.confirmed && !packet.wantsAck;
+	SDmrText text;
+	const auto format = (EDmrDataError::none == data.Error()) ? DecodeDmrText(packet, text) : EDmrTextFormat::unknown;
+	return EDmrTextFormat::unknown == format || text.isAck || text.utf8.empty() || format == called;
+}
+
 // a packet has ended: with this burst, the clients locked, or without one in a pause (it is damaged then)
 void CDmrPrivateProtocol::ReadPacket(SMessage &m, const CBuffer *Buffer)
 {
 	m.open = false;
+	m.kind.clear();
 	const auto now = DmrClock::now();
 	const auto &packet = m.data.Get();
+	NoteFormat(m);
+	std::vector<SHeldBurst> held;
+	held.swap(m.held);
+	if ( m.hold && m.route && !IsListening(FindExchange(m.source, m.slot, m.src, m.dst)) && GoesAsItIs(m.data, g_Private.TextFormatFor(m.route->to.dmrid)) )
+		return PassHeld(m, held);
+	if ( m.aprs && Buffer && !IsListening(FindExchange(m.source, m.slot, m.src, m.dst)) && EDmrDataError::none == m.data.Error() )
+	{
+		// the acknowledgement of a text the network sent from the number
+		SDmrText ack;
+		DecodeDmrText(packet, ack);
+		if ( ack.isAck )
+		{
+			PassAprs(m, *Buffer, std::move(held));
+			return;
+		}
+	}
 	auto &exchange = GetExchange(m.source, m.slot, m.src, m.dst, m.pair);
 	const auto got = exchange.x.Received(m.data, now);
 	const auto &text = exchange.x.Text();
-	if ( EDmrGot::text == got || EDmrGot::repeat == got )
-		g_Private.Wrote(m.src, exchange.x.TextFormat());
+	if ( m.aprs && Buffer && (EDmrGot::text == got || EDmrGot::repeat == got || EDmrGot::unknown == got) )
+		return ReadAprs(m, *Buffer, exchange, got, std::move(held));
 	switch ( got )
 	{
 	case EDmrGot::nothing:
@@ -744,6 +984,14 @@ void CDmrPrivateProtocol::ReadPacket(SMessage &m, const CBuffer *Buffer)
 	}
 	case EDmrGot::damaged:
 	case EDmrGot::unknown:
+		if ( m.hold && EDmrGot::unknown == got && Buffer )
+		{
+			if ( m.route || (m.route = OpenMessage(m, *Buffer)) )
+				PassHeld(m, held);
+			else
+				m.over = true;
+			return;
+		}
 		m.quiet = false;
 		m.failed = (EDmrGot::damaged == got) ? SMessage::EFailed::damaged : SMessage::EFailed::unknown;
 		m.again = packet.confirmed || packet.wantsAck;
@@ -752,7 +1000,10 @@ void CDmrPrivateProtocol::ReadPacket(SMessage &m, const CBuffer *Buffer)
 		else if ( EDmrDataError::none == m.data.Error() && EDmrTextFormat::unknown != exchange.x.TextFormat() )
 			m.why = "no text in it";
 		else
+		{
+			m.kind = DmrKind(m.data);
 			m.why = "unknown format (SAP " + std::to_string(packet.sap) + ", DPF " + std::to_string(packet.dpf) + ", port " + std::to_string(text.port) + ")";
+		}
 		return;
 	case EDmrGot::text:
 		break;
@@ -760,14 +1011,20 @@ void CDmrPrivateProtocol::ReadPacket(SMessage &m, const CBuffer *Buffer)
 
 	// written or dropped here, or by the other protocol
 	m.over = true;
-	if ( !m.route && !(m.route = OpenMessage(m, *Buffer)) )
+	if ( !m.route && !(m.route = OpenMessage(m, *Buffer, true)) )
 		return;
 	exchange.side = m.log.target;
+	exchange.dmr = DmrSide(*m.route);
 	m.log.SetCharacters(text.utf8);
+	if ( exchange.dmr )
+	{
+		const auto format = g_Private.TextFormatFor(m.route->to.dmrid);
+		if ( m.hold && (m.route->target->IsLink() || format == exchange.x.TextFormat()) )
+			return PassHeld(m, held);
+		m.log.size = std::string("text, ") + DmrFormatName(exchange.x.TextFormat()) + " to " + DmrFormatName(format);
+	}
 	const SPrivateText handed { m.route, m.log, text.utf8 };
-	if ( DmrSide(*m.route) )
-		m.log.Drop("the called station's client is gone");	// it was one of the other protocol
-	else if ( !exchange.handed && m.route->protocol->PushText(handed) )
+	if ( !exchange.handed && m.route->protocol->PushText(handed) )
 	{
 		exchange.handed = handed.state;
 		m.handed = true;
@@ -803,7 +1060,12 @@ void CDmrPrivateProtocol::DeliverText(const SPrivateText &text)
 	if ( e.texts.size() >= kMaxTexts )
 		text.Drop("too many messages wait");
 	else
+	{
+		e.dmr = r.translate;
 		e.texts.push_back(text);
+		// a radio that wrote it gets its acknowledgement now, not when this one has confirmed it
+		*text.state = SPrivateText::delivered;
+	}
 }
 
 void CDmrPrivateProtocol::CheckExchanges(void)
@@ -823,21 +1085,241 @@ void CDmrPrivateProtocol::CheckExchanges(void)
 	m_Exchanges.erase(std::remove_if(m_Exchanges.begin(), m_Exchanges.end(), [&](const SExchange &e) { return !e.IsActive() && e.x.IsOver(now); }), m_Exchanges.end());
 }
 
+////////////////////////////////////////////////////////////////////////////////////////
+// positions to a number of [APRS], from the protocol's own stations. Never in the log
+
+// true: it is read. With the clients locked
+bool CDmrPrivateProtocol::OpenAprs(SMessage &m, const CBuffer &Buffer)
+{
+	if ( !AdmitMessage(m, Buffer) )
+		return false;
+	if ( const char *why = CPrivateCalls::MayNotTalk({ m.src, "" }, *m.source) )
+	{
+		m.log.Drop(why);
+		return false;
+	}
+	m.pair = CPrivateCalls::PairOf(std::to_string(m.src), std::to_string(m.dst));
+	m.log.target = "APRS";
+	return true;
+}
+
+// what urfd does not take goes on as it came, as if the number was not one of [APRS]. False: it goes nowhere
+bool CDmrPrivateProtocol::PassAprs(SMessage &m, const CBuffer &Buffer, std::vector<SHeldBurst> held)
+{
+	m.aprs = false;
+	m.log.target = "?";
+	if ( (m.route = OpenMessage(m, Buffer)) )
+	{
+		PassHeld(m, std::move(held));
+		return true;
+	}
+	m.over = true;
+	m.held.clear();
+	return false;
+}
+
+// a whole packet, with the clients locked
+void CDmrPrivateProtocol::ReadAprs(SMessage &m, const CBuffer &Buffer, SExchange &e, EDmrGot got, std::vector<SHeldBurst> held)
+{
+	m.failed = SMessage::EFailed::none;
+	m.again = false;
+	m.why.clear();
+	e.side = m.log.target;
+	e.dmr = true;
+	const auto now = DmrClock::now();
+	const std::string callsign = CCallsign("", m.src).GetBase();
+	SDmrDatagram datagram;
+	if ( EDmrGot::unknown == got )
+	{
+		// nothing else goes on: a position may be in it
+		const bool location = EDmrDataError::none == m.data.Error() && DecodeDmrDatagram(m.data.Get(), datagram)
+			&& (kDmrRegistrationPort == datagram.to || kDmrPositionPort == datagram.to);
+		if ( location && !callsign.empty() )
+			return TakeLocation(m, e, datagram);
+		m.over = true;
+		m.log.size = DmrKind(m.data);
+		m.log.Drop(location ? "the ID has no callsign" : "neither a position nor a text");
+		return;
+	}
+
+	const std::string text = e.x.Text().utf8;
+	if ( auto answer = g_Reflector.GetAprs().Command(m.src, callsign, text) )
+	{
+		if ( callsign.empty() )
+			answer = "Your DMR ID has no callsign here, nothing goes to APRS";
+		// the radio sends one again whose acknowledgement it did not get: one answer is enough
+		if ( EDmrGot::text == got )
+			e.x.Accept(now);
+		m.over = m.handed = true;
+		if ( EDmrGot::text == got || *answer != e.answer )
+			AnswerAprs(m, e, *answer);
+		e.answer = *answer;
+		m_NextAprs = now;
+		return;
+	}
+	if ( EDmrGot::repeat == got )
+	{
+		m.over = m.handed = true;	// of one that was answered with the commands
+		return;
+	}
+	m.log.SetCharacters(text);
+	if ( !PassAprs(m, Buffer, std::move(held)) && 0 == m.log.dropped.compare(0, 13, "not reachable") )
+	{
+		e.x.Accept(now);
+		m.handed = true;
+		AnswerAprs(m, e, CAprsStations::Help());
+	}
+}
+
+// a registration, a position or an answer to what urfd asked for
+void CDmrPrivateProtocol::TakeLocation(SMessage &m, SExchange &e, const SDmrDatagram &datagram)
+{
+	const auto now = DmrClock::now();
+	e.x.Acknowledge();
+	m.quiet = true;
+	auto *r = FindAprsRadio(e);
+	const auto radio = [&]() -> SAprsRadio &
+	{
+		// at another place before, or heard by two hotspots: what it was asked for still holds
+		unsigned interval = 0;
+		for ( const auto &o : m_AprsRadios )
+			if ( o.radio == e.radio && &o != r )
+				interval = o.x.Interval();
+		m_AprsRadios.erase(std::remove_if(m_AprsRadios.begin(), m_AprsRadios.end(), [&](const SAprsRadio &o) { return o.radio == e.radio && &o != r; }), m_AprsRadios.end());
+		r = FindAprsRadio(e);
+		if ( !r )
+		{
+			m_AprsRadios.push_back({ e.client, e.slot, e.radio, e.station, e.pair, CAprsRadio(interval) });
+			r = &m_AprsRadios.back();
+		}
+		m_NextAprs = now;
+		return *r;
+	};
+	if ( kDmrRegistrationPort == datagram.to )
+	{
+		switch ( DecodeDmrRegistration(datagram.data) )
+		{
+		case EDmrRegistration::on:   radio().x.Registered(now); break;
+		case EDmrRegistration::off:  radio().x.SwitchedOff(); break;
+		case EDmrRegistration::none: break;
+		}
+		return;
+	}
+	if ( r )
+	{
+		const size_t hash = std::hash<std::string>()(std::string(datagram.data.begin(), datagram.data.end()));
+		const bool again = hash == r->last && now - r->lastTime < std::chrono::seconds(10);
+		r->last = hash;
+		r->lastTime = now;
+		if ( again )
+			return;
+	}
+	SDmrLocation location;
+	if ( !DecodeDmrLocation(datagram.data, location) )
+		return;
+	if ( kDmrLocationRequest == location.request )
+	{
+		if ( SDmrLocation::EType::report == location.type )
+			radio().x.Reported();
+		else if ( location.result && r )
+			r->x.Refused();
+	}
+	if ( location.position )
+		g_Reflector.GetAprs().Report(e.radio, *location.position);
+}
+
+// a text from the number to the radio, behind those that wait
+void CDmrPrivateProtocol::AnswerAprs(const SMessage &m, SExchange &e, const std::string &utf8)
+{
+	SPrivateLog log { "Private message", "APRS", { m.dst, "" }, { m.src, "" } };
+	log.target = CPrivateCalls::SideName(*m.source);
+	log.SetCharacters(utf8);
+	const SPrivateText text { nullptr, log, utf8 };
+	if ( e.texts.size() < kMaxTexts )
+		e.texts.push_back(text);
+	else
+		text.Drop("too many messages wait");
+}
+
+CDmrPrivateProtocol::SAprsRadio *CDmrPrivateProtocol::FindAprsRadio(const SExchange &e)
+{
+	const auto it = std::find_if(m_AprsRadios.begin(), m_AprsRadios.end(), [&](const SAprsRadio &r) { return r.client == e.client && r.slot == e.slot && r.radio == e.radio && r.station == e.station; });
+	return it == m_AprsRadios.end() ? nullptr : &*it;
+}
+
+// what could not go out
+void CDmrPrivateProtocol::DropLocation(SExchange &e)
+{
+	e.location = false;
+	if ( auto *r = FindAprsRadio(e) )
+		r->x.Busy(DmrClock::now());
+}
+
+// what is due for the radios goes into their exchanges
+void CDmrPrivateProtocol::CheckAprs(void)
+{
+	const auto now = DmrClock::now();
+	if ( m_AprsRadios.empty() || now < m_NextAprs )
+		return;
+	m_NextAprs = now + std::chrono::seconds(1);
+	g_Reflector.GetClients();
+	m_AprsRadios.erase(std::remove_if(m_AprsRadios.begin(), m_AprsRadios.end(), [](const SAprsRadio &r) { return !g_Reflector.GetLockedClients().IsClient(r.client); }), m_AprsRadios.end());
+	g_Reflector.ReleaseClients();
+	if ( !AreMessagesOn() )
+		return;
+	for ( auto &r : m_AprsRadios )
+	{
+		const auto *old = FindExchange(r.client, r.slot, r.radio, r.station);
+		if ( old && old->IsActive() )
+			continue;
+		unsigned interval = 0;
+		const bool on = g_Reflector.GetAprs().Asks(r.radio, r.station, interval);
+		uint16_t port = kDmrPositionPort;
+		DmrBytes data;
+		switch ( r.x.Next(on, interval, now) )
+		{
+		case CAprsRadio::ESend::nothing:
+			continue;
+		case CAprsRadio::ESend::registered:
+			port = kDmrRegistrationPort;
+			data = EncodeRegistrationAck();
+			break;
+		case CAprsRadio::ESend::start:
+			data = EncodeLocationStart(interval);
+			break;
+		case CAprsRadio::ESend::stop:
+			data = EncodeLocationStop();
+			break;
+		}
+		auto &e = GetExchange(r.client, r.slot, r.radio, r.station, r.pair);
+		e.side = "APRS";
+		e.dmr = e.location = true;
+		e.x.SendData(port, data, now);
+	}
+}
+
 // the line on the text to the radio when it has ended
 void CDmrPrivateProtocol::EndText(SExchange &e, DmrClock::time_point now)
 {
 	const auto end = e.x.TextEnd(now);
 	if ( !end )
 		return;
+	if ( e.location )
+	{
+		e.location = false;
+		if ( auto *r = FindAprsRadio(e) )
+			r->x.Ended(*end, now);
+		return;
+	}
 	const auto &text = e.texts.front();
 	// the parts behind one that is not confirmed do not go out
 	const auto part = (e.x.Parts() > 1) ? "part " + std::to_string(e.x.Part()) + " of " + std::to_string(e.x.Parts()) : std::string();
 	if ( EDmrEnd::confirmed == *end )
-		text.Deliver("delivered, the radio confirmed it");
+		text.Deliver("delivered, the radio confirmed it", ETextResult::confirmed);
 	else if ( EDmrEnd::refused == *end )
 		text.Drop("the radio refused " + (part.empty() ? "it" : part));
 	else
-		text.Deliver(part + (part.empty() ? "" : " ") + "sent " + std::to_string(kDmrTries) + " times, the radio did not confirm it");
+		text.Deliver(part + (part.empty() ? "" : " ") + "sent " + std::to_string(kDmrTries) + " times, the radio did not confirm it", ETextResult::unconfirmed);
 	e.texts.pop_front();
 }
 
@@ -879,6 +1361,8 @@ void CDmrPrivateProtocol::RunExchange(SExchange &e, std::vector<std::pair<CBuffe
 		for ( const auto &text : e.texts )
 			text.Drop(why);
 		e.texts.clear();
+		if ( e.location )
+			DropLocation(e);
 		e.x.Stop();
 		return;
 	}
@@ -910,6 +1394,9 @@ int CDmrPrivateProtocol::WaitTime(void) const
 		if ( e.x.NextTime() > now )
 			wait = std::min(wait, 1 + int(std::chrono::duration_cast<std::chrono::milliseconds>(e.x.NextTime() - now).count()));
 	}
+	for ( const auto &m : m_Messages )
+		if ( !m.passed.empty() && !IsBehind(m) )
+			wait = std::min(wait, m.nextPassed > now ? 1 + int(std::chrono::duration_cast<std::chrono::milliseconds>(m.nextPassed - now).count()) : 0);
 	return wait;
 }
 

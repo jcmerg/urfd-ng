@@ -98,7 +98,8 @@ void CDmrplusProtocol::Task(void)
 			//std::cout << "DMRplus keepalive/connect packet for module " << ToLinkModule << " from " << Callsign << " at " << Ip << std::endl;
 
 			// callsign authorized?
-			if ( g_GateKeeper.MayLink(Callsign, Ip, EProtocol::dmrplus) )
+			const auto may = g_GateKeeper.MayLink(Callsign, Ip, EProtocol::dmrplus) ? g_Access.MayListen(Callsign, EProtocol::dmrplus, ToLinkModule, Ip) : CAccess::EAnswer::no;
+			if ( CAccess::EAnswer::yes == may )
 			{
 				// acknowledge the request
 				EncodeConnectAckPacket(&Buffer);
@@ -122,7 +123,7 @@ void CDmrplusProtocol::Task(void)
 				// and done
 				g_Reflector.ReleaseClients();
 			}
-			else
+			else if ( CAccess::EAnswer::no == may )
 			{
 				// deny the request
 				EncodeConnectNackPacket(&Buffer);
@@ -203,7 +204,7 @@ void CDmrplusProtocol::OnDvHeaderPacketIn(std::unique_ptr<CDvHeaderPacket> &Head
 		// release
 		g_Reflector.ReleaseClients();
 		// update last heard
-		if ( stream || g_Reflector.ShowsHeard(rpt2.GetCSModule(), client) )
+		if ( stream || g_Reflector.ShowsHeard(rpt2.GetCSModule(), client, my) )
 		{
 			g_Reflector.GetUsers()->Hearing(my, rpt1, rpt2, "DMRplus");
 			g_Reflector.ReleaseUsers();
@@ -329,15 +330,15 @@ void CDmrplusProtocol::HandleKeepalives(void)
 			client->Alive();
 		}
 		// check it's still with us
-		else if ( !client->IsAlive() )
+		else if ( !client->IsAlive() || client->IsRefused() )
 		{
-			// no, disconnect
+			// no, or it may not listen there any more: disconnect
 			//CBuffer disconnect;
 			//EncodeDisconnectPacket(&disconnect, client);
 			//Send(disconnect, client->GetIp());
 
 			// remove it
-			std::cout << "DMRplus client " << client->GetCallsign() << " keepalive timeout" << std::endl;
+			std::cout << "DMRplus client " << client->GetCallsign() << (client->IsRefused() ? " is no longer allowed to link" : " keepalive timeout") << std::endl;
 			clients->RemoveClient(client);
 		}
 
