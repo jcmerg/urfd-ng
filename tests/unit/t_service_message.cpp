@@ -67,6 +67,8 @@ static void Section()
 	CHECK(Has(Remarks({ { "Allow", "listen" }, { "Numbers", "" }, { "Modules", "B" } }), "E Modules: B is no configured module"));
 	CHECK(Has(Remarks({ { "Allow", "announce" }, { "Numbers", "" }, { "Modules", "S" } }), "E announce needs Callsign"));
 	CHECK(Has(Remarks({ { "Allow", "announce" }, { "Numbers", "" }, { "Modules", "S" }, { "Callsign", "RUND" } }), "E Callsign: RUND"));
+	CHECK(Has(Remarks({ { "Allow", "listen" }, { "Numbers", "" }, { "Modules", "S" } }), "E listen needs Callsign or Name"));
+	CHECK(Remarks({ { "Allow", "listen" }, { "Numbers", "" }, { "Modules", "S" }, { "Name", "RUND" } }).empty());
 	CHECK(Has(Remarks({ { "Allow", "access" } }, &s), "W Numbers does nothing"));
 	CHECK(s.numbers.empty());
 	CHECK(Has(Remarks({ { "Modules", "S" }, { "Callsign", "N0CALL" } }), "W Modules does nothing"));

@@ -58,6 +58,16 @@ run "[Service.a]" "$T" "Allow = position" "Numbers = 4711"
 good unused
 expect unused "WARNING: line #$((lines + 4)): \[Service.a\] Numbers does nothing"
 
+# where a program sends and listens: transcoded, and open to it
+M="Allow = announce,listen"
+run "[Service.a]" "$T" "$M" "Callsign = N0CALL" "Modules = AS"
+bad "no transcoder" "line #$((lines + 5)): \[Service.a\] Modules: S is not a transcoded module"
+expect_not "no transcoder" "Modules: A is"
+run "[Modules]" "ProtocolsA = M17" "[Service.a]" "$T" "$M" "Callsign = N0CALL" "Modules = A"
+bad "module closed" "\[Service.a\] Modules: A is closed to Service (\[Modules\] ProtocolsA)"
+run "[Modules]" "ProtocolsA = M17,Service" "[Service.a]" "$T" "$M" "Callsign = N0CALL" "Modules = A"
+good "module open"
+
 run "Enable = false" "[Service.a]" "$T" "Allow = text" "Numbers = 4711"
 bad private "text and voice need \[Private\] Enable = true"
 run "Enable = false" "[Service.a]" "$T" "Allow = access"

@@ -336,7 +336,7 @@ void CDcsProtocol::HandleQueue(void)
 			if ( buffer.size() > 0 )
 			{
 				// and push it to all our clients linked to the module and who are not streaming in
-				Send(buffer, Listeners(EProtocol::dcs, module));
+				Send(buffer, Listeners(EProtocol::dcs, module, !packet->IsForStations()));
 			}
 		}
 	}

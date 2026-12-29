@@ -602,13 +602,13 @@ bool CProtocol::ReceiveDS(CBuffer &buf, CIp &ip, int time_ms)
 ////////////////////////////////////////////////////////////////////////////////////////
 // dual stack senders
 
-std::vector<CIp> CProtocol::Listeners(EProtocol protocol, char module) const
+std::vector<CIp> CProtocol::Listeners(EProtocol protocol, char module, bool peers) const
 {
 	std::vector<CIp> out;
 	CClients *clients = g_Reflector.GetClients();
 	for ( const auto &client : clients->OfProtocol(protocol) )
 	{
-		if ( !client->IsAMaster() && (client->GetReflectorModule() == module) )
+		if ( !client->IsAMaster() && (client->GetReflectorModule() == module) && (peers || !client->IsPeer()) )
 			out.push_back(client->GetIp());
 	}
 	g_Reflector.ReleaseClients();

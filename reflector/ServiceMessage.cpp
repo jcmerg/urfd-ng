@@ -171,6 +171,8 @@ bool ParseService(const std::string &id, const ServiceKeys &keys, const std::str
 		errors.emplace_back(has("Modules") ? "Modules" : "Allow", "announce and listen need Modules");
 	if (service.announce && !has("Callsign"))
 		errors.emplace_back("Allow", "announce needs Callsign");
+	else if (service.listen && !has("Callsign") && !has("Name"))
+		errors.emplace_back("Allow", "listen needs Callsign or Name, which the dashboard shows");
 	if (errors.empty())
 	{
 		if (!to && has("Numbers"))

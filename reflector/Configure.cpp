@@ -2812,6 +2812,22 @@ void CConfigure::checkServices(const std::map<std::string, SServiceSection> &sec
 			once(rights, std::string("credentials"), "Allow", "Allow: only one service has credentials,");
 		if ((service.text || service.voice) && !GetBoolean(g_Keys.priv.enable))
 			errors.emplace_back("Allow", std::string("Allow: text and voice need [") + JPRIVATE + "] Enable = true");
+		// as for [USRP]: the audio is what tcd makes of a transmission
+		const std::string transcoded = GetUnsigned(g_Keys.tc.port) ? GetString(g_Keys.tc.modules) : std::string();
+		if (service.announce || service.listen)
+			for (const char m : service.modules)
+			{
+				if (std::string::npos == mods.find(m))
+					continue;	// it is among the errors
+				if (std::string::npos == transcoded.find(m))
+					errors.emplace_back("Modules", std::string("Modules: ") + m + " is not a transcoded module");
+				if (data.contains(ModuleProtocolsKey(m)))
+				{
+					const auto open = SplitProtocolList(GetString(ModuleProtocolsKey(m)));
+					if (open.end() == std::find(open.begin(), open.end(), "Service"))
+						errors.emplace_back("Modules", std::string("Modules: ") + m + " is closed to Service ([" + JMODULES + "] Protocols" + m + ")");
+				}
+			}
 		if (!GetBoolean(g_Keys.ws.enable))
 			errors.emplace_back("", std::string("needs [") + JWEBSOCKET + "] Enable = true");
 

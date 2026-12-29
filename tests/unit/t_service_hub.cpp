@@ -100,6 +100,15 @@ int main()
 	hub.Start();
 	CHECK(!hub.IsEnabled() && !hub.Opened("192.0.2.1", false) && !hub.Find(4711));
 
+	// only one with text or voice is called by its name
+	auto voice = Section("voice", "4714"), listen = Section("listen");
+	voice["Name"] = "RUND";
+	listen["Name"] = "LISTEN";
+	listen["Modules"] = "S";
+	Configure({ { "voice", voice }, { "listen", listen } });
+	hub.Reload();
+	CHECK(hub.Find("RUND") && hub.Find("RUND")->id == "voice" && !hub.Find("LISTEN"));
+
 	Configure({ { "status", Section("text", "4711,4712") }, { "gate", Section("access,credentials") } });
 	hub.Reload();
 	hub.SetHandler("hello", [](const SService &s, uint32_t login, const nlohmann::json &m) { s_Login = login; Note(s.id + ":hello" + (m.contains("token") ? "!" : "")); });

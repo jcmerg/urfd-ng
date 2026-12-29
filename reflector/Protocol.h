@@ -294,7 +294,7 @@ protected:
 	// the addresses of a protocol's clients linked to a module and not streaming in,
 	// taken under the clients lock: send to them after it, as sending with the lock
 	// held stalls all other protocols
-	std::vector<CIp> Listeners(EProtocol protocol, char module) const;
+	std::vector<CIp> Listeners(EProtocol protocol, char module, bool peers = true) const;	// peers: also interlinked reflectors
 	// several datagrams, each to its address, in few system calls (sendmmsg)
 	void Send(const std::vector<std::pair<const CBuffer *, CIp>> &out) const;
 	// one datagram to several addresses

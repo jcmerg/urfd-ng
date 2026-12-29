@@ -26,6 +26,7 @@
 #include "Notifier.h"
 #include "SvxReflectorProtocol.h"
 #include "SvxProtocol.h"
+#include "ServiceProtocol.h"
 #include "Plugins.h"
 #include "DCSClientProtocol.h"
 #include "DExtraClientProtocol.h"
@@ -412,6 +413,8 @@ nlohmann::json CAdminSocket::HandleCommand(const nlohmann::json &cmd, const std:
 		return CmdAccessStatus();
 	else if (command == "services_status")
 		return {{"status", "ok"}, {"services", g_Services.GetStatus()}};
+	else if (command == "service_stop")
+		return CmdServiceStop(cmd);
 	else if (command == "clear_users")
 	{
 		auto *users = g_Reflector.GetUsers();
@@ -2169,6 +2172,20 @@ nlohmann::json CAdminSocket::CmdSvxsPeerList(void)
 	}
 	protocols.Unlock();
 	return result;
+}
+
+// ends the calls and announcements of a service ("name")
+nlohmann::json CAdminSocket::CmdServiceStop(const nlohmann::json &cmd)
+{
+	if (!cmd.contains("name") || !cmd["name"].is_string())
+		return {{"status", "error"}, {"message", "missing required field: name"}};
+	const std::string name = cmd["name"];
+	auto *services = static_cast<CServiceProtocol *>(g_Reflector.GetProtocols().FindByType(EProtocol::service));
+	if (!services || !g_Services.IsConnected(name))
+		return {{"status", "error"}, {"message", "service " + name + " is not connected"}};
+	services->StopService(name);
+	std::cout << "Service " << name << " stopped by the operator" << std::endl;
+	return {{"status", "ok"}, {"message", "what service " + name + " sends has ended"}};
 }
 
 // forgets cached logins of the database or the program: all, or one with "service" (mmdvm, svx, a plugin's) and "user"

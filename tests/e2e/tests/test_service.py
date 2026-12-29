@@ -21,17 +21,21 @@ import floors
 from base import Admin, ConnectError, env_host
 from clients.dmr import MMDVMClient, encode_pcm
 from clients.dmr_master import DmrMaster
+from clients.dstar import DExtraClient
 from clients.dmr_text import ACK, NACK_FINAL, Radio, motorola, standard
 from clients.m17 import M17Client
 from clients.service import ServiceClient
+from clients.svx import SvxClient
 from reload import Reload, ini_patch
+from test_module_access import ws_snapshot
 from test_private import assert_call, background, m17_packets, speech
 
 HOST = env_host("URFD_A")
 LOCAL = 10112       # urfd takes a connection to this port for one from its own host
 RELOAD = Reload(os.environ.get("SERVICE_CTL", ""))
 TOKENS = {"status": "e2e-status-0123456789", "echo": "e2e-echo-0123456789", "gate": "e2e-gate-0123456789",
-          "changing": "e2e-changing-0123456789", "links": "e2e-links-0123456789", "few": "e2e-few-0123456789"}
+          "changing": "e2e-changing-0123456789", "links": "e2e-links-0123456789", "few": "e2e-few-0123456789",
+          "rundspruch": "e2e-rundspruch-0123456789", "studio": "e2e-studio-0123456789"}
 
 
 def service(name, **kw):
@@ -69,7 +73,9 @@ def test_login():
             {"name": "few", "connected": False, "allow": ["text"]},
             {"name": "gate", "connected": False, "allow": ["access", "credentials"]},
             {"name": "links", "connected": False, "allow": ["text", "voice"]},
-            {"name": "status", "connected": True, "allow": ["text"]}]
+            {"name": "rundspruch", "connected": False, "allow": ["text", "announce"]},
+            {"name": "status", "connected": True, "allow": ["text"]},
+            {"name": "studio", "connected": False, "allow": ["announce", "listen"]}]
         # what nobody knows, and a second hello, is nothing
         s.send({"type": "foo", "bar": 1})
         s.send({"type": "hello", "service": "gate", "token": "x"})
@@ -209,8 +215,8 @@ def no_text_logged():
 
 
 @contextlib.contextmanager
-def hotspot(dmrid=ALICE, repeater_id=None, password="secret"):
-    c = MMDVMClient(HOST, dmrid=dmrid, repeater_id=repeater_id, password=password, autolink=False)
+def hotspot(dmrid=ALICE, repeater_id=None, password="secret", **kw):
+    c = MMDVMClient(HOST, dmrid=dmrid, repeater_id=repeater_id, password=password, autolink=False, **kw)
     c.connect()
     c.start_capture()
     try:
@@ -747,6 +753,172 @@ def test_call_example_echo():
         log.seek(0)
         out = log.read()
     assert "Traceback" not in out and "error" not in out, out
+
+
+# ------------------------------------------------------------------ on a module
+
+@contextlib.contextmanager
+def on_module(*clients):
+    """linked, and hearing"""
+    try:
+        for c in clients:
+            c.connect()
+            c.start_capture()
+        yield
+    finally:
+        for c in clients:
+            c.disconnect()
+
+
+def free(s, module, timeout=9.0):
+    """nobody talks there any more; the seconds until then"""
+    t0 = time.monotonic()
+    assert s.wait("module_free", timeout, module=module, free=True), s.messages
+    return time.monotonic() - t0
+
+
+@ambe
+def test_announce(network):
+    """All modes hear it, a linked network only with Links; never over a station and 5 s after it."""
+    dstar = DExtraClient(HOST, callsign="DL1CCC", module="A")
+    m17 = M17Client(HOST, callsign="DL1GGG", module="A")
+    fm = SvxClient(HOST, callsign="DL1BBB", tg=9001)
+    pcm = speech(3)
+    with hotspot(BOB, send_options="TS2=9001") as dmr, on_module(dstar, m17, fm), \
+            service("rundspruch") as s, service("studio") as studio:
+        assert {(m["module"], m["free"]) for m in (s.wait("module_free") for _ in range(3))} == {("A", True), ("B", True), ("E", True)}
+        network.start_capture()
+        m = s.announce("A", pcm, ref=5)
+        assert m == {"type": "announce_state", "ref": 5, "module": "A", "state": "up", "call": m["call"]}
+        assert s.wait("module_free") == {"type": "module_free", "module": "A", "free": False}
+        assert s.wait("announce_state") == {"type": "announce_state", "call": m["call"], "module": "A", "state": "ended"}
+        for c in (dmr, dstar, m17, fm):
+            got = heard(c)
+            q = audio.quality(pcm, got.pcm(0))
+            assert q["coverage"] > 0.9 and q["env_corr"] > 0.8, (c.name, q)
+            assert "DL1PPP" in str(got.streams[0].src) or 1234016 in (got.streams[0].src, got.streams[0].meta.get("src_id")), (c.name, got.summary())
+        assert not network.stop_capture().streams
+        free(s, "A")
+
+        # a station first
+        t = background(m17.send_pcm, speech(2))
+        assert s.wait("module_free", module="A", free=False)
+        assert s.announce("A") == {"type": "announce_state", "ref": 1, "module": "A", "state": "busy"}
+        t.join()
+        time.sleep(1.5)
+        assert s.announce("A")["state"] == "busy"
+        assert free(s, "A") > 2.5
+        for c in (dmr, dstar, m17, fm):
+            c.stop_capture()
+            c.start_capture()
+
+        # Links = true; the program does not get its own, but that of the other one
+        assert [studio.wait("module_start") for _ in range(2)][0]["from"]["callsign"] == "DL1PPP"
+        studio.wait("module_end"), studio.wait("module_end")
+        network.start_capture()
+        assert studio.announce("A", tone(2))["state"] == "up"
+        got = heard(network).streams[0]
+        assert got.meta["src_id"] == 1234015, got.meta
+        heard(m17)
+        assert not studio.wait("module_start", 0.5)
+
+
+def test_announce_ends():
+    """MaxTx, the operator, and what is refused."""
+    m17 = M17Client(HOST, callsign="DL1GGG", module="B")
+    with on_module(m17), service("rundspruch") as s, service("status") as text:
+        for module in ("T", "", "AB"):
+            assert s.announce(module) is None
+            assert s.wait("error", ref=1)["reason"] == "module: one of this service's Modules"
+        text.send({"type": "announce_start", "ref": 1, "module": "A"})
+        assert text.wait("error", ref=1)["reason"] == "not allowed (Allow = announce)"
+
+        m = s.announce("E", tone(3))        # MaxTxE = 2
+        assert s.wait("announce_state")["reason"] == "maxtx" and m["state"] == "up"
+
+        t = background(s.announce, "B", tone(3), ref=2)
+        time.sleep(1.5)
+        assert Admin(HOST).cmd("service_stop", name="rundspruch")["status"] == "ok"
+        assert s.wait("announce_state", state="ended")["reason"] == "operator"
+        t.join()
+        got = heard(m17).streams[0]
+        assert got.t_end - got.t_start < 2.5
+        assert connected()["rundspruch"]
+        assert Admin(HOST).cmd("service_stop", name="gate")["status"] == "error"
+        assert "name" in Admin(HOST).cmd("service_stop")["message"]
+
+
+@ambe
+def test_listen():
+    """The transmissions of its modules, who talks and their audio; nothing else."""
+    dstar = DExtraClient(HOST, callsign="DL1CCC", module="A")
+    m17 = M17Client(HOST, callsign="DL1GGG", module="A")
+    other = M17Client(HOST, callsign="DL1HHH", module="B")
+    hidden = M17Client(HOST, callsign="N0CALL", module="E")
+    pcm = speech(2)
+    with hotspot(ALICE, send_options="TS2=9001") as dmr, on_module(dstar, m17, other, hidden), \
+            service("studio") as s, service("rundspruch") as deaf, service("echo") as echo:
+        node = [n for n in ws_snapshot()["links"] if n["callsign"].strip().startswith("DL1OOO")]
+        assert len(node) == 1 and node[0]["modules"] == "AE" and "ip" not in node[0], node
+        beside = background(other.send_pcm, pcm)
+        for c, call, mode in ((dmr, "DL1AAA", "MMDVM"), (dstar, "DL1CCC", "DExtra"), (m17, "DL1GGG", "M17")):
+            c.send_pcm(pcm)
+            m = s.wait("module_start")
+            assert m == {"type": "module_start", "module": "A", "stream": m["stream"], "from": m["from"]}
+            assert m["from"]["callsign"] == call and m["from"]["mode"] == mode, m
+            assert s.wait("module_end") == {"type": "module_end", "module": "A", "stream": m["stream"]}
+            q = audio.quality(pcm, s.pcm(m["stream"]))
+            assert q["coverage"] > 0.9 and q["env_corr"] > 0.8, (mode, q)
+            time.sleep(2.0)
+        beside.join()
+        n = len(s.audio)
+        radio_call(dmr, 4713, speech(0.5))
+        assert echo.wait("call_start")
+        time.sleep(0.5)
+        assert len(s.audio) == n
+        hidden.send_pcm(tone(0.5))
+        m = s.wait("module_start")
+        assert m == {"type": "module_start", "module": "E", "stream": m["stream"]}
+        assert s.wait("module_end")
+        assert not [x for _, x in s.messages if x["type"] != "module_free"]
+        assert not deaf.audio and not deaf.wait("module_start", 0.1)
+    assert wait_for(lambda: not [n for n in ws_snapshot()["links"] if n["callsign"].strip().startswith("DL1OOO")])
+
+
+def test_announce_example_bulletin():
+    """docs/examples/bulletin.py asks, plays the file in pieces, and lets a station in between."""
+    pcm = speech(4)
+    audio.save_wav("/tmp/bulletin.wav", pcm)
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", "/tmp/bulletin.wav", "/tmp/bulletin.mp3"], check=True)
+    log = open("/tmp/bulletin.log", "w+")
+    m17 = M17Client(HOST, callsign="DL1GGG", module="B")
+    station = M17Client(HOST, callsign="DL1HHH", module="B")
+    with hotspot() as h, on_module(m17, station):
+        program = subprocess.Popen(
+            [sys.executable, "/examples/bulletin.py", f"ws://{HOST}:10102/service", "rundspruch", "--file", "file:///tmp/bulletin.mp3",
+             "--module", "B", "--piece", "3", "--ask", str(ALICE), "--state", "/tmp/bulletin.last", "--now"],
+            env={**os.environ, "URFD_TOKEN": TOKENS["rundspruch"]}, stdout=log, stderr=log)
+        try:
+            radio = Radio(h, 4716)
+            assert "START or STOP?" in radio.wait()["text"]
+            time.sleep(1)
+            assert not m17.streams
+            radio.write("start")
+            assert wait_for(lambda: len(m17.streams) == 1 and m17.streams[0].ended, 15)
+            station.send_pcm(speech(1))
+            assert program.wait(30) == 0
+            time.sleep(1.0)
+            got = m17.stop_capture()
+        finally:
+            program.kill()
+            program.wait(5)
+            log.seek(0)
+            out = log.read()
+    assert [x.src.split()[0] for x in got.streams] == ["DL1PPP", "DL1HHH", "DL1PPP"], (got.summary(), out)
+    first, talk, second = got.streams
+    assert second.t_start - talk.t_end > 4.5
+    assert abs(len(first.frames) + len(second.frames) - len(pcm) / 160) < 25, got.summary()
+    assert "Traceback" not in out and "error" not in out and "bulletin: done" in out, out
 
 
 @contextlib.contextmanager

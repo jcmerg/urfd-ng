@@ -129,7 +129,7 @@ std::shared_ptr<const SService> CServiceHub::Find(const std::string &name) const
 		return nullptr;
 	std::lock_guard<std::mutex> lock(m_Mutex);
 	for (const auto &[id, service] : m_Services)
-		if (service->name == name)
+		if (service->name == name && (service->text || service->voice))	// else it is only what the dashboard shows
 			return service;
 	return nullptr;
 }

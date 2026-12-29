@@ -546,7 +546,7 @@ void CM17Protocol::HandleQueue(void)
 			// m_StreamsCache[module] will be created if it doesn't exist
 			m_StreamsCache[module].m_dvHeader = CDvHeaderPacket((const CDvHeaderPacket &)*packet.get());
 			m_StreamsCache[module].m_iSeqCounter = 0;
-			m_StreamsCache[module].m_bFromPeer = IsPeerMastering(module);
+			m_StreamsCache[module].m_bNotForPeers = packet->IsForStations() || IsPeerMastering(module);
 		}
 		else if (packet->IsDvFrame())
 		{
@@ -567,7 +567,7 @@ void CM17Protocol::HandleQueue(void)
 					// an interlinked reflector gets streams from here, but none from another one (as mrefd)
 					if ( std::static_pointer_cast<CM17Client>(client)->IsReflector() )
 					{
-						if ( !client->IsAMaster() && (client->GetReflectorModule() == module) && !m_StreamsCache[module].m_bFromPeer )
+						if ( !client->IsAMaster() && (client->GetReflectorModule() == module) && !m_StreamsCache[module].m_bNotForPeers )
 							peers.emplace_back(PeerPacket(frame, *client, module), client->GetIp());
 					}
 					// is this client busy ?

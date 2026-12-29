@@ -42,7 +42,8 @@ class Service:
         self.ws = None
         self.ref = 0            # counts what we send, a result names it
         self.welcome = {}       # what urfd says at the login: numbers, allow, ...
-        self.playing = {}       # call: [audio, bytes of it sent, time it began]
+        self.playing = {}       # call: [audio, bytes of it sent, time it began, message at its end]
+        self.announcing = {}    # ref: audio of an announcement that has no answer yet
 
     # ---- for your own service
 
@@ -84,6 +85,29 @@ class Service:
     def on_call_end(self, message):
         """message["call"] is over: message["reason"] is "timeout" (20 s without talk), "hangup",
         "rejected" or "gone" (the station's hotspot or client)."""
+
+    def on_module_free(self, message):
+        """Allow = announce: may an announcement begin on message["module"]? message["free"] is False
+        while somebody talks and for 5 s after it. Comes after the login and with each change."""
+
+    def on_announce_state(self, message):
+        """What became of announce(): message["state"] is "up" (message["call"] is its number), "busy"
+        (not now, wait for on_module_free) or "ended". That one has a reason when it was not the end
+        of the audio: "maxtx" (longer than the module allows), "operator" (stopped there), "no
+        audio" or "cut"."""
+
+    def on_module_start(self, message):
+        """Allow = listen: somebody talks on message["module"]. message["stream"] is the number of the
+        transmission, on_audio gets it with that. message["from"] is the station: callsign and mode;
+        it is missing where the reflector does not show who talks."""
+
+    def on_module_end(self, message):
+        """message["stream"] on message["module"] is over."""
+
+    def on_error(self, message):
+        """urfd did not take what we sent: message["reason"], with the ref or the call it is about."""
+        about = f"on call {message['call']}" if "call" in message else f"on {message.get('ref')}"
+        print(f"error {about}: {message['reason']}", flush=True)
 
     def on_access(self, message):
         """Allow = access: may message["from"] do message["ask"] ("listen" or "talk") on
@@ -128,7 +152,20 @@ class Service:
         """Talks: pcm (bytes, as in on_audio) goes out in real time while other messages come in."""
         pcm += bytes(-len(pcm) % FRAME)
         self.ws.send(json.dumps({"type": "talk_start", "call": call}))
-        self.playing[call] = [pcm, 0, time.monotonic()]
+        self.playing[call] = [pcm, 0, time.monotonic(), "talk_end"]
+
+    def announce(self, module, pcm):
+        """Transmits pcm (as in play) on a module of ours, once urfd says "up". Gives the ref for
+        on_announce_state."""
+        self.ref += 1
+        self.announcing[self.ref] = pcm + bytes(-len(pcm) % FRAME)
+        self.ws.send(json.dumps({"type": "announce_start", "ref": self.ref, "module": module}))
+        return self.ref
+
+    def end_announcement(self, call):
+        """Ends it before its audio does; what urfd already has, up to a second, is still heard."""
+        self.playing.pop(call, None)
+        self.ws.send(json.dumps({"type": "announce_end", "call": call}))
 
     def hangup(self, call):
         """Ends the call at once, also what is still to be heard."""
@@ -159,7 +196,7 @@ class Service:
         """For ever: a lost connection comes back after some seconds."""
         while True:
             try:
-                self.welcome, self.playing = {}, {}
+                self.welcome, self.playing, self.announcing = {}, {}, {}
                 with connect(self.url) as self.ws:
                     self.ws.send(json.dumps({"type": "hello", "version": 1, "service": self.name, "token": self.token}))
                     ticked = time.monotonic()
@@ -181,14 +218,14 @@ class Service:
 
     def _play(self):
         for call, playing in list(self.playing.items()):
-            pcm, sent, began = playing
+            pcm, sent, began, end = playing
             while sent < len(pcm) and sent / FRAME * 0.02 < time.monotonic() - began + AHEAD:
                 self.ws.send(struct.pack("<I", call) + pcm[sent:sent + FRAME])
                 sent += FRAME
             playing[1] = sent
             if sent >= len(pcm):
                 del self.playing[call]
-                self.ws.send(json.dumps({"type": "talk_end", "call": call}))
+                self.ws.send(json.dumps({"type": end, "call": call}))
                 self.on_played(call)
 
     def _message(self, data):
@@ -217,17 +254,28 @@ class Service:
         elif kind == "call_end":
             self.playing.pop(message["call"], None)
             self.on_call_end(message)
+        elif kind == "module_free":
+            self.on_module_free(message)
+        elif kind == "announce_state":
+            pcm = self.announcing.pop(message.get("ref"), None)
+            if message["state"] == "up":
+                self.playing[message["call"]] = [pcm, 0, time.monotonic(), "announce_end"]
+            elif message["state"] == "ended":
+                self.playing.pop(message["call"], None)
+            self.on_announce_state(message)
+        elif kind == "module_start":
+            self.on_module_start(message)
+        elif kind == "module_end":
+            self.on_module_end(message)
         elif kind == "access":
             self.on_access(message)
         elif kind == "credential":
             self.on_credential(message)
         elif kind == "error":
-            if "call" in message:       # of what we say there, which is over
-                if message["reason"] != "too fast":
-                    self.playing.pop(message["call"], None)
-                print(f"error on call {message['call']}: {message['reason']}", flush=True)
-            else:
-                print(f"error on {message.get('ref')}: {message['reason']}", flush=True)
+            if "call" in message and message["reason"] != "too fast":    # what we say there is over
+                self.playing.pop(message["call"], None)
+            self.announcing.pop(message.get("ref"), None)
+            self.on_error(message)
         # anything else is of a newer urfd
 
 

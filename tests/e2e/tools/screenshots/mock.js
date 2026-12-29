@@ -152,6 +152,9 @@ const admin = {
     { module: 'F', connected: true, streaming: false, codec_in: 0, total_packets: 40210, mismatch_count: 0, rt_count: 0 },
     { module: 'M', connected: true, streaming: false, codec_in: 0, total_packets: 9120, mismatch_count: 0, rt_count: 0 },
     { module: 'Z', connected: true, streaming: false, codec_in: 0, total_packets: 3301, mismatch_count: 0, rt_count: 0 } ] },
+  services_status: { status: 'ok', services: [
+    { name: 'bulletin', connected: true, allow: ['announce'] }, { name: 'status', connected: false, allow: ['text'] }] },
+  service_stop: { status: 'ok', message: 'what service bulletin sends has ended' },
   credentials_status: { status: 'ok', backend: 'ini' },
   log: { status: 'ok', lines: [
     'Nov 11 10:02:11 urfd: New client N3CALL at *.*.97.12 added with protocol MMDVM on module D',

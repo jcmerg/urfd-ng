@@ -84,6 +84,7 @@ private:
 	nlohmann::json CmdSvxsUserRemove(const nlohmann::json &cmd);
 	nlohmann::json CmdSvxsUserList(void);
 	nlohmann::json CmdSvxsPeerList(void);
+	nlohmann::json CmdServiceStop(const nlohmann::json &cmd);
 	nlohmann::json CmdCredentialsFlush(const nlohmann::json &cmd);
 	nlohmann::json CmdCredentialsStatus(void);
 	nlohmann::json CmdAccessStatus(void);

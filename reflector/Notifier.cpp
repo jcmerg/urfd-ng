@@ -110,7 +110,8 @@ nlohmann::json NodeJson(const CClient &client)
 			j["ts2"] = dmr->GetSlotModules(2);
 		AddDynamicSlots(j, *dmr);
 	}
-	AddIP(j, client.GetIp(), g_Keys.dashboard.linksip);
+	if (EProtocol::service != client.GetProtocol())	// that one has none
+		AddIP(j, client.GetIp(), g_Keys.dashboard.linksip);
 	return j;
 }
 

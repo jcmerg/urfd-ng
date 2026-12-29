@@ -30,6 +30,7 @@ inline std::map<std::string, EProtocol> &ProtocolNameTable(void)
 		{"P25", EProtocol::p25}, {"USRP", EProtocol::usrp},
 		{"URF", EProtocol::urf}, {"XLXPeer", EProtocol::xlxpeer},
 		{"G3", EProtocol::g3}, {"OpenBridge", EProtocol::openbridge},
+		{"Service", EProtocol::service},
 	};
 	return names;
 }

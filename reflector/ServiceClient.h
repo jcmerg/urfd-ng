@@ -1,9 +1,11 @@
 #pragma once
 
 // ServiceClient -- a program of the operator that is connected (ServiceProtocol.h), as the client
-// of the private calls and messages to and from its numbers
+// of the private calls and messages to and from its numbers, and of the modules it sends on and
+// listens to
 //
-// It is on no module, and no node for the dashboard. One object for each login.
+// One that listens is linked to all of its modules and the dashboard shows it as any node, the
+// others are on no module and no node. One object for each login.
 //
 // Copyright (C) 2026
 // Licensed under the GNU General Public License v3 or later
@@ -24,6 +26,8 @@ public:
 	EProtocol GetProtocol(void) const override       { return EProtocol::service; }
 	const char *GetProtocolName(void) const override { return m_Label.c_str(); }
 	bool IsAlive(void) const override                { return true; }
+	bool IsNode(void) const override                 { return m_Service.listen; }
+	bool IsLinkedTo(char mod) const override         { return m_Service.listen && std::string::npos != m_Service.modules.find(mod); }
 
 	const SService &GetService(void) const           { return m_Service; }	// as it was at the login
 	uint32_t GetLogin(void) const                    { return m_Login; }	// for g_Services.Send

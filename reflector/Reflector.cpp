@@ -882,7 +882,7 @@ static ECodecType SourceCodec(EProtocol p, ECodecType packetCodec, const CProtoc
 		return ECodecType::p25;
 	case EProtocol::m17:
 		return ECodecType::c2_1600 == packetCodec ? ECodecType::c2_1600 : ECodecType::c2_3200;
-	case EProtocol::usrp:
+	case EProtocol::usrp: case EProtocol::service:
 		return ECodecType::usrp;
 	case EProtocol::svx: case EProtocol::svxreflector:
 		return ECodecType::svx;
@@ -910,7 +910,7 @@ static bool CarriesCodec(const CProtocol &proto, ECodecType c)
 		return ECodecType::p25 == c;
 	case EProtocol::m17:
 		return ECodecType::c2_1600 == c || ECodecType::c2_3200 == c;
-	case EProtocol::usrp: case EProtocol::svx: case EProtocol::svxreflector:
+	case EProtocol::usrp: case EProtocol::svx: case EProtocol::svxreflector: case EProtocol::service:
 		return ECodecType::usrp == c || ECodecType::svx == c;	// PCM both
 	default:
 		return true;	// interlinks take every stream
@@ -938,6 +938,21 @@ static bool TcdCodesFor(const CProtocol &proto, const CPacketStream &stream)
 	}
 }
 
+// the protocols that carry a module on to other networks and reflectors. DCS and M17 have
+// interlinks beside their stations (CPacket::IsForStations)
+static bool IsLinkProtocol(EProtocol p)
+{
+	switch (p)
+	{
+	case EProtocol::mmdvmclient: case EProtocol::openbridge: case EProtocol::svxreflector:
+	case EProtocol::dcsclient: case EProtocol::dextraclient: case EProtocol::dplusclient: case EProtocol::ysfclient:
+	case EProtocol::urf: case EProtocol::xlxpeer:
+		return true;
+	default:
+		return false;
+	}
+}
+
 void CReflector::RouterThread(const char ThisModule)
 {
 	SetThreadName(std::string("urfd-router-") + char(std::tolower((unsigned char)ThisModule)));
@@ -948,6 +963,7 @@ void CReflector::RouterThread(const char ThisModule)
 		return;
 	}
 	const auto streamIn = pitem->second;
+	auto *services = static_cast<CServiceProtocol *>(m_Protocols.FindByType(EProtocol::service));
 	while (keep_running)
 	{
 		// wait until something shows up, nullptr when shutting down
@@ -962,6 +978,7 @@ void CReflector::RouterThread(const char ThisModule)
 		// Refresh dynamic TG timers on all protocols when a new transmission starts
 		if (packet->IsDvHeader())
 		{
+			services->ModuleTalks(ThisModule, true);
 			m_Protocols.Lock();
 			for (auto *cli : m_Protocols.MmdvmClients())
 				cli->GetTGMap().RefreshActivityByModule(ThisModule);
@@ -987,6 +1004,8 @@ void CReflector::RouterThread(const char ThisModule)
 			srcProto = ownerClient->GetProtocol();
 			srcInstance = ownerClient->GetOwnerProtocol();
 		}
+		// what a service sends, without Links: the reflector's own stations only
+		const bool forStations = EProtocol::service == srcProto && !static_cast<const CServiceClient &>(*ownerClient).GetService().links;
 
 		// iterate on all protocols
 		m_Protocols.Lock();
@@ -999,8 +1018,10 @@ void CReflector::RouterThread(const char ThisModule)
 		{
 			// bidirectional block: skip if target blocks source or vice versa
 			EProtocol dstProto = (*it)->GetProtocolType();
-			if (EProtocol::service == dstProto)
-				continue;	// it is on no module
+			if (EProtocol::service == dstProto && !services->Listens(ThisModule))
+				continue;
+			if (forStations && IsLinkProtocol(dstProto))
+				continue;
 			if ((*it)->IsSourceBlocked(srcProto))
 			{
 				if (packet->IsDvHeader() && srcProto != dstProto)
@@ -1051,6 +1072,8 @@ void CReflector::RouterThread(const char ThisModule)
 				continue;
 
 			auto copy = packet->Copy();
+			if (forStations)
+				copy->SetForStations();
 
 			// if packet is header, update RPT2 according to protocol
 			if ( copy->IsDvHeader() )
@@ -1081,7 +1104,10 @@ void CReflector::RouterThread(const char ThisModule)
 
 		// the last packet is out: the stream can close (CProtocol::CheckStreamsTimeout)
 		if (packet->IsDvFrame() && packet->IsLastPacket())
+		{
 			streamIn->SetLastRouted(packet->GetStreamId());
+			services->ModuleTalks(ThisModule, false);
+		}
 
 		// echo: buffer packets for echo module (skip echo playback packets)
 		if (ThisModule == m_EchoModule && !echoPlayback)

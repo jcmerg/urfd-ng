@@ -164,6 +164,7 @@ bool CGateKeeper::MayTransmit(const CCallsign &callsign, const CIp &ip, const EP
 	case EProtocol::usrp:
 	case EProtocol::g3:
 	case EProtocol::svx:
+	case EProtocol::service:
 		// first check is IP & callsigned listed OK
 		ok = IsNodeListedOk(base);
 		// if not a node, check if it's a DCS peer

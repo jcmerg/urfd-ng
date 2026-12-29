@@ -80,11 +80,24 @@ class ServiceClient:
     def talk(self, call, pcm, ahead=1.0):
         """A whole transmission in real time, up to `ahead` seconds early."""
         self.send({"type": "talk_start", "call": call})
+        self._audio(call, pcm, ahead)
+        self.send({"type": "talk_end", "call": call})
+
+    def _audio(self, call, pcm, ahead):
         t0 = time.monotonic()
         for n in range(len(pcm) // 160):
             time.sleep(max(0.0, t0 + n * 0.02 - ahead - time.monotonic()))
             self.send_audio(call, pcm[n * 160:(n + 1) * 160])
-        self.send({"type": "talk_end", "call": call})
+
+    def announce(self, module, pcm=None, ref=1, end=True, timeout=5.0):
+        """announce_start, and when it is up all of pcm in real time; the answer."""
+        self.send({"type": "announce_start", "ref": ref, "module": module})
+        m = self.wait("announce_state", timeout, ref=ref)
+        if m and m["state"] == "up" and pcm is not None:
+            self._audio(m["call"], pcm, 1.0)
+            if end:
+                self.send({"type": "announce_end", "call": m["call"]})
+        return m
 
     def pcm(self, call):
         """All audio of the call so far."""

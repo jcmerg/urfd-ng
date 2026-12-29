@@ -80,6 +80,7 @@ function showAdmin() {
     refreshSvxsUserList();
     refreshMmdvmUserList();
     refreshAccessLists();
+    refreshServices();
     refreshTCStats();
     refreshCredentials();
     refreshLog();
@@ -95,6 +96,7 @@ function showAdmin() {
         refreshMmdvmPeerList();
         refreshSvxsPeerList();
         refreshPluginSections();
+        refreshServices();
         refreshTCStats();
         refreshCredentials();
         refreshLog();
@@ -895,6 +897,27 @@ function doCredentialsFlush() {
     });
 }
 
+// the operator's programs ([Service.<name>]); the section is there with one at least
+function refreshServices() {
+    adminPost('services_status', {}, function (resp) {
+        var list = resp.status === 'ok' ? resp.services : [];
+        display('sec-services', list.length > 0);
+        syncIndex();
+        var body = tbody('services-table-body');
+        list.forEach(function (s) {
+            var talks = s.connected && s.allow.some(function (a) { return a === 'voice' || a === 'announce'; });
+            append(body, '<tr><td>' + esc(s.name) + '</td><td>' +
+                (s.connected ? '<span class="state-ok">connected</span>' : '<span class="muted">not connected</span>') +
+                '</td><td>' + esc(s.allow.join(', ')) + '</td><td class="act">' +
+                (talks ? '<button class="btn small danger" data-name="' + esc(s.name) + '" onclick="URFAdmin.doServiceStop(this.dataset.name)">Stop</button>' : '') + '</td></tr>');
+        });
+    });
+}
+
+function doServiceStop(name) {
+    adminPost('service_stop', { name: name }, function (resp) { showAlert(resp, 'services-alerts'); });
+}
+
 // the index marks the section in view: the last one whose top has passed a quarter of the window
 function markIndex() {
     var links = Array.prototype.filter.call(document.querySelectorAll('.admin-index a[href^="#"]'), function (a) { return a.style.display !== 'none'; });
@@ -960,6 +983,7 @@ var MARKUP = '' +
 '            <a href="#mmdvm-peers-section">MMDVM nodes</a>' +
 '            <a href="#sec-access">Access lists</a>' +
 '            <a href="#sec-cred">Credentials</a>' +
+'            <a href="#sec-services">Services</a>' +
 '            <a href="#sec-tc">Transcoder</a>' +
 '            <a href="#sec-ctl">Protocol controls</a>' +
 '            <a href="#sec-maint">Maintenance</a>' +
@@ -1065,6 +1089,13 @@ var MARKUP = '' +
 '                <div class="scroll"><table class="t narrow"><tbody id="cred-table-body"><tr class="empty"><td colspan="2">Loading</td></tr></tbody></table></div>' +
 '                <div style="margin-top:0.75rem"><button class="btn" id="btn-cred-flush" onclick="URFAdmin.doCredentialsFlush()" style="display:none;">Flush cache</button></div>' +
 '            </section>' +
+'            <section class="admin-sec" id="sec-services" style="display:none;">' +
+'                <header><h2>Services</h2><button class="btn small quiet" onclick="URFAdmin.refreshServices()">Refresh</button></header>' +
+'                <div id="services-alerts"></div>' +
+'                <p class="hint">Your own programs ([Service.&lt;name&gt;] in urfd.ini). Stop ends the announcement and the calls of one, it stays connected.</p>' +
+'                <div class="scroll"><table class="t narrow"><thead><tr><th>Name</th><th>Connection</th><th>Allow</th><th></th></tr></thead>' +
+'                    <tbody id="services-table-body"></tbody></table></div>' +
+'            </section>' +
 '            <section class="admin-sec" id="sec-tc">' +
 '                <header><h2>Transcoder</h2><button class="btn small quiet" onclick="URFAdmin.refreshTCStats()">Refresh</button></header>' +
 '                <div class="scroll"><table class="t"><thead><tr><th>Module</th><th>Connection</th><th>Stream</th><th>Codec</th><th>Packets</th><th>Mismatches</th><th>Round trip min / avg / max</th></tr></thead>' +
@@ -1112,7 +1143,7 @@ window.URFAdmin = {
     removeTG: removeTG, doKerchunk: doKerchunk, doReconnect: doReconnect, removeDstarMap: removeDstarMap,
     removeYsfMap: removeYsfMap, removeSvxsUser: removeSvxsUser, removeMmdvmUser: removeMmdvmUser,
     doToggleBlock: doToggleBlock, doBlockReset: doBlockReset, doClearUsers: doClearUsers, doLogout: doLogout,
-    doCredentialsFlush: doCredentialsFlush, refreshTGList: refreshTGList, refreshDcsMapList: refreshDcsMapList,
+    doServiceStop: doServiceStop, refreshServices: refreshServices, doCredentialsFlush: doCredentialsFlush, refreshTGList: refreshTGList, refreshDcsMapList: refreshDcsMapList,
     refreshYsfMapList: refreshYsfMapList, refreshSvxsUserList: refreshSvxsUserList, refreshSvxsPeerList: refreshSvxsPeerList,
     refreshMmdvmUserList: refreshMmdvmUserList, refreshMmdvmPeerList: refreshMmdvmPeerList, refreshCredentials: refreshCredentials,
     refreshTCStats: refreshTCStats, refreshLog: refreshLog, setLogFilter: setLogFilter, refreshAccessLists: refreshAccessLists, removeAccess: removeAccess

@@ -44,7 +44,7 @@ public:
 
 	CDvHeaderPacket m_dvHeader;
 	uint32_t        m_iSeqCounter;
-	bool            m_bFromPeer = false;   // from an interlinked mrefd, not sent to other ones
+	bool            m_bNotForPeers = false; // from an interlinked mrefd, or not for other reflectors
 };
 
 class CM17Protocol : public CProtocol
