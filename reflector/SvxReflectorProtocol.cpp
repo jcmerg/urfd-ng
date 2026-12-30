@@ -292,6 +292,7 @@ void CSvxReflectorProtocol::Disconnect(void)
 		Send(flushBuf, m_ServerIp);
 	}
 	CloseInStream();
+	m_TalkerTG = 0;
 	m_OutStreamTG.clear();
 	TcpDisconnect();
 	m_ReconnectTimer.start();
@@ -432,6 +433,7 @@ void CSvxReflectorProtocol::OnServerInfo(const std::vector<uint8_t> &payload)
 	}
 	m_UdpHeartbeatTimer.start();
 	m_UdpLastReceiveTimer.start();
+	m_UdpHeard = false;
 
 	// Reset reconnect backoff
 	m_ReconnectBackoff = SVX_RECONNECT_PERIOD;
@@ -680,6 +682,7 @@ void CSvxReflectorProtocol::Task(void)
 					if (m_State == EState::connected && from == m_ServerIp)
 					{
 						m_UdpLastReceiveTimer.start();
+						m_UdpHeard = true;
 						OnUdpPacket(buffer);
 					}
 				}
@@ -717,7 +720,7 @@ void CSvxReflectorProtocol::Task(void)
 			// Check UDP timeout
 			if (m_UdpLastReceiveTimer.time() > SVX_UDP_KEEPALIVE_TIMEOUT)
 			{
-				std::cerr << "SvxReflector: UDP heartbeat timeout" << std::endl;
+				std::cerr << "SvxReflector: UDP heartbeat timeout" << (m_UdpHeard ? "" : ", no UDP packet from the reflector since the login") << std::endl;
 				Disconnect();
 				break;
 			}
@@ -924,6 +927,8 @@ void CSvxReflectorProtocol::OnTalkerStart(const std::vector<uint8_t> &payload)
 	m_InStream.tg = tg;
 	m_InStream.module = module;
 	m_InStream.talkerCallsign = talkerCs;
+	m_TalkerTG = tg;
+	m_TalkerCallsign = talkerCs;
 
 	std::cout << "SvxReflector: talker start on TG" << tg << " -> Module " << module << " by " << talkerCs << std::endl;
 
@@ -933,11 +938,13 @@ void CSvxReflectorProtocol::OnTalkerStart(const std::vector<uint8_t> &payload)
 
 void CSvxReflectorProtocol::OnTalkerStop(const std::vector<uint8_t> &payload)
 {
-	// informational: the stream ends with the UDP flush, or a short silence when
-	// the flush got lost
+	// the stream ends with the UDP flush, or a short silence when the flush got
+	// lost; until this stop, audio after a silence is still the same talker's
 	size_t pos = 2;
 	uint32_t tg = SvxUnpack32(payload, pos);
 	std::cout << "SvxReflector: talker stop on TG" << tg << std::endl;
+	if (tg == m_TalkerTG)
+		m_TalkerTG = 0;
 }
 
 void CSvxReflectorProtocol::OnUdpPacket(const CBuffer &buffer)
@@ -997,6 +1004,9 @@ void CSvxReflectorProtocol::OnUdpAudio(const CBuffer &buffer)
 			CloseInStream();
 		m_InStream.tg = m_SelectedTG;
 		m_InStream.module = module;
+		// the talker's stream closed in a pause, and the talk goes on
+		if (m_TalkerTG == m_SelectedTG)
+			m_InStream.talkerCallsign = m_TalkerCallsign;
 	}
 
 	std::vector<SvxPcmFrame> frames;
@@ -1050,7 +1060,7 @@ bool CSvxReflectorProtocol::EnsureInStream(void)
 	m_InStream.streamId = FreeStreamId([this] { return uint16_t(0x5C00 | m_StreamCounter++); });
 
 	// Use talker callsign if available, otherwise reflector callsign
-	std::string userCs = m_InStream.talkerCallsign.empty() ? m_Callsign : m_InStream.talkerCallsign;
+	std::string userCs = m_InStream.talkerCallsign.empty() ? SvxExtractCallsign(m_Callsign) : m_InStream.talkerCallsign; // "N0CALL-HS" -> "N0CALL"
 	CCallsign my;
 	my.SetCallsign(userCs, true); // true = lookup DMR ID
 	if (my.GetDmrid() == 0)

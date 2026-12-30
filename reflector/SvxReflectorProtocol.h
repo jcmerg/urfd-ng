@@ -133,6 +133,7 @@ protected:
 	CTimer m_TcpLastReceiveTimer;
 	CTimer m_UdpHeartbeatTimer;
 	CTimer m_UdpLastReceiveTimer;
+	bool m_UdpHeard = false;    // a UDP packet of the reflector since the login
 	CTimer m_ReconnectTimer;
 	int m_ReconnectBackoff;
 
@@ -187,6 +188,9 @@ protected:
 		unsigned heldPackets = 0;
 	};
 	SIncomingStream m_InStream;
+	// who talks until the reflector says stop: a pause ends the stream, not the talk
+	uint32_t m_TalkerTG = 0;
+	std::string m_TalkerCallsign;
 	uint8_t m_StreamCounter;
 
 	// outgoing stream state per module, and when it last sent a frame

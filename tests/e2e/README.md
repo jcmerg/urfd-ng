@@ -67,6 +67,7 @@ cd tests/e2e
 | `report` | tcd's stream report in the last heard entries |
 | `obp` | urfd-a's OpenBridge against HBlink3, HBlink4, FreeDMR and a Python peer, with the Python peer also private calls and messages (`tools/obp_run.sh`) |
 | `dcszero` | a DCS reflector that sends only stream id 0 (`tools/dcszero_run.sh`) |
+| `svxpause` | an SvxReflector whose talker pauses mid-talk (`tools/svxpause_run.sh`) |
 | `standby` | a standby tcd taking over from tcd-a (`tools/standby_run.sh`) |
 | `multiref` | one tcd for both reflectors (`tools/multiref_run.sh`) |
 | `tcdcodecs` | P25 and M17 on tcd's built-in vocoders, per tcd-a configuration `op25`, `nop25`, `nobuiltin` (`tools/tcdcodecs_run.sh`) |

@@ -3,7 +3,7 @@
 # cross-protocol matrix and the reflector link tests. Results: out/results/.
 #
 #   ./run_all.sh            all groups, one after the other
-#   ./run_all.sh dmr svx    only these groups (dstar dmr ysfnxdn ysfvw p25m17usrp svx lost ambe ambemany ambe3000 report obp dcszero standby multiref tcdcodecs modaccess access service aprs private matrix matrix6 links links6 ipv6 ipv4only asan)
+#   ./run_all.sh dmr svx    only these groups (dstar dmr ysfnxdn ysfvw p25m17usrp svx lost ambe ambemany ambe3000 report obp dcszero svxpause standby multiref tcdcodecs modaccess access service aprs private matrix matrix6 links links6 ipv6 ipv4only asan)
 #   ./run_all.sh -p ...     the groups at once, each in its stack (output in out/logs/<group>.log, a summary at the end),
 #                           at most E2E_MAX_PARALLEL stacks at a time (default 4, 0: all): each has two tcd
 #                           coding in software and a runner rating with PESQ, more starve each other's timing
@@ -29,6 +29,8 @@
 # restart per phase (tools/obp_run.sh, tools/obp_peers.sh, tests/test_openbridge.py).
 # dcszero: urfd-a's [DCSClient] linked to the runner playing a DCS reflector that sends only stream id 0
 # (tools/dcszero_run.sh, tests/test_dcs_zero_sid.py).
+# svxpause: urfd-a's [SvxReflector] linked to the runner playing an SvxReflector whose talker pauses
+# (tools/svxpause_run.sh, tests/test_svx_pause.py).
 # standby: a second tcd with StandbyModules = A next to tcd-a, tcd-a stopped, back and hung,
 # with and without a password (tools/standby_run.sh, tests/test_standby.py).
 # multiref: one tcd for urfd-a and urfd-b (two Reflector lines), urfd-b stopped, back, hung and
@@ -71,7 +73,7 @@ done
 shift $((OPTIND - 1))
 groups=("$@")
 if [ ${#groups[@]} -eq 0 ]; then
-    groups=(dstar dmr ysfnxdn ysfvw p25m17usrp svx lost ambe ambemany ambe3000 report obp dcszero standby multiref tcdcodecs modaccess access service aprs private ipv6
+    groups=(dstar dmr ysfnxdn ysfvw p25m17usrp svx lost ambe ambemany ambe3000 report obp dcszero svxpause standby multiref tcdcodecs modaccess access service aprs private ipv6
             ${E2E_PLUGIN_GROUPS[@]+"${E2E_PLUGIN_GROUPS[@]}"})
     [ -n "$quick" ] || groups+=(matrix links)
 fi
@@ -157,6 +159,7 @@ run_group() {
                   ./stack.sh exec "$g" python3 tests/links.py || rc=1 ;;
         obp)    tools/obp_run.sh "$g" || rc=1 ;;
         dcszero) tools/dcszero_run.sh "$g" || rc=1 ;;
+        svxpause) tools/svxpause_run.sh "$g" || rc=1 ;;
         standby) tools/standby_run.sh "$g" || rc=1 ;;
         multiref) tools/multiref_run.sh "$g" || rc=1 ;;
         tcdcodecs) tools/tcdcodecs_run.sh "$g" || rc=1 ;;
