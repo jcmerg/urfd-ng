@@ -405,6 +405,65 @@ bool CPrivateCalls::FindListed(uint32_t dmrid, bool whole, SPrivateRoute &route)
 	return best > 0;
 }
 
+// blocked: the source's calls do not go there
+static bool IsBlocked(const CProtocol &target, const CProtocol &source, const CClient &client)
+{
+	return target.IsSourceBlocked(source.GetProtocolType()) || target.IsSourceClientBlocked(client) || source.BlocksTarget(target);
+}
+
+// An ID that a link has in its PrivateIds, whole, is a number of the network: any timeslot of any
+// connection to that network with the ID in its list reaches it. When the one of the route is
+// taken, the first that is free; the one the two had last comes first. None is free: as it was
+void CPrivateCalls::PickFreeSlot(const SStationId &from, const SStationId &to, SPrivateRoute &route) const
+{
+	struct SPlace { std::shared_ptr<CClient> client; uint8_t slot; CProtocol *protocol; };
+	const CProtocol &first = *route.protocol;
+	const CProtocol &source = *ProtocolOf(*route.source);
+	const auto reaches = [&](const CProtocol &p) {
+		return &p == &first || (first.IsSameNetwork(p) && CPrivateIds::kWhole == p.MatchPrivateId(route.to.dmrid) && !IsBlocked(p, source, *route.source));
+	};
+	std::vector<SPlace> places;
+	SPrivateRoute last;
+	if (FindHeard(from, to, last, true) && last.target->IsLink())
+		if (auto *p = ProtocolOf(*last.target); p && reaches(*p))
+			places.push_back({ last.target, last.targetSlot, p });
+	const auto add = [&](CProtocol &p) {
+		uint8_t slot = 0;
+		if (const auto client = p.LinkClient(slot))
+		{
+			places.push_back({ client, slot, &p });
+			if (slot)
+				places.push_back({ client, uint8_t(3 - slot), &p });
+		}
+	};
+	add(*route.protocol);
+	for (auto &p : g_Reflector.GetProtocols())
+		if (&*p != &first && reaches(*p))
+			add(*p);
+	// one with a message between these two is theirs, what comes now stays behind it
+	const auto free = std::find_if(places.begin(), places.end(), [&](const SPlace &p) {
+		return p.protocol->WaitsForSlot(*p.client, p.slot, route.pair) || p.protocol->IsPrivateSlotFree(*p.client, p.slot, route.pair);
+	});
+	if (free == places.end())
+		return;
+	route.target = free->client;
+	route.targetSlot = free->slot;
+	route.protocol = free->protocol;
+}
+
+std::shared_ptr<const SPrivateRoute> CPrivateCalls::MoveToFreeSlot(const SPrivateRoute &old)
+{
+	if (!old.anySlot || !ProtocolOf(*old.source))
+		return nullptr;
+	auto route = std::make_shared<SPrivateRoute>(old);
+	PickFreeSlot(old.from, old.to, *route);
+	if (route->target == old.target && route->targetSlot == old.targetSlot)
+		return nullptr;
+	std::lock_guard<std::mutex> lock(m_Mutex);
+	Reached(*route, route->from, route->to, false, -1);
+	return route;
+}
+
 // on a link to another network: the one it was heard on, else the one with a pattern for it,
 // else the first that is up and takes any. An own caller only, except to say why a call from
 // a link goes nowhere
@@ -582,10 +641,16 @@ std::shared_ptr<SPrivateRoute> CPrivateCalls::FindRoute(SPrivateLog &log, const 
 	if (route->target == source && route->targetSlot == slot)
 		return log.Drop("both on the same client and slot");
 	const CProtocol *src = ProtocolOf(*source);
-	if (!src || route->protocol->IsSourceBlocked(src->GetProtocolType()) || route->protocol->IsSourceClientBlocked(*source) || src->BlocksTarget(*route->protocol))
+	if (!src || IsBlocked(*route->protocol, *src, *source))
 		return log.Drop("blocked between their protocols (BlockProtocols)");
 
 	SetPair(*route);
+	route->anySlot = listed && route->target->IsLink();
+	if (route->anySlot)
+	{
+		PickFreeSlot(from, to, *route);
+		log.target = SideName(*route->target);
+	}
 	return route;
 }
 
@@ -637,7 +702,8 @@ std::shared_ptr<const SPrivateRoute> CPrivateCalls::FindMessageTarget(SPrivateLo
 	route->translate = dmr && (read || Translates(*route));
 	const bool asText = dmr ? route->translate : route->protocol != own;
 	const bool waits = asText && route->protocol->WaitsForSlot(*route->target, route->targetSlot, route->pair);
-	if (route->targetSlot && !waits && !route->protocol->TakePrivateSlot(*route->target, route->targetSlot, kPrivateData, route->pair, false))
+	if (route->targetSlot && !waits && !route->protocol->TakePrivateSlot(*route->target, route->targetSlot, kPrivateData, route->pair, false)
+		&& (dmr || !asText))	// a text from another protocol waits for the timeslot (CDmrPrivateProtocol::RunExchange)
 		return log.Drop("busy");
 	std::lock_guard<std::mutex> lock(m_Mutex);
 	Reached(*route, from, to, false, -1);

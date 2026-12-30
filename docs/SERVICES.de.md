@@ -108,7 +108,7 @@ den ersten 5 Sekunden sagt es, wer es ist:
 ```
 
 ```json
-{"type": "welcome", "version": 1, "urfd": "4.50.11", "numbers": [9990100], "allow": ["text", "voice"]}
+{"type": "welcome", "version": 1, "urfd": "4.50.12", "numbers": [9990100], "allow": ["text", "voice"]}
 ```
 
 Danach schicken beide Seiten Nachrichten, wenn es etwas zu sagen gibt. Jede ist ein JSON-Objekt mit
@@ -194,7 +194,7 @@ Auf jedes `send_text` folgt genau eine Antwort, ein `error` oder ein Ergebnis:
 | `confirmed` | das Funkgerät hat ihn bestätigt |
 | `delivered` | übergeben; M17 und Netze bestätigen nichts |
 | `unconfirmed` | dreimal gesendet, vom Funkgerät nicht bestätigt; mit `reason` |
-| `failed` | nicht gesendet; `reason` sagt, warum, zum Beispiel `not reachable`, `busy`, `the station may not talk (Access)` |
+| `failed` | nicht gesendet; `reason` sagt, warum, zum Beispiel `not reachable`, `busy for 60 s` (so lange wartet ein Text auf einen freien Zeitschlitz), `the station may not talk (Access)` |
 
 Gut zu wissen:
 

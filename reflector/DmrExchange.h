@@ -62,6 +62,8 @@ public:
 	bool IsUnderWay(void) const { return HasText() && !m_Parts.empty(); }
 	// nothing is to be sent before the radio answers or the time for that is over
 	bool IsWaiting(void) const { return (EStep::sent == m_Step || EStep::confirmed == m_Step) && m_Bursts.empty() && m_Response.empty() && !m_TextAck; }
+	// a try of the text is next, nothing is under way
+	bool IsDue(void) const { return EStep::due == m_Step && m_Bursts.empty() && m_Response.empty() && !m_TextAck; }
 	// how it ended, once
 	std::optional<EDmrEnd> TextEnd(DmrClock::time_point now);
 	// the part it is at or ended with, from 1, and how many it has

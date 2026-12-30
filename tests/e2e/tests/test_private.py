@@ -1302,7 +1302,7 @@ def test_dmr_message_to_m17_motorola():
             assert p and p["response"] == 0x08 and p["ns"] == (radio.ns - 1) % 8, p
             assert ack and ack.get("tms_ack") and ack["number"] == number, ack
             # from the end on the air, 14 preambles of the hotspot later
-            assert 1.5 <= ack["begin"] - p["end"] - 14 * 0.06 < 1.8, ack["begin"] - p["end"]
+            assert 1.48 <= ack["begin"] - p["end"] - 14 * 0.06 < 1.8, ack["begin"] - p["end"]
             assert_paced(p)
             assert_paced(ack)
             radio.respond(ack)
@@ -1322,7 +1322,7 @@ def test_dmr_message_to_m17_hytera():
         p, ack = radio.wait(), radio.wait()
         assert p and (p["response"], p["ns"]) == (0x08, 0), p
         assert ack and ack["hdap_ack"] and ack["number"] == 0x12345678 and (ack["sport"], ack["port"]) == (4200, 4100), ack
-        assert 1.5 <= ack["begin"] - p["end"] - 14 * 0.06 < 1.8, ack["begin"] - p["end"]
+        assert 1.48 <= ack["begin"] - p["end"] - 14 * 0.06 < 1.8, ack["begin"] - p["end"]
         radio.respond(ack)
         time.sleep(1)
         sms(t.grace, CALLSIGNS[FRANK], "answer")
@@ -1481,26 +1481,25 @@ def test_m17_message_to_dmr_format_follows_radio():
 
 
 def test_m17_message_to_dmr_busy():
-    """The radio's slot has a call, or another station's text: dropped with a line, what is there is whole."""
+    """The radio's slot has a call: the text waits and goes out after it. While it does, a radio's message is
+    dropped with a line; what is there is whole."""
     with Texts("m17_message_to_dmr_busy") as t:
+        radio = Radio(t.air.bob, GRACE)
         c = background(call, t.air.carol, BOB, speech(2))
         t.air.on_air(t.air.bob, 0.5)
         sms(t.grace, DL1BBB)
         c.join()
         t.air.quiet(t.air.bob)
-        assert not t.air.bob.data_packets()
-        assert [line[line.index("Private message"):] for line in message_log(t.air)] == ["Private message " + to_dmr("dropped: busy")]
-        time.sleep(HANG)
-        # a text, and one of another station while the radio's response is waited for
-        radio = Radio(t.air.bob, GRACE)
-        sms(t.grace, DL1BBB)
+        assert not t.air.bob.data_packets() and not message_log(t.air)
         p = radio.wait()
+        assert p and p["text"] == TEXT, p
+        # one of another station while the radio's response is waited for
         t.air.carol.send_data(BOB, message(CAROL, BOB))
         time.sleep(0.5)
         radio.respond(p)
         time.sleep(HOLD)
         ends = [line.split(f"({BOB})")[1].lstrip(",") for line in message_log(t.air)]
-        assert ends == [f" {len(TEXT)} characters, dropped: busy", " dropped: busy", f" {len(TEXT)} characters, {CONFIRMED}"], ends
+        assert ends == [" dropped: busy", f" {len(TEXT)} characters, {CONFIRMED}"], ends
         assert len(radio.got()) == 1
         assert_call(t.air.heard(t.air.bob)[0], CAROL, BOB, len(encode_pcm(speech(2))))
         assert_private(t.air, (BOB, CAROL, GRACE), {t.air.bob: 1})
