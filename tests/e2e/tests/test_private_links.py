@@ -16,7 +16,7 @@ import audio
 import floors
 from base import last_heard_list
 from clients.dmr import data_response, encode_pcm
-from clients.dmr_master import DmrMaster
+from clients.dmr_master import DmrMaster, SharedMaster
 from clients.dmr_text import Radio, motorola, standard
 from clients.ysf import YSFClient
 from test_private import (ALICE, BOB, CALLSIGNS, CAROL, CONFIRMED, DL1AAA, DL1GGG, DL1HHH, GRACE, HANG, HEIDI, HOLD, HOST,
@@ -860,3 +860,31 @@ def walk(x):
     if isinstance(x, list):
         for v in x:
             yield from walk(v)
+
+
+# ------------------------------------------------------------------ one master for both
+
+@pytest.mark.phase("samemaster")
+def test_link_moved_talkgroup():
+    """Two connections to one master have the same callsign and address: a talkgroup moved from one to the other
+    on the admin page, and back, still opens a stream on its module."""
+    tg, master = 9555, SharedMaster(62041, NINA, 9555)
+    try:
+        assert master.login() == "ok"
+        with Air("link_moved_talkgroup") as air:
+            for n, (client, link) in enumerate((("MMDVMClient.NET1", NET1_ID), ("MMDVMClient.NET2", NET2_ID),
+                                                ("MMDVMClient.NET1", NET1_ID))):
+                r = air.admin.cmd("tg_add", protocol="mmdvmclient", client=client, tg=tg, module="A", ts=1, ttl=300)
+                assert r.get("status") == "ok", r
+                time.sleep(3)       # the connection logs in again
+                master.use(link)
+                air.again()
+                master.send_pcm(speech(2), tg=tg, slot=1)
+                air.quiet(air.alice)
+                r = air.admin.cmd("tg_remove", protocol="mmdvmclient", client=client, tg=tg)
+                assert r.get("status") == "ok", r
+                got = air.heard(air.alice)
+                assert len(got) == 1 and got[0].meta["src_id"] == NINA, (n, client, air.log())
+                time.sleep(3)
+    finally:
+        master.close()

@@ -89,3 +89,33 @@ class DmrMaster(MMDVMClient):
             self.up.set()
         else:
             self.unknown += 1
+
+
+class SharedMaster(DmrMaster):
+    """One master that several connections of urfd log in to: use() picks the one it talks to."""
+
+    def __init__(self, *args, **kw):
+        super().__init__(*args, **kw)
+        self.links = {}     # repeater ID -> address
+
+    def use(self, repeater_id, timeout=30.0):
+        """from here on this connection, once it is logged in"""
+        end = time.monotonic() + timeout
+        while repeater_id not in self.links:
+            assert time.monotonic() < end, f"{repeater_id} is not logged in"
+            time.sleep(0.05)
+        self.addr, self.repeater_id = self.links[repeater_id], repeater_id
+
+    def handle(self, data, addr):
+        if data.startswith(b"RPTPING"):
+            known = addr in self.links.values()
+            self.send((b"MSTPONG" if known else b"MSTNAK") + data[7:11], addr)
+        elif data.startswith(b"DMRD"):
+            if addr == self.addr:
+                super().handle(data, addr)
+        elif data.startswith(b"RPTCL"):
+            self.links = {i: a for i, a in self.links.items() if a != addr}
+        else:
+            super().handle(data, addr)
+            if data.startswith(b"RPTO"):
+                self.links[struct.unpack(">I", data[4:8])[0]] = addr
