@@ -3,7 +3,7 @@
 # collected per phase and part against those of the whole group. Needs the runner image, no stack.
 #   tools/private_parts_check.sh      0 when it is so
 cd "$(dirname "$0")/.."
-phases="voice samenet notcd blocked off standby multiref devices_off devices_on devices_noplugin"
+phases="voice samenet samemaster notcd blocked off standby multiref devices_off devices_on devices_noplugin"
 collect() {   # <phase> <pytest args>
     local ph=$1; shift
     docker run --rm -v "$(pwd):/e2e" -w /e2e -e PYTHONPATH=/e2e/lib -e E2E_PHASE="$ph" \

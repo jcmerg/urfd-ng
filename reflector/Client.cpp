@@ -129,7 +129,9 @@ bool CClient::IsDropped(uint16_t sid)
 
 bool CClient::operator ==(const CClient &client) const
 {
-	return ((client.m_Callsign == m_Callsign) &&
+	// two connections to one DMR master have the same callsign and address
+	return ((client.GetOwnerProtocol() == GetOwnerProtocol()) &&
+			(client.m_Callsign == m_Callsign) &&
 			(client.m_Ip == m_Ip) &&
 			(client.m_ReflectorModule == m_ReflectorModule));
 }
