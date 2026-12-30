@@ -1325,24 +1325,10 @@ void CDmrmmdvmProtocol::UpdateLinkTGs(void)
 	// A TG two links booked on different modules is left out.
 	std::unordered_map<uint32_t, char> tgs;
 	std::set<uint32_t> ambiguous;
-	auto &protocols = g_Reflector.GetProtocols();
-	if (!protocols.TryLock())
+	if (!CMMDVMClientProtocol::GetBookedTGs(EProtocol::dmrmmdvm, tgs, ambiguous))
 		return;
-	for (auto *cli : protocols.MmdvmClients())
-	{
-		for (const auto &m : cli->GetTGMap().GetAllMappings())
-		{
-			if (m.is_static || !m.is_primary || m.tg == 4000 || !g_Reflector.IsValidModule(m.module) || !g_Reflector.IsModuleOpenTo(m.module, EProtocol::dmrmmdvm))
-				continue;
-			auto ins = tgs.emplace(m.tg, m.module);
-			if (!ins.second && ins.first->second != m.module)
-				ambiguous.insert(m.tg);
-		}
-	}
-	protocols.Unlock();
 	for (uint32_t tg : ambiguous)
 	{
-		tgs.erase(tg);
 		if (m_LinkTGsAmbiguous.find(tg) == m_LinkTGsAmbiguous.end())
 			std::cout << "MMDVM: TG" << tg << " is booked on different modules by two MMDVMClient links, hotspots keying up on it are not linked by it" << std::endl;
 	}

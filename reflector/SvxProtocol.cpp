@@ -28,6 +28,7 @@
 #include "SvxProtocol.h"
 #include "RejectLog.h"
 #include "SvxClient.h"
+#include "MMDVMClientProtocol.h"
 #include "Global.h"
 #include "Utils.h"
 
@@ -57,7 +58,90 @@ char CSvxProtocol::TGToModule(uint32_t tg) const
 {
 	std::lock_guard<std::mutex> lock(m_TGMutex);
 	auto it = m_TGToModule.find(tg);
-	return (it != m_TGToModule.end()) ? it->second : ' ';
+	if (it != m_TGToModule.end())
+		return it->second;
+	// one booked for an MMDVMClient connection, on a module the nodes have a TG for
+	it = m_LinkTGs.find(tg);
+	return (it != m_LinkTGs.end() && m_ModuleToTG.count(it->second)) ? it->second : ' ';
+}
+
+uint32_t CSvxProtocol::RoomTG(uint32_t tg) const
+{
+	std::lock_guard<std::mutex> lock(m_TGMutex);
+	if (m_TGToModule.count(tg))
+		return tg;
+	const auto it = m_LinkTGs.find(tg);
+	if (it == m_LinkTGs.end())
+		return tg;
+	const auto own = m_ModuleToTG.find(it->second);
+	return (own != m_ModuleToTG.end()) ? own->second : tg;
+}
+
+uint32_t CSvxProtocol::PeerTG(const SSvxPeer &peer, uint32_t room) const
+{
+	if (RoomTG(peer.selectedTG) == room)
+		return peer.selectedTG;
+	for (uint32_t tg : peer.monitoredTGs)
+		if (RoomTG(tg) == room)
+			return tg;
+	return 0;
+}
+
+// The TGs booked on the admin page for an MMDVMClient connection (e.g. on BrandMeister)
+// select their module here as on a DMR hotspot (CDmrmmdvmProtocol::UpdateLinkTGs)
+void CSvxProtocol::UpdateLinkTGs(void)
+{
+	std::unordered_map<uint32_t, char> tgs;
+	std::set<uint32_t> ambiguous;
+	if (!CMMDVMClientProtocol::GetBookedTGs(EProtocol::svx, tgs, ambiguous) || tgs == m_LinkTGs)
+		return;
+
+	// the nodes on a TG that changes leave its room: their own talk ends before, and what
+	// they hear there; the others in the room go on
+	const auto module = [](const std::unordered_map<uint32_t, char> &map, uint32_t tg) {
+		const auto it = map.find(tg);
+		return (it == map.end()) ? ' ' : it->second;
+	};
+	std::vector<uint32_t> leaving;
+	{
+		std::lock_guard<std::mutex> lock(m_TGMutex);
+		for (const auto &[id, peer] : m_Peers)
+			if (!m_TGToModule.count(peer.selectedTG) && module(tgs, peer.selectedTG) != module(m_LinkTGs, peer.selectedTG))
+				leaving.push_back(id);
+	}
+	for (uint32_t id : leaving)
+		ClosePeerInStream(id);
+	for (uint32_t id : leaving)
+	{
+		SSvxPeer &peer = m_Peers[id];
+		const uint32_t room = RoomTG(peer.selectedTG);
+		const auto talker = m_TgTalker.find(room);
+		if (talker == m_TgTalker.end() || peer.authState != SSvxPeer::EAuthState::connected)
+			continue;
+		std::string callsign;
+		if (talker->second == SVXS_URFD_TALKER)
+		{
+			for (const auto &[mod, out] : m_OutStreams)
+				if (out.tg == room)
+					callsign = out.talker;
+		}
+		else if (m_Peers.count(talker->second))
+			callsign = m_Peers[talker->second].callsign;
+		SendUdpToPeer(peer, SVX_UDP_MSG_FLUSH_SAMPLES);
+		std::vector<uint8_t> msg;
+		SvxPack16(msg, SVX_TCP_MSG_TALKER_STOP);
+		SvxPack32(msg, peer.selectedTG);
+		SvxPackString(msg, callsign);
+		TcpSendFrame(peer, msg);
+	}
+
+	{
+		std::lock_guard<std::mutex> lock(m_TGMutex);
+		m_LinkTGs.swap(tgs);
+	}
+	for (auto &[id, peer] : m_Peers)
+		if (peer.authState == SSvxPeer::EAuthState::connected)
+			UpdatePeerClient(peer);
 }
 
 uint32_t CSvxProtocol::ModuleToTG(char module) const
@@ -311,15 +395,12 @@ void CSvxProtocol::TcpBroadcast(const std::vector<uint8_t> &msg, uint32_t except
 
 void CSvxProtocol::NotifyTalker(uint16_t type, uint32_t tg, const std::string &callsign)
 {
-	std::vector<uint8_t> msg;
-	SvxPack16(msg, type);
-	SvxPack32(msg, tg);
-	SvxPackString(msg, callsign);
 	const char module = TGToModule(tg);
 	for (auto &[id, peer] : m_Peers)
 	{
 		if (peer.authState != SSvxPeer::EAuthState::connected) continue;
-		if (peer.selectedTG != tg && peer.monitoredTGs.count(tg) == 0) continue;
+		const uint32_t peerTG = PeerTG(peer, tg);
+		if (peerTG == 0) continue;
 		// a node selects the TG of a talker it monitors: not one it may not listen on ([Access])
 		if (SVX_TCP_MSG_TALKER_START == type && module != ' ')
 		{
@@ -328,6 +409,10 @@ void CSvxProtocol::NotifyTalker(uint16_t type, uint32_t tg, const std::string &c
 			if (CAccess::EAnswer::yes != g_Access.MayListen(cs, EProtocol::svx, module, peer.tcpAddr, false))
 				continue;
 		}
+		std::vector<uint8_t> msg;
+		SvxPack16(msg, type);
+		SvxPack32(msg, peerTG);
+		SvxPackString(msg, callsign);
 		TcpSendFrame(peer, msg);
 	}
 }
@@ -935,8 +1020,11 @@ void CSvxProtocol::OnPeerUdpAudio(uint32_t clientId, const CBuffer &buffer)
 	SSvxPeer &peer = it->second;
 
 	// audio goes to the selected TG
-	uint32_t tg = peer.selectedTG;
-	if (tg == 0) return;
+	if (peer.selectedTG == 0) return;
+	const uint32_t tg = RoomTG(peer.selectedTG);
+	// the TG went to another room in the middle of the talk (a TG added, removed or reloaded)
+	if (peer.inStream.tg && peer.inStream.tg != tg)
+		ClosePeerInStream(clientId);
 
 	// V2 UDP audio: type(2) + client_id(2) + seq(2) + opus_len(2) + opus_data
 	if (buffer.size() < 9) return;
@@ -977,7 +1065,7 @@ void CSvxProtocol::OnPeerUdpAudio(uint32_t clientId, const CBuffer &buffer)
 		{
 			peer.gateRefused = true;
 			if (!logged)
-				std::cout << "Access: " << peer.callsign << " may not talk on TG" << tg << std::endl;
+				std::cout << "Access: " << peer.callsign << " may not talk on TG" << peer.selectedTG << std::endl;
 			return;
 		}
 		m_TgTalker[tg] = clientId;
@@ -985,7 +1073,7 @@ void CSvxProtocol::OnPeerUdpAudio(uint32_t clientId, const CBuffer &buffer)
 		peer.inStream.tg = tg;
 		peer.inStream.module = TGToModule(tg);
 		NotifyTalker(SVX_TCP_MSG_TALKER_START, tg, peer.callsign);
-		std::cout << "SVXServer: talker " << peer.callsign << " on TG" << tg;
+		std::cout << "SVXServer: talker " << peer.callsign << " on TG" << peer.selectedTG;
 		if (peer.inStream.module != ' ')
 			std::cout << " Module " << peer.inStream.module;
 		std::cout << std::endl;
@@ -1004,7 +1092,7 @@ void CSvxProtocol::OnPeerUdpAudio(uint32_t clientId, const CBuffer &buffer)
 	{
 		if (id == clientId) continue;
 		if (other.authState != SSvxPeer::EAuthState::connected) continue;
-		if (other.selectedTG != tg || !Hears(other, peer.inStream.module)) continue;
+		if (RoomTG(other.selectedTG) != tg || !Hears(other, peer.inStream.module)) continue;
 		SendUdpToPeer(other, SVX_UDP_MSG_AUDIO, buffer.data() + 6, 2 + opusLen);
 	}
 
@@ -1067,8 +1155,8 @@ bool CSvxProtocol::EnsurePeerInStream(SSvxPeer &peer)
 	}
 	auto stream = g_Reflector.GetStream(in.module);
 	if (stream)
-		stream->SetSourceTG(in.tg);
-	std::cout << "SVXServer: stream opened for " << peer.callsign << " on TG" << in.tg << " Module " << in.module << std::endl;
+		stream->SetSourceTG(peer.selectedTG);
+	std::cout << "SVXServer: stream opened for " << peer.callsign << " on TG" << peer.selectedTG << " Module " << in.module << std::endl;
 	return true;
 }
 
@@ -1118,7 +1206,7 @@ void CSvxProtocol::ClosePeerInStream(uint32_t clientId)
 	{
 		if (id == clientId) continue;
 		if (other.authState != SSvxPeer::EAuthState::connected) continue;
-		if (other.selectedTG != in.tg) continue;
+		if (RoomTG(other.selectedTG) != in.tg) continue;
 		SendUdpToPeer(other, SVX_UDP_MSG_FLUSH_SAMPLES);
 	}
 	NotifyTalker(SVX_TCP_MSG_TALKER_STOP, in.tg, peer.callsign);
@@ -1266,7 +1354,7 @@ void CSvxProtocol::HandleQueue(void)
 			for (auto &[id, peer] : m_Peers)
 			{
 				if (peer.authState != SSvxPeer::EAuthState::connected) continue;
-				if (peer.selectedTG != tg || !Hears(peer, module)) continue;
+				if (RoomTG(peer.selectedTG) != tg || !Hears(peer, module)) continue;
 				SendUdpToPeer(peer, SVX_UDP_MSG_AUDIO, payload, 2 + opusLen);
 			}
 		}
@@ -1283,7 +1371,7 @@ void CSvxProtocol::EndOutStream(char module)
 	for (auto &[id, peer] : m_Peers)
 	{
 		if (peer.authState != SSvxPeer::EAuthState::connected) continue;
-		if (peer.selectedTG != tg) continue;
+		if (RoomTG(peer.selectedTG) != tg) continue;
 		SendUdpToPeer(peer, SVX_UDP_MSG_FLUSH_SAMPLES);
 	}
 	NotifyTalker(SVX_TCP_MSG_TALKER_STOP, tg, outIt->second.talker);
@@ -1545,7 +1633,14 @@ void CSvxProtocol::Task(void)
 		m_AliveTimer.start();
 	}
 
-	// 11. Expire dynamic TGs
+	// 11. TGs booked for the MMDVMClient connections
+	if (m_LinkTGsTimer.time() >= 1)
+	{
+		UpdateLinkTGs();
+		m_LinkTGsTimer.start();
+	}
+
+	// 12. Expire dynamic TGs
 	std::set<char> orphans;
 	{
 		auto now = std::chrono::steady_clock::now();

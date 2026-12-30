@@ -801,6 +801,8 @@ Port = 5300                         # TCP and UDP port (same)
 
 **Benutzer**: fest in der `urfd.ini`, auf der Admin-Seite oder aus der [Zugangsdatenbank](#zugangsdatenbank). Jeder Knoten meldet sich mit Rufzeichen und Passwort an (HMAC-SHA1). Ohne Benutzer in der `urfd.ini` und ohne Zugangsdatenbank startet urfd bei eingeschaltetem SVXServer nicht.
 
+**TGs der MMDVMClient-Verbindungen**: Eine TG, die auf der Admin-Seite für eine MMDVMClient-Verbindung als primäre TG eines Moduls eingetragen ist (z.B. TG91 → A bei BrandMeister), wählt dieses Modul auch hier, wie bei einem DMR-Hotspot, solange der Eintrag besteht. Die Knoten darauf und die auf der eigenen TG des Moduls sind zusammen: Sie hören einander und das Modul, jeder auf der TG, die er gewählt hat oder überwacht. Das Modul braucht eine TG in `[SVXServer]`; die eigenen TGs des Servers haben Vorrang, und eine TG, die zwei Verbindungen auf verschiedenen Modulen haben, bleibt außen vor.
+
 **TG-Wahl wie bei SvxReflector**: Ein Knoten hat eine gewählte TG (`MsgSelectTG`) und die TGs, die er überwacht (`MsgTgMonitor`). Eine TG hat einen Sprecher zur Zeit. Die anderen Knoten auf der TG bekommen die Opus-Pakete des Sprechers, wie sie kamen (ohne Transcodierung), auch auf TGs, die keinem Modul zugeordnet sind; zugeordnete TGs gehen außerdem an ihr Modul und kommen von dort. Knoten müssen Protokoll 2.0 sprechen, was SvxLink mit `AUTH_KEY` tut, aktuelle Versionen eingeschlossen. Ein Knoten, der nur für Zertifikate eingerichtet ist, nutzt Protokoll 3 (TLS), das urfd nicht unterstützt: Er wird gebeten, herunterzuschalten, und urfd protokolliert, dass es nicht geht.
 
 **Einen SvxLink-Knoten einrichten**, in `[ReflectorLogic]` (Beispiel für TG26363 auf einem urfd-Modul):

@@ -132,6 +132,28 @@ bool CMMDVMClientProtocol::Transcoded(char module) const
 	return g_Reflector.IsTranscoded(module);
 }
 
+bool CMMDVMClientProtocol::GetBookedTGs(EProtocol ptype, std::unordered_map<uint32_t, char> &tgs, std::set<uint32_t> &ambiguous)
+{
+	auto &protocols = g_Reflector.GetProtocols();
+	if (!protocols.TryLock())
+		return false;
+	for (auto *cli : protocols.MmdvmClients())
+	{
+		for (const auto &m : cli->GetTGMap().GetAllMappings())
+		{
+			if (m.is_static || !m.is_primary || m.tg == 4000 || !g_Reflector.IsValidModule(m.module) || !g_Reflector.IsModuleOpenTo(m.module, ptype))
+				continue;
+			auto ins = tgs.emplace(m.tg, m.module);
+			if (!ins.second && ins.first->second != m.module)
+				ambiguous.insert(m.tg);
+		}
+	}
+	protocols.Unlock();
+	for (uint32_t tg : ambiguous)
+		tgs.erase(tg);
+	return true;
+}
+
 bool CMMDVMClientProtocol::IsSourceClientBlocked(const CClient &client) const
 {
 	// the DMR network connections: MMDVMClient ones and OpenBridge (instance 0, no

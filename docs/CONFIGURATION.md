@@ -803,6 +803,8 @@ Port = 5300                         # TCP and UDP port (same)
 
 **TG selection, as on SvxReflector**: a node has one selected TG (`MsgSelectTG`) and the TGs it monitors (`MsgTgMonitor`). A TG has one talker at a time. The other nodes on the TG get the talker's Opus packets as they came (no transcoding), also on TGs not mapped to a module; mapped TGs also go to and come from their module. Nodes must speak protocol 2.0, which SvxLink with an `AUTH_KEY` does, current versions included. A node set up for certificates only uses protocol 3 (TLS), which urfd does not support: it is asked to downgrade and urfd logs that it can't.
 
+**TGs of the MMDVMClient links**: a TG that is booked on the admin page for an MMDVMClient link as the primary TG of a module (e.g. TG91 → A on BrandMeister) selects that module here too, as on a DMR hotspot, while the booking lasts. The nodes on it and those on the module's own TG are together: they hear each other and the module, each on the TG it has selected or monitors. It needs a module that has a TG in `[SVXServer]`; the server's own TGs win, and a TG two links booked on different modules is left out.
+
 **Setting up a SvxLink node**, in `[ReflectorLogic]` (example for TG26363 on a urfd module):
 ```ini
 HOSTS = urf.example.org:5300    # instead of DNS_DOMAIN
