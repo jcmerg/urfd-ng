@@ -7,7 +7,7 @@ GCC = g++
 # Shared source files from urfd, in the same repository
 URFD_DIR ?= ../reflector
 export URFD_DIR
-URFD_FILES = IP.cpp IP.h TCPacketDef.h TCSocket.cpp TCSocket.h WakeFd.h Timer.h Golay24128.cpp Golay24128.h YSFDefines.h SHA256.cpp SHA256.h RejectLog.cpp RejectLog.h ThreadName.h AmbeGain.h AmbeFrameCheck.h LevelTable.h ModuleIndex.h PrivateCode.h ConnLog.h IniLine.h
+URFD_FILES = IP.cpp IP.h TCPacketDef.h TCSocket.cpp TCSocket.h WakeFd.h Timer.h Golay24128.cpp Golay24128.h YSFDefines.h SHA256.cpp SHA256.h RejectLog.cpp RejectLog.h ThreadName.h AmbeGain.h AmbeFrameCheck.h LevelTable.h ModuleIndex.h PrivateCode.h ConnLog.h IniLine.h LogBuffer.cpp LogBuffer.h
 
 ifeq ($(debug), true)
 CFLAGS = -ggdb3 -W -Werror -Icodec2 -MMD -std=c++17
@@ -33,7 +33,7 @@ endif
 
 # Explicit source list (includes urfd shared files)
 SRCS = BuiltinCodecs.cpp CodecPlugins.cpp Configure.cpp ModuleMap.cpp Controller.cpp DV3000.cpp DV3003.cpp DVSIDevice.cpp \
-		 IP.cpp Main.cpp RejectLog.cpp SHA256.cpp TCSocket.cpp TranscoderPacket.cpp \
+		 IP.cpp LogBuffer.cpp Main.cpp RejectLog.cpp SHA256.cpp TCSocket.cpp TranscoderPacket.cpp \
 		 DeviceIO_posix.cpp \
        MonitorServer.cpp StatsLogger.cpp monitor_html.cpp Golay24128.cpp \
        codec2/codebooks.cpp codec2/codec2.cpp codec2/kiss_fft.cpp \

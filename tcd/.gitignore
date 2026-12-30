@@ -40,6 +40,8 @@ LevelTable.h
 ModuleIndex.h
 PrivateCode.h
 ConnLog.h
+LogBuffer.cpp
+LogBuffer.h
 monitor_html.cpp
 # the templates and build options are part of the repository
 !config/tcd.ini

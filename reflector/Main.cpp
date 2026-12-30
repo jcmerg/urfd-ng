@@ -70,15 +70,18 @@ int main(int argc, char *argv[])
 	sigaddset(&waitset, SIGINT);
 	pthread_sigmask(SIG_BLOCK, &waitset, nullptr);
 
+	// the log: the date and time before each line, and the lines for the admin page
+	g_LogBuffer.Install();
+
 	// the plugins of [Plugins] are loaded by the first ReadData
 	CConfigure::PluginHook = [](CConfigure &cfg, const CIniSections &sections) { return g_Plugins.OnReadData(cfg, sections); };
 	if (g_Configure.ReadData(argv[1]))
+	{
+		g_LogBuffer.Uninstall();
 		return EXIT_FAILURE;
+	}
 
 	g_Reflector.SetConfigPath(argv[1]);
-
-	// Install log buffer to capture console output for admin interface
-	g_LogBuffer.Install();
 
 	std::cout << "IPv4 binding address is '" << g_Configure.GetString(g_Keys.ip.ipv4bind) << "'" << std::endl;
 	// remove pidfile

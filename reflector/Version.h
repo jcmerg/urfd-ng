@@ -26,9 +26,9 @@
 // The major byte should only change if the interlink packet changes! [URF] InterlinkVersion = 3 still announces 3
 #define URFD_VERSION_MAJOR    4
 #define URFD_VERSION_MINOR    50
-#define URFD_VERSION_REVISION 10
+#define URFD_VERSION_REVISION 11
 // the firmware an MMDVMClient link reports without [MMDVMClient] Firmware (and config/urfd.ini names)
-#define URFD_DEFAULT_FIRMWARE "20261229_URFD"
+#define URFD_DEFAULT_FIRMWARE "20261230_URFD"
 
 class CVersion
 {

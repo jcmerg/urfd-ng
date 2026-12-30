@@ -30,6 +30,7 @@
 #include "Version.h"
 #include "CodecPlugins.h"
 #include "StreamReport.h"
+#include "LogBuffer.h"
 
 // the global objects
 CConfigure     g_Conf;
@@ -68,6 +69,10 @@ int main(int argc, char *argv[])
 		std::cerr << "       " << argv[0] << " --list-devices" << std::endl;
 		return EXIT_FAILURE;
 	}
+
+	// the date and time before each line, as in urfd; off again before the globals go
+	g_LogBuffer.Install();
+	struct SUninstall { ~SUninstall() { g_LogBuffer.Uninstall(); } } uninstall;
 
 	if (g_Conf.ReadData(argv[1]))
 		return EXIT_FAILURE;

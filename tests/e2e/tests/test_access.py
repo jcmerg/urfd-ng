@@ -384,7 +384,7 @@ def test_rule_for_links():
 
 
 def test_rule_for_m17_links():
-    """An M17 reflector linked by the protocol that has stations as well: voice and texts to it."""
+    """An M17 reflector linked by the protocol that has stations as well: voice and texts, both ways."""
     pcm = speech(1.0)
     res = {}
     interlink = os.path.join(os.path.dirname(RELOAD.ini()), "urfd.interlink")
@@ -398,27 +398,34 @@ def test_rule_for_m17_links():
             peer = on.add(M17Reflector(HOST))
             alice, bob = on.m17("DL1AAA", "T"), on.m17("DL1HHH", "T")
 
-            def out():
+            def ways():
                 peer.voice.clear()
                 peer.packets.clear()
                 bob.packets.clear()
                 hears = heard(lambda: alice.send_pcm(pcm), bob)[0] > 0.5
                 alice.send_packet(b"hello\0")
                 time.sleep(0.5)
-                return hears, len(bob.packets) == 1, len(peer.voice) > 5, len(peer.packets) == 1
+                there = hears, len(bob.packets) == 1, len(peer.voice) > 5, len(peer.packets) == 1
+                # and from it
+                bob.packets.clear()
+                hears = heard(lambda: peer.send_pcm(pcm, src="DL1PPP"), bob)[0] > 0.5
+                peer.send_packet(b"hello\0", src="DL1PPP")
+                time.sleep(0.5)
+                return *there, hears, len(bob.packets) == 1
 
-            res["none"] = out()
+            res["none"] = ways()
             with RELOAD.ini_changed("[Access]\n+Rule20 = link; mode=M17; modules=T; listen=no\n"):
-                res["listen"] = out()
+                res["listen"] = ways()
             with RELOAD.ini_changed("[Access]\n+Rule20 = link; modules=T; talk=no\n"):
-                res["talk"] = out()
+                res["talk"] = ways()
     finally:
         with open(interlink, "w") as f:
             f.write(orig)
         RELOAD.sighup()
     save("m17_links", res)
-    # the stations hear each other all the time
-    assert res == {"none": (True,) * 4, "listen": (True, True, False, False), "talk": (True,) * 4}, res
+    # the stations hear each other all the time; listen=no closes both ways
+    assert res == {"none": (True,) * 6, "listen": (True, True, False, False, False, False),
+                   "talk": (True, True, True, True, False, False)}, res
 
 
 def test_rule_with_an_address():

@@ -88,7 +88,7 @@ sudo docker exec urfd inicheck -q /usr/local/etc/urfd/urfd.ini
 sudo docker logs -f urfd
 ```
 
-Anderes Datenverzeichnis: `sudo URFD_DATA=/srv/urfd docker/build.sh start`, ebenso für `docker compose`. Der Container nutzt das Netz des Hosts, die Ports in `urfd.ini` sind also die Ports des Hosts; das Dashboard lauscht auf 8363. Für HTTPS siehe [HTTPS.de.md](HTTPS.de.md).
+Anderes Datenverzeichnis: `sudo URFD_DATA=/srv/urfd docker/build.sh start`, ebenso für `docker compose`. Der Container nutzt das Netz des Hosts, die Ports in `urfd.ini` sind also die Ports des Hosts; das Dashboard lauscht auf 8363. Das Log hat die Ortszeit des Rechners; `docker compose` von Hand braucht dafür die Zeitzone, z. B. `URFD_TZ=CET-1CEST,M3.5.0,M10.5.0/3`, sonst ist es UTC. Für HTTPS siehe [HTTPS.de.md](HTTPS.de.md).
 
 Neu laden nach geänderten Zuordnungen oder Listen (was ein Neuladen umfasst: [Konfigurationsanleitung](CONFIGURATION.de.md#konfiguration-per-sighup-neu-laden)):
 

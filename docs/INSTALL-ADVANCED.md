@@ -88,7 +88,7 @@ sudo docker exec urfd inicheck -q /usr/local/etc/urfd/urfd.ini
 sudo docker logs -f urfd
 ```
 
-Another data directory: `sudo URFD_DATA=/srv/urfd docker/build.sh start`, the same for `docker compose`. The container uses the host network, so the ports in `urfd.ini` are the ports on the host; the dashboard listens on 8363. For HTTPS see [HTTPS.md](HTTPS.md).
+Another data directory: `sudo URFD_DATA=/srv/urfd docker/build.sh start`, the same for `docker compose`. The container uses the host network, so the ports in `urfd.ini` are the ports on the host; the dashboard listens on 8363. The log has the machine's local time; `docker compose` by hand needs the time zone for that, e.g. `URFD_TZ=CET-1CEST,M3.5.0,M10.5.0/3`, else it is UTC. For HTTPS see [HTTPS.md](HTTPS.md).
 
 Reload after changing mappings or lists (what a reload covers: [configuration guide](CONFIGURATION.md#sighup-configuration-reload)):
 

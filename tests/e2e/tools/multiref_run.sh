@@ -87,7 +87,7 @@ phase() {   # <name> [VAR=value ...]: the tests of a phase, after the logs caugh
 }
 
 wait_log "$proj-multiref" "$start" "rb: Connected to the reflector at .*: modules? A" 30 >/dev/null
-wait_log "$proj-multiref" "$start" "^Connected to the reflector at .*: modules? A|ra: Connected to the reflector at .*: modules? A" 10 >/dev/null
+wait_log "$proj-multiref" "$start" "[0-9] Connected to the reflector at .*: modules? A|ra: Connected to the reflector at .*: modules? A" 10 >/dev/null
 phase both
 
 docker stop "$proj-urfd-b-1" >/dev/null
