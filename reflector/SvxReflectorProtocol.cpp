@@ -389,6 +389,9 @@ void CSvxReflectorProtocol::OnAuthOk(void)
 {
 	std::cout << "SvxReflector: authentication successful" << std::endl;
 	m_State = EState::connected;
+	// from now on, not since the last login: the server info may take a moment
+	m_UdpHeartbeatTimer.start();
+	m_UdpLastReceiveTimer.start();
 }
 
 void CSvxReflectorProtocol::OnServerInfo(const std::vector<uint8_t> &payload)
@@ -433,7 +436,6 @@ void CSvxReflectorProtocol::OnServerInfo(const std::vector<uint8_t> &payload)
 	}
 	m_UdpHeartbeatTimer.start();
 	m_UdpLastReceiveTimer.start();
-	m_UdpHeard = false;
 
 	// Reset reconnect backoff
 	m_ReconnectBackoff = SVX_RECONNECT_PERIOD;
@@ -574,6 +576,8 @@ bool CSvxReflectorProtocol::Initialize(const char *type, const EProtocol ptype,
 		m_RxGainNum = CUtils::GainFromDb(db);
 		std::cout << "SvxReflector: RxGain = " << db << " dB" << std::endl;
 	}
+	if (g_Configure.Contains(g_Keys.svx.udpheartbeat))
+		m_UdpHeartbeatInterval = g_Configure.GetUnsigned(g_Keys.svx.udpheartbeat);
 	if (g_Configure.Contains(g_Keys.svx.txgain))
 	{
 		int db = std::stoi(g_Configure.GetString(g_Keys.svx.txgain));
@@ -682,7 +686,6 @@ void CSvxReflectorProtocol::Task(void)
 					if (m_State == EState::connected && from == m_ServerIp)
 					{
 						m_UdpLastReceiveTimer.start();
-						m_UdpHeard = true;
 						OnUdpPacket(buffer);
 					}
 				}
@@ -708,8 +711,8 @@ void CSvxReflectorProtocol::Task(void)
 			if (m_State != EState::connected)
 				break;
 
-			// Send UDP heartbeat
-			if (m_UdpHeartbeatTimer.time() >= SVX_UDP_KEEPALIVE_PERIOD)
+			// Send UDP heartbeat, once the server info told the client id
+			if (m_ClientId && m_UdpHeartbeatTimer.time() >= m_UdpHeartbeatInterval)
 			{
 				CBuffer hb;
 				BuildUdpHeader(hb, SVX_UDP_MSG_HEARTBEAT);
@@ -720,7 +723,7 @@ void CSvxReflectorProtocol::Task(void)
 			// Check UDP timeout
 			if (m_UdpLastReceiveTimer.time() > SVX_UDP_KEEPALIVE_TIMEOUT)
 			{
-				std::cerr << "SvxReflector: UDP heartbeat timeout" << (m_UdpHeard ? "" : ", no UDP packet from the reflector since the login") << std::endl;
+				std::cerr << "SvxReflector: UDP heartbeat timeout" << std::endl;
 				Disconnect();
 				break;
 			}

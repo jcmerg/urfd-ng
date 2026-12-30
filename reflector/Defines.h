@@ -119,7 +119,7 @@ inline bool IsPluginProtocol(EProtocol p) { return int(p) >= int(EProtocol::plug
 // SvxReflector
 #define SVX_TCP_KEEPALIVE_PERIOD       10                                  // in seconds
 #define SVX_TCP_KEEPALIVE_TIMEOUT      15                                  // in seconds
-#define SVX_UDP_KEEPALIVE_PERIOD       15                                  // in seconds
+#define SVX_UDP_KEEPALIVE_PERIOD       5                                   // in seconds, default of UdpHeartbeatInterval: under the 10 after which some routers forget a UDP connection
 #define SVX_UDP_KEEPALIVE_TIMEOUT      60                                  // in seconds
 #define SVX_RECONNECT_PERIOD           5                                   // in seconds
 #define SVX_TALKER_TIMEOUT             2                                   // in seconds without audio before a talker ends
@@ -129,7 +129,7 @@ inline bool IsPluginProtocol(EProtocol p) { return int(p) >= int(EProtocol::plug
 // SVX Server
 #define SVXS_TCP_KEEPALIVE_PERIOD      10                                  // in seconds
 #define SVXS_TCP_KEEPALIVE_TIMEOUT     30                                  // in seconds
-#define SVXS_UDP_KEEPALIVE_PERIOD      15                                  // in seconds
+#define SVXS_UDP_KEEPALIVE_PERIOD      5                                   // in seconds, default of UdpHeartbeatInterval
 #define SVXS_UDP_KEEPALIVE_TIMEOUT     60                                  // in seconds
 #define SVXS_AUTH_TIMEOUT              30                                  // in seconds from connecting to logged in
 #define SVXS_MAX_PENDING               8                                   // connections not logged in yet

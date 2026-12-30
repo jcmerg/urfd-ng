@@ -1,7 +1,7 @@
 """Group svxpause: urfd-a's [SvxReflector] linked to the runner, which plays an SvxReflector. A talker whose audio
 pauses longer than SVX_TALKER_TIMEOUT, without a talker stop, is still the talker when the audio goes on (up to urfd
-4.50.14 the rest went out under the link's own login callsign, cut to "DB0XYZ-"). tools/svxpause_run.sh points the
-link at the runner, restarts urfd-a and follows its log into SVXPAUSE_LOG."""
+4.50.14 the rest went out under the link's own login callsign, cut to "DB0XYZ-"). And the link's UDP heartbeats
+and its login after a timeout. tools/svxpause_run.sh points the link at the runner, restarts urfd-a and follows its log into SVXPAUSE_LOG."""
 import os
 import re
 import socket
@@ -53,7 +53,7 @@ class FakeReflector:
             return buf
         return exact(struct.unpack(">I", exact(4))[0])
 
-    def wait_login(self, timeout=60):
+    def wait_login(self, timeout=60, info_delay=0.0):
         self.srv.settimeout(timeout)
         self.tcp, _ = self.srv.accept()
         self.tcp.settimeout(timeout)
@@ -65,6 +65,7 @@ class FakeReflector:
             elif t == svx.AUTH_RESPONSE:
                 self.login = Reader(msg).str_()
                 self.tcp_send(p16(svx.AUTH_OK))
+                time.sleep(info_delay)
                 self.tcp_send(p16(svx.SERVER_INFO) + p16(0) + p16(1) + p16(0) + p16(1) + pstr("OPUS"))
                 break
         end = time.monotonic() + timeout
@@ -84,6 +85,23 @@ class FakeReflector:
                 return
             time.sleep(5)
 
+    def close(self):
+        self.stop = True
+        for s in (self.tcp, self.srv, self.udp):
+            if s is not None:
+                s.close()
+
+    def heartbeats(self, seconds):
+        """When the link's UDP heartbeats came, for so many seconds."""
+        end, times = time.monotonic() + seconds, []
+        while time.monotonic() < end:
+            try:
+                if struct.unpack_from(">H", self.udp.recvfrom(2048)[0])[0] == svx.U_HEARTBEAT:
+                    times.append(time.monotonic())
+            except socket.timeout:
+                pass
+        return times
+
     def talker(self, start, callsign):
         self.tcp_send(p16(svx.TALKER_START if start else svx.TALKER_STOP) + p32(TG) + pstr(callsign))
 
@@ -96,6 +114,32 @@ class FakeReflector:
         for f in frames:
             self.send(svx.U_AUDIO, pstr(f))
             pacer.wait()
+
+
+def test_heartbeats_and_login_after_a_timeout():
+    """The link's UDP heartbeats come every UdpHeartbeatInterval, 3 s here: some routers forget a UDP connection
+    after 10 (up to 4.50.14 they came every 15, and the reflector's were lost). After the UDP timeout the next login
+    must not end at once when the server info comes a moment after it (the timer still ran from the login before)."""
+    r = FakeReflector()
+    try:
+        assert r.wait_login(), "no UDP from urfd-a's [SvxReflector]"
+        r.send(svx.U_HEARTBEAT)         # as an SvxReflector answers the first packet, nothing after it
+        t0 = time.monotonic()
+        t = r.heartbeats(31)
+        gaps = [round(b - a, 1) for a, b in zip(t, t[1:])]
+        try:
+            while True:                 # until urfd gives up, 60 s after the one packet
+                r._frame()
+        except (EOFError, OSError):
+            gave_up = time.monotonic() - t0
+        r.peer = None
+        again = r.wait_login(info_delay=1.5)
+        t = r.heartbeats(8)
+    finally:
+        r.close()
+    assert len(gaps) >= 7 and 2.5 < min(gaps) and max(gaps) < 4.5, gaps
+    assert 58 <= gave_up <= 64, gave_up
+    assert again and t, "the second login ended before the server info"
 
 
 def test_pause_keeps_the_talker():
@@ -127,5 +171,5 @@ def test_pause_keeps_the_talker():
         time.sleep(2)
         after = opened()[len(paused) + len(unannounced):]
     finally:
-        r.stop = True
+        r.close()
     assert (paused, unannounced, after) == (["DL1AAA", "DL1AAA"], ["DB0XYZ"], ["DL1BBB"])

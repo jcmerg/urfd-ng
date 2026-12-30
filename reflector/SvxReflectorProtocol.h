@@ -132,8 +132,8 @@ protected:
 	CTimer m_TcpHeartbeatTimer;
 	CTimer m_TcpLastReceiveTimer;
 	CTimer m_UdpHeartbeatTimer;
+	unsigned m_UdpHeartbeatInterval = SVX_UDP_KEEPALIVE_PERIOD;    // seconds, [SvxReflector] UdpHeartbeatInterval
 	CTimer m_UdpLastReceiveTimer;
-	bool m_UdpHeard = false;    // a UDP packet of the reflector since the login
 	CTimer m_ReconnectTimer;
 	int m_ReconnectBackoff;
 

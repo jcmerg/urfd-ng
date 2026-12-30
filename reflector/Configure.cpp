@@ -1018,6 +1018,8 @@ bool CConfigure::ReadData(const std::string &path)
 					data[g_Keys.svx.txgain] = getGain(value, "SvxReflector TxGain");
 				else if (0 == key.compare("Software"))
 					data[g_Keys.svx.software] = value;
+				else if (0 == key.compare("UdpHeartbeatInterval"))
+					data[g_Keys.svx.udpheartbeat] = getUnsigned(value, "SvxReflector UdpHeartbeatInterval", 1, 30, SVX_UDP_KEEPALIVE_PERIOD);	// seconds
 				else if (isTGKey(key))
 				{
 					std::string tgkey = "svxTG" + key.substr(2);
@@ -1037,6 +1039,8 @@ bool CConfigure::ReadData(const std::string &path)
 					data[g_Keys.svxs.rxgain] = getGain(value, "SVXServer RxGain");
 				else if (0 == key.compare("TxGain"))
 					data[g_Keys.svxs.txgain] = getGain(value, "SVXServer TxGain");
+				else if (0 == key.compare("UdpHeartbeatInterval"))
+					data[g_Keys.svxs.udpheartbeat] = getUnsigned(value, "SVXServer UdpHeartbeatInterval", 1, 30, SVXS_UDP_KEEPALIVE_PERIOD);	// seconds
 				else if (0 == key.compare("TGs"))
 					data["svxsAutoTGs"] = value;	// auto: every module, resolved below
 				else if (isTGKey(key))

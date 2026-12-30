@@ -1423,6 +1423,8 @@ bool CSvxProtocol::Initialize(const char *type, const EProtocol ptype,
 			std::cerr << "SVXServer: invalid RxGain value: " << e.what() << std::endl;
 		}
 	}
+	if (g_Configure.Contains(g_Keys.svxs.udpheartbeat))
+		m_UdpHeartbeatInterval = g_Configure.GetUnsigned(g_Keys.svxs.udpheartbeat);
 	if (g_Configure.Contains(g_Keys.svxs.txgain))
 	{
 		try {
@@ -1559,7 +1561,7 @@ void CSvxProtocol::Task(void)
 				// UDP heartbeat send: SvxLink sends none while it talks, so
 				// answering its heartbeats leaves it without UDP from us during a
 				// long transmission, and it disconnects after 60 s
-				if (peer.udpDiscovered && peer.udpLastSendTimer.time() >= SVXS_UDP_KEEPALIVE_PERIOD)
+				if (peer.udpDiscovered && peer.udpLastSendTimer.time() >= m_UdpHeartbeatInterval)
 					SendUdpToPeer(peer, SVX_UDP_MSG_HEARTBEAT);
 
 				// TCP timeout

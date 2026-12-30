@@ -470,6 +470,8 @@ def test_keepalive_and_timeouts():
     assert res["full"]["udp_heartbeats_rx"] >= 4, res
     assert res["none"]["closed_after_s"] and 28 <= res["none"]["closed_after_s"] <= 35, res
     assert res["tcp_only"]["closed_after_s"] and 58 <= res["tcp_only"]["closed_after_s"] <= 66, res
+    # the server's UDP heartbeats, every 5 s to a node that sends none: they keep the node's router open
+    assert res["tcp_only"]["udp_heartbeats_rx"] >= 10, res
     assert res["after_idle_rx_frames"] >= 95, res
 
 

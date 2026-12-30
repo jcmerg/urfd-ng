@@ -8,8 +8,8 @@ name=$1
 proj="e2e-$name"; dir="out/stacks/$name/svxpause"; ini="out/stacks/$name/config/urfd-a/urfd.ini"
 mkdir -p "$dir"
 # [SvxReflector] Host = <urfd-b> -> <runner> (urfd-b is .20, the runner .100 of the stack's net), with a callsign
-# whose suffix must not reach the header
-sed -i.bak -E '/^\[SvxReflector\]/,/^\[SVXServer\]/{s/^(Host = [0-9]+\.[0-9]+\.[0-9]+)\.20$/\1.100/;s/^Callsign = .*/Callsign = DB0XYZ-HS/;}' "$ini" && rm -f "$ini.bak"
+# whose suffix must not reach the header, and heartbeats every 3 s
+sed -i.bak -E '/^\[SvxReflector\]/,/^\[SVXServer\]/{s/^(Host = [0-9]+\.[0-9]+\.[0-9]+)\.20$/\1.100/;s/^Callsign = .*/Callsign = DB0XYZ-HS\nUdpHeartbeatInterval = 3/;}' "$ini" && rm -f "$ini.bak"
 sed -n '/^\[SvxReflector\]/,/^\[SVXServer\]/p' "$ini" | grep -q '^Host = .*\.100$' || { echo "svxpause: no [SvxReflector] Host to point at the runner in $ini"; exit 1; }
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 ./stack.sh restart "$name" urfd-a >/dev/null 2>&1
