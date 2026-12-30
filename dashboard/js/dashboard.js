@@ -6,7 +6,7 @@
 (function () {
 'use strict';
 
-var DASHBOARD_VERSION = '4.50.15';   // the urfd-ng release (urfd, tcd and dashboard share one version)
+var DASHBOARD_VERSION = '4.50.16';   // the urfd-ng release (urfd, tcd and dashboard share one version)
 var REPO_URL = 'https://github.com/jcmerg/urfd-ng';
 
 var $ = function (id) { return document.getElementById(id); };
@@ -711,8 +711,22 @@ function applyFilter() {
 
 function missing() { return '<span class="muted">none</span>'; }
 
-function mappingLabel(map) {
-    var parts = [map.protocol], id = (map.id === undefined || map.id === null) ? '' : String(map.id);
+// a module's own talkgroup is the same number for hotspots and SvxLink nodes
+// (SVXServer TGs = auto): one tag for both, the hotspots' with SVX in its name
+function mappingLabels(maps) {
+    var fixed = function (p) {
+        return maps.filter(function (m) { return m.protocol === p && m.type === 'TG' && m.expires === undefined; }).map(function (m) { return String(m.id); });
+    };
+    var hotspots = fixed('MMDVM'), nodes = fixed('SVX');
+    return maps.filter(function (m) {
+        return !(m.protocol === 'SVX' && m.type === 'TG' && m.expires === undefined && hotspots.indexOf(String(m.id)) >= 0);
+    }).map(function (m) {
+        return mappingLabel(m, m.protocol === 'MMDVM' && m.type === 'TG' && m.expires === undefined && nodes.indexOf(String(m.id)) >= 0);
+    }).join('');
+}
+
+function mappingLabel(map, svx) {
+    var parts = [map.protocol + (svx ? '/SVX' : '')], id = (map.id === undefined || map.id === null) ? '' : String(map.id);
     if (map.type === 'TG') parts.push('TG ' + id);
     if (map.type === 'RAN') parts.push('RAN ' + id);
     if (map.type === 'AutoLink') parts.push('autolink');
@@ -762,7 +776,7 @@ URF.pages.modules = {
                 + (showDmrPlus ? '<td>' + val(info.DMRplus) + '</td>' : '') + (showYsf ? '<td>' + val(info.YSFDGID) + (info.ysf_vw ? ' <span class="tag" title="' + (info.transcoded ? 'VW transmissions go out as VW; everything else as DN' : 'No transcoder: VW and P25 transmissions go out as VW') + '">VW</span>' : '') + '</td>' : '')
                 + (showRan ? '<td>' + val(info.NXDNRAN) + '</td>' : '') + (showDst ? '<td>' + val(info.NXDNDstId) + '</td>' : '')
                 + '<td>' + (info.transcoded ? 'Yes' : '<span class="muted">No</span>') + '</td>'
-                + '<td>' + ((info.mappings || []).length ? info.mappings.map(mappingLabel).join('') : missing()) + '</td></tr>';
+                + '<td>' + ((info.mappings || []).length ? mappingLabels(info.mappings) : missing()) + '</td></tr>';
             if (nodes.length) {
                 out += '<tr><td></td><td colspan="' + (cols - 1) + '" style="padding-top:0"><details class="nodes" id="nodes-' + h(m) + '"' + (open['nodes-' + m] ? ' open' : '') + '><summary>Show linked stations</summary><ul>';
                 nodes.forEach(function (n) {
