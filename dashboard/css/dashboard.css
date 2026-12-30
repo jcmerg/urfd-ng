@@ -95,6 +95,7 @@ img { max-width: 100%; }
 .brand { display: flex; align-items: baseline; gap: 0.6rem; text-decoration: none; }
 .brand b { font-size: var(--fs-l); font-weight: 700; font-stretch: 75%; }
 .brand span { font-size: var(--fs-xs); color: var(--graphite); }
+.bar:has(#nav-login:not([hidden])) .brand span { display: none; }	/* its room is for the login page's link: one line */
 .nav { display: flex; flex-wrap: wrap; gap: 0.25rem; flex: 1 1 auto; min-width: 0; }
 .nav a { text-decoration: none; font-size: var(--fs-s); padding: 0.3rem 0.65rem; border-radius: 3px; color: var(--graphite); }
 .nav a:hover { color: var(--ink); }
