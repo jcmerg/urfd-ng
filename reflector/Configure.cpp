@@ -2358,17 +2358,22 @@ bool CConfigure::ReadData(const std::string &path)
 		}
 	}
 
+	// a D-Star or YSF connector that is on without a Map: links can be added on the admin page
+	const auto noteNoMap = [this](const std::string &section, const std::string &prefix)
+	{
+		for (auto it = data.begin(); it != data.end(); ++it)
+			if (0 == it.key().compare(0, prefix.size(), prefix))
+				return;
+		std::cout << "NOTE: [" << section << "] has no Map, it links to nothing until one is added here or on the admin page" << std::endl;
+	};
+
 	// DCSClient
 	if (isDefined(ErrorLevel::mild, JDCSCLIENT, JENABLE, g_Keys.dcsclient.enable, rval))
 	{
 		if (GetBoolean(g_Keys.dcsclient.enable))
 		{
 			isDefined(ErrorLevel::fatal, JDCSCLIENT, JCALLSIGN, g_Keys.dcsclient.callsign, rval);
-			bool hasMap = false;
-			for (auto it = data.begin(); it != data.end(); ++it)
-				if (it.key().substr(0, 12) == "dcsClientMap") { hasMap = true; break; }
-			if (!hasMap)
-				std::cout << "WARNING: [" << JDCSCLIENT << "] no Map entries configured" << std::endl;
+			noteNoMap(JDCSCLIENT, "dcsClientMap");
 		}
 	}
 
@@ -2378,11 +2383,7 @@ bool CConfigure::ReadData(const std::string &path)
 		if (GetBoolean(g_Keys.dextraclient.enable))
 		{
 			isDefined(ErrorLevel::fatal, "DExtraClient", JCALLSIGN, g_Keys.dextraclient.callsign, rval);
-			bool hasMap = false;
-			for (auto it = data.begin(); it != data.end(); ++it)
-				if (it.key().substr(0, 14) == "dextraClientMa") { hasMap = true; break; }
-			if (!hasMap)
-				std::cout << "WARNING: [DExtraClient] no Map entries configured" << std::endl;
+			noteNoMap("DExtraClient", "dextraClientMap");
 		}
 	}
 
@@ -2392,11 +2393,7 @@ bool CConfigure::ReadData(const std::string &path)
 		if (GetBoolean(g_Keys.dplusclient.enable))
 		{
 			isDefined(ErrorLevel::fatal, "DPlusClient", JCALLSIGN, g_Keys.dplusclient.callsign, rval);
-			bool hasMap = false;
-			for (auto it = data.begin(); it != data.end(); ++it)
-				if (it.key().substr(0, 14) == "dplusClientMap") { hasMap = true; break; }
-			if (!hasMap)
-				std::cout << "WARNING: [DPlusClient] no Map entries configured" << std::endl;
+			noteNoMap("DPlusClient", "dplusClientMap");
 		}
 	}
 
@@ -2406,11 +2403,7 @@ bool CConfigure::ReadData(const std::string &path)
 		if (GetBoolean(g_Keys.ysfclient.enable))
 		{
 			isDefined(ErrorLevel::fatal, "YSFClient", JCALLSIGN, g_Keys.ysfclient.callsign, rval);
-			bool hasMap = false;
-			for (auto it = data.begin(); it != data.end(); ++it)
-				if (it.key().substr(0, 12) == "ysfClientMap") { hasMap = true; break; }
-			if (!hasMap)
-				std::cout << "WARNING: [YSFClient] no Map entries configured" << std::endl;
+			noteNoMap("YSFClient", "ysfClientMap");
 		}
 	}
 
