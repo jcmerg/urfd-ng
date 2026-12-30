@@ -712,14 +712,16 @@ function applyFilter() {
 function missing() { return '<span class="muted">none</span>'; }
 
 // a module's own talkgroup is the same number for hotspots and SvxLink nodes
-// (SVXServer TGs = auto): one tag for both, the hotspots' with SVX in its name
-function mappingLabels(maps) {
+// (SVXServer TGs = auto): one tag for both, the hotspots' with SVX in its name.
+// A module without one has 4001 (A) to 4026 (Z) there, its link number and no bridge
+function mappingLabels(maps, module) {
+    var link = String(4001 + module.charCodeAt(0) - 65);
     var fixed = function (p) {
         return maps.filter(function (m) { return m.protocol === p && m.type === 'TG' && m.expires === undefined; }).map(function (m) { return String(m.id); });
     };
     var hotspots = fixed('MMDVM'), nodes = fixed('SVX');
     return maps.filter(function (m) {
-        return !(m.protocol === 'SVX' && m.type === 'TG' && m.expires === undefined && hotspots.indexOf(String(m.id)) >= 0);
+        return !(m.protocol === 'SVX' && m.type === 'TG' && m.expires === undefined && (String(m.id) === link || hotspots.indexOf(String(m.id)) >= 0));
     }).map(function (m) {
         return mappingLabel(m, m.protocol === 'MMDVM' && m.type === 'TG' && m.expires === undefined && nodes.indexOf(String(m.id)) >= 0);
     }).join('');
@@ -776,7 +778,7 @@ URF.pages.modules = {
                 + (showDmrPlus ? '<td>' + val(info.DMRplus) + '</td>' : '') + (showYsf ? '<td>' + val(info.YSFDGID) + (info.ysf_vw ? ' <span class="tag" title="' + (info.transcoded ? 'VW transmissions go out as VW; everything else as DN' : 'No transcoder: VW and P25 transmissions go out as VW') + '">VW</span>' : '') + '</td>' : '')
                 + (showRan ? '<td>' + val(info.NXDNRAN) + '</td>' : '') + (showDst ? '<td>' + val(info.NXDNDstId) + '</td>' : '')
                 + '<td>' + (info.transcoded ? 'Yes' : '<span class="muted">No</span>') + '</td>'
-                + '<td>' + ((info.mappings || []).length ? mappingLabels(info.mappings) : missing()) + '</td></tr>';
+                + '<td>' + (mappingLabels(info.mappings || [], m) || missing()) + '</td></tr>';
             if (nodes.length) {
                 out += '<tr><td></td><td colspan="' + (cols - 1) + '" style="padding-top:0"><details class="nodes" id="nodes-' + h(m) + '"' + (open['nodes-' + m] ? ' open' : '') + '><summary>Show linked stations</summary><ul>';
                 nodes.forEach(function (n) {
