@@ -307,16 +307,18 @@ class M17Client(UdpClient):
         return pkt
 
 
-class M17Reflector(UdpClient):
+class M17Reflector(M17Client):
     """Another M17 reflector (mrefd >= 1.0) interlinked with urfd: urfd connects to it, from its
-    urfd.interlink; what comes in carries the module in one more byte."""
+    urfd.interlink; voice and texts carry the module in one more byte, both ways."""
 
     name = "m17peer"
 
     def __init__(self, host, port=17000, callsign="M17-TST", module="T", local_port=17001, **kw):
         super().__init__(host, port, callsign=callsign, module=module, local_port=local_port, **kw)
-        self.linked = False
-        self.voice, self.packets = [], []
+        self.voice = []
+
+    def send(self, data):
+        super().send(data + self.module.encode() if data[:4] in (b"M17 ", b"M17P") else data)
 
     def connect(self, timeout=20.0):
         self.start()

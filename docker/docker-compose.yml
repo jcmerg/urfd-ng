@@ -47,6 +47,8 @@ services:
     volumes:
       - ${URFD_DATA:-/opt/urfd}/config:/usr/local/etc/urfd
     environment:
+      # the log's time zone, as a POSIX string (build.sh takes the machine's), else UTC
+      - TZ=${URFD_TZ:-}
       # the Docker tcd's MonitorHttpPort, for the dashboard's /tcd/ (build.sh takes it from its tcd.ini)
       - TCD_MONITOR_PORT=${TCD_MONITOR_PORT:-8080}
       # a TLS proxy that reaches the dashboard not from loopback (e.g. from a Docker
@@ -85,6 +87,8 @@ services:
     volumes:
       # tcd.ini, writable: the monitor's Save writes to it
       - ${URFD_DATA:-/opt/urfd}/tcd:/usr/local/etc/tcd
+    environment:
+      - TZ=${URFD_TZ:-}   # as for urfd
     # with AMBE sticks docker-compose.tcd-sticks.yml adds the devices (build.sh does that by itself)
     logging:
       driver: json-file

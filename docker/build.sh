@@ -55,6 +55,11 @@ if [ -f "$TCD_INI" ]; then
     export TCD_MONITOR_PORT="${TCD_MONITOR_PORT:-${port:-8080}}"
 fi
 [ -f "$DATA/caddy/Caddyfile" ] && SERVICES+=(caddy)
+# the machine's time zone for the logs: the last line of its zone file is the rule as a
+# POSIX string (CET-1CEST,M3.5.0,M10.5.0/3), which needs no zone files in the image
+tz=$(tail -n 1 /etc/localtime 2>/dev/null | tr -d '\0' || true)
+[[ "$tz" =~ ^[A-Za-z0-9\<\>,./:+-]+$ ]] || tz=
+export URFD_TZ="${URFD_TZ:-$tz}"
 [ ${#SERVICES[@]} -gt 0 ] || { echo "Neither $DATA/config/urfd.ini nor $TCD_INI exists, nothing to build"; exit 1; }
 if [ -n "$ONLY" ]; then
     [[ " ${SERVICES[*]} " == *" $ONLY "* ]] || { echo "$ONLY has no configuration in $DATA, nothing to build"; exit 1; }

@@ -1,7 +1,8 @@
 #pragma once
 
 // LogBuffer -- Thread-safe circular log buffer for admin interface
-// Captures urfd console output for live log viewing.
+// Captures urfd console output for live log viewing, and puts the date and time
+// before each line on the console. tcd uses it for the latter.
 //
 // std::cout and std::cerr go through a line buffer per thread: a line reaches
 // the console (and this buffer) only whole, at its '\n', so lines that threads

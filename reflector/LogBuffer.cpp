@@ -3,6 +3,7 @@
 #include <unistd.h>
 #include <ctime>
 #include <cstdio>
+#include <cstdlib>
 #include "LogBuffer.h"
 
 CLogBuffer g_LogBuffer;
@@ -95,18 +96,20 @@ void CLogBuffer::WriteLine(int fd, const std::string &line)
 {
 	std::lock_guard<std::mutex> lock(m_Mutex);
 
-	// Write directly to the fd (bypasses rdbuf, works with supervisord),
-	// nothing to do if it is gone
-	if (::write(fd, line.data(), line.size()) < 0) {}
-
-	// Prepend timestamp to stored line
-	char ts[20];
+	char ts[32];
 	time_t now = time(nullptr);
 	struct tm t;
 	localtime_r(&now, &t);
-	snprintf(ts, sizeof(ts), "%02d:%02d:%02d ", t.tm_hour, t.tm_min, t.tm_sec);
+	strftime(ts, sizeof(ts), "%Y-%m-%d %H:%M:%S ", &t);
 
-	m_Lines[m_Head] = std::string(ts) + line.substr(0, line.size() - 1);
+	// Write directly to the fd (bypasses rdbuf, works with supervisord),
+	// nothing to do if it is gone. The systemd journal has the time already
+	static const bool journal = (nullptr != getenv("JOURNAL_STREAM"));
+	const std::string out = journal ? line : ts + line;
+	if (::write(fd, out.data(), out.size()) < 0) {}
+
+	// the stored line with the time only
+	m_Lines[m_Head] = (ts + 11) + line.substr(0, line.size() - 1);
 	m_Head = (m_Head + 1) % LOG_BUFFER_SIZE;
 	if (m_Count < LOG_BUFFER_SIZE)
 		m_Count++;
