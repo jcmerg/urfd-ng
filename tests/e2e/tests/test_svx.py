@@ -21,6 +21,7 @@ import pytest
 
 import audio
 from base import Admin, ConnectError, env_host
+from clients.dmr import MMDVMClient
 from clients.svx import SvxClient
 
 A = env_host("URFD_A")
@@ -209,6 +210,62 @@ def test_tg_switch(nodes):
     cap = b.stop_capture()
     save("test_tg_switch", {"streams": cap.summary()})
     assert cap.streams and len(cap.streams[0].frames) >= 95
+
+
+def test_booked_talkgroup(nodes):
+    """A TG booked on the admin page for the MMDVMClient link as module B's primary TG: a node on it is on B,
+    together with those on B's own TG 9002, each hears talkers and audio on its own TG. Without the booking it
+    is a TG of the nodes alone again."""
+    tg, adm = 9557, Admin(A)
+    hs = MMDVMClient(A, dmrid=1234004, callsign="DL1DDD", module="B")
+    adm.cmd("tg_add", protocol="mmdvmclient", tg=tg, module="B", ts=2, ttl=300)
+    try:
+        time.sleep(3)
+        a, b, c = nodes("DL1AAA", tg=tg), nodes("DL1BBB", tg=9002), nodes("DL1CCC", tg=9001, monitor={tg})
+        assert hs.login() == "ok"
+        hs.link(wait=0.5)
+
+        def said(send, *hear):
+            """what these hear of a transmission, and the TGs on which all nodes got the talker's start and stop"""
+            t0 = time.monotonic()
+            for n in hear:
+                n.start_capture()
+            send(speech(3))
+            for n in hear:
+                n.wait_quiet(1.0, timeout=15)
+            tgs = {n.callsign: [[e["tg"] for e in n.events_named(k, since=t0)] for k in ("talker_start", "talker_stop")] for n in (a, b, c)}
+            return [sum(len(s.frames) for s in n.stop_capture().streams) for n in hear], tgs
+
+        own = {"DL1AAA": [[tg], [tg]], "DL1BBB": [[9002], [9002]], "DL1CCC": [[tg], [tg]]}
+        res = {"a": said(a.send_pcm, b, hs), "b": said(b.send_pcm, a, hs), "dmr": said(hs.send_pcm, a, b)}
+        for frames, tgs in res.values():
+            assert min(frames) > 100 and tgs == own, res
+        # the booking goes in the middle of a call: over for the node on that TG, not for the one on the module's own
+        gone = threading.Timer(3, lambda: adm.cmd("tg_remove", protocol="mmdvmclient", tg=tg))
+        gone.start()
+        t0 = time.monotonic()
+        b.start_capture()
+        a.start_capture()
+        sent = len(hs.send_pcm(speech(8))["sent_frames"])
+        b.wait_quiet(1.0, timeout=15)
+        whole, part = (sum(len(s.frames) for s in n.stop_capture().streams) for n in (b, a))
+        res["during"] = [sent, whole, part, a.wait_event("talker_stop", since=t0, timeout=1, tg=tg)]
+        assert whole > sent - 25 and 100 < part < sent - 100 and res["during"][3], res
+        # and in the middle of the node's own talk: the module is free again afterwards
+        adm.cmd("tg_add", protocol="mmdvmclient", tg=tg, module="B", ts=2, ttl=300)
+        time.sleep(3)
+        gone = threading.Timer(2, lambda: adm.cmd("tg_remove", protocol="mmdvmclient", tg=tg))
+        gone.start()
+        a.send_pcm(speech(5))
+        time.sleep(3)
+        frames, tgs = res["after"] = said(hs.send_pcm, b, a)
+        assert frames[0] > 100 and frames[1] == 0 and tgs["DL1BBB"] == [[9002], [9002]], res
+        frames, tgs = res["gone"] = said(a.send_pcm, b, hs)
+        assert frames == [0, 0] and tgs["DL1BBB"] == [[], []] and tgs["DL1CCC"] == [[tg], [tg]], res
+        save("test_booked_talkgroup", res)
+    finally:
+        adm.cmd("tg_remove", protocol="mmdvmclient", tg=tg)
+        hs.disconnect()
 
 
 def test_second_talker_blocked(nodes):

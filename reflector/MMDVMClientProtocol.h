@@ -86,6 +86,10 @@ public:
 	unsigned GetInstance(void) const          { return m_Instance; }
 	const std::string &GetName(void) const    { return m_Name; }
 	const std::string &GetNetwork(void) const { return m_Network; }
+	// the primary TGs booked on the admin page for the connections, on modules open to
+	// this protocol, without those (ambiguous) that two booked on different modules;
+	// false while another thread holds the protocols
+	static bool GetBookedTGs(EProtocol ptype, std::unordered_map<uint32_t, char> &tgs, std::set<uint32_t> &ambiguous);
 	uint32_t GetDmrId(void) const             { return m_uiDmrId; }
 	const std::string &GetMasterAddress(void) const { return m_MasterAddress; }
 	bool IsConnected(void) const              { return m_State == EHBState::RUNNING; }

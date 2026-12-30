@@ -140,7 +140,7 @@ protected:
 
 		// this peer as the talker of a TG
 		struct SInStream {
-			uint32_t tg = 0;          // 0: not talking
+			uint32_t tg = 0;          // its RoomTG, 0: not talking
 			char module = ' ';        // the TG's module, ' ' if the TG is not mapped
 			uint16_t streamId = 0;
 			bool open = false;        // urfd stream opened (or tried, see rejected)
@@ -194,6 +194,12 @@ protected:
 	// TG mapping
 	char TGToModule(uint32_t tg) const;
 	void LoadTGMap(void);
+	// the TG that talker and audio are kept under: the module's own for one booked for an
+	// MMDVMClient connection on that module, so the nodes on both are together; else itself
+	uint32_t RoomTG(uint32_t tg) const;
+	// the TG by which a node has this room, selected or monitored; 0 if it has not
+	uint32_t PeerTG(const SSvxPeer &peer, uint32_t room) const;
+	void UpdateLinkTGs(void);
 
 	// helper to get list of connected node callsigns
 	std::vector<std::string> GetConnectedNodeList(void) const;
@@ -215,7 +221,7 @@ protected:
 	bool m_AcceptStuck = false;	// accept failed and the connection stays waiting: the listener not waited for
 	bool m_AcceptStuck6 = false;	// the same for the IPv6 listener
 
-	// the talker of each TG: a peer's clientId, or SVXS_URFD_TALKER for urfd audio
+	// the talker of each TG (RoomTG): a peer's clientId, or SVXS_URFD_TALKER for urfd audio
 	std::unordered_map<uint32_t, uint32_t> m_TgTalker;
 
 	// m_Peers belongs to the protocol thread, the admin socket gets this copy
@@ -239,6 +245,8 @@ protected:
 	mutable std::mutex m_TGMutex;
 	std::unordered_map<uint32_t, char> m_TGToModule;
 	std::unordered_map<char, uint32_t> m_ModuleToTG;
+	std::unordered_map<uint32_t, char> m_LinkTGs;	// booked for an MMDVMClient connection (UpdateLinkTGs)
+	CTimer m_LinkTGsTimer;
 
 	// Dynamic TG tracking
 	struct SDynTG {
