@@ -4,6 +4,7 @@
 # here:
 #   voice     private calls between the hotspots and M17 clients, urfd-a and tcd-a as
 #             config-variants/private has them
+#   samenet   urfd-a restarted with both connections in one Network
 #   notcd     tcd-a stopped
 #   blocked   urfd-a restarted with [MMDVM] BlockProtocols = M17
 #   off       urfd-a restarted with [Private] Enable = false, tcd-a with PrivateChannels = 1
@@ -18,7 +19,7 @@
 # own); a test lands in one part by its file and name, nothing to list:
 #   calls     phase voice of test_private.py, the tests without "message" in their name
 #   messages  phase voice of test_private.py, the tests with "message" in their name
-#   links     phase voice of test_private_links.py
+#   links     phases voice and samenet of test_private_links.py
 #   rest      all other phases
 #   [PRIVATE_PART=<part>] tools/private_run.sh <stack> [<phase> ...]       1 when tests failed
 cd "$(dirname "$0")/.."
@@ -26,11 +27,11 @@ name=$1; shift
 case "${PRIVATE_PART:-}" in
     calls)    files=tests/test_private.py; sel="not message"; phases="voice" ;;
     messages) files=tests/test_private.py; sel="message"; phases="voice" ;;
-    links)    files=tests/test_private_links.py; sel=""; phases="voice" ;;
+    links)    files=tests/test_private_links.py; sel=""; phases="voice samenet" ;;
     rest)     files="tests/test_private.py tests/test_private_links.py"; sel=""
               phases="notcd blocked off standby multiref devices_off devices_on devices_noplugin" ;;
     "")       files="tests/test_private.py tests/test_private_links.py"; sel=""
-              phases="voice notcd blocked off standby multiref devices_off devices_on devices_noplugin" ;;
+              phases="voice samenet notcd blocked off standby multiref devices_off devices_on devices_noplugin" ;;
     *)        echo "private_run.sh: no part $PRIVATE_PART" >&2; exit 1 ;;
 esac
 [ $# -gt 0 ] || set -- $phases
@@ -123,6 +124,10 @@ plugin=$(sed -nE 's/^[[:space:]]*CodecPlugin[[:space:]]*=[[:space:]]*([^[:space:
 for ph in "$@"; do
     case "$ph" in
     voice) phase voice ;;
+    samenet)
+        changed <<< $'[MMDVMClient.NET2]\nNetwork = net1'
+        phase samenet
+        changed <<< $'[MMDVMClient.NET2]\nNetwork = net2' ;;
     notcd)
         docker stop "$proj-tcd-a-1" >/dev/null
         phase notcd

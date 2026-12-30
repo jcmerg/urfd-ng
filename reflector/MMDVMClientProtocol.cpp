@@ -1203,6 +1203,12 @@ std::shared_ptr<CClient> CMMDVMClientProtocol::LinkClient(uint8_t &slot)
 	return m_PrivateCalls ? m_LinkClient : nullptr;
 }
 
+bool CMMDVMClientProtocol::IsSameNetwork(const CProtocol &other) const
+{
+	const auto *o = dynamic_cast<const CMMDVMClientProtocol *>(&other);
+	return o && o->m_Network == m_Network;
+}
+
 SSlotOwner *CMMDVMClientProtocol::SlotOwner(CClient &client, uint8_t slot) const
 {
 	return static_cast<CMMDVMClientPeer &>(client).SlotOwner(slot);

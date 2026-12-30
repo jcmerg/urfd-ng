@@ -1553,6 +1553,30 @@ void CDmrPrivateProtocol::RunExchange(SExchange &e, std::vector<std::pair<CBuffe
 		e.handed = nullptr;
 	}
 	EndText(e, now);
+	const auto *owner = SlotOwner(*e.client, e.slot);
+	if ( e.MayWait(KeepsSlotForAnswer()) && owner && owner->IsOfAnother(kPrivateData, e.pair) && AreMessagesOn() && g_Reflector.GetLockedClients().IsClient(e.client) )
+	{
+		// another call has the slot
+		auto &text = e.texts.front();
+		if ( !text.wait )
+			text.wait.emplace();
+		if ( text.wait->time() >= DMR_TEXT_WAIT )
+		{
+			text.Drop("busy for " + std::to_string(DMR_TEXT_WAIT) + " s");
+			e.texts.pop_front();
+			e.x.Stop();
+		}
+		// one that went out stays where its confirmation comes
+		else if ( const auto route = e.x.IsBusy() ? nullptr : g_Private.MoveToFreeSlot(*text.route) )
+		{
+			auto moved = text;
+			moved.route = route;
+			moved.log.target = CPrivateCalls::SideName(*route->target);
+			if ( route->protocol->PushText(moved) )	// also to this one: DeliverText adds an exchange
+				e.texts.pop_front();
+		}
+		return;
+	}
 	if ( !e.x.HasText() && !e.texts.empty() )
 	{
 		if ( !e.x.Send(g_Private.TextFormatFor(e.radio), e.texts.front().utf8, now) )
@@ -1564,7 +1588,6 @@ void CDmrPrivateProtocol::RunExchange(SExchange &e, std::vector<std::pair<CBuffe
 	if ( !e.x.IsBusy() )
 		return;
 
-	const auto *owner = SlotOwner(*e.client, e.slot);
 	const bool leaves = e.x.IsWaiting() && !KeepsSlotForAnswer();
 	const char *why = nullptr;
 	if ( !AreMessagesOn() )
@@ -1594,6 +1617,8 @@ void CDmrPrivateProtocol::RunExchange(SExchange &e, std::vector<std::pair<CBuffe
 		return;
 	if ( first )
 	{
+		if ( !e.texts.empty() )
+			e.texts.front().wait.reset();
 		e.streamId = PrivateStreamId(nullptr, uint32_t(m_Rng()) | 1);	// never 0
 		e.seq = 0;
 	}

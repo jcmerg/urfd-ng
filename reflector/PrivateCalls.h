@@ -53,6 +53,8 @@ struct SPrivateRoute
 	// a message between two DMR stations: it does not go on burst by burst, it is read and its
 	// text sent in the called radio's format
 	bool translate = false;
+	// to a whole ID of the link's PrivateIds: it may go out on any of the network's timeslots
+	bool anySlot = false;
 };
 
 // The log lines on a private call or message, all of them begin with who calls whom:
@@ -85,6 +87,7 @@ struct SPrivateText
 	// of a service's text, else empty: called once, from the target's thread, perhaps with the
 	// clients locked. reason: of failed and unconfirmed, else empty
 	std::function<void(ETextResult, const std::string &reason)> result {};
+	std::optional<CTimer> wait {};	// since another call has the timeslot it is to go out on
 
 	void Deliver(const std::string &how, ETextResult r = ETextResult::delivered) const
 	{
@@ -143,11 +146,15 @@ public:
 	// to another protocol (the route has it) only between two with CarriesTexts, and not without
 	// text (false: it is known to have none). The target's timeslot is taken for
 	// it with kPrivateData (not an M17 client: its message is a single packet), unless the text
-	// waits for it (WaitsForSlot). A message that
+	// waits for it (WaitsForSlot; one from another protocol than DMR also while another call
+	// has it). A message that
 	// is dropped is not remembered as a conversation. Call with the clients locked. The log
 	// gets what is found out about the target, for the caller's line on the delivery.
 	// read: between two DMR stations, the text is read already and goes as one (translate)
 	std::shared_ptr<const SPrivateRoute> FindMessageTarget(SPrivateLog &, const SStationId &from, const SStationId &to, std::shared_ptr<CClient> source, uint8_t slot, bool text = true, bool read = false);
+	// for a text that waits because another call has its timeslot: the route on one that is free now,
+	// nullptr: there is none, or it may go nowhere else. Call with the clients locked
+	std::shared_ptr<const SPrivateRoute> MoveToFreeSlot(const SPrivateRoute &);
 	bool CarriesMessages(void) const { return m_Enabled && m_Messages; }
 	// a radio wrote a text in this format, registered (CStationTable); the format for a text to
 	// it: the one known, else MessageFormat
@@ -211,6 +218,7 @@ private:
 	static bool FindHotspot(const SStationId &to, SPrivateRoute &route);
 	static bool FindM17Client(const std::string &name, SPrivateRoute &route);
 	bool FindListed(uint32_t dmrid, bool whole, SPrivateRoute &route) const;
+	void PickFreeSlot(const SStationId &from, const SStationId &to, SPrivateRoute &route) const;
 	bool FindOnLink(const SStationId &from, const SStationId &to, const CCallsign &dialled, SPrivateRoute &route) const;
 	std::vector<uint32_t> HeardIdsOf(const CCallsign &, uint32_t client) const;
 	bool Translates(const SPrivateRoute &) const;

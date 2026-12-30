@@ -593,7 +593,7 @@ def test_link_message_from_m17(masters):
 
 def test_link_message_unanswered_group(masters):
     """A text that waits for its confirmation leaves the timeslot to a group call after the hang time. The
-    call has it when the next try is due: the text is dropped."""
+    call has it when the next try is due: that goes out after the call."""
     with link_texts("message_unanswered_group", masters) as t:
         air = t.air
         radio = Radio(air.net1, GRACE)
@@ -602,13 +602,116 @@ def test_link_message_unanswered_group(masters):
         assert p and p["text"] == TEXT, p
         air.carol.send_pcm(speech(8))
         air.quiet(air.net1)
+        assert not radio.wait(0.1)
+        answer(radio)
         assert air.heard(air.net1), air.caps[air.net1].summary()
-        assert not radio.wait(7)
-        assert_lines(air, ("M17 -> MMDVMClient.NET1", DL1GGG, NINA, f", {len(TEXT)} characters, dropped: busy"))
+        assert_lines(air, ("M17 -> MMDVMClient.NET1", DL1GGG, NINA, f", {len(TEXT)} characters, {CONFIRMED}"))
+
+
+def test_link_message_two_unconfirmed(masters):
+    """Texts to two stations on one timeslot that nobody confirms: each has its three tries."""
+    with link_texts("message_two_unconfirmed", masters) as t:
+        radios = [Radio(t.air.net1, GRACE, me=who) for who in (NINA, PAUL)]
+        for who in (NINA, PAUL):
+            sms(t.grace, CALLSIGNS[who])
+        end = time.monotonic() + 90
+        while len(message_log(t.air)) < 2 and time.monotonic() < end:
+            time.sleep(0.5)
+        assert [len(r.got()) for r in radios] == [3, 3], message_log(t.air)
+        assert all(line.endswith(UNCONFIRMED) for line in message_log(t.air)) and len(message_log(t.air)) == 2, message_log(t.air)
+
+
+def answer(radio):
+    """the next text there, which the radio confirms"""
+    p = radio.wait(HANG + 6)
+    assert p and p["text"] == TEXT, p
+    radio.respond(p)
+    time.sleep(1.0)
+    radio.ack_text(p)
+    assert radio.wait()["response"] == 0x08
+    time.sleep(HOLD)
+
+
+def take(net, *slots):
+    """a group call from the master to a TG that is mapped nowhere: it only takes the timeslot"""
+    for slot in slots:
+        net.send_pcm(speech(0.4), src=PAUL, tg=9199, slot=slot)
+
+
+BOTH_IDS = f"[MMDVMClient.NET1]\nPrivateIds = {NINA}\n[MMDVMClient.NET2]\nPrivateIds = {NINA}\n"
+
+
+def test_link_message_free_timeslot(masters):
+    """An ID in PrivateIds is a number of the network: with TS2 taken a text and a call go out on TS1. With that
+    taken as well the text waits and the call is busy: the connection to another network never gets them,
+    though it has the ID as well."""
+    with link_ini(BOTH_IDS):
+        with link_texts("message_free_timeslot", masters) as t:
+            net1, net2 = t.air.net1, t.air.net2
+            take(net1, 2)
+            sms(t.grace, CALLSIGNS[NINA])
+            answer(Radio(net1, GRACE, slot=1, me=NINA))
+            assert not net1.data_packets(2) and not net2.data_packets(1) + net2.data_packets(2)
+            time.sleep(HANG + 1)
+            take(net1, 2)
+            t.air.again()
+            call(t.air.alice, NINA, speech(1))
+            t.air.quiet(net1)
+            assert len(t.air.heard(net1)) == 1 and not t.air.heard(net2)
+            assert not any(p[15] & 0x80 for _, p in net1.raw_rx)    # all on TS1
+            time.sleep(HANG + 1)
+            take(net1, 1, 2)
+            t.air.again()
+            call(t.air.alice, NINA, speech(1))
+            sms(t.grace, CALLSIGNS[NINA])
+            time.sleep(2)
+            assert not net1.data_packets(1) + net1.data_packets(2)
+            t.air.quiet()
+            assert not t.air.heard(net1) and len(dropped(t.air, "busy")) == 1, t.air.private_log()
+            assert any(Radio(net1, GRACE, slot=slot, me=NINA).wait(HANG + 3) for slot in (1, 2)), message_log(t.air)
+            assert not t.air.heard(net2) and not net2.data_packets(1) + net2.data_packets(2)
+            time.sleep(3 * HANG + HOLD)     # its tries
+
+
+@pytest.mark.phase("samenet")
+def test_link_message_free_connection(masters):
+    """With both timeslots taken a text goes out on another connection to the same network; with all of them
+    taken on the first that gets free."""
+    with link_ini(BOTH_IDS):
+        with link_texts("message_free_connection", masters) as t:
+            net1, net2 = t.air.net1, t.air.net2
+            take(net1, 1, 2)
+            sms(t.grace, CALLSIGNS[NINA])
+            answer(Radio(net2, GRACE, me=NINA))
+            assert not net1.data_packets(1) + net1.data_packets(2)
+            # all are taken: the first that gets free has it, not the one it waited for
+            time.sleep(HANG + 1)
+            t.air.again()
+            frames = encode_pcm(speech(4)) * 5
+            c = [background(n.send_frames, frames, src=PAUL, tg=9199, slot=s) for n, s in ((net1, 2), (net2, 2), (net2, 1))]
+            take(net1, 1)
+            sms(t.grace, CALLSIGNS[NINA])
+            answer(Radio(net1, GRACE, slot=1, me=NINA))
+            assert all(b.is_alive() for b in c)
+            for b in c:
+                b.join()
+            assert not net1.data_packets(2) and not net2.data_packets(1) + net2.data_packets(2)
+
+
+@pytest.mark.slow
+def test_link_message_waits_too_long(masters):
+    """The timeslot is taken all the time: a text is dropped after a minute."""
+    with link_texts("message_waits_too_long", masters) as t:
+        c = background(t.air.net1.send_frames, encode_pcm(speech(4)) * 17, src=PAUL, tg=9199)
+        time.sleep(0.5)
+        sms(t.grace, CALLSIGNS[NINA])
+        c.join()
+        assert not t.air.net1.data_packets()
+        assert_lines(t.air, ("M17 -> MMDVMClient.NET1", DL1GGG, NINA, f", {len(TEXT)} characters, dropped: busy for 60 s"))
 
 
 def test_link_message_busy(masters):
-    """A group call has the timeslot: a message and a text are dropped. A message has it: neither a group
+    """A group call has the timeslot: a message is dropped, a text waits. A message has it: neither a group
     call nor a call of the same station goes out, and the message is whole."""
     with link_texts("message_busy", masters) as t:
         air, hear = t.air, [t.air.alice, t.air.bob, t.air.bob2, t.air.m17, t.grace, t.air.net1]
@@ -619,7 +722,8 @@ def test_link_message_busy(masters):
         c.join()
         air.quiet(air.net1)
         assert not air.net1.data_packets()
-        assert_lines(air, (OUT, ALICE, NINA, " dropped: busy"), ("M17 -> MMDVMClient.NET1", DL1GGG, NINA, f", {len(TEXT)} characters, dropped: busy"))
+        assert_lines(air, (OUT, ALICE, NINA, " dropped: busy"))
+        answer(Radio(air.net1, GRACE))
         time.sleep(HANG + 1)
         assert_private(air, (ALICE, NINA, GRACE), group=hear)
         air.again()
@@ -632,7 +736,7 @@ def test_link_message_busy(masters):
         time.sleep(HOLD)
         assert_message(air.net1, ALICE, NINA, sent, network=True)
         assert not air.heard(air.net1), air.caps[air.net1].summary()
-        assert len(dropped(air, "busy")) == 3 and message_log(air)[-1].endswith(", data, 40 blocks, delivered"), air.private_log()
+        assert len(dropped(air, "busy")) == 2 and message_log(air)[-1].endswith(", data, 40 blocks, delivered"), air.private_log()
 
 
 def test_link_message_master_wins(masters):

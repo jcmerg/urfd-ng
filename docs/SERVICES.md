@@ -107,7 +107,7 @@ The program opens a WebSocket at the port of `[WebSocket]` (10102) with the path
 ```
 
 ```json
-{"type": "welcome", "version": 1, "urfd": "4.50.11", "numbers": [9990100], "allow": ["text", "voice"]}
+{"type": "welcome", "version": 1, "urfd": "4.50.12", "numbers": [9990100], "allow": ["text", "voice"]}
 ```
 
 From then on both sides send messages when they have something to say. Each is a JSON object with a
@@ -191,7 +191,7 @@ Every `send_text` gets one answer, an `error` or a result:
 | `confirmed` | the radio confirmed it |
 | `delivered` | handed over; M17 and networks confirm nothing |
 | `unconfirmed` | sent three times, the radio did not confirm it; `reason` |
-| `failed` | not sent; `reason` says why, for example `not reachable`, `busy`, `the station may not talk (Access)` |
+| `failed` | not sent; `reason` says why, for example `not reachable`, `busy for 60 s` (a text waits so long for a free timeslot), `the station may not talk (Access)` |
 
 Good to know:
 

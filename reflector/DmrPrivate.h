@@ -75,6 +75,8 @@
 #define DMR_REPEAT_WAIT             8
 // how long a text to a talkgroup waits for a free timeslot (seconds)
 #define DMR_GROUP_TEXT_WAIT         60
+// and one from another protocol to a radio
+#define DMR_TEXT_WAIT               60
 
 ////////////////////////////////////////////////////////////////////////////////////////
 // class
@@ -374,7 +376,7 @@ private:
 		CDmrExchange x;
 		std::string side {};	// the station's, for the log
 		bool dmr = false;	// the station has a radio as well
-		std::deque<SPrivateText> texts {};	// to the radio; the first is with x
+		std::deque<SPrivateText> texts {};	// to the radio; the first is with x, once it has the slot
 		std::shared_ptr<std::atomic<SPrivateText::EState>> handed {};	// the radio's, on its way to the other protocol
 		uint32_t streamId = 0;	// of the packet going out
 		uint8_t seq = 0;
@@ -382,6 +384,10 @@ private:
 		bool location = false;	// what x has is no text but urfd's of an SAprsRadio
 		// something goes out or is waited for, more than what was said
 		bool IsActive(void) const { return x.IsBusy() || handed || location || !texts.empty(); }
+		// the first text may wait for the slot when another call has it, before its first try, and
+		// where the slot is not kept (KeepsSlotForAnswer) before the others: it is from another
+		// protocol. A radio repeats its own, and those of [APRS] come when the slot is free
+		bool MayWait(bool kept) const { return !dmr && !texts.empty() && texts.front().route && (!x.IsBusy() || (!kept && x.IsDue())); }
 	};
 	std::deque<SExchange> m_Exchanges;
 	// the texts to a talkgroup coming in, until STREAM_TIMEOUT after their last burst

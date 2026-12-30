@@ -173,6 +173,8 @@ public:
 	// that are on no link's list (not with PrivateCalls = in)
 	virtual int MatchPrivateId(uint32_t /*dmrid*/) const { return 0; }
 	virtual bool TakesUnknown(void) const { return true; }
+	// whether that is a link to the same network: a number of the network is reached through both
+	virtual bool IsSameNetwork(const CProtocol &) const { return false; }
 
 	// text messages from and to other protocols: one that reads its own and has DeliverText,
 	// with HandleTexts in its task. Between two CDmrPrivateProtocol only for a radio of another format

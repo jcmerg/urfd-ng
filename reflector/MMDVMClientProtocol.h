@@ -116,6 +116,7 @@ public:
 	std::shared_ptr<CClient> LinkClient(uint8_t &slot) override;
 	int MatchPrivateId(uint32_t dmrid) const override { return m_PrivateCalls ? m_PrivateIds.Match(dmrid) : 0; }
 	bool TakesUnknown(void) const override { return !m_PrivateIn; }
+	bool IsSameNetwork(const CProtocol &) const override;
 
 protected:
 	// MMDVM state machine
