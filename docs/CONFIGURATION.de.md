@@ -766,6 +766,7 @@ Password = changeme
 # RxGain = 0                        # incoming audio gain in dB (-40 to +40)
 # TxGain = 0                        # outgoing audio gain in dB (-40 to +40)
 # Software = urfd                   # software name in the node info, for servers that require a specific one
+# UdpHeartbeatInterval = 5          # seconds between UDP heartbeats (1 to 30)
 #
 # TG mapping: TG<number> = <Module>; several TGs per module allowed
 TG26363 = S
@@ -776,6 +777,8 @@ TG26363 = S
 **RxGain / TxGain**: feste Verstärkung je Verbindung. RxGain wirkt nach dem Opus-Dekodieren vor dem Transcoder, TxGain nach dem Transcoder vor dem Opus-Kodieren; Samples über Vollaussteuerung werden abgeschnitten. Die AGC von tcd für analoge Quellen stellt den Pegel nach RxGain ein (sie hat eine eigene Schwelle bei -40 dBFS, siehe [tcd/README.de.md](../tcd/README.de.md)), also RxGain nahe 0 lassen; ein stark negatives RxGain drückt leise FM-Sprache unter die Schwelle.
 
 **Software**: der Name, den urfd in seiner Knoteninfo meldet (`sw`), standardmäßig `urfd`. Nur in Absprache mit dem Betreiber des Reflektors setzen.
+
+**UdpHeartbeatInterval**: Sekunden zwischen den UDP-Heartbeats von urfd, 1 bis 30, standardmäßig 5 (bei SvxLink `UDP_HEARTBEAT_INTERVAL`, dort 15). Sie halten die UDP-Verbindung im Router offen, manche Router vergessen sie nach 10 s. Dann kommen die Pakete des Servers nicht mehr an und im Log steht jede Minute `UDP heartbeat timeout`; ein kleinerer Wert hilft.
 
 Fällt die Verbindung, wird wartendes Audio verworfen statt verspätet gesendet, und hinausgehendes Audio endet mit einem Flush, damit der Server den Sprecher nicht festhält.
 
@@ -790,6 +793,7 @@ Port = 5300                         # TCP and UDP port (same)
 # BlockProtocols = MMDVMClient,USRP # block protocols bidirectionally
 # RxGain = 0                        # incoming audio gain in dB (-40 to +40)
 # TxGain = 0                        # outgoing audio gain in dB (-40 to +40)
+# UdpHeartbeatInterval = 5          # seconds between UDP heartbeats to a node (1 to 30)
 #
 # TG mapping: TG<number> = <Module>; several TGs per module allowed
 # TGs = auto                        # every module by its [Modules] TG<M>, without one 4001 for A ... 4026 for Z; TG lines win
@@ -804,6 +808,8 @@ Port = 5300                         # TCP and UDP port (same)
 **TGs der MMDVMClient-Verbindungen**: Eine TG, die auf der Admin-Seite für eine MMDVMClient-Verbindung als primäre TG eines Moduls eingetragen ist (z.B. TG91 → A bei BrandMeister), wählt dieses Modul auch hier, wie bei einem DMR-Hotspot, solange der Eintrag besteht. Die Knoten darauf und die auf der eigenen TG des Moduls sind zusammen: Sie hören einander und das Modul, jeder auf der TG, die er gewählt hat oder überwacht. Das Modul braucht eine TG in `[SVXServer]`; die eigenen TGs des Servers haben Vorrang, und eine TG, die zwei Verbindungen auf verschiedenen Modulen haben, bleibt außen vor.
 
 **TG-Wahl wie bei SvxReflector**: Ein Knoten hat eine gewählte TG (`MsgSelectTG`) und die TGs, die er überwacht (`MsgTgMonitor`). Eine TG hat einen Sprecher zur Zeit. Die anderen Knoten auf der TG bekommen die Opus-Pakete des Sprechers, wie sie kamen (ohne Transcodierung), auch auf TGs, die keinem Modul zugeordnet sind; zugeordnete TGs gehen außerdem an ihr Modul und kommen von dort. Knoten müssen Protokoll 2.0 sprechen, was SvxLink mit `AUTH_KEY` tut, aktuelle Versionen eingeschlossen. Ein Knoten, der nur für Zertifikate eingerichtet ist, nutzt Protokoll 3 (TLS), das urfd nicht unterstützt: Er wird gebeten, herunterzuschalten, und urfd protokolliert, dass es nicht geht.
+
+**UdpHeartbeatInterval**: urfd schickt jedem Knoten nach so vielen Sekunden ohne UDP-Paket eines, 1 bis 30, standardmäßig 5. Das hält die UDP-Verbindung eines Knotens hinter einem Router offen, der sie nach 10 s vergisst.
 
 **Einen SvxLink-Knoten einrichten**, in `[ReflectorLogic]` (Beispiel für TG26363 auf einem urfd-Modul):
 ```ini

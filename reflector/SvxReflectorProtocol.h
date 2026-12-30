@@ -132,6 +132,7 @@ protected:
 	CTimer m_TcpHeartbeatTimer;
 	CTimer m_TcpLastReceiveTimer;
 	CTimer m_UdpHeartbeatTimer;
+	unsigned m_UdpHeartbeatInterval = SVX_UDP_KEEPALIVE_PERIOD;    // seconds, [SvxReflector] UdpHeartbeatInterval
 	CTimer m_UdpLastReceiveTimer;
 	CTimer m_ReconnectTimer;
 	int m_ReconnectBackoff;
@@ -187,6 +188,9 @@ protected:
 		unsigned heldPackets = 0;
 	};
 	SIncomingStream m_InStream;
+	// who talks until the reflector says stop: a pause ends the stream, not the talk
+	uint32_t m_TalkerTG = 0;
+	std::string m_TalkerCallsign;
 	uint8_t m_StreamCounter;
 
 	// outgoing stream state per module, and when it last sent a frame

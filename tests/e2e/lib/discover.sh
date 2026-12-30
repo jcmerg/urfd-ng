@@ -18,7 +18,7 @@
 # and exits 1 on an e2e.conf that does not source and on a group name taken twice.
 
 # every group of the core suite (run_all.sh), for the name clash check
-E2E_CORE_GROUPS=(dstar dmr ysfnxdn ysfvw p25m17usrp svx lost ambe ambemany ambe3000 report obp dcszero
+E2E_CORE_GROUPS=(dstar dmr ysfnxdn ysfvw p25m17usrp svx lost ambe ambemany ambe3000 report obp dcszero svxpause
                  standby multiref tcdcodecs modaccess access service aprs private ipv6 matrix matrix6 links links6 ipv4only
                  asan)
 E2E_SUITE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)

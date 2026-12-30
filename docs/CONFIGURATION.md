@@ -766,6 +766,7 @@ Password = changeme
 # RxGain = 0                        # incoming audio gain in dB (-40 to +40)
 # TxGain = 0                        # outgoing audio gain in dB (-40 to +40)
 # Software = urfd                   # software name in the node info, for servers that require a specific one
+# UdpHeartbeatInterval = 5          # seconds between UDP heartbeats (1 to 30)
 #
 # TG mapping: TG<number> = <Module>; several TGs per module allowed
 TG26363 = S
@@ -776,6 +777,8 @@ TG26363 = S
 **RxGain / TxGain**: static gain per connection. RxGain applies after Opus decoding before the transcoder, TxGain after the transcoder before Opus encoding; samples past full scale are clipped. tcd's AGC for analog sources sets the level after RxGain (it has its own gate at -40 dBFS, see [tcd/README.md](../tcd/README.md)), so keep RxGain near 0; a strongly negative RxGain puts quiet FM speech below the gate.
 
 **Software**: the name urfd reports in its node info (`sw`), `urfd` by default. Set it only in agreement with the reflector's operator.
+
+**UdpHeartbeatInterval**: seconds between urfd's UDP heartbeats, 1 to 30, 5 by default (SvxLink's `UDP_HEARTBEAT_INTERVAL`, 15 there). They keep the UDP connection open in your router, some routers forget it after 10 s. Then the server's packets no longer arrive and the log shows `UDP heartbeat timeout` every minute; a lower value helps.
 
 When the link drops, audio waiting to go out is discarded rather than sent late, and audio going out ends with a flush, so the server does not hold the talker.
 
@@ -790,6 +793,7 @@ Port = 5300                         # TCP and UDP port (same)
 # BlockProtocols = MMDVMClient,USRP # block protocols bidirectionally
 # RxGain = 0                        # incoming audio gain in dB (-40 to +40)
 # TxGain = 0                        # outgoing audio gain in dB (-40 to +40)
+# UdpHeartbeatInterval = 5          # seconds between UDP heartbeats to a node (1 to 30)
 #
 # TG mapping: TG<number> = <Module>; several TGs per module allowed
 # TGs = auto                        # every module by its [Modules] TG<M>, without one 4001 for A ... 4026 for Z; TG lines win
@@ -804,6 +808,8 @@ Port = 5300                         # TCP and UDP port (same)
 **TG selection, as on SvxReflector**: a node has one selected TG (`MsgSelectTG`) and the TGs it monitors (`MsgTgMonitor`). A TG has one talker at a time. The other nodes on the TG get the talker's Opus packets as they came (no transcoding), also on TGs not mapped to a module; mapped TGs also go to and come from their module. Nodes must speak protocol 2.0, which SvxLink with an `AUTH_KEY` does, current versions included. A node set up for certificates only uses protocol 3 (TLS), which urfd does not support: it is asked to downgrade and urfd logs that it can't.
 
 **TGs of the MMDVMClient links**: a TG that is booked on the admin page for an MMDVMClient link as the primary TG of a module (e.g. TG91 → A on BrandMeister) selects that module here too, as on a DMR hotspot, while the booking lasts. The nodes on it and those on the module's own TG are together: they hear each other and the module, each on the TG it has selected or monitors. It needs a module that has a TG in `[SVXServer]`; the server's own TGs win, and a TG two links booked on different modules is left out.
+
+**UdpHeartbeatInterval**: urfd sends each node a UDP packet after so many seconds without one, 1 to 30, 5 by default. This keeps the UDP connection of a node behind a router open that forgets it after 10 s.
 
 **Setting up a SvxLink node**, in `[ReflectorLogic]` (example for TG26363 on a urfd module):
 ```ini

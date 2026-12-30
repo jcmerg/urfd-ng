@@ -240,6 +240,7 @@ protected:
 	// gain (linear numerator, 256 = 0dB)
 	int32_t m_RxGainNum;
 	int32_t m_TxGainNum;
+	unsigned m_UdpHeartbeatInterval = SVXS_UDP_KEEPALIVE_PERIOD;    // seconds, [SVXServer] UdpHeartbeatInterval
 
 	// TG mapping (static + dynamic)
 	mutable std::mutex m_TGMutex;

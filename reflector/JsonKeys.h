@@ -102,10 +102,10 @@ struct SJsonKeys {
 	// [OpenBridge]: a DMR network linked server to server (OpenBridgeProtocol.h)
 	struct OPENBRIDGE { const std::string enable, address, port, localport, networkid, sourceserver, peerid, passphrase, dialect, autoupgrade, preservesourcepeer, fallbackdmrid, blockprotocols, network, privatecalls, privatein, privateids; }
 	openbridge { "obpEnable", "obpAddress", "obpPort", "obpLocalPort", "obpNetworkId", "obpSourceServer", "obpPeerId", "obpPassphrase", "obpDialect", "obpAutoUpgrade", "obpPreserveSourcePeer", "obpFallbackDmrId", "obpBlockProtocols", "obpNetwork", "obpPrivateCalls", "obpPrivateIn", "obpPrivateIds" };
-	struct SVX { const std::string enable, host, port, callsign, password, blockprotocols, rxgain, txgain, software; }
-	svx { "svxEnable", "svxHost", "svxPort", "svxCallsign", "svxPassword", "svxBlockProtocols", "svxRxGain", "svxTxGain", "svxSoftware" };
-	struct SVXS { const std::string enable, port, blockprotocols, rxgain, txgain; }
-	svxs { "svxsEnable", "svxsPort", "svxsBlockProtocols", "svxsRxGain", "svxsTxGain" };
+	struct SVX { const std::string enable, host, port, callsign, password, blockprotocols, rxgain, txgain, software, udpheartbeat; }
+	svx { "svxEnable", "svxHost", "svxPort", "svxCallsign", "svxPassword", "svxBlockProtocols", "svxRxGain", "svxTxGain", "svxSoftware", "svxUdpHeartbeatInterval" };
+	struct SVXS { const std::string enable, port, blockprotocols, rxgain, txgain, udpheartbeat; }
+	svxs { "svxsEnable", "svxsPort", "svxsBlockProtocols", "svxsRxGain", "svxsTxGain", "svxsUdpHeartbeatInterval" };
 	struct DCSCLIENT { const std::string enable, callsign, blockprotocols; }
 	dcsclient { "dcsClientEnable", "dcsClientCallsign", "dcsClientBlockProtocols" };
 	struct YSFCLIENT { const std::string enable, callsign, blockprotocols; }
