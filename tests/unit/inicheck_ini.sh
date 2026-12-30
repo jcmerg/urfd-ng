@@ -68,6 +68,12 @@ run "[G3]" "Enable = off"; quiet off; expect off '"G3Enable": false'
 run "[G3]" "Enable = maybe"; expect maybe "line #12: Enable = maybe is neither true nor false"
 run "[Echo]" "Module = Z"; expect echo "\[Echo\] has no Enable = true, it is off"
 
+# [SVXServer] TGs = auto: every module, without a talkgroup by 4001 for A to 4026 for Z; what is taken stays
+run "[Modules]" "TGD = 262" "[Transcoder]" "Port = 10100" "Modules = auto" "[SVXServer]" "Enable = true" "TGs = auto" "N0CALL = secret"; good svxauto
+expect svxauto '"svxsTG4001": "A"'; expect svxauto '"svxsTG262": "D"'; expect svxauto '"svxsTG4026": "Z"'; expect_not svxauto 'svxsTG4004'
+run "[Modules]" "TGD = 4001" "[Transcoder]" "Port = 10100" "Modules = auto" "[SVXServer]" "Enable = true" "TGs = auto" "TG9 = Z" "N0CALL = secret"; good svxtaken
+expect svxtaken '"svxsTG4001": "D"'; expect svxtaken '"svxsTG9": "Z"'; expect_not svxtaken 'svxsTG4026'
+
 # comments and quotes
 run "[Admin]" "Enable = true" "Password = ab#cd12 # mine"; good hash; expect hash '"adminPassword": "ab#cd12"'; expect hash "line #13: the '#' belongs to the value of Password"
 run "[DCS]" "Port = 30052# moved"; quiet glued; expect glued '"DCSPort": 30052'
