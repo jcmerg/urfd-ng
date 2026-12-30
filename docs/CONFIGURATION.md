@@ -41,7 +41,7 @@ TGD = 262                      # module talkgroups, see below
 TGF = 26363
 ```
 
-**Module talkgroups**: `TG<M> = <number>` gives a module its talkgroup once (each number on one module). The DMR connections take it from there: `TS1 = <modules>` / `TS2 = <modules>` in an MMDVMClient connection or the MMDVM server, `TGs = auto` in the MMDVM server, OpenBridge and SVXServer, and plugins (`CConfigure::GetModuleTG`). `TS1 = F` is the same as `TG26363 = F,TS1` with `TGF = 26363`. TG lines keep working next to it and win (e.g. a second, RX only TG on a module).
+**Module talkgroups**: `TG<M> = <number>` gives a module its talkgroup once (each number on one module). The DMR connections take it from there: `TS1 = <modules>` / `TS2 = <modules>` in an MMDVMClient connection or the MMDVM server, `TGs = auto` in the MMDVM server, OpenBridge and SVXServer, and plugins (`CConfigure::GetModuleTG`). `TS1 = F` is the same as `TG26363 = F,TS1` with `TGF = 26363`. TG lines keep working next to it and win (e.g. a second, RX only TG on a module). The SVXServer takes the modules without a talkgroup as well, by the number that links a DMR hotspot to them: 4001 for A to 4026 for Z.
 
 ### Transcoder
 
@@ -792,7 +792,7 @@ Port = 5300                         # TCP and UDP port (same)
 # TxGain = 0                        # outgoing audio gain in dB (-40 to +40)
 #
 # TG mapping: TG<number> = <Module>; several TGs per module allowed
-# TGs = auto                        # every module with a talkgroup ([Modules] TG<M>); TG lines win
+# TGs = auto                        # every module by its [Modules] TG<M>, without one 4001 for A ... 4026 for Z; TG lines win
 # TG26363 = A
 #
 # Users: <Callsign> = <Password>

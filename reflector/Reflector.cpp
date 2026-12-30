@@ -1628,8 +1628,8 @@ void CReflector::PutDHTConfig()
 	cfg.almod[toUType(EUrfdAlMod::ysf)]    = g_Configure.GetAutolinkModule(g_Keys.ysf.autolinkmod);
 	cfg.ysffreq[toUType(EUrfdTxRx::rx)]    = g_Configure.GetUnsigned(g_Keys.ysf.defaultrxfreq);
 	cfg.ysffreq[toUType(EUrfdTxRx::tx)]    = g_Configure.GetUnsigned(g_Keys.ysf.defaulttxfreq);
-	cfg.refid[toUType(EUrfdRefId::nxdn)]   = g_Configure.GetUnsigned(g_Keys.nxdn.reflectorid);
-	cfg.refid[toUType(EUrfdRefId::p25)]    = g_Configure.GetUnsigned(g_Keys.p25.reflectorid);
+	cfg.refid[toUType(EUrfdRefId::nxdn)]   = g_Configure.Contains(g_Keys.nxdn.reflectorid) ? g_Configure.GetUnsigned(g_Keys.nxdn.reflectorid) : 0u;
+	cfg.refid[toUType(EUrfdRefId::p25)]    = g_Configure.Contains(g_Keys.p25.reflectorid) ? g_Configure.GetUnsigned(g_Keys.p25.reflectorid) : 0u;
 	// a switched off protocol needs no Port line: 0 then
 	auto port = [](const std::string &key) { return g_Configure.Contains(key) ? (uint16_t)g_Configure.GetUnsigned(key) : (uint16_t)0; };
 	cfg.port[toUType(EUrfdPorts::dcs)]     = port(g_Keys.dcs.port);

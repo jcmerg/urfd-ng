@@ -1038,7 +1038,7 @@ bool CConfigure::ReadData(const std::string &path)
 				else if (0 == key.compare("TxGain"))
 					data[g_Keys.svxs.txgain] = getGain(value, "SVXServer TxGain");
 				else if (0 == key.compare("TGs"))
-					data["svxsAutoTGs"] = value;	// auto: every module with a talkgroup, resolved below
+					data["svxsAutoTGs"] = value;	// auto: every module, resolved below
 				else if (isTGKey(key))
 				{
 					std::string tgkey = "svxsTG" + key.substr(2);
@@ -1745,6 +1745,16 @@ bool CConfigure::ReadData(const std::string &path)
 				const std::string tgKey = tgPrefix + std::to_string(data[ModuleTGKey(m)].get<unsigned>());
 				if (!data.contains(tgKey))	// a TG line with this number wins
 					data[tgKey] = mmdvm ? std::string(1, m) + "," + ts : std::string(1, m);
+			}
+			// SVXServer: a module without a talkgroup by the number that links a DMR hotspot
+			// to it, 4001 for A to 4026 for Z; another module's number or line wins
+			for (char m : svx ? mods : std::string())
+			{
+				if (data.contains(ModuleTGKey(m)) || mapsModule(tgPrefix, m) || (!tcAll && std::string::npos == tcList.find(m)))
+					continue;
+				const unsigned tg = 4001u + unsigned(m - 'A');
+				if (!tgOwner.count(tg) && !data.contains(tgPrefix + std::to_string(tg)))
+					data[tgPrefix + std::to_string(tg)] = std::string(1, m);
 			}
 		}
 
