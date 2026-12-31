@@ -33,6 +33,7 @@ from clients.nxdn import NXDNClient
 from clients.ysf import YSFClient
 
 HOST = os.environ.get("URFD_A", "172.30.0.10")
+HOST_B = os.environ.get("URFD_B", "172.30.0.20")
 OUT = "/e2e/out/results/ysfnxdn"
 # the codec plugin's floors (lib/floors.py)
 PESQ_FLOOR_EXACT = floors.get("ysfnxdn_exact")
@@ -440,6 +441,23 @@ def test_ysf_to_nxdn_module_D():
     # DL1AAA -> nxdn.dat 10001
     assert s.meta.get("src_id") == 10001 and s.meta.get("l3_src") == 10001, s.meta
     assert s.meta.get("dst_id") == 4004, s.meta
+
+
+@pytest.mark.needs_ambe
+@pytest.mark.parametrize("source", ["nxdn", "ysf"])
+def test_interlink_to_nxdn(source):
+    """Over the URF interlink (module I, from urfd-b) to an NXDN client: the interlink packet
+    has no NXDN packet number, the receiving side counts the frames itself."""
+    if source == "nxdn":
+        tx = NXDNClient(HOST_B, callsign="DL1CCC", nxdn_id=NXDN_IDS["DL1CCC"], module="I")
+    else:
+        tx = YSFClient(HOST_B, callsign="DL1CCC", dgid=DGID["I"])
+    rx = nxdn("DL1BBB", module="I")
+    with Linked(tx, rx):
+        time.sleep(1)
+        res, caps, _ = run_audio(f"interlink_{source}_to_nxdn", tx, [rx], fixture(), PESQ_FLOOR_TC)
+    assert_audio(res["rx"][0], PESQ_FLOOR_TC)
+    assert longest(caps[0]).meta.get("src_id") == NXDN_IDS["DL1CCC"], longest(caps[0]).meta
 
 
 @pytest.mark.needs_ambe

@@ -4,7 +4,7 @@
 
 Basiert auf [urfd](https://github.com/n7tae/urfd) von Thomas Early N7TAE, mit erweiterten Funktionen, dem hybriden Transcoder [tcd](tcd/) und einem Setup-Script, das beides installiert.
 
-**Version 4.50.16** (urfd, tcd und Dashboard)
+**Version 4.50.17** (urfd, tcd und Dashboard)
 
 **Neu hier? Mit dem Setup-Script installieren, siehe [docs/INSTALL.de.md](docs/INSTALL.de.md):**
 
@@ -220,6 +220,16 @@ Nur ausgehend, nichts zu öffnen: SvxReflector (zum Port des SvxLink-Servers, me
 
 Was sich in jeder Version geändert hat, steht in den [Release Notes](https://github.com/jcmerg/urfd-ng/releases).
 
+## Hilfe und Fehler melden
+
+Meldungen sind willkommen, auch kleine und auf Deutsch.
+
+- **Fragen und Ideen**: [Discussions](https://github.com/jcmerg/urfd-ng/discussions)
+- **Etwas geht nicht**: ein [Issue](https://github.com/jcmerg/urfd-ng/issues/new) mit der Version (sie steht in den ersten Zeilen des Logs), der Betriebsart und der Verbindung (Hotspot, Repeater, anderer Reflektor), was du erwartet hast und was passiert ist, und den Logzeilen aus dieser Zeit (`docker logs --since 10m urfd`, bei Tonproblemen auch `docker logs --since 10m tcd`)
+- **Eine Sicherheitslücke**: vertraulich, siehe [SECURITY.md](SECURITY.md)
+
+Sieh das Log vor dem Posten durch: Passwörter entfernen, ebenso Rufzeichen und Adressen, die nicht öffentlich sein sollen.
+
 ## Unterschiede zum Original-urfd
 
 - **In diesem Repository**: der Transcoder tcd (gebaut gegen den Transcoder-Code des Reflektors selbst), das Setup-Script, das statische Dashboard und die Docker-Dateien
@@ -230,7 +240,7 @@ Was sich in jeder Version geändert hat, steht in den [Release Notes](https://gi
 - **Anzeige**: DMR Talker Alias, D-Star Slow Data mit Name und Quelle, Positionen aus M17, D-Star, YSF und von DMR-Geräten (auch zu APRS-IS hochgeladen, siehe [APRS-IS](docs/CONFIGURATION.de.md#aprs-is)), ein Klangbericht zu jedem Durchgang
 - **Übernommen aus [dbehnke/urfd](https://github.com/dbehnke/urfd)**: Bereinigung von Rufzeichen, Korrektur von YSF-Radio-ID-Kollisionen, Durchsetzung der Transcoder-Modul-ID, Modulwahl per DG-ID
 
-Dank an Jason Kendall (coolacid) für den WebSocket-Notifier, die POSIX-Anbindung von tcd und die Idee der Zugangsdatenbank.
+Dank an Jason Kendall (coolacid) für den WebSocket-Notifier, die POSIX-Anbindung von tcd und die Idee der Zugangsdatenbank, und an UT3FT für den Fund, warum NXDN-Clients über eine URF-Kopplung keinen Ton bekamen.
 
 ## Copyright
 

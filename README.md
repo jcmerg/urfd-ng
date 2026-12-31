@@ -4,7 +4,7 @@
 
 Based on [urfd](https://github.com/n7tae/urfd) by Thomas Early N7TAE, with extended features, the hybrid transcoder [tcd](tcd/) and a setup script that installs both.
 
-**Version 4.50.16** (urfd, tcd and dashboard)
+**Version 4.50.17** (urfd, tcd and dashboard)
 
 **New to this? Install with the setup script, see [docs/INSTALL.md](docs/INSTALL.md):**
 
@@ -220,6 +220,16 @@ Outgoing only, nothing to open: SvxReflector (to the SvxLink server's port, usua
 
 What changed in each version is in the [release notes](https://github.com/jcmerg/urfd-ng/releases).
 
+## Help and bug reports
+
+Reports are welcome, also small ones and in German.
+
+- **Questions and ideas**: [Discussions](https://github.com/jcmerg/urfd-ng/discussions)
+- **Something does not work**: an [issue](https://github.com/jcmerg/urfd-ng/issues/new) with the version (it is in the first lines of the log), the mode and how you are connected (hotspot, repeater, another reflector), what you expected and what happened, and the log lines from that time (`docker logs --since 10m urfd`, for audio also `docker logs --since 10m tcd`)
+- **A vulnerability**: privately, see [SECURITY.md](SECURITY.md)
+
+Look through the log before you post it: remove passwords, and callsigns or addresses that should not be public.
+
 ## Differences from upstream urfd
 
 - **In this repository**: the transcoder tcd (built against the reflector's own transcoder code), the setup script, the static dashboard and Docker files
@@ -230,7 +240,7 @@ What changed in each version is in the [release notes](https://github.com/jcmerg
 - **Display**: DMR talker alias, D-Star slow data with name and source, positions from M17, D-Star, YSF and DMR radios (also uploaded to APRS-IS, see [APRS-IS](docs/CONFIGURATION.md#aprs-is)), an audio report of each transmission
 - **Cherry-picked from [dbehnke/urfd](https://github.com/dbehnke/urfd)**: callsign sanitization, YSF radio ID collision fix, transcoder module ID enforcement, DG-ID module selection
 
-Thanks to Jason Kendall (coolacid) for the WebSocket notifier, the POSIX serial backend of tcd and the idea of the credential database.
+Thanks to Jason Kendall (coolacid) for the WebSocket notifier, the POSIX serial backend of tcd and the idea of the credential database, and to UT3FT for finding why NXDN clients got no audio over an URF interlink.
 
 ## Copyright
 
