@@ -1965,6 +1965,15 @@ void CController::AudiotoSWAMBE2(std::shared_ptr<CTranscoderPacket> packet)
 	SendIfDone(packet);
 }
 
+// the codec's frame of silence for a held packet whose frame will not come
+static void HeldSilence(int k, uint8_t *frame)
+{
+	if (k == kChoiceP25)
+		memcpy(frame, IMBE_SILENCE, sizeof(IMBE_SILENCE));
+	else
+		memcpy(frame, k == kChoiceDStar ? AmbeFrameCheck::DSTAR_SILENCE : AMBE72_SILENCE, 9);
+}
+
 // A delayed encoder (CSoftCodec::Delay) gives the frame of a packet some packets
 // later: each packet waits here until its frame comes, so every frame goes out
 // in its own packet and the stream is the delay later. A transmission that begins
@@ -1972,7 +1981,7 @@ void CController::AudiotoSWAMBE2(std::shared_ptr<CTranscoderPacket> packet)
 // not come: they go out with silence.
 void CController::EncodeHeld(int k, CSoftCodec *sw, const std::shared_ptr<CTranscoderPacket> &packet, const int16_t *pcm, const SetFrame &set)
 {
-	uint8_t frames[(CSoftCodec::kMaxDelay + 1) * 9];
+	uint8_t frames[(CSoftCodec::kMaxDelay + 1) * CSoftCodec::kMaxDelayedFrame];
 	bool restarted = false;
 	const int n = sw->EncodeDelayed(packet->GetStreamKey(), packet->GetSequence(), packet->IsLast(), pcm, frames, restarted);
 	std::vector<std::shared_ptr<CTranscoderPacket>> stale, ready;
@@ -2003,12 +2012,12 @@ void CController::EncodeHeld(int k, CSoftCodec *sw, const std::shared_ptr<CTrans
 	}
 	for (auto &p : stale)
 	{
-		uint8_t silence[9];
-		memcpy(silence, k == kChoiceDStar ? AmbeFrameCheck::DSTAR_SILENCE : AMBE72_SILENCE, 9);
+		uint8_t silence[CSoftCodec::kMaxDelayedFrame];
+		HeldSilence(k, silence);
 		set(p, silence, false);
 	}
 	for (size_t i = 0; i < ready.size(); i++)
-		set(ready[i], frames + i * 9, true);
+		set(ready[i], frames + i * sw->DelayedFrameBytes(), true);
 }
 
 void CController::FlushHeld(void)
@@ -2019,7 +2028,7 @@ void CController::FlushHeld(void)
 	for (auto &ms : module_state)
 	{
 		std::lock_guard<std::mutex> lock(ms.mx);
-		for (int k : { kChoiceDStar, kChoiceDMR })
+		for (int k : { kChoiceDStar, kChoiceDMR, kChoiceP25 })
 			for (auto it = ms.held[k].begin(); it != ms.held[k].end();)
 			{
 				if (now - it->second.last < std::chrono::milliseconds(400))
@@ -2036,18 +2045,18 @@ void CController::FlushHeld(void)
 	{
 		// one more frame of silence as the transmission's last: the encoder gives
 		// the frames it owes the held packets, then that frame's own (not needed)
-		uint8_t frames[(CSoftCodec::kMaxDelay + 1) * 9];
+		uint8_t frames[(CSoftCodec::kMaxDelay + 1) * CSoftCodec::kMaxDelayedFrame];
 		bool restarted = false;
 		const int n = f.held.sw->EncodeDelayed(f.key, f.held.sequence + 1, true, silence, frames, restarted);
 		size_t i = 0;
 		for (auto &p : f.held.packets)
 		{
 			if (!restarted && int(i) < n)
-				f.held.set(p, frames + 9 * i++, true);
+				f.held.set(p, frames + f.held.sw->DelayedFrameBytes() * i++, true);
 			else
 			{
-				uint8_t s[9];
-				memcpy(s, f.k == kChoiceDStar ? AmbeFrameCheck::DSTAR_SILENCE : AMBE72_SILENCE, 9);
+				uint8_t s[CSoftCodec::kMaxDelayedFrame];
+				HeldSilence(f.k, s);
 				f.held.set(p, s, false);
 			}
 		}
@@ -3445,14 +3454,6 @@ void CController::ToDmr(std::shared_ptr<CTranscoderPacket> packet)
 		ReleaseChannel(kChoiceDMR, packet);	// after the frame is queued, see Pick
 }
 
-void CController::EncodeIMBE(const std::shared_ptr<CTranscoderPacket> &packet, const int16_t *gained, uint8_t *imbe)
-{
-	auto *sw = SwCodec(TCD_CODEC_P25, packet);
-	if (!sw || !sw->Encode(packet->GetStreamKey(), packet->GetSequence(), packet->IsLast(), gained, imbe))
-		memcpy(imbe, IMBE_SILENCE, sizeof(IMBE_SILENCE));
-	SwStat(sw, packet->GetModule(), &SwVocoderStats::encodes);
-}
-
 CSoftCodec *CController::DecodeIMBE(const std::shared_ptr<CTranscoderPacket> &packet, int16_t *pcm, bool *decoded)
 {
 	auto *sw = SwCodec(TCD_CODEC_P25, packet);
@@ -3472,7 +3473,7 @@ void CController::AudiotoIMBE(std::shared_ptr<CTranscoderPacket> packet)
 		return;
 	if (packet->P25IsSet())	// coded from the source's frame already (Transcode)
 	{
-		SwCodec(TCD_CODEC_P25, packet);	// its StreamLog count, as EncodeIMBE's lookup would make it
+		SwCodec(TCD_CODEC_P25, packet);	// its StreamLog count, as the lookup below would make it
 		SendIfDone(packet);
 		return;
 	}
@@ -3480,7 +3481,19 @@ void CController::AudiotoIMBE(std::shared_ptr<CTranscoderPacket> packet)
 	int16_t gained[160];
 	memcpy(gained, packet->GetAudioSamples(), sizeof(gained));
 	ApplyGain(gained, 160, outgain_imbe_num);
-	EncodeIMBE(packet, gained, imbe);
+	auto *sw = SwCodec(TCD_CODEC_P25, packet);
+	SwStat(sw, packet->GetModule(), &SwVocoderStats::encodes);
+	if (sw && sw->Delay())
+	{
+		EncodeHeld(kChoiceP25, sw, packet, gained, [this](const std::shared_ptr<CTranscoderPacket> &p, uint8_t *f, bool) {
+			// all zero: the plugin failed on it, silence as without a delay
+			p->SetP25Data(std::all_of(f, f + 11, [](uint8_t b) { return b == 0; }) ? IMBE_SILENCE : f);
+			SendIfDone(p);
+		});
+		return;
+	}
+	if (!sw || !sw->Encode(packet->GetStreamKey(), packet->GetSequence(), packet->IsLast(), gained, imbe))
+		memcpy(imbe, IMBE_SILENCE, sizeof(IMBE_SILENCE));
 	packet->SetP25Data(imbe);
 	// we might be all done...
 	SendIfDone(packet);

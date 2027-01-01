@@ -40,7 +40,7 @@ class CSoftCodec
 public:
 	CSoftCodec(const tcd_codec_plugin *plugin, uint32_t codec, std::shared_ptr<SPluginLocks> locks, bool builtin)
 		: m_Plugin(plugin), m_Codec(codec), m_Locks(locks), m_Builtin(builtin),
-		  m_Delay(plugin->api >= 6 && plugin->encode_delay && (codec & (TCD_CODEC_DSTAR | TCD_CODEC_DMR)) ? std::min<uint32_t>(plugin->encode_delay(codec), kMaxDelay) : 0) {}
+		  m_Delay(plugin->api >= 6 && plugin->encode_delay && (codec & (TCD_CODEC_DSTAR | TCD_CODEC_DMR | TCD_CODEC_P25)) ? std::min<uint32_t>(plugin->encode_delay(codec), kMaxDelay) : 0) {}
 	~CSoftCodec();
 
 	const char *GetName(void) const { return m_Plugin->name; }
@@ -52,13 +52,16 @@ public:
 	// sequence and last of the packet: where a transmission begins and ends
 	bool Encode(uint32_t stream, uint32_t sequence, bool last, const int16_t *pcm, uint8_t *frame);
 	// api 6: the frames the plugin's encoder lags its input by (encode_delay), 0 for
-	// none; D-Star and DMR only (frames of 9 bytes), other codecs have none
+	// none; D-Star, DMR and P25 only, other codecs have none
 	static constexpr uint32_t kMaxDelay = 8;
+	static constexpr uint32_t kMaxDelayedFrame = 11;	// bytes, P25's
+	// the bytes of a frame of a codec that can have a Delay
+	uint32_t DelayedFrameBytes(void) const { return m_Codec == TCD_CODEC_P25 ? 11 : 9; }
 	uint32_t Delay(void) const { return m_Delay; }
 	// Encode for a codec with a Delay: writes the frames that came out of the
-	// encoder at this call into frames (room for Delay() + 1 frames), oldest
-	// first, and returns their count: none while the delay fills, one per call
-	// after, and at the last frame the frames still in the encoder too (it is
+	// encoder at this call into frames (room for Delay() + 1 frames of
+	// DelayedFrameBytes()), oldest first, and returns their count: none while
+	// the delay fills, one per call after, and at the last frame the frames still in the encoder too (it is
 	// fed silence for them). A frame the plugin failed on is all zero bytes.
 	// restarted: the state began a transmission here, so the frames still owed
 	// for frames before this one will not come

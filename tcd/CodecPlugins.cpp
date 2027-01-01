@@ -118,7 +118,7 @@ bool CSoftCodec::Encode(uint32_t stream, uint32_t sequence, bool last, const int
 
 int CSoftCodec::EncodeDelayed(uint32_t stream, uint32_t sequence, bool last, const int16_t *pcm, uint8_t *frames, bool &restarted)
 {
-	const uint32_t bytes = 9;	// D-Star and DMR only have a Delay
+	const uint32_t bytes = DelayedFrameBytes();
 	const uint32_t key = Key(stream, true);
 	const int sh = SPluginLocks::Shard(key);
 	CLock lock(*m_Locks, sh);
