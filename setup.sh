@@ -326,7 +326,7 @@ ask_transcoder() {
 # A codec plugin does D-Star and DMR/YSF (and P25) in software. None is part of
 # this repository: software AMBE/AMBE2+ may touch patents ("Codec plugins" in
 # tcd/README.md), so using one is the operator's decision and setup.sh fetches
-# tcd-mbelib-neo-plugin or tcd-xombe-plugin only when asked to. Docker and tcd/build.sh build every
+# tcd-mbelib-neo-plugin only when asked to. Docker and tcd/build.sh build every
 # tcd/plugins/<name>/ with tcd, write_tcd_config loads them, update pulls them.
 ask_codec_plugin() {
     local d
@@ -341,12 +341,10 @@ ask_codec_plugin() {
     echo "of this repository: software AMBE and AMBE2+ may touch patents, so using one is your"
     echo "decision (see 'Codec plugins' in tcd/README.md). Read the patent notice first:"
     echo "  1) mbelib-neo: D-Star, DMR/YSF and P25   https://github.com/jcmerg/tcd-mbelib-neo-plugin"
-    echo "  2) xombe: D-Star and DMR/YSF, encodes 60 to 80 ms later"
-    echo "                                           https://github.com/jcmerg/tcd-xombe-plugin"
-    echo "  3) none"
+    echo "  2) none"
     local choice name=""
-    ask choice "Fetch a codec plugin into tcd/plugins/ now" "3" '^[123]$' "Please enter 1, 2 or 3."
-    case "$choice" in 1) name=mbelib-neo ;; 2) name=xombe ;; esac
+    ask choice "Fetch a codec plugin into tcd/plugins/ now" "2" '^[12]$' "Please enter 1 or 2."
+    case "$choice" in 1) name=mbelib-neo ;; esac
     if [ -n "$name" ]; then
         repo_git clone -q "https://github.com/jcmerg/tcd-$name-plugin.git" "tcd/plugins/$name" \
             || die "could not fetch tcd-$name-plugin"

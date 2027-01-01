@@ -10,7 +10,6 @@ repository. For example, after reading the patent notice:
 
 ```sh
 git clone https://github.com/jcmerg/tcd-mbelib-neo-plugin.git tcd/plugins/mbelib-neo
-# or: git clone https://github.com/jcmerg/tcd-xombe-plugin.git tcd/plugins/xombe
 ```
 
 Natively `tcd/build.sh` builds them the same way and installs them to
