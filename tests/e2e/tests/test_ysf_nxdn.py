@@ -897,7 +897,7 @@ def test_ysf_late_entry():
         res, caps, _ = run_audio("ysf_late_entry", tx, [rx], fixture(3.0), PESQ_FLOOR_EXACT,
                                  send_kw={"header": False})
     e = res["rx"][0]
-    assert_audio(e, 2.66)     # 2.75 measured on the first 3 s of en_male
+    assert_audio(e, floors.get("ysfnxdn_late"))
     s = longest(caps[0])
     assert s.src == "DL1AAA", s.meta
 
