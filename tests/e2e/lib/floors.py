@@ -15,6 +15,7 @@ DEFAULTS = {
     "dstar_exact": 2.73,          # test_dstar: D-Star bit-exact (2.98, S passthrough on en_male)
     "dstar_tc": 2.62,             # test_dstar: D-Star through tcd (re-encoded, 2.95)
     "ysfnxdn_exact": 2.88,        # test_ysf_nxdn: AMBE+2 bit-exact (2.94 on en_male, 3.07 on the RAN test's 4 s)
+    "ysfnxdn_late": 2.66,         # test_ysf_nxdn: the late entry, bit-exact on 3 s of en_male (2.75)
     "ysfnxdn_tc": 2.48,           # test_ysf_nxdn: AMBE+2 through tcd (2.82)
     "dmr_loopback_margin": 0.5,   # test_dmr: DMR through tcd, floor = loopback - this
     "dmr_echo": 2.02,             # test_dmr: the echo (decode/re-encode tandem, 2.78)

@@ -337,10 +337,10 @@ protected:
 	struct SStreamLog { char module; std::chrono::steady_clock::time_point first, last; std::vector<SStreamPart> parts; };
 	// a module's streams: their pins (by GetStreamKey) and their lines, under the
 	// module's lock, so the workers of different modules do not wait for each other
-	// the packets of a stream whose D-Star or DMR frame a delayed plugin encoder
+	// the packets of a stream whose D-Star, DMR or P25 frame a delayed plugin encoder
 	// (CSoftCodec::Delay) still owes, oldest first, and when the last came
 	// a delayed plugin encoder's frames into the held packets they belong to (k:
-	// kChoiceDStar or kChoiceDMR); set puts a frame into a packet, gain: whether
+	// kChoiceDStar, kChoiceDMR or kChoiceP25); set puts a frame into a packet, gain: whether
 	// it is a coded frame (else the codec's silence for a frame that will not come)
 	using SetFrame = std::function<void(const std::shared_ptr<CTranscoderPacket> &, uint8_t *, bool gain)>;
 	// sw, set and sequence: the encoder, how its frames go in and the last frame's
@@ -358,7 +358,7 @@ protected:
 		std::mutex mx;
 		std::unordered_map<uint32_t, SPinned> pinned[kNumChoices];
 		std::unordered_map<uint32_t, SStreamLog> stream_log;
-		std::unordered_map<uint32_t, SHeld> held[kNumChoices];	// by stream key, for kChoiceDStar and kChoiceDMR
+		std::unordered_map<uint32_t, SHeld> held[kNumChoices];	// by stream key, for kChoiceDStar, kChoiceDMR and kChoiceP25
 	};
 	void EncodeHeld(int k, class CSoftCodec *sw, const std::shared_ptr<CTranscoderPacket> &packet, const int16_t *pcm, const SetFrame &set);
 	// the held packets of a transmission whose last frame did not come (quiet for
@@ -400,7 +400,6 @@ protected:
 	}
 	// P25 with the stream's choice: OP25 or a plugin. An error gives IMBE
 	// silence (encode) or silent samples (decode)
-	void EncodeIMBE(const std::shared_ptr<CTranscoderPacket> &packet, const int16_t *gained, uint8_t *imbe);
 	// the codec that decoded, nullptr for none; decoded: its decode succeeded
 	class CSoftCodec *DecodeIMBE(const std::shared_ptr<CTranscoderPacket> &packet, int16_t *pcm, bool *decoded = nullptr);
 	// Transcode = direct: the frame `from` (a plugin codec) just decoded (decoded:

@@ -135,7 +135,8 @@ struct tcd_codec_plugin
 	// calls encode encode_delay more times with silence (160 zero samples) before
 	// stop (400 ms after the last frame when the transmission's end got lost), so every frame goes out in its own packet; the stream is that much
 	// later. Only encode lags: decode and transcode answer at once. tcd takes it
-	// for D-Star and DMR; for the other codecs it must be 0.
+	// for D-Star and DMR, and since 4.50.18 for P25 (before, a P25 encoder's delay
+	// is not compensated); for the other codecs it must be 0.
 	uint32_t (*encode_delay)(uint32_t codec);
 };
 
