@@ -821,7 +821,7 @@ MONITOR_TGS = 26363             # heard while idle, and the module urfd links th
 ```
 - With `DEFAULT_TG` set, SvxLink mutes the first transmission after it fell back to TG 0 (`TG_SELECT_TIMEOUT`, 30 s by default): `MUTE_FIRST_TX_LOC` is on by default and drops that transmission to suppress test keyups and DTMF commands. The second one goes through; `MUTE_FIRST_TX_LOC = 0` sends the first one too.
 - Level: the node's receiver must not clip; keep `RxGain` at 0 and let tcd's AGC set the level. An example with numbers is in [docs/AUDIO.md](AUDIO.md#fm-levels-from-svxlink-and-allstar).
-- The FM noise under the speech turns robotic after the AMBE encoder on DMR; tcd removes most of it before encoding (`AGCAnalogNoiseSuppress`, see [tcd/README.md](../tcd/README.md)).
+- The FM noise under the speech turns robotic after the AMBE encoder on DMR; tcd removes most of it before encoding (`AGCAnalogNoiseFilter`, `AGCAnalogNoiseSuppress`, see [tcd/README.md](../tcd/README.md)).
 - The node shows in the links on the module of its selected TG, or while it has none (TG 0) on the one of its first mapped monitored TG, with the address urfd sees: a node in the reflector's own LAN shows its internal IP.
 
 **Admin commands**:

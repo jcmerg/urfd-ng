@@ -528,11 +528,12 @@ table.measure tr.grp, table.measure tr.lanes-row { display: none; }
           <div class="row"><label for="agc_digital_maxgain_up">Max boost in dB</label><input type="range" min="0" max="40" id="agc_digital_maxgain_up"><output id="v_agc_digital_maxgain_up" for="agc_digital_maxgain_up">30</output></div>
           <div class="row"><label for="agc_digital_gatefloor">Gate floor in dB</label><input type="range" min="-40" max="0" id="agc_digital_gatefloor"><output id="v_agc_digital_gatefloor" for="agc_digital_gatefloor">0</output></div>
           <h3 style="margin-top:0.9rem">AGC for analog sources</h3>
-          <p>SvxLink and USRP; noise suppression 0 = off</p>
+          <p>SvxLink and USRP. The encoder's noise suppression: the AMBE chip's, or that of a codec plugin that has one; speexdsp for the other codecs</p>
           <div class="row"><label for="agc_analog_noisegate">Noise gate in dBFS</label><input type="range" min="-70" max="-20" id="agc_analog_noisegate"><output id="v_agc_analog_noisegate" for="agc_analog_noisegate">-40</output></div>
           <div class="row"><label for="agc_analog_maxgain_up">Max boost in dB</label><input type="range" min="0" max="40" id="agc_analog_maxgain_up"><output id="v_agc_analog_maxgain_up" for="agc_analog_maxgain_up">12</output></div>
           <div class="row"><label for="agc_analog_gatefloor">Gate floor in dB</label><input type="range" min="-40" max="0" id="agc_analog_gatefloor"><output id="v_agc_analog_gatefloor" for="agc_analog_gatefloor">0</output></div>
-          <div class="row"><label for="agc_analog_noisesuppress">Noise suppression in dB</label><input type="range" min="-40" max="0" id="agc_analog_noisesuppress"><output id="v_agc_analog_noisesuppress" for="agc_analog_noisesuppress">-10</output></div>
+          <div class="row"><label for="agc_analog_noisefilter">Noise suppression</label><select id="agc_analog_noisefilter"><option value="off">Off</option><option value="speex">speexdsp, before the encoder</option><option value="codec">In the encoder</option></select></div>
+          <div class="row"><label for="agc_analog_noisesuppress">speexdsp in dB</label><input type="range" min="-40" max="0" id="agc_analog_noisesuppress"><output id="v_agc_analog_noisesuppress" for="agc_analog_noisesuppress">-10</output></div>
         </div>
         <div class="group">
           <h3>Same mode</h3>
@@ -1203,6 +1204,7 @@ function loadConfig(cfg) {
   ysfNote();
   sameKeys.forEach(function (k) { $(k).value = cfg[k] === false ? 'off' : 'on'; });
   $('transcode_direct').value = cfg.transcode_direct === false ? 'audio' : 'direct';
+  $('agc_analog_noisefilter').value = cfg.agc_analog_noisefilter || 'speex';
   $('agc_en').checked = cfg.agc_enabled;
   setVal('og_dmr_bs', 'v_og_dmr_bs', cfg.outgain_dmr_bitstream);
   setVal('og_dstar_bs', 'v_og_dstar_bs', cfg.outgain_dstar_bitstream);
@@ -1444,6 +1446,7 @@ $('og_dmr_bs').addEventListener('input', function (e) { $('v_og_dmr_bs').textCon
 $('transcode_direct').addEventListener('change', function (e) {
   post('api/agc', { transcode_direct: e.target.value === 'direct' });
 });
+$('agc_analog_noisefilter').addEventListener('change', function (e) { post('api/agc', { analog_noisefilter: e.target.value }); });
 $('og_dstar_bs').addEventListener('input', function (e) { $('v_og_dstar_bs').textContent = e.target.value; post('api/agc', { outgain_dstar_bitstream: parseInt(e.target.value, 10) }); });
 sameKeys.forEach(function (k) {
   $(k).addEventListener('change', function (e) { var b = {}; b[k] = e.target.value === 'on'; post('api/agc', b); });

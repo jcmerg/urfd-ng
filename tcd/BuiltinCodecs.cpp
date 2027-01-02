@@ -87,7 +87,8 @@ const tcd_codec_plugin g_BuiltinOp25 = {
 	nullptr, Op25Init, nullptr, Op25Open, Op25Close, Op25Encode, Op25Decode,
 	Op25Start, Op25Stop, nullptr, Op25FrameFormat, nullptr,
 	TCD_PLUGIN_CONCURRENT,	// a vocoder object per state; the basic operators' flags are per thread
-	nullptr	// no encoder delay
+	nullptr,	// no encoder delay
+	0, nullptr	// no noise suppression
 };
 
 // Codec2: M17 3200 (8 bytes, 160 samples) and 1600 (8 bytes, 320 samples)
@@ -156,5 +157,6 @@ const tcd_codec_plugin g_BuiltinCodec2 = {
 	nullptr, Codec2Init, nullptr, Codec2Open, Codec2Close, Codec2Encode, Codec2Decode,
 	Codec2Start, Codec2Stop, nullptr, Codec2FrameFormat, nullptr,
 	TCD_PLUGIN_CONCURRENT,	// a CCodec2 per state, no shared state besides constant tables
-	nullptr	// no encoder delay
+	nullptr,	// no encoder delay
+	0, nullptr	// no noise suppression
 };

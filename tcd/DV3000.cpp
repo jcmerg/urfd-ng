@@ -52,7 +52,7 @@ int CDV3000::AnswerChannel(uint16_t length, uint8_t type, uint8_t field) const
 	return -1;
 }
 
-bool CDV3000::SendAudio(const uint8_t /*channel*/, const int16_t *audio) const
+bool CDV3000::SendAudio(const uint8_t /*channel*/, const int16_t *audio, uint16_t cmode) const
 {
 	// Create Audio packet based on input int8_ts
 	SDV_Packet p;
@@ -60,7 +60,10 @@ bool CDV3000::SendAudio(const uint8_t /*channel*/, const int16_t *audio) const
 	p.header.packet_type = PKT_SPEECH;
 	p.field_id = PKT_SPEECHD;
 	p.payload.audio3k.num_samples = 160U;
-	p.header.payload_length = htons(uint16_t(2 + SpeechOut(audio, p.payload.audio3k.samples)));
+	int bytes = SpeechOut(audio, p.payload.audio3k.samples);
+	if (cmode)
+		bytes += CmodeOut(cmode, reinterpret_cast<uint8_t *>(p.payload.audio3k.samples) + bytes);
+	p.header.payload_length = htons(uint16_t(2 + bytes));
 
 	// send audio packet to DV3000
 	const ssize_t size = packet_size(p);

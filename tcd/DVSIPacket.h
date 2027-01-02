@@ -39,6 +39,7 @@
 #define PKT_CHANNEL1            0x41
 #define PKT_CHANNEL2            0x42
 #define PKT_PARITYMODE          0x3f
+#define PKT_CMODE               0x02	// in a speech packet: the encoder's modes, until the next one
 #define PKT_ECMODE              0x05
 #define PKT_DCMODE              0x06
 #define PKT_COMPAND             0x32
@@ -94,8 +95,18 @@ struct dv_packet_tag {
 			uint8_t data[9];	// 4 + 1 + 2 + 9 = 16 bytes
 		} ambe3k;
 	} payload;
+	uint8_t cmode[3];		// room for a PKT_CMODE field behind the samples (companded ones end earlier)
 };
 #pragma pack(pop)
+
+// the encoder modes of PKT_CMODE, all of them at once: tone detection (on after a
+// configuration), the chip's noise suppression, and the companding, which the field
+// switches off again without its bits
+constexpr uint16_t kCmodeTones = 0x1000;
+constexpr uint16_t kCmodeCompand = 0x0100;
+constexpr uint16_t kCmodeAlaw = 0x0080;
+constexpr uint16_t kCmodeSuppressNoise = 0x0040;
+constexpr int kCmodeBytes = 3;	// the field behind the samples
 
 using SDV_Packet = struct dv_packet_tag;
 

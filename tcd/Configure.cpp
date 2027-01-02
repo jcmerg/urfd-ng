@@ -69,6 +69,7 @@
 #define AGCANALOGUP    "AGCAnalogMaxGainUp"
 #define AGCANALOGFLOOR "AGCAnalogGateFloor"
 #define AGCANALOGNS    "AGCAnalogNoiseSuppress"
+#define AGCANALOGNF    "AGCAnalogNoiseFilter"
 #define MONITORENABLE  "Monitor"
 #define MONITORBIND    "MonitorBindAddress"
 #define MONITORHTTP    "MonitorHttpPort"
@@ -371,6 +372,13 @@ bool CConfigure::ReadData(const std::string &path)
 			agc_analog_gatefloor = getFloat(key, value, AgcRange::floor, agc_analog_gatefloor);
 		else if (0 == key.compare(AGCANALOGNS))
 			agc_analog_noisesuppress = getFloat(key, value, AgcRange::noisesuppress, agc_analog_noisesuppress);
+		else if (0 == key.compare(AGCANALOGNF))
+		{
+			const int filter = NoiseFilterOf(word);
+			if (filter < 0)
+				std::cerr << "Warning: unknown " << AGCANALOGNF << " '" << value << "', using 'speex'" << std::endl;
+			agc_analog_noisefilter = filter < 0 ? int(kFilterSpeex) : filter;
+		}
 		else if (0 == key.compare(MONITORENABLE))
 			monitor_enabled = getBool(key, value);
 		else if (0 == key.compare(MONITORBIND))
@@ -622,7 +630,7 @@ bool CConfigure::ReadData(const std::string &path)
 	{
 		std::cout << "AGC = enabled, Target=" << agc_target << "dBFS, Attack=" << agc_attack << "ms, Release=" << agc_release << "ms, Down=-" << agc_maxgain_down << "dB" << std::endl;
 		std::cout << "AGC digital: Up=+" << agc_digital_maxgain_up << "dB, Gate=" << agc_digital_noisegate << "dBFS, GateFloor=" << agc_digital_gatefloor << "dB" << std::endl;
-		std::cout << "AGC analog (SVX/USRP): Up=+" << agc_analog_maxgain_up << "dB, Gate=" << agc_analog_noisegate << "dBFS, GateFloor=" << agc_analog_gatefloor << "dB, NoiseSuppress=" << agc_analog_noisesuppress << "dB" << std::endl;
+		std::cout << "AGC analog (SVX/USRP): Up=+" << agc_analog_maxgain_up << "dB, Gate=" << agc_analog_noisegate << "dBFS, GateFloor=" << agc_analog_gatefloor << "dB, NoiseFilter=" << NoiseFilterName(agc_analog_noisefilter) << ", NoiseSuppress=" << agc_analog_noisesuppress << "dB" << std::endl;
 	}
 	else
 		std::cout << "AGC = disabled" << std::endl;

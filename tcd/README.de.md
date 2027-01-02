@@ -2,7 +2,7 @@
 
 [English](README.md) | **Deutsch**
 
-**Version 4.50.17** — der Transcoder von [urfd-ng](../README.de.md), im Ordner `tcd/` desselben Repositorys. Basiert auf tcd von Thomas Early N7TAE. Was sich von Version zu Version geändert hat, steht in den [Release Notes](https://github.com/jcmerg/urfd-ng/releases).
+**Version 4.51.0** — der Transcoder von [urfd-ng](../README.de.md), im Ordner `tcd/` desselben Repositorys. Basiert auf tcd von Thomas Early N7TAE. Was sich von Version zu Version geändert hat, steht in den [Release Notes](https://github.com/jcmerg/urfd-ng/releases).
 
 tcd wandelt Sprache zwischen den digitalen Betriebsarten eines URF-Reflektors um, damit ein D-Star-Nutzer einen DMR-Nutzer hört und umgekehrt. Der Reflektor gibt das Audio seiner transcodierten Module über TCP an tcd und bekommt alle anderen Betriebsarten zurück.
 
@@ -232,7 +232,7 @@ Zu diesem Repository gehört kein Codec-Plugin: Software-Umsetzungen von AMBE un
 
 ### Ein Plugin schreiben
 
-Die Schnittstelle ist reines C, [`CodecPlugin.h`](CodecPlugin.h): `open`/`close` eines Zustands je Stream, `encode`/`decode` von 160 Samples PCM mit 8 kHz zu und von einem Frame, `start`/`stop` am ersten und nach dem letzten Frame einer Aussendung; optional `decode_info` (wie ein Frame herauskam: korrigierte Bitfehler, Wiederholung, stumm, Ton, Stille), `frame_format` und `transcode` für den direkten Weg. tcd schließt den Zustand eines Streams, der 30 s still war. Es ruft ein Plugin immer nur aus einem Thread gleichzeitig auf, außer das Plugin setzt `TCD_PLUGIN_CONCURRENT` (API 5): Dann rufen es die [Modul-Worker](#modul-worker) gleichzeitig für die Zustände verschiedener Streams auf, nie zweimal zugleich für denselben Zustand. Ein Plugin, dessen Encoder vorausschaut, sagt, um wie viele Frames seine Ausgabe nachläuft (`encode_delay`, API 6, D-Star, DMR und P25): tcd hält dann die Pakete eines Streams zurück, bis ihre Frames kommen, verwirft die ersten Frames des Encoders und füttert ihn nach dem letzten Frame einer Aussendung mit Stille (oder 400 ms nach dem letzten Frame, wenn das Ende verloren ging), sodass jeder Frame in seinem eigenen Paket hinausgeht und der Stream um so viel später ist. Ein Plugin wird nur gegen diesen Header gebaut und läuft auch in neueren tcd-Versionen, solange seine API-Version zwischen `TCD_CODEC_API_MIN` und `TCD_CODEC_API` liegt.
+Die Schnittstelle ist reines C, [`CodecPlugin.h`](CodecPlugin.h): `open`/`close` eines Zustands je Stream, `encode`/`decode` von 160 Samples PCM mit 8 kHz zu und von einem Frame, `start`/`stop` am ersten und nach dem letzten Frame einer Aussendung; optional `decode_info` (wie ein Frame herauskam: korrigierte Bitfehler, Wiederholung, stumm, Ton, Stille), `frame_format` und `transcode` für den direkten Weg. tcd schließt den Zustand eines Streams, der 30 s still war. Es ruft ein Plugin immer nur aus einem Thread gleichzeitig auf, außer das Plugin setzt `TCD_PLUGIN_CONCURRENT` (API 5): Dann rufen es die [Modul-Worker](#modul-worker) gleichzeitig für die Zustände verschiedener Streams auf, nie zweimal zugleich für denselben Zustand. Ein Plugin, dessen Encoder vorausschaut, sagt, um wie viele Frames seine Ausgabe nachläuft (`encode_delay`, API 6, D-Star, DMR und P25): tcd hält dann die Pakete eines Streams zurück, bis ihre Frames kommen, verwirft die ersten Frames des Encoders und füttert ihn nach dem letzten Frame einer Aussendung mit Stille (oder 400 ms nach dem letzten Frame, wenn das Ende verloren ging), sodass jeder Frame in seinem eigenen Paket hinausgeht und der Stream um so viel später ist. Ein Plugin, dessen Encoder Rauschen unterdrücken kann, nennt seine Codecs in `noise_codecs` und schaltet sie je Stream mit `suppress_noise` (API 7), für `AGCAnalogNoiseFilter = codec`. Ein Plugin wird nur gegen diesen Header gebaut und läuft auch in neueren tcd-Versionen, solange seine API-Version zwischen `TCD_CODEC_API_MIN` und `TCD_CODEC_API` liegt.
 
 Frame-Formate: D-Star als die 9 Datenbytes eines DV-Frames, DMR/YSF als die 72 Bits eines AMBE2+-Frames in Sendereihenfolge, MSB zuerst (die Formate der DVSI-Geräte); P25 als die 88 IMBE-Parameterbits u0..u7 in 11 Bytes, MSB zuerst; M17 als die 64 Codec2-Bits von 20 ms (3200) oder 40 ms (1600, 320 Samples). tcd codiert M17 nur als 3200.
 
@@ -462,9 +462,10 @@ Gate und Verstärkungsgrenze gibt es in zwei Profilen: **AGC digital** für Eing
 | `AGCDigitalNoiseGate` / `AGCAnalogNoiseGate` | `-55` / `-40` | `-55` / `-40` | Gate-Schwelle in dBFS: Frames darunter oder weniger als 9 dB über dem Grundrauschen, das tcd je Stream misst, zählen nicht als Sprache; 240 ms später schließt das Gate und blendet den Gain auf den Gate-Boden |
 | `AGCDigitalMaxGainUp` / `AGCAnalogMaxGainUp` | `30` / `12` | `30` / `12` | höchste Anhebung in dB |
 | `AGCDigitalGateFloor` / `AGCAnalogGateFloor` | `0` / `0` | `0` / `0` | Gain bei geschlossenem Gate in dB (0 = höchstens unverändert) |
-| `AGCAnalogNoiseSuppress` | `-10` | `-10` | nur SVX und USRP: höchste Absenkung des Rauschens durch den speexdsp-Präprozessor vor der AGC, in dB (-40 bis 0, 0 = aus) |
+| `AGCAnalogNoiseFilter` | `speex` | `speex` | nur SVX und USRP: was das Rauschen entfernt. `off`: nichts; `speex`: der speexdsp-Präprozessor vor der AGC; `codec`: die eigene Rauschunterdrückung des Encoders, die des AMBE-Chips oder eines [Codec-Plugins](#codec-plugins), das eine hat, und speexdsp für alle anderen Ziele |
+| `AGCAnalogNoiseSuppress` | `-10` | `-10` | nur SVX und USRP: höchste Absenkung des Rauschens durch speexdsp, in dB (-40 bis 0, 0 = keine) |
 
-Analoge Quellen (SVX, USRP) haben eigenes Gate und eigene Grenzen für das FM-Rauschen in ihren Pausen und eine Rauschunterdrückung vor der AGC; urfds `RxGain` nahe 0 lassen. Warum und wie: [Pegel im Detail](docs/LEVELS.de.md#analoge-quellen-und-rauschunterdrückung).
+Analoge Quellen (SVX, USRP) haben eigenes Gate und eigene Grenzen für das FM-Rauschen in ihren Pausen und eine Rauschunterdrückung, vor der AGC oder im Encoder; urfds `RxGain` nahe 0 lassen. Warum und wie: [Pegel im Detail](docs/LEVELS.de.md#analoge-quellen-und-rauschunterdrückung).
 
 ### Überwachung und Protokoll
 

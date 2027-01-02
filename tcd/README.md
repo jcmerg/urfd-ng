@@ -2,7 +2,7 @@
 
 **English** | [Deutsch](README.de.md)
 
-**Version 4.50.17** — the transcoder of [urfd-ng](../README.md), in the `tcd/` folder of the same repository. Based on tcd by Thomas Early N7TAE. What changed from version to version is in the [release notes](https://github.com/jcmerg/urfd-ng/releases).
+**Version 4.51.0** — the transcoder of [urfd-ng](../README.md), in the `tcd/` folder of the same repository. Based on tcd by Thomas Early N7TAE. What changed from version to version is in the [release notes](https://github.com/jcmerg/urfd-ng/releases).
 
 tcd converts voice between the digital modes on a URF reflector, so a D-Star user hears a DMR user and the other way round. The reflector hands the audio of its transcoded modules to tcd over TCP and gets every other mode back.
 
@@ -232,7 +232,7 @@ No codec plugin is part of this repository: software implementations of AMBE and
 
 ### Writing a plugin
 
-The interface is plain C, [`CodecPlugin.h`](CodecPlugin.h): `open`/`close` a state per stream, `encode`/`decode` 160 samples of 8 kHz PCM to and from a frame, `start`/`stop` at the first and after the last frame of a transmission; optionally `decode_info` (how a frame came out: corrected bit errors, repeat, mute, tone, silence), `frame_format` and `transcode` for the direct path. tcd closes the state of a stream that has been quiet for 30 s. It calls a plugin from one thread at a time, unless the plugin sets `TCD_PLUGIN_CONCURRENT` (API 5): then the [module workers](#module-workers) call it at the same time on the states of different streams, never on one state at once. A plugin whose encoder looks ahead says by how many frames its output lags (`encode_delay`, API 6, D-Star, DMR and P25): tcd then holds a stream's packets until their frames come, drops the encoder's first frames and drains it with silence after the last frame of a transmission (or 400 ms after the last frame when the end got lost), so every frame goes out in its own packet and the stream is that much later. A plugin is built against this header only and loads into newer tcd versions as long as its API version is within `TCD_CODEC_API_MIN` to `TCD_CODEC_API`.
+The interface is plain C, [`CodecPlugin.h`](CodecPlugin.h): `open`/`close` a state per stream, `encode`/`decode` 160 samples of 8 kHz PCM to and from a frame, `start`/`stop` at the first and after the last frame of a transmission; optionally `decode_info` (how a frame came out: corrected bit errors, repeat, mute, tone, silence), `frame_format` and `transcode` for the direct path. tcd closes the state of a stream that has been quiet for 30 s. It calls a plugin from one thread at a time, unless the plugin sets `TCD_PLUGIN_CONCURRENT` (API 5): then the [module workers](#module-workers) call it at the same time on the states of different streams, never on one state at once. A plugin whose encoder looks ahead says by how many frames its output lags (`encode_delay`, API 6, D-Star, DMR and P25): tcd then holds a stream's packets until their frames come, drops the encoder's first frames and drains it with silence after the last frame of a transmission (or 400 ms after the last frame when the end got lost), so every frame goes out in its own packet and the stream is that much later. A plugin whose encoder can suppress noise names its codecs in `noise_codecs` and switches it per stream with `suppress_noise` (API 7), for `AGCAnalogNoiseFilter = codec`. A plugin is built against this header only and loads into newer tcd versions as long as its API version is within `TCD_CODEC_API_MIN` to `TCD_CODEC_API`.
 
 Frame formats: D-Star as the 9 data bytes of a DV frame, DMR/YSF as the 72 bits of an AMBE2+ frame in air order, MSB first (the formats of the DVSI devices); P25 as the 88 IMBE parameter bits u0..u7 in 11 bytes, MSB first; M17 as the 64 Codec2 bits of 20 ms (3200) or 40 ms (1600, 320 samples). tcd encodes M17 as 3200 only.
 
@@ -462,9 +462,10 @@ Gate and gain limit come in two profiles: **AGC digital** for D-Star, DMR/YSF/NX
 | `AGCDigitalNoiseGate` / `AGCAnalogNoiseGate` | `-55` / `-40` | `-55` / `-40` | gate threshold in dBFS: frames below it, or less than 9 dB above the noise floor tcd measures per stream, count as no speech; 240 ms later the gate closes and fades the gain to the gate floor |
 | `AGCDigitalMaxGainUp` / `AGCAnalogMaxGainUp` | `30` / `12` | `30` / `12` | most amplification in dB |
 | `AGCDigitalGateFloor` / `AGCAnalogGateFloor` | `0` / `0` | `0` / `0` | gain while the gate is closed, in dB (0 = unity, at most) |
-| `AGCAnalogNoiseSuppress` | `-10` | `-10` | SVX and USRP only: most attenuation of the noise by the speexdsp preprocessor before the AGC, in dB (-40 to 0, 0 = off) |
+| `AGCAnalogNoiseFilter` | `speex` | `speex` | SVX and USRP only: what takes out the noise. `off`; `speex`: the speexdsp preprocessor before the AGC; `codec`: the encoder's own noise suppression, that of the AMBE chip or of a [codec plugin](#codec-plugins) that has one, and speexdsp for all other targets |
+| `AGCAnalogNoiseSuppress` | `-10` | `-10` | SVX and USRP only: most attenuation of the noise by speexdsp, in dB (-40 to 0, 0 = none) |
 
-Analog sources (SVX, USRP) have their own gate and limits for the FM noise in their pauses, and a noise suppression before the AGC; keep urfd's `RxGain` near 0. Why and how: [Levels in depth](docs/LEVELS.md#analog-sources-and-noise-suppression).
+Analog sources (SVX, USRP) have their own gate and limits for the FM noise in their pauses, and a noise suppression, before the AGC or in the encoder; keep urfd's `RxGain` near 0. Why and how: [Levels in depth](docs/LEVELS.md#analog-sources-and-noise-suppression).
 
 ### Monitoring and logging
 

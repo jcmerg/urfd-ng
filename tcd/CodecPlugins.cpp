@@ -77,7 +77,7 @@ CSoftCodec::SState *CSoftCodec::State(SShard &shard, uint32_t key, uint32_t sequ
 			return nullptr;
 		}
 		shard.failed.erase(key);
-		it = states.emplace(key, SState{ state, now, sequence, false, kUnused, 0, 0, 0 }).first;
+		it = states.emplace(key, SState{ state, now, sequence, false, kUnused, 0, 0, 0, false }).first;
 	}
 	if (it->second.running && (NewTransmission(it->second.sequence, sequence) || now - it->second.last_used > STATE_IDLE))
 		it->second.running = false;
@@ -105,18 +105,28 @@ void CSoftCodec::Stop(SState *s, bool last)
 	}
 }
 
-bool CSoftCodec::Encode(uint32_t stream, uint32_t sequence, bool last, const int16_t *pcm, uint8_t *frame)
+void CSoftCodec::Suppress(SState *s, bool on)
+{
+	if (s && s->suppress != on && HasNoiseSuppression())
+	{
+		m_Plugin->suppress_noise(s->state, on);
+		s->suppress = on;
+	}
+}
+
+bool CSoftCodec::Encode(uint32_t stream, uint32_t sequence, bool last, const int16_t *pcm, uint8_t *frame, bool suppress)
 {
 	const uint32_t key = Key(stream, true);
 	const int sh = SPluginLocks::Shard(key);
 	CLock lock(*m_Locks, sh);
 	SState *s = State(m_Shards[sh], key, sequence);
+	Suppress(s, suppress);
 	const bool ok = s && 0 == m_Plugin->encode(s->state, pcm, frame);
 	Stop(s, last);
 	return ok;
 }
 
-int CSoftCodec::EncodeDelayed(uint32_t stream, uint32_t sequence, bool last, const int16_t *pcm, uint8_t *frames, bool &restarted)
+int CSoftCodec::EncodeDelayed(uint32_t stream, uint32_t sequence, bool last, const int16_t *pcm, uint8_t *frames, bool &restarted, bool suppress)
 {
 	const uint32_t bytes = DelayedFrameBytes();
 	const uint32_t key = Key(stream, true);
@@ -131,6 +141,7 @@ int CSoftCodec::EncodeDelayed(uint32_t stream, uint32_t sequence, bool last, con
 		memset(frames, 0, bytes);
 		return 1;
 	}
+	Suppress(s, suppress);
 	int n = 0;
 	auto code = [&](const int16_t *in)
 	{

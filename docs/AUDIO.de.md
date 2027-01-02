@@ -23,7 +23,7 @@ amixer -c Device cset numid=8 15
 alsactl store
 ```
 
-`RxGain` in der `urfd.ini` auf 0 lassen und die analoge AGC von tcd den Pegel einstellen lassen. Das FM-Rauschen unter der Sprache klingt nach dem AMBE-Encoder auf DMR roboterhaft; tcd entfernt das meiste davon vor dem Kodieren (`AGCAnalogNoiseSuppress`).
+`RxGain` in der `urfd.ini` auf 0 lassen und die analoge AGC von tcd den Pegel einstellen lassen. Das FM-Rauschen unter der Sprache klingt nach dem AMBE-Encoder auf DMR roboterhaft; tcd entfernt das meiste davon vor dem Kodieren (`AGCAnalogNoiseFilter`, `AGCAnalogNoiseSuppress`).
 
 ## Verlorene Sprachframes aufgefüllt
 

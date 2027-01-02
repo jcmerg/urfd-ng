@@ -111,6 +111,14 @@ public:
 	float GetAGCAnalogMaxGainUp(void) const  { return agc_analog_maxgain_up; }
 	float GetAGCAnalogGateFloor(void) const  { return agc_analog_gatefloor; }
 	float GetAGCAnalogNoiseSuppress(void) const { return agc_analog_noisesuppress; }
+	// AGCAnalogNoiseFilter, what takes the noise out of SVX and USRP audio: nothing,
+	// speexdsp before the AGC, or the encoder (a plugin that can, the AMBE chip),
+	// with speexdsp for the codecs whose encoder cannot
+	enum ENoiseFilter { kFilterOff, kFilterSpeex, kFilterCodec, kNoiseFilters };
+	static const char *NoiseFilterName(int f) { static const char *const names[] = { "off", "speex", "codec" }; return names[f]; }
+	// the ENoiseFilter of a name, -1 for none
+	static int NoiseFilterOf(const std::string &name) { for (int f = 0; f < kNoiseFilters; f++) if (name == NoiseFilterName(f)) return f; return -1; }
+	int GetAGCAnalogNoiseFilter(void) const { return agc_analog_noisefilter; }
 
 	// Monitor
 	const std::string &GetMonitorBindAddress(void) const { return monitor_bind; }
@@ -182,6 +190,7 @@ private:
 	float agc_analog_noisegate  = -40.0f;  // SVX/USRP: above the FM noise floor of a good signal
 	float agc_analog_maxgain_up = 12.0f;   // SVX/USRP: max amplification (dB)
 	float agc_analog_gatefloor  = 0.0f;    // SVX/USRP: gain with the gate closed (dB), the noise suppression lowers the pauses
+	int agc_analog_noisefilter = kFilterSpeex;
 	float agc_analog_noisesuppress = -10.0f; // SVX/USRP: speexdsp noise suppression (dB, 0 = off)
 	bool     monitor_enabled    = true;
 	int      monitor_view       = 0;
