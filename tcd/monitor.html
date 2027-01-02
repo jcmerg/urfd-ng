@@ -537,12 +537,12 @@ table.measure tr.grp, table.measure tr.lanes-row { display: none; }
         </div>
         <div class="group">
           <h3>Same mode</h3>
-          <p>A source's frames passed on in its own mode, DMR to YSF DN and P25 to YSF VW as well. In the bitstream: the AGC and the output gain in the frame (AMBE and IMBE b2, the Codec2 energy); USRP and SVX get the audio after noise suppression and AGC</p>
+          <p>A source's frames passed on in its own mode, DMR to YSF DN and P25 to YSF VW as well. In the bitstream: the AGC and the output gain in the frame (AMBE and IMBE b2, the Codec2 energy). USRP and SVX have no bitstream: the AGC and the output gain in the audio, after the noise suppression set for analog sources</p>
           <div class="row"><label for="same_dmr">DMR/YSF DN</label><select id="same_dmr"><option value="off">Pass on unchanged</option><option value="on">AGC in the bitstream</option></select></div>
           <div class="row"><label for="same_dstar">D-Star</label><select id="same_dstar"><option value="off">Pass on unchanged</option><option value="on">AGC in the bitstream</option></select></div>
           <div class="row"><label for="same_p25">P25/YSF VW</label><select id="same_p25"><option value="off">Pass on unchanged</option><option value="on">AGC in the bitstream</option></select></div>
           <div class="row"><label for="same_m17">M17</label><select id="same_m17"><option value="off">Pass on unchanged</option><option value="on">AGC in the bitstream</option></select></div>
-          <div class="row"><label for="same_usrp">USRP and SVX</label><select id="same_usrp"><option value="off">Pass on unchanged</option><option value="on">Processed: noise suppression, AGC</option></select></div>
+          <div class="row"><label for="same_usrp">USRP and SVX</label><select id="same_usrp"><option value="off">Pass on unchanged</option><option value="on">AGC in the audio</option></select></div>
         </div>
       </div>
       <div class="save">
