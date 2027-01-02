@@ -285,8 +285,6 @@ table:not(.narrow) #devices tr:not(.grp):not(.lanes-row) > td:nth-child(-n+3):no
 .order-name { padding-top: 0.55rem; font-size: var(--fs-xs); color: var(--graphite); text-transform: uppercase; letter-spacing: 0.04em; }
 .order-tiles { display: flex; flex-wrap: wrap; gap: 0.5rem; min-height: 1.9rem; align-items: center; }
 .order .hint { margin: 0; }
-/* the AMBE rows while no mode is on the DVSI hardware: they change nothing then */
-.codec-rows .idle { opacity: 0.45; }
 .codec-rows #ambe_note { margin: 0; padding-left: 11.25rem; }
 @media (max-width: 520px) { .codec-rows #ambe_note { padding-left: 0; } }
 /* a note that says nothing takes no room */
@@ -485,7 +483,7 @@ table.measure tr.grp, table.measure tr.lanes-row { display: none; }
             <div class="row" id="compand_row" hidden><label for="device_compand">AMBE speech</label><select id="device_compand"><option value="0">Linear, 16 bits</option><option value="1">µ-law, 8 bits</option><option value="3">A-law, 8 bits</option></select></div>
             <div class="row" id="devmods_row" hidden><span class="lbl" id="devmods_lbl">Channels go to</span><div class="order" id="device_modules" role="group" aria-labelledby="devmods_lbl"></div></div>
             <p class="hint state-bad" id="devmods_msg" aria-live="polite"></p>
-            <p class="hint" id="ambe_note" hidden>The AMBE channels, their order and the private calls on them count only when D-Star or DMR/YSF DN is set to DVSI hardware</p>
+            <p class="hint" id="ambe_note" hidden>D-Star and DMR/YSF DN are both on a codec plugin: the AMBE settings above can be changed now and take effect once one of them is set to DVSI hardware</p>
           </div>
         </div>
         <div class="group">
@@ -1273,10 +1271,9 @@ function loadCodecs(codecs) {
   $('codec_group').hidden = !any && !data.pool_available && !data.transcode_available;
   ambeNote();
 }
-// the AMBE rows (channels, order, speech) only count for a mode on the DVSI hardware: dimmed with a note otherwise
+// the AMBE rows (channels, order, speech) only count for a mode on the DVSI hardware: a note says so, they can be set all the same
 function ambeNote() {
   var used = ['dstar', 'dmr'].some(function (k) { return $('codec_' + k).value === 'dvsi'; });
-  ['pool_row', 'sticky_row', 'devmods_row', 'private_row', 'compand_row'].forEach(function (id) { $(id).classList.toggle('idle', !used); });
   $('ambe_note').hidden = used || !data.pool_available;
 }
 $('device_pool').addEventListener('change', function (e) { post('api/pool', { channels: ['fixed', 'pool', 'balance'][+e.target.value] }); });
