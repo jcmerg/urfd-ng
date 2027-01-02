@@ -28,6 +28,6 @@ public:
 protected:
 	int AnswerChannel(uint16_t length, uint8_t type, uint8_t field) const;
 	void ProcessPacket(const SDV_Packet &p);
-	bool SendAudio(const uint8_t channel, const int16_t *audio) const;
+	bool SendAudio(const uint8_t channel, const int16_t *audio, uint16_t cmode) const;
 	bool SendData(const uint8_t channel, const uint8_t *data) const;
 };

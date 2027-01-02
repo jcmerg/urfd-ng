@@ -738,16 +738,34 @@ void CDVDevice::FeedDevice()
 						const int32_t gn = ((Encoding::dstar==ch_enc) ? m_outputGainDStar : m_outputGainDmr).load(std::memory_order_relaxed);
 						// a mixed DV3003's GainIn, in software: each step clipped, as for a plugin
 						const int32_t soft = Gains(ch_enc).soft_in;
+						// an analog source whose noise the chip is to suppress. The chip keeps the
+						// mode until it gets another: sent along with each of these frames, and
+						// with the first one after them
+						const int16_t *noisy = packet->GetNoisyAudio();
+						const int16_t *audio = noisy ? noisy : packet->GetAudioSamples();
+						uint16_t cmode = 0;
+						if (noisy || kNoiseOff != m_noise[index].load())
+						{
+							cmode = kCmodeTones | (noisy ? kCmodeSuppressNoise : 0);
+							if (COMPAND_LINEAR != compand)
+								cmode |= kCmodeCompand | (COMPAND_ALAW == compand ? kCmodeAlaw : 0);
+							// before the packet goes: should it get lost, LostAnswer comes after this
+							m_cmodeSent.store(true);
+							m_noise[index].store(noisy ? kNoiseOn : kNoiseOff);
+						}
+						bool failed;
 						if (gn != 256 || soft != 256)
 						{
 							int16_t buf[160];
-							memcpy(buf, packet->GetAudioSamples(), sizeof(buf));
+							memcpy(buf, audio, sizeof(buf));
 							CController::ApplyGain(buf, 160, gn);
 							CController::ApplyGain(buf, 160, soft);
-							SendAudio(index, buf);
+							failed = SendAudio(index, buf, cmode);
 						}
 						else
-							SendAudio(index, packet->GetAudioSamples());
+							failed = SendAudio(index, audio, cmode);
+						if (failed && cmode)
+							m_noise[index].store(kNoiseUnknown);
 					}
 				}
 			}
@@ -942,6 +960,8 @@ void CDVDevice::Deliver(const std::shared_ptr<CTranscoderPacket> &packet, Encodi
 
 void CDVDevice::LostAnswer(uint8_t channel, const char *why)
 {
+	if (m_cmodeSent.load() && channel < 3)
+		m_noise[channel].store(kNoiseUnknown);	// the next frame sends it again
 	if (m_statsIndex >= 0 && m_statsIndex < CTcdStats::MAX_DEVICES)
 		g_Stats.devices[m_statsIndex].errors++;
 	bool decode = false;

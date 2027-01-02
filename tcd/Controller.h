@@ -352,6 +352,7 @@ protected:
 		class CSoftCodec *sw = nullptr;
 		SetFrame set;
 		uint32_t sequence = 0;
+		bool suppress = false;	// the encoder's noise suppression, also for the frames it owes
 	};
 	struct SModuleState
 	{
@@ -360,7 +361,10 @@ protected:
 		std::unordered_map<uint32_t, SStreamLog> stream_log;
 		std::unordered_map<uint32_t, SHeld> held[kNumChoices];	// by stream key, for kChoiceDStar, kChoiceDMR and kChoiceP25
 	};
-	void EncodeHeld(int k, class CSoftCodec *sw, const std::shared_ptr<CTranscoderPacket> &packet, const int16_t *pcm, const SetFrame &set);
+	void EncodeHeld(int k, class CSoftCodec *sw, const std::shared_ptr<CTranscoderPacket> &packet, const int16_t *pcm, const SetFrame &set, bool suppress);
+	// the audio sw is to encode, a copy in pcm; whether its encoder is to suppress the
+	// noise in it: AGCAnalogNoiseFilter = codec, an analog source, and a plugin that can
+	static bool EncoderAudio(const class CSoftCodec *sw, const std::shared_ptr<CTranscoderPacket> &packet, int16_t *pcm);
 	// the held packets of a transmission whose last frame did not come (quiet for
 	// 400 ms, well before urfd's stream timeout of 1.6 s, which waits for them):
 	// the encoder is drained into them and they go out (the reflector thread)
@@ -430,6 +434,7 @@ protected:
 	void HighPass(char module, uint16_t streamid, int16_t *samples);
 	CAGC m_agcDigital;  // D-Star, DMR/YSF/NXDN, M17, P25
 	CAGC m_agcAnalog;   // SVX and USRP: FM audio, gate above its noise floor
+	CAGC m_agcNoisy;	// the same settings, for the audio whose noise an encoder suppresses itself
 	CNoiseSuppress m_nsAnalog;  // SVX and USRP: FM noise removed before the AGC
 	CAmbeGain m_ambeGain;  // DmrGainMode = on: AGC and gains in the AMBE2+ bitstream
 

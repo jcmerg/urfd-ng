@@ -604,7 +604,8 @@ bool CController::Start()
 	outgain_imbe_num = calcNumerator(g_Conf.GetGain(EGainType::outgain_imbe));
 	outgain_m17_num = calcNumerator(g_Conf.GetGain(EGainType::outgain_m17));
 	m_agcDigital.Configure(g_Conf.GetAGCEnabled(), g_Conf.GetAGCTarget(), g_Conf.GetAGCAttack(), g_Conf.GetAGCRelease(), g_Conf.GetAGCDigitalMaxGainUp(), g_Conf.GetAGCMaxGainDown(), g_Conf.GetAGCDigitalNoiseGate(), g_Conf.GetAGCDigitalGateFloor());
-	m_agcAnalog.Configure(g_Conf.GetAGCEnabled(), g_Conf.GetAGCTarget(), g_Conf.GetAGCAttack(), g_Conf.GetAGCRelease(), g_Conf.GetAGCAnalogMaxGainUp(), g_Conf.GetAGCMaxGainDown(), g_Conf.GetAGCAnalogNoiseGate(), g_Conf.GetAGCAnalogGateFloor());
+	for (auto *agc : { &m_agcAnalog, &m_agcNoisy })
+		agc->Configure(g_Conf.GetAGCEnabled(), g_Conf.GetAGCTarget(), g_Conf.GetAGCAttack(), g_Conf.GetAGCRelease(), g_Conf.GetAGCAnalogMaxGainUp(), g_Conf.GetAGCMaxGainDown(), g_Conf.GetAGCAnalogNoiseGate(), g_Conf.GetAGCAnalogGateFloor());
 	m_nsAnalog.Configure(g_Conf.GetAGCAnalogNoiseSuppress());
 
 	// a client per reflector; with one, unnamed: its log lines as they always were
@@ -668,7 +669,8 @@ void CController::ReconfigureAGC()
 		g_Stats.config.agc_digital_noisegate.load(),
 		g_Stats.config.agc_digital_gatefloor.load()
 	);
-	m_agcAnalog.Configure(
+	for (auto *agc : { &m_agcAnalog, &m_agcNoisy })
+		agc->Configure(
 		g_Stats.config.agc_enabled.load(),
 		g_Stats.config.agc_target.load(),
 		g_Stats.config.agc_attack.load(),
@@ -1310,6 +1312,7 @@ void CController::ReadReflectorThread()
 				g_Codecs.Purge();
 				m_agcDigital.Purge();
 				m_agcAnalog.Purge();
+				m_agcNoisy.Purge();
 				m_ambeGain.Purge();
 			}
 		}
@@ -1934,7 +1937,8 @@ void CController::AudiotoSWAMBE2(std::shared_ptr<CTranscoderPacket> packet)
 	}
 	uint8_t ambe2[9] = {};
 	int16_t gained[160];
-	memcpy(gained, packet->GetAudioSamples(), sizeof(gained));
+	auto *sw = SwCodec(TCD_CODEC_DMR, packet, nullptr, nullptr, false);	// ToDmr counted the frame
+	const bool suppress = EncoderAudio(sw, packet, gained);
 	int32_t pcm_num; int bs;
 	OutputSplit(false, pcm_num, bs);
 	ApplyGain(gained, 160, pcm_num);
@@ -1943,7 +1947,6 @@ void CController::AudiotoSWAMBE2(std::shared_ptr<CTranscoderPacket> packet)
 	{
 		ApplyGain(gained, 160, in_num);	// clipped
 	}
-	auto *sw = SwCodec(TCD_CODEC_DMR, packet, nullptr, nullptr, false);	// ToDmr counted the frame
 	if (sw->Delay())
 	{
 		SwStat(sw, packet->GetModule(), &SwVocoderStats::encodes);
@@ -1952,10 +1955,10 @@ void CController::AudiotoSWAMBE2(std::shared_ptr<CTranscoderPacket> packet)
 				m_ambeGain.Process(f, p->GetStreamKey(), float(bs), 1.2f);
 			p->SetDMRData(f);
 			SendIfDone(p);
-		});
+		}, suppress);
 		return;
 	}
-	sw->Encode(packet->GetStreamKey(), packet->GetSequence(), packet->IsLast(), gained, ambe2);
+	sw->Encode(packet->GetStreamKey(), packet->GetSequence(), packet->IsLast(), gained, ambe2, suppress);
 	SwStat(sw, packet->GetModule(), &SwVocoderStats::encodes);
 	if (bs != 0)
 		m_ambeGain.Process(ambe2, packet->GetStreamKey(), float(bs), 1.2f);  // at most 1.2 dB per frame: no crackling on quiet frames
@@ -1974,16 +1977,34 @@ static void HeldSilence(int k, uint8_t *frame)
 		memcpy(frame, k == kChoiceDStar ? AmbeFrameCheck::DSTAR_SILENCE : AMBE72_SILENCE, 9);
 }
 
+bool CController::EncoderAudio(const CSoftCodec *sw, const std::shared_ptr<CTranscoderPacket> &packet, int16_t *pcm)
+{
+	const int16_t *noisy = packet->GetNoisyAudio();
+	if (noisy && sw && !sw->HasNoiseSuppression())
+	{
+		// said once per codec
+		static std::atomic<uint32_t> told{0};
+		if (!(told.fetch_or(sw->GetCodec()) & sw->GetCodec()))
+		{
+			const char *codec = TCD_CODEC_DSTAR == sw->GetCodec() ? "D-Star" : TCD_CODEC_DMR == sw->GetCodec() ? "DMR" : "P25";
+			std::cout << "AGCAnalogNoiseFilter = codec: " << sw->GetName() << " has no noise suppression for " << codec << ", speexdsp does it there" << std::endl;
+		}
+		noisy = nullptr;
+	}
+	memcpy(pcm, noisy ? noisy : packet->GetAudioSamples(), 160 * sizeof(int16_t));
+	return noisy != nullptr;
+}
+
 // A delayed encoder (CSoftCodec::Delay) gives the frame of a packet some packets
 // later: each packet waits here until its frame comes, so every frame goes out
 // in its own packet and the stream is the delay later. A transmission that begins
 // afresh on the encoder (its last frame got lost) leaves packets whose frames will
 // not come: they go out with silence.
-void CController::EncodeHeld(int k, CSoftCodec *sw, const std::shared_ptr<CTranscoderPacket> &packet, const int16_t *pcm, const SetFrame &set)
+void CController::EncodeHeld(int k, CSoftCodec *sw, const std::shared_ptr<CTranscoderPacket> &packet, const int16_t *pcm, const SetFrame &set, bool suppress)
 {
 	uint8_t frames[(CSoftCodec::kMaxDelay + 1) * CSoftCodec::kMaxDelayedFrame];
 	bool restarted = false;
-	const int n = sw->EncodeDelayed(packet->GetStreamKey(), packet->GetSequence(), packet->IsLast(), pcm, frames, restarted);
+	const int n = sw->EncodeDelayed(packet->GetStreamKey(), packet->GetSequence(), packet->IsLast(), pcm, frames, restarted, suppress);
 	std::vector<std::shared_ptr<CTranscoderPacket>> stale, ready;
 	{
 		auto &ms = StateOf(packet->GetStreamKey());
@@ -1999,6 +2020,7 @@ void CController::EncodeHeld(int k, CSoftCodec *sw, const std::shared_ptr<CTrans
 		held.sw = sw;
 		held.set = set;
 		held.sequence = packet->GetSequence();
+		held.suppress = suppress;
 		for (int i = 0; i < n && !held.packets.empty(); i++)
 		{
 			ready.push_back(held.packets.front());
@@ -2047,7 +2069,7 @@ void CController::FlushHeld(void)
 		// the frames it owes the held packets, then that frame's own (not needed)
 		uint8_t frames[(CSoftCodec::kMaxDelay + 1) * CSoftCodec::kMaxDelayedFrame];
 		bool restarted = false;
-		const int n = f.held.sw->EncodeDelayed(f.key, f.held.sequence + 1, true, silence, frames, restarted);
+		const int n = f.held.sw->EncodeDelayed(f.key, f.held.sequence + 1, true, silence, frames, restarted, f.held.suppress);
 		size_t i = 0;
 		for (auto &p : f.held.packets)
 		{
@@ -2122,13 +2144,13 @@ void CController::AudioToSWDStar(std::shared_ptr<CTranscoderPacket> packet)
 	}
 	// OutputGainDStar and DStarGainIn, as a device applies them before its encoder
 	int16_t pcm[160];
-	memcpy(pcm, packet->GetAudioSamples(), sizeof(pcm));
+	auto *sw = SwCodec(TCD_CODEC_DSTAR, packet, nullptr, nullptr, false);	// ToDStar counted the frame
+	const bool suppress = EncoderAudio(sw, packet, pcm);
 	int32_t pcm_num; int bs;
 	OutputSplit(true, pcm_num, bs);
 	ApplyGain(pcm, 160, pcm_num);
 	ApplyGain(pcm, 160, dstar_in_num);
 	uint8_t frame[9] = {};
-	auto *sw = SwCodec(TCD_CODEC_DSTAR, packet, nullptr, nullptr, false);	// ToDStar counted the frame
 	if (sw->Delay())
 	{
 		SwStat(sw, packet->GetModule(), &SwVocoderStats::encodes);
@@ -2137,10 +2159,10 @@ void CController::AudioToSWDStar(std::shared_ptr<CTranscoderPacket> packet)
 				DStarAmbe::Gain(f, float(bs));
 			p->SetDStarData(f);
 			SendIfDone(p);
-		});
+		}, suppress);
 		return;
 	}
-	sw->Encode(packet->GetStreamKey(), packet->GetSequence(), packet->IsLast(), pcm, frame);
+	sw->Encode(packet->GetStreamKey(), packet->GetSequence(), packet->IsLast(), pcm, frame, suppress);
 	SwStat(sw, packet->GetModule(), &SwVocoderStats::encodes);
 	if (bs != 0)
 		DStarAmbe::Gain(frame, float(bs));
@@ -3479,9 +3501,9 @@ void CController::AudiotoIMBE(std::shared_ptr<CTranscoderPacket> packet)
 	}
 	uint8_t imbe[11];
 	int16_t gained[160];
-	memcpy(gained, packet->GetAudioSamples(), sizeof(gained));
-	ApplyGain(gained, 160, outgain_imbe_num);
 	auto *sw = SwCodec(TCD_CODEC_P25, packet);
+	const bool suppress = EncoderAudio(sw, packet, gained);
+	ApplyGain(gained, 160, outgain_imbe_num);
 	SwStat(sw, packet->GetModule(), &SwVocoderStats::encodes);
 	if (sw && sw->Delay())
 	{
@@ -3489,10 +3511,10 @@ void CController::AudiotoIMBE(std::shared_ptr<CTranscoderPacket> packet)
 			// all zero: the plugin failed on it, silence as without a delay
 			p->SetP25Data(std::all_of(f, f + 11, [](uint8_t b) { return b == 0; }) ? IMBE_SILENCE : f);
 			SendIfDone(p);
-		});
+		}, suppress);
 		return;
 	}
-	if (!sw || !sw->Encode(packet->GetStreamKey(), packet->GetSequence(), packet->IsLast(), gained, imbe))
+	if (!sw || !sw->Encode(packet->GetStreamKey(), packet->GetSequence(), packet->IsLast(), gained, imbe, suppress))
 		memcpy(imbe, IMBE_SILENCE, sizeof(IMBE_SILENCE));
 	packet->SetP25Data(imbe);
 	// we might be all done...
@@ -3554,7 +3576,19 @@ void CController::PcmToAudio(std::shared_ptr<CTranscoderPacket> packet, const ch
 	{
 		float agc_db; bool agc_gate;
 		if (analog)
-			m_nsAnalog.Process(tmp, packet->GetModule());
+		{
+			const int filter = g_Stats.config.agc_analog_noisefilter.load(std::memory_order_relaxed);
+			if (CConfigure::kFilterCodec == filter)
+			{
+				// for the encoders that suppress the noise themselves; never both on one signal
+				int16_t noisy[160];
+				memcpy(noisy, tmp, sizeof(noisy));
+				m_agcNoisy.Process(noisy, 160, packet->GetStreamKey());
+				packet->SetNoisyAudio(noisy);
+			}
+			if (CConfigure::kFilterOff != filter)
+				m_nsAnalog.Process(tmp, packet->GetModule());
+		}
 		(analog ? m_agcAnalog : m_agcDigital).Process(tmp, 160, packet->GetStreamKey(), agc_db, agc_gate);
 		g_Stats.UpdateAGC(packet->GetModule(), agc_db, agc_gate);
 	}

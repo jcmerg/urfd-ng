@@ -50,7 +50,10 @@ public:
 	bool IsBuiltin(void) const { return m_Builtin; }
 	// false on an error of the plugin; the frame has the size of the codec.
 	// sequence and last of the packet: where a transmission begins and ends
-	bool Encode(uint32_t stream, uint32_t sequence, bool last, const int16_t *pcm, uint8_t *frame);
+	// suppress: with the encoder's own noise suppression (HasNoiseSuppression)
+	bool Encode(uint32_t stream, uint32_t sequence, bool last, const int16_t *pcm, uint8_t *frame, bool suppress = false);
+	// api 7: the encoder can suppress the noise of an analog source itself
+	bool HasNoiseSuppression(void) const { return m_Plugin->api >= 7 && m_Plugin->suppress_noise && (m_Plugin->noise_codecs & m_Codec); }
 	// api 6: the frames the plugin's encoder lags its input by (encode_delay), 0 for
 	// none; D-Star, DMR and P25 only, other codecs have none
 	static constexpr uint32_t kMaxDelay = 8;
@@ -65,7 +68,7 @@ public:
 	// fed silence for them). A frame the plugin failed on is all zero bytes.
 	// restarted: the state began a transmission here, so the frames still owed
 	// for frames before this one will not come
-	int EncodeDelayed(uint32_t stream, uint32_t sequence, bool last, const int16_t *pcm, uint8_t *frames, bool &restarted);
+	int EncodeDelayed(uint32_t stream, uint32_t sequence, bool last, const int16_t *pcm, uint8_t *frames, bool &restarted, bool suppress = false);
 	// info, when not nullptr, gets how the frame was decoded (a plugin before
 	// api 3 reports nothing: errors 0, no flags)
 	// hold: a last frame does not stop the state yet, Transcode still needs it
@@ -111,7 +114,8 @@ private:
 	// of the decoder's state it codes from (another start there: a new transmission)
 	enum EUse : uint8_t { kUnused, kTranscode, kAudio };
 	// pending: frames given to a delayed encoder (Delay) whose output is still to come
-	struct SState { void *state; std::chrono::steady_clock::time_point last_used; uint32_t sequence; bool running; EUse use; uint64_t start; uint64_t source; uint32_t pending; };
+	// suppress: the encoder's noise suppression is on (api 7)
+	struct SState { void *state; std::chrono::steady_clock::time_point last_used; uint32_t sequence; bool running; EUse use; uint64_t start; uint64_t source; uint32_t pending; bool suppress; };
 	// a state per stream and direction: decoding and encoding the same stream each
 	// begin and end on their own, a start resets the plugin's state
 	// stream: CTranscoderPacket::GetStreamKey, the module above the stream id (bits 16-23)
@@ -144,6 +148,7 @@ private:
 		std::mutex *m_Plugin;
 	};
 	SState *State(SShard &shard, uint32_t key, uint32_t sequence);	// with the shard's CLock held; started
+	void Suppress(SState *s, bool on);	// before the frame, with the shard's CLock held
 	void Stop(SState *s, bool last);	// after the frame, with the shard's CLock held
 
 	const tcd_codec_plugin *m_Plugin;

@@ -129,6 +129,14 @@ protected:
 	void SpeechIn(const void *samples, int16_t *pcm) const;
 	// and for a speech packet: the bytes of its samples after num_samples, and their size
 	size_t SpeechOut(const int16_t *audio, void *samples) const;
+	// writes the PKT_CMODE field, returns its bytes
+	static int CmodeOut(uint16_t cmode, uint8_t *to)
+	{
+		to[0] = PKT_CMODE;
+		to[1] = uint8_t(cmode >> 8);
+		to[2] = uint8_t(cmode);
+		return kCmodeBytes;
+	}
 	bool probing = false;	// Probe: fewer messages
 	std::function<void()> m_onLost;
 	void Lost(void);
@@ -200,6 +208,12 @@ protected:
 
 	// pure virtual methods unique to the device type
 	virtual void ProcessPacket(const SDV_Packet &p) = 0;
-	virtual bool SendAudio(const uint8_t channel, const int16_t *audio) const = 0;
+	// cmode: the encoder's modes to send along (PKT_CMODE), 0 for none
+	virtual bool SendAudio(const uint8_t channel, const int16_t *audio, uint16_t cmode) const = 0;
+	// whether a channel suppresses noise, by the last PKT_CMODE sent to it; unknown when
+	// an answer of it got lost since, the packet with the field perhaps too
+	enum : uint8_t { kNoiseOff, kNoiseOn, kNoiseUnknown };
+	std::atomic<uint8_t> m_noise[3] = {};
+	std::atomic<bool> m_cmodeSent{false};	// never while no encoder is to suppress noise
 	virtual bool SendData(const uint8_t channel, const uint8_t *data) const = 0;
 };

@@ -29,6 +29,7 @@ import pytest
 
 import audio
 from clients.dstar import DExtraClient
+from clients.usrp import USRPClient
 
 # a pretend AMBE device, the modules it does not take on the codec plugin (tcd refuses to
 # start without one), AMBE frames from the runner's vocoder
@@ -271,6 +272,49 @@ def test_pool_two_streams():
     assert 0.95 * n <= s1[0] - s0[0] <= 1.05 * n + 5
     assert 0.95 * n <= p1[0] - p0[0] <= 1.05 * n + 5
     assert 0.95 * n <= c1 - c0 <= 1.05 * n + 5         # the second stream's DMR on channel 2
+
+
+def noise_filter(name):
+    assert api("agc", {"analog_noisefilter": name})["status"] == "ok"
+    assert stats()["config"]["agc_analog_noisefilter"] == name
+
+
+def stick_modes(before=None):
+    """the speech packets the stick got on D-Star's and DMR's channel, by the encoder mode"""
+    now = stick()["modes"][:2]
+    return [{k: v - b.get(k, 0) for k, v in n.items() if v != b.get(k, 0)}
+            for n, b in zip(now, before or [{}, {}])]
+
+
+def test_noise_filter():
+    """AGCAnalogNoiseFilter: with codec the stick is told to suppress the noise of a USRP
+    transmission (CMODE 0x1040), and no longer with the next digital one; not with speex"""
+    usrp = USRPClient(HOST, module="A")
+    usrp.connect()
+    pcm = np.resize(audio.load_fixture("en_male"), 2 * audio.FS)
+    got = {}
+    try:
+        for name in ("speex", "codec", "off"):
+            noise_filter(name)
+            before = stick_modes()
+            usrp.send_pcm(pcm, text={"callsign": "DL1AAA", "dmrid": 1234001})   # DMR needs an ID
+            time.sleep(2.5)   # the channels free again
+            got[name] = stick_modes(before)
+            before = stick_modes()
+            transmit("A", 2)
+            time.sleep(2.0)
+            got[name + ", then D-Star"] = stick_modes(before)
+    finally:
+        noise_filter("speex")
+        usrp.disconnect()
+    save("noise_filter", got)
+    for name, modes in got.items():
+        want = "1040" if name == "codec" else "1000"
+        dstar, dmr = modes
+        assert set(dmr) == {want}, got
+        assert sum(dmr.values()) >= 0.9 * 2 * FRAMES_PER_S, got
+        if "D-Star" not in name:   # a D-Star source is decoded on the D-Star channel
+            assert set(dstar) == {want}, got
 
 
 def test_unplug_and_replug():

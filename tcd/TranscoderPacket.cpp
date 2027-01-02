@@ -15,6 +15,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 #include <arpa/inet.h>
+#include <cstring>
 #include <iostream>
 
 #include "TranscoderPacket.h"
@@ -130,6 +131,12 @@ void CTranscoderPacket::SetAudioSamples(const int16_t *sample, bool swap)
 {
 	for (unsigned int i=0; i<160; i++)
 		audio[i] = swap ? ntohs(sample[i]) : sample[i];
+}
+
+void CTranscoderPacket::SetNoisyAudio(const int16_t *samples)
+{
+	memcpy(noisy, samples, sizeof(noisy));
+	has_noisy = true;
 }
 
 const int16_t *CTranscoderPacket::GetAudioSamples() const

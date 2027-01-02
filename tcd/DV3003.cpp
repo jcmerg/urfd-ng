@@ -69,7 +69,7 @@ int CDV3003::AnswerChannel(uint16_t length, uint8_t type, uint8_t field) const
 	return -1;
 }
 
-bool CDV3003::SendAudio(const uint8_t channel, const int16_t *audio) const
+bool CDV3003::SendAudio(const uint8_t channel, const int16_t *audio, uint16_t cmode) const
 {
 	SDV_Packet p;
 	p.start_byte = PKT_HEADER;
@@ -77,7 +77,10 @@ bool CDV3003::SendAudio(const uint8_t channel, const int16_t *audio) const
 	p.field_id = channel + PKT_CHANNEL0;
 	p.payload.audio.speechd = PKT_SPEECHD;
 	p.payload.audio.num_samples = 160U;
-	p.header.payload_length = htons(uint16_t(3 + SpeechOut(audio, p.payload.audio.samples)));
+	int bytes = SpeechOut(audio, p.payload.audio.samples);
+	if (cmode)
+		bytes += CmodeOut(cmode, reinterpret_cast<uint8_t *>(p.payload.audio.samples) + bytes);
+	p.header.payload_length = htons(uint16_t(3 + bytes));
 
 	const ssize_t size = packet_size(p);
 	auto written = device->Write(&p, size);

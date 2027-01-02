@@ -44,7 +44,7 @@
 extern "C" {
 #endif
 
-#define TCD_CODEC_API     6	// 2: start and stop; 3: decode_info, frame_format; 4: transcode; 5: flags; 6: encode_delay
+#define TCD_CODEC_API     7	// 2: start and stop; 3: decode_info, frame_format; 4: transcode; 5: flags; 6: encode_delay; 7: noise_codecs, suppress_noise
 #define TCD_CODEC_API_MIN 2	// the oldest api tcd still loads
 
 // the codecs, also as bits in tcd_codec_plugin.codecs
@@ -138,6 +138,16 @@ struct tcd_codec_plugin
 	// for D-Star and DMR, and since 4.50.18 for P25 (before, a P25 encoder's delay
 	// is not compensated); for the other codecs it must be 0.
 	uint32_t (*encode_delay)(uint32_t codec);
+
+	// api 7: the encoder's own noise suppression, for the audio of an analog
+	// source (SVX, USRP) with AGCAnalogNoiseFilter = codec; then tcd leaves its
+	// own out. noise_codecs: the codecs (TCD_CODEC_*) whose encoder has one,
+	// 0 for none. suppress_noise: switch that of an encoder state of such a codec
+	// on (1) or off (0), called before encode, mostly right after start. It is
+	// off in a new state, and start and stop leave it as it is. May be NULL when
+	// noise_codecs is 0.
+	uint32_t noise_codecs;
+	void (*suppress_noise)(void *state, int on);
 };
 
 typedef const struct tcd_codec_plugin *(*tcd_codec_plugin_func)(void);

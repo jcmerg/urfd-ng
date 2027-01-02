@@ -48,6 +48,10 @@ public:
 
 	// audio
 	const int16_t *GetAudioSamples() const;
+	// an analog source with AGCAnalogNoiseFilter = codec: its audio without tcd's
+	// noise suppression, for the encoders that have their own; nullptr for any other
+	void SetNoisyAudio(const int16_t *samples);
+	const int16_t *GetNoisyAudio() const { return has_noisy ? noisy : nullptr; }
 
 	// state of packet
 	ECodecType GetCodecIn() const;
@@ -78,5 +82,7 @@ public:
 private:
 	STCPacket tcpacket;
 	int16_t audio[160];
+	int16_t noisy[160];	// set before the packet goes to the codecs
+	bool has_noisy = false;
 	std::atomic_bool dstar_set, dmr_set, p25_set, m17_set, usrp_set, not_sent;
 };

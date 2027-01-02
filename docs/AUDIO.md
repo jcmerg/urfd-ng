@@ -23,7 +23,7 @@ amixer -c Device cset numid=8 15
 alsactl store
 ```
 
-Keep `RxGain` in `urfd.ini` at 0 and let tcd's analog AGC set the level. The FM noise under the speech turns robotic after the AMBE encoder on DMR; tcd removes most of it before encoding (`AGCAnalogNoiseSuppress`).
+Keep `RxGain` in `urfd.ini` at 0 and let tcd's analog AGC set the level. The FM noise under the speech turns robotic after the AMBE encoder on DMR; tcd removes most of it before encoding (`AGCAnalogNoiseFilter`, `AGCAnalogNoiseSuppress`).
 
 ## Lost voice frames filled in
 

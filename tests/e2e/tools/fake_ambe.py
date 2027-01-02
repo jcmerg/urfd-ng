@@ -17,6 +17,11 @@ voice packets carry their channel, the answers too. Every 2 s with traffic it
 prints the voice packets per channel ("ch0 dec 25 enc 0": AMBE in, PCM in), so a
 test sees which channels tcd used.
 
+A speech packet may carry the encoder's modes behind its samples (CMODE, 0x02 and
+16 bits), which the chips keep until the next one: the state has the mode each
+channel is at ("cmode", 0x1000 at first) and the speech packets that came at each
+("modes": {"1000": 25}).
+
 --control PORT takes commands on that UDP port and answers each with the counts
 and the state as JSON: "stats", "unplug" (the pty and its links go away),
 "plug" (a new pty under the same name), "hang" (no answers at all), "answer"
@@ -37,7 +42,7 @@ import tty
 
 HDR, CTRL, CHAN, SPEECH = 0x61, 0x00, 0x01, 0x02
 RESET, READY, PARITYMODE, PRODID, VERSTRING = 0x33, 0x39, 0x3F, 0x30, 0x31
-ECMODE, DCMODE, RATEP, CHANFMT, SPCHFMT, GAIN, INIT, COMPAND = 0x05, 0x06, 0x0A, 0x15, 0x16, 0x4B, 0x0B, 0x32
+ECMODE, DCMODE, RATEP, CHANFMT, SPCHFMT, GAIN, INIT, COMPAND, CMODE = 0x05, 0x06, 0x0A, 0x15, 0x16, 0x4B, 0x0B, 0x32, 0x02
 
 
 def packet(ptype, payload):
@@ -95,6 +100,8 @@ def main():
     answered = ignored = 0
     hung = False    # by the control: answers nothing, not even a reset
     counts = [[0, 0] for _ in range(a.channels)]   # per channel: AMBE in (decode), PCM in (encode)
+    cmode = [0x1000] * a.channels
+    modes = [{} for _ in range(a.channels)]
     shown, last_show = None, time.monotonic()
     while True:
         r, _, _ = select.select([x for x in (master, ctl) if x is not None], [], [], 1.0)
@@ -117,7 +124,7 @@ def main():
                 ignored = 0
                 first_voice = None
                 print(f"fake_ambe: {'hangs' if hung else 'answers again'}", flush=True)
-            reply = {"counts": counts, "plugged": master is not None, "hung": hung or bool(ignored)}
+            reply = {"counts": counts, "cmode": cmode, "modes": modes, "plugged": master is not None, "hung": hung or bool(ignored)}
             ctl.sendto(json.dumps(reply).encode(), peer)
         if master is None or master not in r:
             continue
@@ -163,6 +170,14 @@ def main():
                     print(f"fake_ambe: voice packet for no channel: {payload[:4].hex()}", flush=True)
                     continue
                 counts[ch][0 if ptype == CHAN else 1] += 1
+                if ptype == SPEECH:
+                    # the samples: a count byte, then 16 bits each (8 companded)
+                    at = 3 if a.channels == 3 else 2
+                    for width in (2, 1):
+                        if len(payload) == at + 160 * width + 3 and payload[-3] == CMODE:
+                            cmode[ch] = struct.unpack(">H", payload[-2:])[0]
+                    key = f"{cmode[ch]:04x}"
+                    modes[ch][key] = modes[ch].get(key, 0) + 1
                 now = time.monotonic()
                 if first_voice is None:
                     first_voice = now

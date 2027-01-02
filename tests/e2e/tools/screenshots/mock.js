@@ -227,7 +227,7 @@ function tcdStats(view) {
     reflector: { connected: true, pkts_rx: 487868, pkts_tx: 2439340 },
     config: { monitor_view: view, agc_enabled: true, agc_target: -16, agc_attack: 50, agc_release: 500, agc_maxgain_down: 24,
       agc_digital_noisegate: -55, agc_digital_maxgain_up: 30, agc_digital_gatefloor: 0, agc_analog_noisegate: -40, agc_analog_maxgain_up: 12,
-      agc_analog_gatefloor: 0, agc_analog_noisesuppress: -10, gain_dstar_in: 0, gain_dstar_out: 0, gain_dmr_in: 0, gain_dmr_out: 0,
+      agc_analog_gatefloor: 0, agc_analog_noisesuppress: -10, agc_analog_noisefilter: 'speex', gain_dstar_in: 0, gain_dstar_out: 0, gain_dmr_in: 0, gain_dmr_out: 0,
       outgain_dstar: 0, outgain_dmr: 0, outgain_dmr_bitstream: 0, outgain_usrp: -3, outgain_imbe: 0, outgain_m17: 0, same_dmr: true, same_dstar: true, same_p25: true, same_m17: true, same_usrp: true,
       transcode_direct: true, device_pool: 0, device_sticky: 10, device_modules: 'ADFMZ', device_compand: 1, private_devices: privDevices } });
 }
@@ -308,7 +308,7 @@ function tcdStatsMulti(view) {
     reflector: { connected: true, pkts_rx: 557980, pkts_tx: 2789900 },
     config: { monitor_view: view, agc_enabled: true, agc_target: -16, agc_attack: 50, agc_release: 500, agc_maxgain_down: 24,
       agc_digital_noisegate: -55, agc_digital_maxgain_up: 30, agc_digital_gatefloor: 0, agc_analog_noisegate: -40, agc_analog_maxgain_up: 12,
-      agc_analog_gatefloor: 0, agc_analog_noisesuppress: -10, gain_dstar_in: 0, gain_dstar_out: 0, gain_dmr_in: 0, gain_dmr_out: 0,
+      agc_analog_gatefloor: 0, agc_analog_noisesuppress: -10, agc_analog_noisefilter: 'speex', gain_dstar_in: 0, gain_dstar_out: 0, gain_dmr_in: 0, gain_dmr_out: 0,
       outgain_dstar: 0, outgain_dmr: 0, outgain_dmr_bitstream: 0, outgain_usrp: -3, outgain_imbe: 0, outgain_m17: 0, same_dmr: true, same_dstar: true, same_p25: true, same_m17: true, same_usrp: true,
       transcode_direct: true, device_pool: multiPool, device_sticky: 10, device_modules: multiOrder, device_compand: 1, private_devices: privDevices } }));
 }

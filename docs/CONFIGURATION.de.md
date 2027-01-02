@@ -821,7 +821,7 @@ MONITOR_TGS = 26363             # heard while idle, and the module urfd links th
 ```
 - Mit gesetztem `DEFAULT_TG` schaltet SvxLink die erste Aussendung stumm, nachdem es auf TG 0 zurückgefallen ist (`TG_SELECT_TIMEOUT`, standardmäßig 30 s): `MUTE_FIRST_TX_LOC` ist standardmäßig an und verwirft diese Aussendung, um Testtasten und DTMF-Befehle zu unterdrücken. Die zweite geht durch; `MUTE_FIRST_TX_LOC = 0` sendet auch die erste.
 - Pegel: Der Empfänger des Knotens darf nicht übersteuern; `RxGain` auf 0 lassen und die AGC von tcd den Pegel einstellen lassen. Ein Beispiel mit Zahlen steht in [docs/AUDIO.de.md](AUDIO.de.md#fm-pegel-von-svxlink-und-allstar).
-- Das FM-Rauschen unter der Sprache klingt nach dem AMBE-Encoder auf DMR roboterhaft; tcd entfernt das meiste davon vor dem Kodieren (`AGCAnalogNoiseSuppress`, siehe [tcd/README.de.md](../tcd/README.de.md)).
+- Das FM-Rauschen unter der Sprache klingt nach dem AMBE-Encoder auf DMR roboterhaft; tcd entfernt das meiste davon vor dem Kodieren (`AGCAnalogNoiseFilter`, `AGCAnalogNoiseSuppress`, siehe [tcd/README.de.md](../tcd/README.de.md)).
 - Der Knoten erscheint in den Links auf dem Modul seiner gewählten TG, oder solange er keine hat (TG 0) auf dem seiner ersten zugeordneten überwachten TG, mit der Adresse, die urfd sieht: Ein Knoten im eigenen LAN des Reflektors zeigt seine interne IP.
 
 **Admin-Befehle**:

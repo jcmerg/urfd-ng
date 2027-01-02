@@ -320,6 +320,7 @@ std::string CMonitorServer::BuildStatsJson()
 	   << ",\"agc_analog_maxgain_up\":" << g_Stats.config.agc_analog_maxgain_up.load()
 	   << ",\"agc_analog_gatefloor\":" << g_Stats.config.agc_analog_gatefloor.load()
 	   << ",\"agc_analog_noisesuppress\":" << g_Stats.config.agc_analog_noisesuppress.load()
+	   << ",\"agc_analog_noisefilter\":\"" << CConfigure::NoiseFilterName(g_Stats.config.agc_analog_noisefilter.load()) << "\""
 	   << ",\"gain_dstar_in\":" << g_Stats.config.gain_dstar_in.load()
 	   << ",\"gain_dstar_out\":" << g_Stats.config.gain_dstar_out.load()
 	   << ",\"gain_dmr_in\":" << g_Stats.config.gain_dmr_in.load()
@@ -529,6 +530,9 @@ int CMonitorServer::HandleRest(const std::string &uri, const std::string &body, 
 			g_Stats.config.agc_analog_gatefloor.store(std::clamp(analog, AgcRange::floor.lo, AgcRange::floor.hi));
 		if (json_get_float(body.c_str(), body.size(), "analog_noisesuppress", analog))
 			g_Stats.config.agc_analog_noisesuppress.store(std::clamp(analog, AgcRange::noisesuppress.lo, AgcRange::noisesuppress.hi));
+		std::string filter;
+		if (json_get_string(body, "analog_noisefilter", filter) && CConfigure::NoiseFilterOf(filter) >= 0)
+			g_Stats.config.agc_analog_noisefilter.store(CConfigure::NoiseFilterOf(filter));
 		// X -> X (DmrGainMode .. USRPGainMode): true = on, false = off
 		for (int k = 0; k < CConfigure::kSameModes; k++)
 		{
@@ -1405,6 +1409,7 @@ bool CMonitorServer::SaveConfig(const std::string &ini_path)
 		{ "OutputGainDMRBitstream", "OutputGainDMR", std::to_string(g_Stats.config.outgain_dmr_bitstream.load()), g_Stats.config.outgain_dmr_bitstream.load() == -6, false, false },
 		{ "OutputGainYSF", "OutputGainDMR", std::to_string(g_Stats.OutgainYsf()), g_Stats.config.outgain_ysf_follows.load(), false, false },
 		{ "OutputGainDStarBitstream", "OutputGainDStar", std::to_string(g_Stats.config.outgain_dstar_bitstream.load()), g_Stats.config.outgain_dstar_bitstream.load() == 0, false, false },
+		{ "AGCAnalogNoiseFilter", "AGCAnalogNoiseSuppress", CConfigure::NoiseFilterName(g_Stats.config.agc_analog_noisefilter.load()), g_Stats.config.agc_analog_noisefilter.load() == CConfigure::kFilterSpeex, false, false },
 	};
 	// the same-mode keys after the DVSI gains
 	for (int k = 0; k < CConfigure::kSameModes; k++)
@@ -1544,13 +1549,13 @@ bool CMonitorServer::SaveConfig(const std::string &ini_path)
 				out << key << " = " << g_Stats.config.agc_maxgain_down.load() << "\n";
 				// the per-profile settings follow it when the ini doesn't have them yet
 				for (auto &a : profile)
-					if (!a.present && !a.written) { out << a.key << " = " << a.value << "\n"; a.written = true; }
+					if (!a.present && !a.written) { out << a.key << " = " << a.value << "\n"; a.written = true; followAfter(a.key); }
 				continue;
 			}
 			bool done = false;
 			for (auto &a : profile)
 				if (key == a.key) { out << key << " = " << a.value << "\n"; a.written = true; done = true; }
-			if (done) continue;
+			if (done) { followAfter(key); continue; }
 		}
 		out << line << "\n";
 	}
